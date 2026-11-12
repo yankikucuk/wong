@@ -55,6 +55,15 @@ pub fn text(key: Text) -> &'static str {
         Text::AddressPlaceholderPrivate => "Gizli · Ara veya adres gir",
         Text::PrivateWindowTitleSuffix => "Gizli",
 
+        Text::ToolbarProtection => "Koruma",
+        Text::ProtectionOn => "İzleyiciler ve reklamlar engelleniyor",
+        Text::ProtectionOffForSite => "Bu sitede koruma kapalı",
+        Text::ProtectionStarting => "Koruma başlatılıyor…",
+        Text::ProtectionUnavailable => "Koruma başlatılamadı",
+        Text::ProtectionTurnOffForSite => "{site} için Kapat",
+        Text::ProtectionTurnOnForSite => "{site} için Aç",
+        Text::ProtectionNoSite => "Korumayı yönetmek için bir sayfa aç",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

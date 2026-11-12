@@ -115,6 +115,17 @@ pub enum Text {
     AddressPlaceholder,
     AddressPlaceholderPrivate,
     PrivateWindowTitleSuffix,
+    // Protection (tracker and ad blocking)
+    ToolbarProtection,
+    ProtectionOn,
+    ProtectionOffForSite,
+    ProtectionStarting,
+    ProtectionUnavailable,
+    /// Contains `{site}`.
+    ProtectionTurnOffForSite,
+    /// Contains `{site}`.
+    ProtectionTurnOnForSite,
+    ProtectionNoSite,
     // Tabs
     NewTabTitle,
     CloseTab,

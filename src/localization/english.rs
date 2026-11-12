@@ -54,6 +54,15 @@ pub fn text(key: Text) -> &'static str {
         Text::AddressPlaceholderPrivate => "Private · Search or enter address",
         Text::PrivateWindowTitleSuffix => "Private",
 
+        Text::ToolbarProtection => "Protection",
+        Text::ProtectionOn => "Trackers and ads are blocked",
+        Text::ProtectionOffForSite => "Protection is off for this site",
+        Text::ProtectionStarting => "Protection is starting…",
+        Text::ProtectionUnavailable => "Protection could not start",
+        Text::ProtectionTurnOffForSite => "Turn Off for {site}",
+        Text::ProtectionTurnOnForSite => "Turn On for {site}",
+        Text::ProtectionNoSite => "Open a page to manage protection",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

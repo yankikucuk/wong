@@ -1,5 +1,7 @@
 # wong
 
+<img src="assets/app-icon.png" alt="wong icon" width="128">
+
 A simple, privacy-first web browser for macOS, written in Rust on top of the
 system WebKit engine (`WKWebView`). The interface is native AppKit, so it looks
 and behaves like a Mac app: Liquid Glass toolbar, system font, standard
@@ -7,8 +9,8 @@ shortcuts.
 
 Status: early. Tabs (on top or in a sidebar, your choice), address field,
 back / forward / reload, private windows, English and Turkish interface.
-Bookmarks, history, downloads, reader mode and built-in tracker blocking are
-planned for v1.
+built-in tracker and ad blocking. Bookmarks, history, downloads and reader
+mode are planned for v1.
 
 ## Tabs
 
@@ -29,6 +31,12 @@ that still needs translating.
 
 - No telemetry, crash reporting or update checks. The browser makes no network
   requests of its own; only the pages you open do.
+- Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
+  lists, applied by WebKit before a request leaves the page. The shield in
+  the toolbar shows the state and turns protection off for one site when a
+  site misbehaves. The lists ship with the app and are never downloaded by
+  the browser (see [`filter-lists/README.md`](filter-lists/README.md) for
+  sources and licence).
 - Known hosts are upgraded from `http://` to `https://` before any request
   is sent.
 - WebKit's Intelligent Tracking Prevention stays on, which blocks
@@ -39,7 +47,11 @@ that still needs translating.
 - The user agent matches Safari, so wong users blend into the largest crowd
   instead of carrying a unique token.
 
-The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs).
+The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs)
+and [`src/content_blocking/`](src/content_blocking/).
+
+The first launch after the lists change takes about ten seconds while
+WebKit compiles them; after that, launches are instant.
 
 ## Requirements
 
@@ -86,8 +98,15 @@ src/
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
+  content_blocking/          tracker and ad blocking: list loading, per-site switch
+    filter_converter.rs      Adblock Plus -> WebKit rules (tested)
   localization/              interface strings, one file per language (tested)
   settings.rs                preferences in NSUserDefaults
+filter-lists/                bundled EasyList and EasyPrivacy, with licence
+assets/                      logo source and the generated app icon
+scripts/
+  update-filter-lists.sh     refresh the bundled lists before a release
+  make-app-icon.swift        logo -> app icon on Apple's icon grid
 docs/adr/                    architecture decisions
 ```
 
@@ -96,3 +115,4 @@ docs/adr/                    architecture decisions
 - [0001: Native AppKit and WKWebView from Rust](docs/adr/0001-native-appkit-from-rust.md)
 - [0002: Tabs in two layouts](docs/adr/0002-tabs-in-two-layouts.md)
 - [0003: Localization in Rust](docs/adr/0003-localization-in-rust.md)
+- [0004: Bundled tracker and ad blocking](docs/adr/0004-bundled-content-blocking.md)

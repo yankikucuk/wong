@@ -49,6 +49,7 @@ use objc2_web_kit::{
 };
 
 use crate::address_input;
+use crate::content_blocking;
 use crate::localization::{Text, text};
 use crate::settings::{self, TabLayout};
 use crate::tab_list::{AfterClose, TabList};
@@ -95,6 +96,8 @@ pub struct BrowserWindowState {
     tab_strip: OnceCell<TabStrip>,
     page_container: OnceCell<Retained<NSView>>,
     address_field: OnceCell<Retained<NSTextField>>,
+    /// Recreated with the toolbar; see `toolbar_item`.
+    protection_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
 }
 
 define_class!(
@@ -123,8 +126,7 @@ define_class!(
             identifier: &NSString,
             _will_be_inserted: bool,
         ) -> Option<Retained<NSToolbarItem>> {
-            let address_field = self.ivars().address_field.get().map(|field| &**field);
-            toolbar::make_item(identifier, self, address_field, self.mtm())
+            self.make_toolbar_item(identifier)
         }
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
@@ -144,10 +146,17 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn web_view_decide_policy(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             action: &WKNavigationAction,
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
+            if is_main_frame_navigation(action) {
+                // Attach or drop the blocking rules for the destination site
+                // before the page starts loading.
+                let host = unsafe { action.request().URL() }.and_then(|url| url.host()).map(|host| host.to_string());
+                let controller = unsafe { web_view.configuration().userContentController() };
+                content_blocking::configure_for_host(&controller, host.as_deref());
+            }
             if opens_in_background_tab(action) {
                 let request = unsafe { action.request() };
                 let tab = self.make_tab(None);
@@ -308,6 +317,18 @@ define_class!(
             }
         }
 
+        /// Protection menu > Turn Off / Turn On for the selected tab's site.
+        /// Reloads the page so the change takes effect at once.
+        #[unsafe(method(toggleProtectionForSite:))]
+        fn toggle_protection_for_site(&self, _sender: Option<&AnyObject>) {
+            let Some(web_view) = self.selected_web_view() else { return };
+            let Some(site) = site_of(&web_view) else { return };
+            let disable = !settings::is_protection_disabled_for(&site);
+            settings::set_protection_disabled_for(&site, disable);
+            unsafe { web_view.reload() };
+            Self::apply_settings_to_all_windows();
+        }
+
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
@@ -375,6 +396,7 @@ impl BrowserWindowController {
             tab_strip: OnceCell::new(),
             page_container: OnceCell::new(),
             address_field: OnceCell::new(),
+            protection_item: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -760,6 +782,37 @@ impl BrowserWindowController {
 
         self.refresh_address_field();
         self.refresh_window_title();
+        self.refresh_protection_item();
+    }
+
+    /// Creates toolbar items for the toolbar delegate. The protection item is
+    /// kept so `refresh_now` can update its symbol and menu.
+    fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if identifier.to_string() == toolbar::PROTECTION {
+            let item = toolbar::make_protection_item(identifier, self.mtm());
+            *self.ivars().protection_item.borrow_mut() = Some(item.clone());
+            self.refresh_protection_item();
+            return Some(Retained::into_super(item));
+        }
+        let address_field = self.ivars().address_field.get().map(|field| &**field);
+        toolbar::make_item(identifier, self, address_field, self.mtm())
+    }
+
+    fn refresh_protection_item(&self) {
+        let Some(item) = self.ivars().protection_item.borrow().clone() else {
+            return;
+        };
+        let site = self
+            .selected_web_view()
+            .and_then(|web_view| site_of(&web_view));
+        let status = toolbar::ProtectionStatus {
+            state: content_blocking::state(),
+            disabled_for_site: site
+                .as_deref()
+                .is_some_and(settings::is_protection_disabled_for),
+            site,
+        };
+        toolbar::update_protection_item(&item, &status, self, self.mtm());
     }
 
     fn refresh_address_field(&self) {
@@ -844,6 +897,17 @@ fn tab_title(web_view: &WKWebView) -> String {
     title
         .or_else(address)
         .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
+}
+
+/// The protection settings key of the page a tab shows.
+fn site_of(web_view: &WKWebView) -> Option<String> {
+    let host = unsafe { web_view.URL() }?.host()?.to_string();
+    Some(content_blocking::site_key(&host))
+}
+
+/// A navigation of the tab's top-level page (not an iframe).
+fn is_main_frame_navigation(action: &WKNavigationAction) -> bool {
+    unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() })
 }
 
 /// ⌘-click or middle-click on a link.

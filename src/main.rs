@@ -12,6 +12,7 @@
 //! - `browser_window`: one window with its tabs, toolbar and web views.
 //! - `tab_list`: tab ordering and selection rules (pure, tested).
 //! - `web_view_configuration`: the privacy baseline applied to every web view.
+//! - `content_blocking`: bundled tracker and ad blocking lists (converter tested).
 //! - `address_input`: turns typed text into a URL or a search (pure, tested).
 //! - `localization`: interface strings per language (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
@@ -19,15 +20,17 @@
 mod address_input;
 mod app_delegate;
 mod browser_window;
+mod content_blocking;
 mod localization;
 mod main_menu;
 mod settings;
 mod tab_list;
 mod web_view_configuration;
 
+use objc2::AllocAnyThread;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-use objc2_foundation::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSImage};
+use objc2_foundation::{MainThreadMarker, NSData};
 
 use crate::app_delegate::AppDelegate;
 
@@ -39,9 +42,24 @@ fn main() {
     // bundle Info.plist already makes it a regular Dock application.
     application.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
+    install_application_icon(&application);
+
     let delegate = AppDelegate::new(mtm);
     application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app_delegate::apply_language(mtm);
 
     application.run();
+}
+
+/// The app icon, generated from the logo by `scripts/make-app-icon.swift`.
+const APPLICATION_ICON_PNG: &[u8] = include_bytes!("../assets/app-icon.png");
+
+/// Shows wong's icon in the Dock and the About panel. An `.app` bundle gets
+/// it from its Info.plist; the bare binary from `cargo run` needs it set
+/// here.
+fn install_application_icon(application: &NSApplication) {
+    let data = NSData::with_bytes(APPLICATION_ICON_PNG);
+    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
+        unsafe { application.setApplicationIconImage(Some(&icon)) };
+    }
 }

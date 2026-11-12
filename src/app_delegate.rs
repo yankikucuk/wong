@@ -18,6 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSNotification};
 
 use crate::browser_window::BrowserWindowController;
+use crate::content_blocking;
 use crate::localization::{self, Language};
 use crate::main_menu;
 use crate::settings::{self, LanguagePreference, TabLayout};
@@ -40,15 +41,24 @@ define_class!(
             // `wong apple.com example.org` opens each address in its own
             // tab, which also makes the app scriptable from a terminal.
             let initial_inputs: Vec<String> = std::env::args().skip(1).collect();
-            BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
-            NSApplication::sharedApplication(mtm).activate();
+            // The first window waits for the blocking rules, so no page ever
+            // loads unprotected. Cached rules are ready within milliseconds;
+            // only the first launch after an update compiles for a few
+            // seconds.
+            content_blocking::prepare(mtm, move || {
+                BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+                NSApplication::sharedApplication(mtm).activate();
+            });
         }
 
         /// Clicking the Dock icon with every window closed opens a new one,
         /// like Safari.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn application_should_handle_reopen(&self, _application: &NSApplication, has_visible_windows: bool) -> bool {
-            if !has_visible_windows {
+            // While the blocking rules are still being prepared the first
+            // window is on its way; opening another would show an empty one.
+            let starting = content_blocking::state() == content_blocking::ProtectionState::Starting;
+            if !has_visible_windows && !starting {
                 BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
             }
             true

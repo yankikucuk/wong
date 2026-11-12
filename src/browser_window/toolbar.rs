@@ -10,8 +10,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSImage, NSTextField, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextField, NSToolbar, NSToolbarDelegate,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarToggleSidebarItemIdentifier,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
@@ -25,6 +25,7 @@ pub const FORWARD: &str = "wong.toolbar.forward";
 pub const RELOAD: &str = "wong.toolbar.reload";
 pub const ADDRESS: &str = "wong.toolbar.address";
 pub const NEW_TAB: &str = "wong.toolbar.new-tab";
+pub const PROTECTION: &str = "wong.toolbar.protection";
 
 /// Creates a toolbar for `layout` whose items are supplied by `delegate`.
 pub fn make_toolbar(
@@ -63,13 +64,95 @@ pub fn item_identifiers(layout: TabLayout) -> Retained<NSArray<NSString>> {
         flexible_space.clone(),
         NSString::from_str(ADDRESS),
         flexible_space,
+        NSString::from_str(PROTECTION),
         NSString::from_str(NEW_TAB),
     ]);
     NSArray::from_retained_slice(&identifiers)
 }
 
+/// What the protection item shows for the selected tab.
+pub struct ProtectionStatus {
+    pub state: crate::content_blocking::ProtectionState,
+    /// Settings key of the selected tab's site, if it shows a page.
+    pub site: Option<String>,
+    pub disabled_for_site: bool,
+}
+
+/// The shield button with a menu: status line and the per-site switch.
+/// Its contents are filled by [`update_protection_item`].
+pub fn make_protection_item(
+    identifier: &NSString,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenuToolbarItem> {
+    let item = NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
+    item.setShowsIndicator(false);
+    item.setBordered(true);
+    item
+}
+
+/// Refreshes the shield symbol, label and menu of the protection item.
+pub fn update_protection_item(
+    item: &NSMenuToolbarItem,
+    status: &ProtectionStatus,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    use crate::content_blocking::ProtectionState;
+
+    let (symbol, headline) = match status.state {
+        ProtectionState::Starting => ("shield", Text::ProtectionStarting),
+        ProtectionState::Failed => ("exclamationmark.shield", Text::ProtectionUnavailable),
+        ProtectionState::Ready if status.disabled_for_site => {
+            ("shield.slash", Text::ProtectionOffForSite)
+        }
+        ProtectionState::Ready => ("checkmark.shield", Text::ProtectionOn),
+    };
+    let label = NSString::from_str(text(Text::ToolbarProtection));
+    item.setLabel(&label);
+    item.setToolTip(Some(&NSString::from_str(text(headline))));
+    item.setImage(
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            Some(&label),
+        )
+        .as_deref(),
+    );
+
+    let menu = NSMenu::new(mtm);
+    let headline_item = NSMenuItem::new(mtm);
+    headline_item.setTitle(&NSString::from_str(text(headline)));
+    headline_item.setEnabled(false);
+    menu.addItem(&headline_item);
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+    let switch_item = NSMenuItem::new(mtm);
+    match (&status.site, status.state) {
+        (Some(site), ProtectionState::Ready) => {
+            let template = if status.disabled_for_site {
+                Text::ProtectionTurnOnForSite
+            } else {
+                Text::ProtectionTurnOffForSite
+            };
+            switch_item.setTitle(&NSString::from_str(&text(template).replace("{site}", site)));
+            unsafe {
+                switch_item.setTarget(Some(target));
+                switch_item.setAction(Some(sel!(toggleProtectionForSite:)));
+            }
+        }
+        _ => {
+            switch_item.setTitle(&NSString::from_str(text(Text::ProtectionNoSite)));
+            switch_item.setEnabled(false);
+        }
+    }
+    menu.addItem(&switch_item);
+    // Items above manage their own enabled state.
+    menu.setAutoenablesItems(false);
+    item.setMenu(&menu);
+}
+
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit
-/// provides itself (spaces, sidebar toggle).
+/// provides itself (spaces, sidebar toggle) and for the protection item,
+/// which the window controller creates with [`make_protection_item`].
 pub fn make_item(
     identifier: &NSString,
     target: &AnyObject,

@@ -62,6 +62,11 @@ pub fn make_configuration(
             .setJavaScriptCanOpenWindowsAutomatically(false);
     }
 
+    // Tracker and ad blocking rules; adjusted per site before each page
+    // load by the window controller.
+    let content_controller = unsafe { configuration.userContentController() };
+    crate::content_blocking::configure_for_host(&content_controller, None);
+
     // WebKit's Intelligent Tracking Prevention is on by default in WKWebView
     // and blocks third-party cookies; nothing here turns it off.
 

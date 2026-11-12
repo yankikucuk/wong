@@ -1,0 +1,719 @@
+//! Converts Adblock Plus filter lists (EasyList, EasyPrivacy) into WebKit
+//! content blocker rules.
+//!
+//! WebKit's format is JSON: each rule has a `trigger` (a URL regular
+//! expression plus conditions) and an `action` (`block`,
+//! `css-display-none`, `ignore-previous-rules`). Its regular expressions are
+//! a small subset (no alternation `|`, no `{n}` counts), and an exception
+//! (`ignore-previous-rules`) only cancels rules that come *before* it in the
+//! *same* list. The converter therefore emits blocks first and exceptions
+//! last, in each output list.
+//!
+//! Only syntax that maps exactly is converted. Anything else (regex filters,
+//! scriptlets, `$redirect`, `$csp`, procedural cosmetics such as
+//! `:-abp-has`) is skipped: a skipped rule lets an ad through, while a
+//! wrongly converted one can break a site.
+//!
+//! Pure Rust, no AppKit: unit tested below and over the bundled lists.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
+
+/// Bump when the conversion output changes, so compiled lists cached by
+/// WebKit from an older converter are rebuilt.
+pub const CONVERTER_VERSION: u32 = 1;
+
+/// WebKit refuses lists with more rules than this.
+pub const WEBKIT_RULE_LIMIT: usize = 150_000;
+
+/// Generic element hiding selectors are combined into one rule per this
+/// many selectors, which keeps the rule count and compile time down.
+const SELECTORS_PER_RULE: usize = 100;
+
+/// Matches the `^` separator of Adblock Plus: any character that cannot be
+/// part of a host name or path word.
+const SEPARATOR_CLASS: &str = "[^a-zA-Z0-9_.%-]";
+
+/// Start of a URL up to and including an optional subdomain prefix, for
+/// `||example.com` (domain anchor).
+const DOMAIN_ANCHOR_PREFIX: &str = "^[^:]+://+([^/:]*\\.)?";
+
+/// Every resource type WebKit knows; used to express negated types such as
+/// `$~script`.
+const ALL_RESOURCE_TYPES: [&str; 12] = [
+    "document",
+    "image",
+    "style-sheet",
+    "script",
+    "font",
+    "raw",
+    "svg-document",
+    "media",
+    "popup",
+    "ping",
+    "fetch",
+    "websocket",
+];
+
+/// Selector features WebKit does not understand (or that only exist in
+/// extended ad blocker syntax). One invalid selector would invalidate a
+/// whole combined rule, so such selectors are skipped.
+const UNSUPPORTED_SELECTOR_MARKERS: [&str; 12] = [
+    ":-abp-",
+    ":has-text(",
+    ":contains(",
+    ":xpath(",
+    ":upward(",
+    ":remove(",
+    ":style(",
+    ":matches-css",
+    ":min-text-length(",
+    ":watch-attr(",
+    ":matches-path(",
+    ":others(",
+];
+
+/// The converted rules, split into two WebKit lists to stay under the rule
+/// limit: network requests and element hiding.
+#[derive(Debug, Default)]
+pub struct ConvertedRules {
+    pub network: Vec<Value>,
+    pub cosmetic: Vec<Value>,
+    /// Filter lines that were understood but could not be expressed.
+    pub skipped: usize,
+}
+
+/// Collects rules while reading the lists, in an order-independent way.
+#[derive(Default)]
+struct Collector {
+    network_blocks: Vec<Value>,
+    network_exceptions: Vec<Value>,
+    /// Sites where all blocking is off (`@@||site^$document`). Applied at
+    /// the end of both lists.
+    document_exceptions: Vec<String>,
+    /// Sites where element hiding is off (`$elemhide`, `$generichide`).
+    element_hiding_exceptions: Vec<String>,
+    generic_selectors: Vec<String>,
+    /// Selector -> sites where that generic selector must not apply
+    /// (`site#@#selector`).
+    generic_selector_exceptions: BTreeMap<String, Vec<String>>,
+    /// Domain condition -> selectors hidden only there.
+    site_selectors: BTreeMap<DomainCondition, Vec<String>>,
+    skipped: usize,
+}
+
+/// `if-domain` or `unless-domain` values (already in WebKit form,
+/// `*example.com`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum DomainCondition {
+    Only(Vec<String>),
+    Except(Vec<String>),
+}
+
+/// Converts the given filter lists (their full text) into WebKit rules.
+pub fn convert(lists: &[&str]) -> ConvertedRules {
+    let mut collector = Collector::default();
+    for list in lists {
+        for line in list.lines() {
+            collector.add_line(line.trim());
+        }
+    }
+    collector.finish()
+}
+
+impl Collector {
+    fn add_line(&mut self, line: &str) {
+        if line.is_empty() || line.starts_with('!') || line.starts_with('[') {
+            return;
+        }
+        let added = if is_cosmetic(line) {
+            self.add_cosmetic(line)
+        } else {
+            self.add_network(line)
+        };
+        if !added {
+            self.skipped += 1;
+        }
+    }
+
+    // MARK: Element hiding
+
+    fn add_cosmetic(&mut self, line: &str) -> bool {
+        if ["#?#", "#$#", "#%#", "#@$#", "#@?#"]
+            .iter()
+            .any(|marker| line.contains(marker))
+        {
+            return false;
+        }
+        if let Some((domains, selector)) = line.split_once("#@#") {
+            return self.add_cosmetic_exception(domains, selector);
+        }
+        let Some((domains, selector)) = line.split_once("##") else {
+            return false;
+        };
+        if !is_supported_selector(selector) {
+            return false;
+        }
+        if domains.is_empty() {
+            self.generic_selectors.push(selector.to_string());
+            return true;
+        }
+        let Some(condition) = parse_domain_list(domains, ',') else {
+            return false;
+        };
+        self.site_selectors
+            .entry(condition)
+            .or_default()
+            .push(selector.to_string());
+        true
+    }
+
+    fn add_cosmetic_exception(&mut self, domains: &str, selector: &str) -> bool {
+        // Only "site#@#selector" with plain sites maps to WebKit.
+        let Some(DomainCondition::Only(sites)) = parse_domain_list(domains, ',') else {
+            return false;
+        };
+        self.generic_selector_exceptions
+            .entry(selector.to_string())
+            .or_default()
+            .extend(sites);
+        true
+    }
+
+    // MARK: Network requests
+
+    fn add_network(&mut self, line: &str) -> bool {
+        let (is_exception, rule) = match line.strip_prefix("@@") {
+            Some(rest) => (true, rest),
+            None => (false, line),
+        };
+        let (pattern, options) = split_options(rule);
+        let Some(options) = parse_options(options) else {
+            return false;
+        };
+
+        if is_exception && (options.document || options.element_hiding) {
+            // Page-level exceptions only map for "||site^" patterns.
+            let Some(site) = plain_site_pattern(pattern) else {
+                return false;
+            };
+            if options.document {
+                self.document_exceptions.push(site.clone());
+            }
+            self.element_hiding_exceptions.push(site);
+            return true;
+        }
+        if options.document || options.element_hiding {
+            return false;
+        }
+
+        let Some(url_filter) = pattern_to_url_filter(pattern) else {
+            return false;
+        };
+        let mut trigger = json!({ "url-filter": url_filter });
+        options.write_into(&mut trigger);
+        if is_exception {
+            self.network_exceptions
+                .push(json!({ "trigger": trigger, "action": { "type": "ignore-previous-rules" } }));
+        } else {
+            self.network_blocks
+                .push(json!({ "trigger": trigger, "action": { "type": "block" } }));
+        }
+        true
+    }
+
+    // MARK: Output
+
+    fn finish(self) -> ConvertedRules {
+        let mut network = self.network_blocks;
+        network.extend(self.network_exceptions);
+        network.extend(page_exceptions(&self.document_exceptions));
+
+        let mut cosmetic = Vec::new();
+        let mut batched = Vec::new();
+        for selector in self.generic_selectors {
+            match self.generic_selector_exceptions.get(&selector) {
+                Some(sites) => cosmetic.push(hide_rule(
+                    &[selector],
+                    Some(&DomainCondition::Except(sites.clone())),
+                )),
+                None => batched.push(selector),
+            }
+        }
+        for chunk in batched.chunks(SELECTORS_PER_RULE) {
+            cosmetic.push(hide_rule(chunk, None));
+        }
+        for (condition, selectors) in &self.site_selectors {
+            for chunk in selectors.chunks(SELECTORS_PER_RULE) {
+                cosmetic.push(hide_rule(chunk, Some(condition)));
+            }
+        }
+        cosmetic.extend(page_exceptions(&self.element_hiding_exceptions));
+
+        ConvertedRules {
+            network,
+            cosmetic,
+            skipped: self.skipped,
+        }
+    }
+}
+
+fn is_cosmetic(line: &str) -> bool {
+    line.contains("##")
+        || line.contains("#@#")
+        || line.contains("#?#")
+        || line.contains("#$#")
+        || line.contains("#%#")
+}
+
+fn is_supported_selector(selector: &str) -> bool {
+    !selector.is_empty()
+        && selector.is_ascii()
+        && !selector.starts_with("+js")
+        && !UNSUPPORTED_SELECTOR_MARKERS
+            .iter()
+            .any(|marker| selector.contains(marker))
+}
+
+fn hide_rule(selectors: &[String], condition: Option<&DomainCondition>) -> Value {
+    let mut trigger = json!({ "url-filter": ".*" });
+    if let Some(condition) = condition {
+        write_domain_condition(&mut trigger, condition);
+    }
+    json!({
+        "trigger": trigger,
+        "action": { "type": "css-display-none", "selector": selectors.join(", ") },
+    })
+}
+
+/// "Everything off on these sites" rules; must come last in a list. Sites
+/// are batched because WebKit allows long `if-domain` arrays.
+fn page_exceptions(sites: &[String]) -> Vec<Value> {
+    let mut unique: Vec<String> = sites.iter().map(|site| format!("*{site}")).collect();
+    unique.sort();
+    unique.dedup();
+    unique
+        .chunks(500)
+        .map(|chunk| {
+            json!({
+                "trigger": { "url-filter": ".*", "if-domain": chunk },
+                "action": { "type": "ignore-previous-rules" },
+            })
+        })
+        .collect()
+}
+
+fn write_domain_condition(trigger: &mut Value, condition: &DomainCondition) {
+    match condition {
+        DomainCondition::Only(domains) => trigger["if-domain"] = json!(domains),
+        DomainCondition::Except(domains) => trigger["unless-domain"] = json!(domains),
+    }
+}
+
+/// Parses `a.com,~b.com` (cosmetic, separator `,`) or `a.com|~b.com`
+/// (`$domain=`, separator `|`). WebKit cannot mix included and excluded
+/// sites in one rule, so mixed lists return `None`.
+fn parse_domain_list(list: &str, separator: char) -> Option<DomainCondition> {
+    let mut included = Vec::new();
+    let mut excluded = Vec::new();
+    for entry in list
+        .split(separator)
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let (target, domain) = match entry.strip_prefix('~') {
+            Some(domain) => (&mut excluded, domain),
+            None => (&mut included, entry),
+        };
+        if !is_plain_domain(domain) {
+            return None;
+        }
+        target.push(format!("*{}", domain.to_ascii_lowercase()));
+    }
+    match (included.is_empty(), excluded.is_empty()) {
+        (false, true) => Some(DomainCondition::Only(included)),
+        (true, false) => Some(DomainCondition::Except(excluded)),
+        _ => None,
+    }
+}
+
+/// ASCII host names only (WebKit wants punycode; wildcard entries such as
+/// `example.*` have no WebKit equivalent).
+fn is_plain_domain(domain: &str) -> bool {
+    !domain.is_empty()
+        && domain.contains('.')
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// `||example.com^` -> `example.com`.
+fn plain_site_pattern(pattern: &str) -> Option<String> {
+    let site = pattern.strip_prefix("||")?.trim_end_matches('^');
+    is_plain_domain(site).then(|| site.to_ascii_lowercase())
+}
+
+/// Splits `pattern$options`. A `$` starts options only when an option name
+/// follows (`$script`, `$domain=...`, `$~image`); a `$` inside a URL pattern
+/// is followed by something else.
+fn split_options(rule: &str) -> (&str, &str) {
+    let Some(index) = rule.rfind('$') else {
+        return (rule, "");
+    };
+    let after = &rule[index + 1..];
+    let name: String = after
+        .trim_start_matches('~')
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let next = after.trim_start_matches('~')[name.len()..].chars().next();
+    let starts_with_option = !name.is_empty() && matches!(next, None | Some(',') | Some('='));
+    if starts_with_option {
+        (&rule[..index], after)
+    } else {
+        (rule, "")
+    }
+}
+
+/// The parts of `$options` WebKit can express.
+#[derive(Default)]
+struct Options {
+    /// `third-party` or `first-party`.
+    load_type: Option<&'static str>,
+    resource_types: Vec<&'static str>,
+    child_frames_only: bool,
+    domains: Option<DomainCondition>,
+    case_sensitive: bool,
+    /// `$document`: exception for whole pages.
+    document: bool,
+    /// `$elemhide` / `$generichide`: exception for element hiding.
+    element_hiding: bool,
+}
+
+impl Options {
+    fn write_into(&self, trigger: &mut Value) {
+        if let Some(load_type) = self.load_type {
+            trigger["load-type"] = json!([load_type]);
+        }
+        if !self.resource_types.is_empty() {
+            trigger["resource-type"] = json!(self.resource_types);
+        }
+        if self.child_frames_only {
+            trigger["load-context"] = json!(["child-frame"]);
+        }
+        if let Some(domains) = &self.domains {
+            write_domain_condition(trigger, domains);
+        }
+        if self.case_sensitive {
+            trigger["url-filter-is-case-sensitive"] = json!(true);
+        }
+    }
+}
+
+/// Returns `None` when any option cannot be expressed, so the whole filter
+/// is skipped rather than applied too broadly.
+fn parse_options(options: &str) -> Option<Options> {
+    let mut parsed = Options::default();
+    let mut included_types = Vec::new();
+    let mut excluded_types = Vec::new();
+
+    for option in options.split(',').filter(|option| !option.is_empty()) {
+        let (negated, name) = match option.strip_prefix('~') {
+            Some(name) => (true, name),
+            None => (false, option),
+        };
+        if let Some(list) = name.strip_prefix("domain=") {
+            if negated {
+                return None;
+            }
+            parsed.domains = Some(parse_domain_list(list, '|')?);
+            continue;
+        }
+        match name {
+            "third-party" | "3p" => {
+                parsed.load_type = Some(if negated {
+                    "first-party"
+                } else {
+                    "third-party"
+                })
+            }
+            "first-party" | "1p" => {
+                parsed.load_type = Some(if negated {
+                    "third-party"
+                } else {
+                    "first-party"
+                })
+            }
+            "match-case" => parsed.case_sensitive = true,
+            // WebKit has no priority levels; exceptions are ordered last.
+            "important" => {}
+            "document" | "doc" if !negated => parsed.document = true,
+            "elemhide" | "ehide" | "generichide" | "ghide" if !negated => {
+                parsed.element_hiding = true
+            }
+            "subdocument" | "frame" if !negated => {
+                parsed.child_frames_only = true;
+                included_types.push("document");
+            }
+            _ => {
+                let resource_type = webkit_resource_type(name)?;
+                if negated {
+                    excluded_types.push(resource_type);
+                } else {
+                    included_types.push(resource_type);
+                }
+            }
+        }
+    }
+
+    if !excluded_types.is_empty() {
+        if !included_types.is_empty() {
+            return None;
+        }
+        included_types = ALL_RESOURCE_TYPES
+            .into_iter()
+            .filter(|resource_type| !excluded_types.contains(resource_type))
+            .collect();
+    }
+    included_types.sort_unstable();
+    included_types.dedup();
+    parsed.resource_types = included_types;
+    Some(parsed)
+}
+
+fn webkit_resource_type(option: &str) -> Option<&'static str> {
+    Some(match option {
+        "script" => "script",
+        "image" => "image",
+        "stylesheet" | "css" => "style-sheet",
+        "font" => "font",
+        "media" => "media",
+        "xmlhttprequest" | "xhr" => "fetch",
+        "websocket" => "websocket",
+        "ping" | "beacon" => "ping",
+        "popup" => "popup",
+        "other" | "object" => "raw",
+        _ => return None,
+    })
+}
+
+/// Turns an Adblock Plus URL pattern into a WebKit `url-filter` expression.
+///
+/// - `||` anchors at the host, including any subdomain.
+/// - `|` anchors at the start or end of the URL.
+/// - `^` matches a separator character or the end of the URL.
+/// - `*` matches anything.
+pub fn pattern_to_url_filter(pattern: &str) -> Option<String> {
+    if pattern.len() > 1 && pattern.starts_with('/') && pattern.ends_with('/') {
+        return None; // A regular expression filter.
+    }
+    if !pattern.is_ascii() {
+        return None;
+    }
+
+    let mut filter = String::new();
+    let mut body = pattern;
+    if let Some(rest) = body.strip_prefix("||") {
+        filter.push_str(DOMAIN_ANCHOR_PREFIX);
+        body = rest;
+    } else if let Some(rest) = body.strip_prefix('|') {
+        filter.push('^');
+        body = rest;
+    } else {
+        body = body.trim_start_matches('*');
+    }
+    let anchored_end = body.ends_with('|');
+    body = body.trim_end_matches('|');
+    if !anchored_end {
+        body = body.trim_end_matches('*');
+    }
+
+    // Filters with almost no literal text would match nearly every URL.
+    let literal_length = body.chars().filter(|c| !matches!(c, '*' | '^')).count();
+    if literal_length < 3 {
+        return None;
+    }
+
+    let last_index = body.len() - 1;
+    for (index, character) in body.char_indices() {
+        match character {
+            '*' => filter.push_str(".*"),
+            '^' if index == last_index => {
+                filter.push('(');
+                filter.push_str(SEPARATOR_CLASS);
+                filter.push_str(".*)?$");
+            }
+            '^' => filter.push_str(SEPARATOR_CLASS),
+            '.' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '\\' | '$' | '|' => {
+                filter.push('\\');
+                filter.push(character);
+            }
+            _ => filter.push(character),
+        }
+    }
+    if anchored_end && !filter.ends_with('$') {
+        filter.push('$');
+    }
+    Some(filter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn domain_anchor_matches_host_and_subdomains() {
+        assert_eq!(
+            pattern_to_url_filter("||ads.example.com^").unwrap(),
+            "^[^:]+://+([^/:]*\\.)?ads\\.example\\.com([^a-zA-Z0-9_.%-].*)?$"
+        );
+    }
+
+    #[test]
+    fn wildcards_separators_and_anchors() {
+        assert_eq!(
+            pattern_to_url_filter("/banner/*/img^x").unwrap(),
+            "/banner/.*/img[^a-zA-Z0-9_.%-]x"
+        );
+        assert_eq!(
+            pattern_to_url_filter("|https://track.").unwrap(),
+            "^https://track\\."
+        );
+        assert_eq!(pattern_to_url_filter("swf|").unwrap(), "swf$");
+        assert_eq!(pattern_to_url_filter("*/ads.js*").unwrap(), "/ads\\.js");
+    }
+
+    #[test]
+    fn unexpressible_patterns_are_rejected() {
+        assert_eq!(pattern_to_url_filter("/ad[sv]\\.js/"), None);
+        assert_eq!(pattern_to_url_filter("||ü.com^"), None);
+        assert_eq!(pattern_to_url_filter("*a*"), None);
+    }
+
+    #[test]
+    fn options_map_to_trigger_fields() {
+        let rules = convert(&["||tracker.net^$third-party,script,domain=a.com|b.org"]);
+        assert_eq!(
+            rules.network[0],
+            json!({
+                "trigger": {
+                    "url-filter": "^[^:]+://+([^/:]*\\.)?tracker\\.net([^a-zA-Z0-9_.%-].*)?$",
+                    "load-type": ["third-party"],
+                    "resource-type": ["script"],
+                    "if-domain": ["*a.com", "*b.org"],
+                },
+                "action": { "type": "block" },
+            })
+        );
+    }
+
+    #[test]
+    fn negated_types_become_the_complement() {
+        let rules = convert(&["||cdn.ads.io^$~image"]);
+        let types = rules.network[0]["trigger"]["resource-type"]
+            .as_array()
+            .unwrap();
+        assert!(!types.contains(&json!("image")));
+        assert!(types.contains(&json!("script")));
+    }
+
+    #[test]
+    fn unsupported_options_skip_the_filter() {
+        let rules = convert(&[
+            "||ads.com^$redirect=noop.js",
+            "||ads.com^$csp=script-src 'none'",
+            "||x.com^$domain=a.com|~b.a.com",
+        ]);
+        assert!(rules.network.is_empty());
+        assert_eq!(rules.skipped, 3);
+    }
+
+    #[test]
+    fn exceptions_come_after_blocks() {
+        let rules = convert(&["@@||good.com/ads.js", "||ads.com^"]);
+        assert_eq!(rules.network[0]["action"]["type"], "block");
+        assert_eq!(rules.network[1]["action"]["type"], "ignore-previous-rules");
+    }
+
+    #[test]
+    fn document_exceptions_apply_to_both_lists() {
+        let rules = convert(&["##.ad", "||ads.com^", "@@||bank.com^$document"]);
+        let last_network = rules.network.last().unwrap();
+        let last_cosmetic = rules.cosmetic.last().unwrap();
+        for rule in [last_network, last_cosmetic] {
+            assert_eq!(rule["action"]["type"], "ignore-previous-rules");
+            assert_eq!(rule["trigger"]["if-domain"], json!(["*bank.com"]));
+        }
+    }
+
+    #[test]
+    fn element_hiding_is_batched_and_site_specific() {
+        let rules = convert(&[
+            "##.ad-banner",
+            "##.sponsored",
+            "news.com,blog.org##.promo",
+            "~shop.com##.side-ad",
+        ]);
+        assert_eq!(
+            rules.cosmetic[0]["action"]["selector"],
+            ".ad-banner, .sponsored"
+        );
+        assert_eq!(
+            rules.cosmetic[1]["trigger"]["if-domain"],
+            json!(["*news.com", "*blog.org"])
+        );
+        assert_eq!(
+            rules.cosmetic[2]["trigger"]["unless-domain"],
+            json!(["*shop.com"])
+        );
+    }
+
+    #[test]
+    fn generic_hiding_exceptions_become_unless_domain() {
+        let rules = convert(&["##.ad-box", "example.com#@#.ad-box"]);
+        assert_eq!(rules.cosmetic.len(), 1);
+        assert_eq!(
+            rules.cosmetic[0]["trigger"]["unless-domain"],
+            json!(["*example.com"])
+        );
+    }
+
+    #[test]
+    fn extended_syntax_is_skipped() {
+        let rules = convert(&[
+            "example.com##div:-abp-has(.ad)",
+            "example.com#?#div:has-text(Sponsored)",
+            "example.com##+js(abort-on-property-read, ads)",
+            "/^https?:\\/\\/ad/",
+            "! comment",
+            "[Adblock Plus 2.0]",
+        ]);
+        assert!(rules.network.is_empty() && rules.cosmetic.is_empty());
+        assert_eq!(rules.skipped, 4);
+    }
+
+    #[test]
+    fn bundled_lists_fit_webkit_limits() {
+        let rules = convert(&[super::super::EASYLIST, super::super::EASYPRIVACY]);
+        assert!(
+            rules.network.len() > 20_000,
+            "network rules: {}",
+            rules.network.len()
+        );
+        assert!(
+            rules.cosmetic.len() > 1_000,
+            "cosmetic rules: {}",
+            rules.cosmetic.len()
+        );
+        assert!(rules.network.len() < WEBKIT_RULE_LIMIT);
+        assert!(rules.cosmetic.len() < WEBKIT_RULE_LIMIT);
+        for rule in rules.network.iter().chain(&rules.cosmetic) {
+            let filter = rule["trigger"]["url-filter"].as_str().unwrap();
+            assert!(
+                filter.is_ascii() && !filter.contains('{'),
+                "bad filter {filter}"
+            );
+        }
+    }
+}

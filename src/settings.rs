@@ -4,12 +4,13 @@
 //! Values are stored as short strings so they stay readable with
 //! `defaults read` and survive enum reordering.
 
-use objc2_foundation::{NSLocale, NSString, NSUserDefaults};
+use objc2_foundation::{NSArray, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
 const LANGUAGE_KEY: &str = "Language";
+const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
 
 /// Where a window shows its tabs (decision 6 in the project rules).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +83,39 @@ pub fn resolved_language() -> Language {
             Language::from_system_preferences(preferred.iter().map(String::as_str))
         }
     }
+}
+
+/// Whether the user turned tracker and ad blocking off for `site` (a key
+/// from `content_blocking::site_key`).
+pub fn is_protection_disabled_for(site: &str) -> bool {
+    protection_disabled_sites()
+        .iter()
+        .any(|entry| entry == site)
+}
+
+/// Turns blocking off (`disabled = true`) or back on for `site`.
+pub fn set_protection_disabled_for(site: &str, disabled: bool) {
+    let mut sites = protection_disabled_sites();
+    sites.retain(|entry| entry != site);
+    if disabled {
+        sites.push(site.to_string());
+        sites.sort();
+    }
+    let values: Vec<_> = sites.iter().map(|site| NSString::from_str(site)).collect();
+    let array = NSArray::from_retained_slice(&values);
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&array),
+            &NSString::from_str(PROTECTION_DISABLED_SITES_KEY),
+        );
+    }
+}
+
+fn protection_disabled_sites() -> Vec<String> {
+    NSUserDefaults::standardUserDefaults()
+        .stringArrayForKey(&NSString::from_str(PROTECTION_DISABLED_SITES_KEY))
+        .map(|sites| sites.iter().map(|site| site.to_string()).collect())
+        .unwrap_or_default()
 }
 
 fn read_string(key: &str) -> Option<String> {
