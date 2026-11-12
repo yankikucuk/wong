@@ -1,0 +1,185 @@
+//! User interface strings in every supported language.
+//!
+//! Each language lives in its own file with one exhaustive `match` over
+//! [`Text`]. Adding a key without translating it in every language is a
+//! compile error, and adding a language means one new file plus one
+//! [`Language`] variant (decision 11 in the project rules).
+//!
+//! The active language is chosen at launch from the user's preference
+//! (`settings::language_preference`) and can be switched while running; UI
+//! code always calls [`text`] instead of storing strings.
+
+mod english;
+mod turkish;
+
+use std::cell::Cell;
+
+/// A language wong's interface is available in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    English,
+    Turkish,
+}
+
+impl Language {
+    /// Every supported language, in the order the Language menu lists them.
+    pub const ALL: [Language; 2] = [Language::English, Language::Turkish];
+
+    /// BCP 47 code stored in the settings.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::English => "en",
+            Language::Turkish => "tr",
+        }
+    }
+
+    /// The language's own name, shown in the Language menu regardless of the
+    /// active language so people can always find theirs.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Turkish => "Türkçe",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Language> {
+        Language::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+
+    /// Picks the first supported language from the system's ordered list of
+    /// preferred languages (`tr-TR`, `en-GB`, ...), falling back to English.
+    pub fn from_system_preferences<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Language {
+        preferred
+            .into_iter()
+            .find_map(|tag| {
+                let primary = tag.split(['-', '_']).next().unwrap_or(tag);
+                Language::from_code(&primary.to_ascii_lowercase())
+            })
+            .unwrap_or(Language::English)
+    }
+}
+
+/// Every string the interface shows. Variants are named after where the text
+/// appears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Text {
+    // Application menu
+    MenuAbout,
+    MenuLanguage,
+    MenuLanguageSystem,
+    MenuHide,
+    MenuHideOthers,
+    MenuShowAll,
+    MenuQuit,
+    // File menu
+    MenuFile,
+    MenuNewTab,
+    MenuNewWindow,
+    MenuNewPrivateWindow,
+    MenuOpenLocation,
+    MenuCloseTab,
+    MenuCloseWindow,
+    // Edit menu
+    MenuEdit,
+    MenuUndo,
+    MenuRedo,
+    MenuCut,
+    MenuCopy,
+    MenuPaste,
+    MenuSelectAll,
+    // View menu
+    MenuView,
+    MenuReloadPage,
+    MenuTabsOnTop,
+    MenuTabsInSidebar,
+    MenuToggleSidebar,
+    MenuEnterFullScreen,
+    // History menu
+    MenuHistory,
+    MenuBack,
+    MenuForward,
+    // Window menu
+    MenuWindow,
+    MenuMinimize,
+    MenuZoom,
+    MenuNextTab,
+    MenuPreviousTab,
+    // Toolbar and window
+    ToolbarBack,
+    ToolbarForward,
+    ToolbarReload,
+    ToolbarAddress,
+    ToolbarNewTab,
+    AddressPlaceholder,
+    AddressPlaceholderPrivate,
+    PrivateWindowTitleSuffix,
+    // Tabs
+    NewTabTitle,
+    CloseTab,
+}
+
+thread_local! {
+    /// The interface language. UI runs on the main thread only.
+    static ACTIVE_LANGUAGE: Cell<Language> = const { Cell::new(Language::English) };
+}
+
+/// Sets the language later calls to [`text`] use.
+pub fn set_active_language(language: Language) {
+    ACTIVE_LANGUAGE.set(language);
+}
+
+pub fn active_language() -> Language {
+    ACTIVE_LANGUAGE.get()
+}
+
+/// The string for `key` in the active language.
+pub fn text(key: Text) -> &'static str {
+    text_in(active_language(), key)
+}
+
+/// The string for `key` in a specific language.
+pub fn text_in(language: Language, key: Text) -> &'static str {
+    match language {
+        Language::English => english::text(key),
+        Language::Turkish => turkish::text(key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_preferences_pick_the_first_supported_language() {
+        assert_eq!(
+            Language::from_system_preferences(["tr-TR", "en-US"]),
+            Language::Turkish
+        );
+        assert_eq!(
+            Language::from_system_preferences(["de-DE", "en-GB"]),
+            Language::English
+        );
+        assert_eq!(
+            Language::from_system_preferences(["de-DE", "tr_TR"]),
+            Language::Turkish
+        );
+        assert_eq!(Language::from_system_preferences(["ja"]), Language::English);
+        assert_eq!(Language::from_system_preferences([]), Language::English);
+    }
+
+    #[test]
+    fn codes_round_trip() {
+        for language in Language::ALL {
+            assert_eq!(Language::from_code(language.code()), Some(language));
+        }
+        assert_eq!(Language::from_code("xx"), None);
+    }
+
+    #[test]
+    fn languages_differ_where_expected() {
+        assert_eq!(text_in(Language::English, Text::NewTabTitle), "New Tab");
+        assert_eq!(text_in(Language::Turkish, Text::NewTabTitle), "Yeni Sekme");
+    }
+}

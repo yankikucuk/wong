@@ -1,0 +1,339 @@
+//! The views that show a window's tabs: the horizontal strip under the
+//! toolbar (top layout) and the vertical list in the sidebar (sidebar layout).
+//!
+//! Both are rebuilt from the tab list on every change. A window rarely holds
+//! more than a few dozen tabs, so recreating a handful of buttons is cheaper
+//! to reason about than diffing. Every tab is the same "pill" view in both
+//! layouts: a rounded surface (tinted when selected), the page title and a
+//! close button. Clicks go to the window controller with the tab index in the
+//! button's tag.
+
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSFontWeightMedium,
+    NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
+    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView,
+    NSStackViewDistribution, NSTextAlignment, NSTitlebarAccessoryViewController,
+    NSUserInterfaceLayoutOrientation, NSView,
+};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
+
+use crate::localization::{Text, text};
+
+/// Height of the strip under the toolbar in the top layout.
+const TAB_STRIP_HEIGHT: f64 = 36.0;
+const TAB_PILL_HEIGHT_TOP: f64 = 28.0;
+const TAB_PILL_HEIGHT_SIDEBAR: f64 = 32.0;
+const TAB_CORNER_RADIUS: f64 = 8.0;
+
+/// What one tab pill shows.
+pub struct TabSummary {
+    pub title: String,
+    pub is_selected: bool,
+}
+
+define_class!(
+    /// A view whose origin is at the top left, so a stack view inside a
+    /// scroll view starts at the top instead of the bottom.
+    // SAFETY: NSView allows subclassing and FlippedView adds no state.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongFlippedView"]
+    pub struct FlippedView;
+
+    impl FlippedView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl FlippedView {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+}
+
+/// The top layout's tab strip, hosted as a titlebar accessory so it sits
+/// inside the window's glass titlebar area right under the toolbar.
+pub struct TabStrip {
+    pub accessory: Retained<NSTitlebarAccessoryViewController>,
+    pub stack: Retained<NSStackView>,
+}
+
+pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    // Equal widths: one tab fills the strip, many tabs share it, like Safari.
+    stack.setDistribution(NSStackViewDistribution::FillEqually);
+    stack.setSpacing(4.0);
+    stack.setEdgeInsets(NSEdgeInsets {
+        top: 2.0,
+        left: 8.0,
+        bottom: 6.0,
+        right: 8.0,
+    });
+    stack.setFrameSize(NSSize::new(800.0, TAB_STRIP_HEIGHT));
+
+    let accessory = NSTitlebarAccessoryViewController::new(mtm);
+    accessory.setView(&stack);
+    accessory.setLayoutAttribute(NSLayoutAttribute::Bottom);
+    TabStrip { accessory, stack }
+}
+
+/// The sidebar layout's tab list: a scrolling vertical stack with a "New Tab"
+/// button underneath.
+pub struct TabSidebar {
+    pub root: Retained<NSView>,
+    pub stack: Retained<NSStackView>,
+    pub new_tab_button: Retained<NSButton>,
+}
+
+pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
+    let root = NSView::new(mtm);
+    root.setFrameSize(NSSize::new(240.0, 600.0));
+
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setSpacing(2.0);
+    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    let document = FlippedView::new(mtm);
+    document.setTranslatesAutoresizingMaskIntoConstraints(false);
+    document.addSubview(&stack);
+
+    let scroll = NSScrollView::new(mtm);
+    scroll.setDrawsBackground(false);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setDocumentView(Some(&document));
+
+    let new_tab_button = unsafe {
+        NSButton::buttonWithTitle_image_target_action(
+            &NSString::from_str(text(Text::MenuNewTab)),
+            &symbol_image("plus", 12.0, mtm),
+            Some(target),
+            Some(sel!(newTab:)),
+            mtm,
+        )
+    };
+    new_tab_button.setBordered(false);
+    new_tab_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    new_tab_button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+    new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    root.addSubview(&scroll);
+    root.addSubview(&new_tab_button);
+
+    let clip = scroll.contentView();
+    let safe_area = root.safeAreaLayoutGuide();
+    activate(&[
+        scroll
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&safe_area.topAnchor(), 6.0),
+        scroll
+            .leadingAnchor()
+            .constraintEqualToAnchor(&root.leadingAnchor()),
+        scroll
+            .trailingAnchor()
+            .constraintEqualToAnchor(&root.trailingAnchor()),
+        scroll
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&new_tab_button.topAnchor(), -8.0),
+        new_tab_button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), 18.0),
+        new_tab_button
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -14.0),
+        // The document view is as wide as the visible area and as tall as
+        // its tabs.
+        document
+            .topAnchor()
+            .constraintEqualToAnchor(&clip.topAnchor()),
+        document
+            .leadingAnchor()
+            .constraintEqualToAnchor(&clip.leadingAnchor()),
+        document
+            .widthAnchor()
+            .constraintEqualToAnchor(&clip.widthAnchor()),
+        stack
+            .topAnchor()
+            .constraintEqualToAnchor(&document.topAnchor()),
+        stack
+            .bottomAnchor()
+            .constraintEqualToAnchor(&document.bottomAnchor()),
+        stack
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), 10.0),
+        stack
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&document.trailingAnchor(), -10.0),
+    ]);
+
+    TabSidebar {
+        root,
+        stack,
+        new_tab_button,
+    }
+}
+
+/// Replaces the pills in `stack` with one per tab.
+pub fn rebuild(
+    stack: &NSStackView,
+    tabs: &[TabSummary],
+    orientation: NSUserInterfaceLayoutOrientation,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    for old in stack.arrangedSubviews().iter() {
+        stack.removeArrangedSubview(&old);
+        old.removeFromSuperview();
+    }
+    for (index, tab) in tabs.iter().enumerate() {
+        let pill = make_pill(tab, index, orientation, target, mtm);
+        stack.addArrangedSubview(&pill);
+        if orientation == NSUserInterfaceLayoutOrientation::Vertical {
+            pill.widthAnchor()
+                .constraintEqualToAnchor_constant(&stack.widthAnchor(), 0.0)
+                .setActive(true);
+        }
+    }
+}
+
+fn make_pill(
+    tab: &TabSummary,
+    index: usize,
+    orientation: NSUserInterfaceLayoutOrientation,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let surface = NSBox::new(mtm);
+    surface.setBoxType(NSBoxType::Custom);
+    surface.setBorderWidth(0.0);
+    surface.setCornerRadius(TAB_CORNER_RADIUS);
+    surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
+    // Dynamic system colours follow light and dark mode automatically. The
+    // selected tab is shown by tinting its whole surface.
+    let fill = if tab.is_selected {
+        NSColor::quaternaryLabelColor()
+    } else {
+        NSColor::clearColor()
+    };
+    surface.setFillColor(&fill);
+    surface.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    let height = match orientation {
+        NSUserInterfaceLayoutOrientation::Vertical => TAB_PILL_HEIGHT_SIDEBAR,
+        _ => TAB_PILL_HEIGHT_TOP,
+    };
+    surface
+        .heightAnchor()
+        .constraintEqualToConstant(height)
+        .setActive(true);
+
+    let title = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str(&tab.title),
+            Some(target),
+            Some(sel!(selectTabFromButton:)),
+            mtm,
+        )
+    };
+    title.setBordered(false);
+    title.setTag(index as isize);
+    title.setAlignment(match orientation {
+        NSUserInterfaceLayoutOrientation::Vertical => NSTextAlignment::Left,
+        _ => NSTextAlignment::Center,
+    });
+    if let Some(cell) = title.cell() {
+        cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    }
+    let weight = if tab.is_selected {
+        unsafe { NSFontWeightMedium }
+    } else {
+        unsafe { NSFontWeightRegular }
+    };
+    title.setFont(Some(&NSFont::systemFontOfSize_weight(12.5, weight)));
+    let title_color = if tab.is_selected {
+        NSColor::labelColor()
+    } else {
+        NSColor::secondaryLabelColor()
+    };
+    title.setContentTintColor(Some(&title_color));
+    title.setToolTip(Some(&NSString::from_str(&tab.title)));
+    // The title takes all free width (pushing the close button to the
+    // edge) and shrinks for long titles instead of widening the pill.
+    title.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    title.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+
+    let close = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &symbol_image("xmark", 9.0, mtm),
+            Some(target),
+            Some(sel!(closeTabFromButton:)),
+            mtm,
+        )
+    };
+    close.setBordered(false);
+    close.setTag(index as isize);
+    close.setControlSize(NSControlSize::Small);
+    close.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+    close.setToolTip(Some(&NSString::from_str(text(Text::CloseTab))));
+    close.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+
+    let row = NSStackView::new(mtm);
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    // Fill (not the default gravity areas) so the title stretches and the
+    // close button sits at the trailing edge.
+    row.setDistribution(NSStackViewDistribution::Fill);
+    row.setSpacing(4.0);
+    row.setEdgeInsets(NSEdgeInsets {
+        top: 0.0,
+        left: 10.0,
+        bottom: 0.0,
+        right: 8.0,
+    });
+    row.addArrangedSubview(&title);
+    row.addArrangedSubview(&close);
+    surface.setContentView(Some(&row));
+
+    // NSBox is an NSView; hand it back as one.
+    Retained::into_super(surface)
+}
+
+/// An SF Symbol at `point_size`, semibold, for compact controls.
+fn symbol_image(name: &str, point_size: f64, _mtm: MainThreadMarker) -> Retained<NSImage> {
+    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        None,
+    )
+    .expect("SF Symbols ship with macOS");
+    let configuration =
+        NSImageSymbolConfiguration::configurationWithPointSize_weight(point_size, unsafe {
+            NSFontWeightSemibold
+        });
+    image
+        .imageWithSymbolConfiguration(&configuration)
+        .unwrap_or(image)
+}
+
+fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {
+    for constraint in constraints {
+        constraint.setActive(true);
+    }
+}

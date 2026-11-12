@@ -1,0 +1,856 @@
+//! One browser window: its tabs, toolbar, address field and the web view of
+//! the selected tab.
+//!
+//! `BrowserWindowController` is an Objective-C class defined in Rust. It is
+//! the window delegate (so it sits in the responder chain and receives menu
+//! actions such as ⌘T, ⌘L and ⌘W), the toolbar delegate, and the navigation
+//! and UI delegate of every web view in the window.
+//!
+//! View structure:
+//!
+//! ```text
+//! NSWindow (full-size content, glass toolbar)
+//! └─ NSSplitViewController
+//!    ├─ sidebar item   tab list            (sidebar layout only)
+//!    └─ content item   page container      holds the selected tab's WKWebView
+//! titlebar accessory   tab strip           (top layout only)
+//! ```
+//!
+//! Lifetime: AppKit and WebKit keep only weak references to delegates, so open
+//! controllers are held in `OPEN_WINDOWS` until their window closes, and every
+//! delegate and observer is detached before a web view or window goes away.
+
+mod tab_views;
+mod toolbar;
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
+use std::ptr;
+
+use block2::DynBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSBackingStoreType, NSButton, NSMenuItem, NSSplitViewController, NSSplitViewItem, NSTextField,
+    NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
+    NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWindowToolbarStyle,
+};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions,
+    NSNotification, NSObjectNSKeyValueObserverRegistration, NSPoint, NSRect, NSSize, NSString,
+    NSURL, NSURLRequest,
+};
+use objc2_web_kit::{
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWindowFeatures,
+};
+
+use crate::address_input;
+use crate::localization::{Text, text};
+use crate::settings::{self, TabLayout};
+use crate::tab_list::{AfterClose, TabList};
+use crate::web_view_configuration::{self, BrowsingMode};
+
+use self::tab_views::{TabSidebar, TabStrip, TabSummary};
+
+const INITIAL_WINDOW_SIZE: NSSize = NSSize::new(1280.0, 820.0);
+const MINIMUM_WINDOW_SIZE: NSSize = NSSize::new(640.0, 420.0);
+const SIDEBAR_MINIMUM_WIDTH: f64 = 200.0;
+const SIDEBAR_MAXIMUM_WIDTH: f64 = 360.0;
+const ADDRESS_FIELD_MINIMUM_WIDTH: f64 = 240.0;
+const ADDRESS_FIELD_PREFERRED_WIDTH: f64 = 560.0;
+
+/// `WKWebView` properties observed to keep tab titles and the address field
+/// current, including changes made by page script without a navigation.
+const OBSERVED_KEY_PATHS: [&str; 2] = ["title", "URL"];
+
+/// `buttonNumber` WebKit reports for the middle mouse button.
+const MIDDLE_MOUSE_BUTTON: isize = 2;
+
+thread_local! {
+    /// Strong references to every open window controller. AppKit is
+    /// main-thread only, so a thread-local is the natural owner.
+    static OPEN_WINDOWS: RefCell<Vec<Retained<BrowserWindowController>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Instance variables of `BrowserWindowController`. Views are created after
+/// the controller because they need it as target and delegate, hence
+/// `OnceCell`.
+pub struct BrowserWindowState {
+    mode: BrowsingMode,
+    /// Shared by every tab of this window (one private session per window).
+    data_store: Retained<WKWebsiteDataStore>,
+    tabs: RefCell<TabList<Retained<WKWebView>>>,
+    layout: Cell<TabLayout>,
+    /// Set while a deferred refresh is queued, so bursts of changes cause
+    /// one rebuild.
+    refresh_scheduled: Cell<bool>,
+    window: OnceCell<Retained<NSWindow>>,
+    split_view_controller: OnceCell<Retained<NSSplitViewController>>,
+    sidebar_item: OnceCell<Retained<NSSplitViewItem>>,
+    sidebar: OnceCell<TabSidebar>,
+    tab_strip: OnceCell<TabStrip>,
+    page_container: OnceCell<Retained<NSView>>,
+    address_field: OnceCell<Retained<NSTextField>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements and the controller
+    // does not implement Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongBrowserWindowController"]
+    #[ivars = BrowserWindowState]
+    pub struct BrowserWindowController;
+
+    unsafe impl NSObjectProtocol for BrowserWindowController {}
+
+    unsafe impl NSWindowDelegate for BrowserWindowController {
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            self.tear_down();
+        }
+    }
+
+    unsafe impl NSToolbarDelegate for BrowserWindowController {
+        #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
+        fn toolbar_item(
+            &self,
+            _toolbar: &NSToolbar,
+            identifier: &NSString,
+            _will_be_inserted: bool,
+        ) -> Option<Retained<NSToolbarItem>> {
+            let address_field = self.ivars().address_field.get().map(|field| &**field);
+            toolbar::make_item(identifier, self, address_field, self.mtm())
+        }
+
+        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+        fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            toolbar::item_identifiers(self.ivars().layout.get())
+        }
+
+        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+        fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            toolbar::item_identifiers(self.ivars().layout.get())
+        }
+    }
+
+    unsafe impl WKNavigationDelegate for BrowserWindowController {
+        /// ⌘-click and middle-click on a link open it in a background tab
+        /// next to the current one; everything else navigates normally.
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn web_view_decide_policy(
+            &self,
+            _web_view: &WKWebView,
+            action: &WKNavigationAction,
+            decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            if opens_in_background_tab(action) {
+                let request = unsafe { action.request() };
+                let tab = self.make_tab(None);
+                unsafe { tab.loadRequest(&request) };
+                self.ivars().tabs.borrow_mut().insert_after_selected(tab, false);
+                self.schedule_refresh();
+                decision_handler.call((WKNavigationActionPolicy::Cancel,));
+            } else {
+                decision_handler.call((WKNavigationActionPolicy::Allow,));
+            }
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn web_view_did_commit_navigation(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.schedule_refresh();
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn web_view_did_finish_navigation(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.schedule_refresh();
+        }
+    }
+
+    unsafe impl WKUIDelegate for BrowserWindowController {
+        /// Links with `target="_blank"` and `window.open` from a click open
+        /// as a new tab next to the opener. WebKit requires the returned web
+        /// view to use the configuration it passes in.
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn web_view_create_web_view(
+            &self,
+            _web_view: &WKWebView,
+            configuration: &WKWebViewConfiguration,
+            _action: &WKNavigationAction,
+            _features: &WKWindowFeatures,
+        ) -> Option<Retained<WKWebView>> {
+            let tab = self.make_tab(Some(configuration));
+            self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
+            self.show_selected_tab();
+            Some(tab)
+        }
+
+        /// Page script called `window.close()`.
+        #[unsafe(method(webViewDidClose:))]
+        fn web_view_did_close(&self, web_view: &WKWebView) {
+            let index = self.ivars().tabs.borrow().position(|tab| ptr::eq(&**tab, web_view));
+            if let Some(index) = index {
+                self.close_tab_at(index);
+            }
+        }
+    }
+
+    impl BrowserWindowController {
+        /// Key-value observation callback for `OBSERVED_KEY_PATHS`.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe_value(
+            &self,
+            _key_path: Option<&NSString>,
+            _object: Option<&AnyObject>,
+            _change: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
+            _context: *mut c_void,
+        ) {
+            self.schedule_refresh();
+        }
+
+        /// Runs the refresh queued by `schedule_refresh`.
+        #[unsafe(method(performScheduledRefresh))]
+        fn perform_scheduled_refresh(&self) {
+            self.ivars().refresh_scheduled.set(false);
+            self.refresh_now();
+        }
+
+        /// Enter in the address field.
+        #[unsafe(method(navigateFromAddressField:))]
+        fn navigate_from_address_field(&self, sender: &NSTextField) {
+            let typed = sender.stringValue().to_string();
+            let Some(url) = address_input::resolve(&typed) else { return };
+            self.load_in_selected_tab(&url);
+            // Hand focus to the page so arrow keys and space scroll it.
+            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
+                window.makeFirstResponder(Some(&web_view));
+            }
+        }
+
+        /// File > Open Location (⌘L).
+        #[unsafe(method(focusAddressField:))]
+        fn focus_address_field(&self, _sender: Option<&AnyObject>) {
+            self.focus_address();
+        }
+
+        /// File > New Tab (⌘T) and the toolbar / sidebar buttons.
+        #[unsafe(method(newTab:))]
+        fn new_tab(&self, _sender: Option<&AnyObject>) {
+            self.open_new_tab(None);
+        }
+
+        /// File > Close Tab (⌘W).
+        #[unsafe(method(closeTab:))]
+        fn close_tab(&self, _sender: Option<&AnyObject>) {
+            let selected = self.ivars().tabs.borrow().selected_index();
+            if let Some(index) = selected {
+                self.close_tab_at(index);
+            }
+        }
+
+        /// A tab pill was clicked; its tag is the tab index.
+        #[unsafe(method(selectTabFromButton:))]
+        fn select_tab_from_button(&self, sender: &NSButton) {
+            let selected = usize::try_from(sender.tag())
+                .is_ok_and(|index| self.ivars().tabs.borrow_mut().select(index));
+            if selected {
+                self.show_selected_tab();
+            }
+        }
+
+        /// A tab pill's close button was clicked; its tag is the tab index.
+        #[unsafe(method(closeTabFromButton:))]
+        fn close_tab_from_button(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.close_tab_at(index);
+            }
+        }
+
+        /// Window > Show Next Tab (⇧⌘]).
+        #[unsafe(method(selectNextTab:))]
+        fn select_next_tab(&self, _sender: Option<&AnyObject>) {
+            self.ivars().tabs.borrow_mut().select_next();
+            self.show_selected_tab();
+        }
+
+        /// Window > Show Previous Tab (⇧⌘[).
+        #[unsafe(method(selectPreviousTab:))]
+        fn select_previous_tab(&self, _sender: Option<&AnyObject>) {
+            self.ivars().tabs.borrow_mut().select_previous();
+            self.show_selected_tab();
+        }
+
+        /// History > Back (⌘[) and the toolbar button.
+        #[unsafe(method(goBack:))]
+        fn go_back(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.selected_web_view() {
+                unsafe { web_view.goBack() };
+            }
+        }
+
+        /// History > Forward (⌘]) and the toolbar button.
+        #[unsafe(method(goForward:))]
+        fn go_forward(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.selected_web_view() {
+                unsafe { web_view.goForward() };
+            }
+        }
+
+        /// View > Reload Page (⌘R) and the toolbar button.
+        #[unsafe(method(reloadPage:))]
+        fn reload_page(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.selected_web_view() {
+                unsafe { web_view.reload() };
+            }
+        }
+
+        /// Enables menu items only when they can act.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            self.can_perform(item.action())
+        }
+
+        /// Enables toolbar buttons only when they can act (back, forward).
+        #[unsafe(method(validateToolbarItem:))]
+        fn validate_toolbar_item(&self, item: &NSToolbarItem) -> bool {
+            self.can_perform(item.action())
+        }
+    }
+);
+
+impl BrowserWindowController {
+    /// Opens a new browser window in the given mode and brings it to front.
+    ///
+    /// Each entry of `initial_inputs` opens in its own tab, resolved like
+    /// typed address field text. With none, the window starts with one empty
+    /// tab and the address field takes focus.
+    pub fn open(mode: BrowsingMode, initial_inputs: &[String], mtm: MainThreadMarker) {
+        let controller = Self::new(mode, mtm);
+        controller.build_window(mtm);
+        OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));
+        if let Some(window) = controller.ivars().window.get() {
+            window.makeKeyAndOrderFront(None);
+        }
+        let initial_urls: Vec<String> = initial_inputs
+            .iter()
+            .filter_map(|input| address_input::resolve(input))
+            .collect();
+        if initial_urls.is_empty() {
+            controller.open_new_tab(None);
+        }
+        for url in &initial_urls {
+            controller.open_new_tab(Some(url));
+        }
+        if !initial_urls.is_empty() {
+            // Show the first address, like opening several links at once.
+            controller.ivars().tabs.borrow_mut().select(0);
+            controller.show_selected_tab();
+        }
+    }
+
+    /// Re-applies the tab layout and language to every open window. Called
+    /// after the user changes either setting.
+    pub fn apply_settings_to_all_windows() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            controller.apply_settings();
+        }
+    }
+
+    fn new(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(BrowserWindowState {
+            mode,
+            data_store: web_view_configuration::make_data_store(mode, mtm),
+            tabs: RefCell::new(TabList::new()),
+            layout: Cell::new(settings::tab_layout()),
+            refresh_scheduled: Cell::new(false),
+            window: OnceCell::new(),
+            split_view_controller: OnceCell::new(),
+            sidebar_item: OnceCell::new(),
+            sidebar: OnceCell::new(),
+            tab_strip: OnceCell::new(),
+            page_container: OnceCell::new(),
+            address_field: OnceCell::new(),
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+
+    // MARK: Building the window
+
+    fn build_window(&self, mtm: MainThreadMarker) {
+        let ivars = self.ivars();
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
+        // Full-size content lets the sidebar run under the glass toolbar.
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable
+            | NSWindowStyleMask::FullSizeContentView;
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        // The controller owns the window; AppKit must not free it on close.
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+
+        let page_container = NSView::new(mtm);
+        let content_controller = NSViewController::new(mtm);
+        content_controller.setView(&page_container);
+        let content_item = NSSplitViewItem::splitViewItemWithViewController(&content_controller);
+
+        let sidebar = tab_views::make_tab_sidebar(self, mtm);
+        let sidebar_controller = NSViewController::new(mtm);
+        sidebar_controller.setView(&sidebar.root);
+        let sidebar_item = NSSplitViewItem::sidebarWithViewController(&sidebar_controller);
+        sidebar_item.setMinimumThickness(SIDEBAR_MINIMUM_WIDTH);
+        sidebar_item.setMaximumThickness(SIDEBAR_MAXIMUM_WIDTH);
+        sidebar_item.setCanCollapse(true);
+
+        let split_view_controller = NSSplitViewController::new(mtm);
+        split_view_controller.addSplitViewItem(&content_item);
+        window.setContentViewController(Some(&split_view_controller));
+        // Setting a content view controller resizes the window to the
+        // controller's fitting size; restore the intended size.
+        window.setContentSize(INITIAL_WINDOW_SIZE);
+        window.setMinSize(MINIMUM_WINDOW_SIZE);
+        window.center();
+
+        let _ = ivars.address_field.set(self.make_address_field(mtm));
+        let _ = ivars.page_container.set(page_container);
+        let _ = ivars.sidebar.set(sidebar);
+        let _ = ivars.sidebar_item.set(sidebar_item);
+        let _ = ivars.tab_strip.set(tab_views::make_tab_strip(mtm));
+        let _ = ivars.split_view_controller.set(split_view_controller);
+        let _ = ivars.window.set(window);
+
+        self.apply_layout(ivars.layout.get());
+    }
+
+    fn make_address_field(&self, mtm: MainThreadMarker) -> Retained<NSTextField> {
+        let field = NSTextField::new(mtm);
+        field.setBezelStyle(objc2_app_kit::NSTextFieldBezelStyle::RoundedBezel);
+        field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        unsafe {
+            field.setTarget(Some(self));
+            field.setAction(Some(sel!(navigateFromAddressField:)));
+        }
+        // Only send the action on Enter, not when focus leaves the field.
+        if let Some(cell) = field.cell() {
+            cell.setSendsActionOnEndEditing(false);
+        }
+
+        let width = field.widthAnchor();
+        width
+            .constraintGreaterThanOrEqualToConstant(ADDRESS_FIELD_MINIMUM_WIDTH)
+            .setActive(true);
+        let preferred = width.constraintEqualToConstant(ADDRESS_FIELD_PREFERRED_WIDTH);
+        // Lower than "required" so the field shrinks in narrow windows.
+        preferred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        preferred.setActive(true);
+        field
+    }
+
+    // MARK: Settings
+
+    fn apply_settings(&self) {
+        self.apply_layout(settings::tab_layout());
+        if let Some(sidebar) = self.ivars().sidebar.get() {
+            sidebar
+                .new_tab_button
+                .setTitle(&NSString::from_str(text(Text::MenuNewTab)));
+        }
+    }
+
+    /// Shows the tabs on top or in the sidebar and rebuilds the toolbar (and
+    /// with it every localized label).
+    fn apply_layout(&self, layout: TabLayout) {
+        let ivars = self.ivars();
+        ivars.layout.set(layout);
+        let (Some(window), Some(split), Some(sidebar_item), Some(strip)) = (
+            ivars.window.get(),
+            ivars.split_view_controller.get(),
+            ivars.sidebar_item.get(),
+            ivars.tab_strip.get(),
+        ) else {
+            return;
+        };
+
+        let sidebar_is_shown = split
+            .splitViewItems()
+            .iter()
+            .any(|item| ptr::eq(&*item, &**sidebar_item));
+        let strip_is_shown = window
+            .titlebarAccessoryViewControllers()
+            .iter()
+            .any(|accessory| ptr::eq(&*accessory, &*strip.accessory));
+
+        match layout {
+            TabLayout::Sidebar => {
+                if strip_is_shown {
+                    strip.accessory.removeFromParentViewController();
+                }
+                if !sidebar_is_shown {
+                    split.insertSplitViewItem_atIndex(sidebar_item, 0);
+                }
+            }
+            TabLayout::Top => {
+                if sidebar_is_shown {
+                    split.removeSplitViewItem(sidebar_item);
+                }
+                if !strip_is_shown {
+                    window.addTitlebarAccessoryViewController(&strip.accessory);
+                }
+            }
+        }
+
+        let toolbar = toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
+        window.setToolbar(Some(&toolbar));
+        self.refresh_now();
+    }
+
+    // MARK: Tabs
+
+    /// Creates a web view wired to this controller. `configuration` is set
+    /// when WebKit supplies one (pages opening a new window); otherwise the
+    /// window's privacy configuration is used.
+    fn make_tab(&self, configuration: Option<&WKWebViewConfiguration>) -> Retained<WKWebView> {
+        let mtm = self.mtm();
+        let own_configuration;
+        let configuration = match configuration {
+            Some(configuration) => configuration,
+            None => {
+                own_configuration =
+                    web_view_configuration::make_configuration(&self.ivars().data_store, mtm);
+                &own_configuration
+            }
+        };
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
+        let web_view = unsafe {
+            WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, configuration)
+        };
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setAllowsBackForwardNavigationGestures(true);
+            web_view.setAllowsMagnification(true);
+            // Safari's Web Inspector, only for development builds.
+            web_view.setInspectable(cfg!(debug_assertions));
+        }
+        web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        for key_path in OBSERVED_KEY_PATHS {
+            unsafe {
+                web_view.addObserver_forKeyPath_options_context(
+                    self,
+                    &NSString::from_str(key_path),
+                    NSKeyValueObservingOptions::New,
+                    ptr::null_mut(),
+                );
+            }
+        }
+        web_view
+    }
+
+    /// Adds a tab at the end, selects it and loads `url` or focuses the
+    /// address field.
+    fn open_new_tab(&self, url: Option<&str>) {
+        let tab = self.make_tab(None);
+        self.ivars().tabs.borrow_mut().push_and_select(tab);
+        self.show_selected_tab();
+        match url {
+            Some(url) => self.load_in_selected_tab(url),
+            None => self.focus_address(),
+        }
+    }
+
+    fn close_tab_at(&self, index: usize) {
+        let closed = self.ivars().tabs.borrow_mut().close(index);
+        match closed {
+            Some(AfterClose::Closed(web_view)) => {
+                self.release_web_view(&web_view);
+                self.show_selected_tab();
+            }
+            Some(AfterClose::ClosedLast(web_view)) => {
+                self.release_web_view(&web_view);
+                // Closing the last tab closes the window, like Safari.
+                if let Some(window) = self.ivars().window.get() {
+                    window.close();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Puts the selected tab's web view into the page container.
+    fn show_selected_tab(&self) {
+        let ivars = self.ivars();
+        let (Some(container), Some(selected)) =
+            (ivars.page_container.get(), self.selected_web_view())
+        else {
+            return;
+        };
+        let already_shown =
+            unsafe { selected.superview() }.is_some_and(|parent| ptr::eq(&*parent, &**container));
+        if !already_shown {
+            for subview in container.subviews().iter() {
+                subview.removeFromSuperview();
+            }
+            container.addSubview(&selected);
+            // The page starts below the toolbar (and the tab strip); the
+            // safe area accounts for both.
+            let safe_area = container.safeAreaLayoutGuide();
+            for constraint in [
+                selected
+                    .topAnchor()
+                    .constraintEqualToAnchor(&safe_area.topAnchor()),
+                selected
+                    .leadingAnchor()
+                    .constraintEqualToAnchor(&container.leadingAnchor()),
+                selected
+                    .trailingAnchor()
+                    .constraintEqualToAnchor(&container.trailingAnchor()),
+                selected
+                    .bottomAnchor()
+                    .constraintEqualToAnchor(&container.bottomAnchor()),
+            ] {
+                constraint.setActive(true);
+            }
+        }
+
+        if let Some(window) = ivars.window.get() {
+            let has_page = unsafe { selected.URL() }.is_some();
+            if has_page {
+                window.makeFirstResponder(Some(&selected));
+            } else {
+                self.focus_address();
+            }
+        }
+        self.refresh_now();
+    }
+
+    /// Detaches everything that points back at this controller before the
+    /// web view is released.
+    fn release_web_view(&self, web_view: &WKWebView) {
+        for key_path in OBSERVED_KEY_PATHS {
+            unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
+        }
+        unsafe {
+            web_view.stopLoading();
+            web_view.setNavigationDelegate(None);
+            web_view.setUIDelegate(None);
+        }
+        web_view.removeFromSuperview();
+    }
+
+    fn selected_web_view(&self) -> Option<Retained<WKWebView>> {
+        self.ivars().tabs.borrow().selected().cloned()
+    }
+
+    // MARK: Navigation and address field
+
+    /// Loads an already resolved URL string. Invalid URLs are ignored; the
+    /// address field keeps what the user typed so they can fix it.
+    fn load_in_selected_tab(&self, url: &str) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            return;
+        };
+        unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    }
+
+    /// Moves keyboard focus to the address field and selects its text, so
+    /// typing replaces the current address.
+    fn focus_address(&self) {
+        if let (Some(window), Some(field)) =
+            (self.ivars().window.get(), self.ivars().address_field.get())
+        {
+            window.makeFirstResponder(Some(field));
+            unsafe { field.selectText(None) };
+        }
+    }
+
+    fn can_perform(&self, action: Option<objc2::runtime::Sel>) -> bool {
+        let Some(action) = action else { return true };
+        let selected = self.selected_web_view();
+        if action == sel!(goBack:) {
+            selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
+        } else if action == sel!(goForward:) {
+            selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
+            self.ivars().tabs.borrow().len() > 1
+        } else {
+            true
+        }
+    }
+
+    // MARK: Refreshing the interface
+
+    /// Queues `refresh_now` for the next run loop pass. Used from delegate
+    /// and observer callbacks, and so that a button is never removed while
+    /// its own action is still running.
+    fn schedule_refresh(&self) {
+        if self.ivars().refresh_scheduled.replace(true) {
+            return;
+        }
+        let none: Option<&AnyObject> = None;
+        unsafe {
+            let _: () = msg_send![
+                self,
+                performSelector: sel!(performScheduledRefresh),
+                withObject: none,
+                afterDelay: 0.0f64
+            ];
+        }
+    }
+
+    /// Brings tab pills, address field and window title in line with the
+    /// tab list.
+    fn refresh_now(&self) {
+        let ivars = self.ivars();
+        let summaries: Vec<TabSummary> = {
+            let tabs = ivars.tabs.borrow();
+            let selected = tabs.selected_index();
+            tabs.iter()
+                .enumerate()
+                .map(|(index, web_view)| TabSummary {
+                    title: tab_title(web_view),
+                    is_selected: Some(index) == selected,
+                })
+                .collect()
+        };
+
+        let mtm = self.mtm();
+        match ivars.layout.get() {
+            TabLayout::Top => {
+                if let Some(strip) = ivars.tab_strip.get() {
+                    tab_views::rebuild(
+                        &strip.stack,
+                        &summaries,
+                        NSUserInterfaceLayoutOrientation::Horizontal,
+                        self,
+                        mtm,
+                    );
+                }
+            }
+            TabLayout::Sidebar => {
+                if let Some(sidebar) = ivars.sidebar.get() {
+                    tab_views::rebuild(
+                        &sidebar.stack,
+                        &summaries,
+                        NSUserInterfaceLayoutOrientation::Vertical,
+                        self,
+                        mtm,
+                    );
+                }
+            }
+        }
+
+        self.refresh_address_field();
+        self.refresh_window_title();
+    }
+
+    fn refresh_address_field(&self) {
+        let Some(field) = self.ivars().address_field.get() else {
+            return;
+        };
+        let placeholder = match self.ivars().mode {
+            BrowsingMode::Standard => text(Text::AddressPlaceholder),
+            BrowsingMode::Private => text(Text::AddressPlaceholderPrivate),
+        };
+        field.setPlaceholderString(Some(&NSString::from_str(placeholder)));
+        // Do not overwrite text the user is in the middle of typing.
+        if field.currentEditor().is_some() {
+            return;
+        }
+        let address = self
+            .selected_web_view()
+            .and_then(|web_view| unsafe { web_view.URL() })
+            .and_then(|url| url.absoluteString())
+            .map(|address| address.to_string())
+            .unwrap_or_default();
+        field.setStringValue(&NSString::from_str(&address));
+    }
+
+    fn refresh_window_title(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let page_title = self
+            .selected_web_view()
+            .map(|web_view| tab_title(&web_view))
+            .unwrap_or_else(|| text(Text::NewTabTitle).to_string());
+        let title = match self.ivars().mode {
+            BrowsingMode::Standard => page_title,
+            BrowsingMode::Private => {
+                format!("{page_title} · {}", text(Text::PrivateWindowTitleSuffix))
+            }
+        };
+        window.setTitle(&NSString::from_str(&title));
+    }
+
+    // MARK: Closing
+
+    /// Detaches every weak reference AppKit and WebKit hold to this
+    /// controller, then drops the registry's strong reference. `keep_alive`
+    /// stops the object from being freed while this method is still running.
+    fn tear_down(&self) {
+        let keep_alive = self.retain();
+        let tabs = std::mem::take(&mut *self.ivars().tabs.borrow_mut());
+        for web_view in tabs.iter() {
+            self.release_web_view(web_view);
+        }
+        if let Some(window) = self.ivars().window.get() {
+            if let Some(toolbar) = window.toolbar() {
+                toolbar.setDelegate(None);
+            }
+            window.setDelegate(None);
+        }
+        unsafe {
+            let _: () = msg_send![
+                objc2::class!(NSObject),
+                cancelPreviousPerformRequestsWithTarget: &*keep_alive
+            ];
+        }
+        OPEN_WINDOWS.with_borrow_mut(|windows| {
+            windows.retain(|controller| !ptr::eq(&**controller, &*keep_alive));
+        });
+        drop(keep_alive);
+    }
+}
+
+/// The page title, the address while the title is empty, or "New Tab".
+fn tab_title(web_view: &WKWebView) -> String {
+    let title = unsafe { web_view.title() }
+        .map(|title| title.to_string())
+        .filter(|title| !title.trim().is_empty());
+    let address = || {
+        unsafe { web_view.URL() }
+            .and_then(|url| url.host())
+            .map(|host| host.to_string())
+    };
+    title
+        .or_else(address)
+        .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
+}
+
+/// ⌘-click or middle-click on a link.
+fn opens_in_background_tab(action: &WKNavigationAction) -> bool {
+    let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
+    let command_held =
+        unsafe { action.modifierFlags() }.contains(objc2_app_kit::NSEventModifierFlags::Command);
+    let middle_button = unsafe { action.buttonNumber() } == MIDDLE_MOUSE_BUTTON;
+    is_link && (command_held || middle_button)
+}

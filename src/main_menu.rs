@@ -2,120 +2,215 @@
 //!
 //! Every item sends its action to the first responder (no explicit target), so
 //! the focused window's controller or the application delegate handles it.
-//! Standard selectors (`copy:`, `performClose:` and so on) are answered by
-//! AppKit itself.
+//! Standard selectors (`copy:`, `performClose:`, `toggleSidebar:` and so on)
+//! are answered by AppKit itself.
+//!
+//! Titles come from `localization`; when the language changes the whole menu
+//! bar is rebuilt with [`install`]. Check marks (tab layout, language) are set
+//! by `validateMenuItem:` in the application delegate.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadOnly, sel};
-use objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
-/// Builds the complete menu bar.
-pub fn build(mtm: MainThreadMarker) -> Retained<NSMenu> {
+use crate::localization::{Language, Text, text};
+
+/// Menu item tag for "Use System Language". Fixed languages use their index
+/// in [`Language::ALL`] plus one.
+pub const LANGUAGE_SYSTEM_TAG: isize = 0;
+
+/// Tag of the Language menu item for `language`.
+pub fn language_tag(language: Language) -> isize {
+    let index = Language::ALL
+        .iter()
+        .position(|candidate| *candidate == language)
+        .unwrap_or(0);
+    index as isize + 1
+}
+
+/// Builds the menu bar in the active language and installs it.
+pub fn install(mtm: MainThreadMarker) {
+    let application = NSApplication::sharedApplication(mtm);
     let menu_bar = NSMenu::new(mtm);
+    let window_menu = window_menu(mtm);
     for submenu in [
         application_menu(mtm),
         file_menu(mtm),
         edit_menu(mtm),
         view_menu(mtm),
         history_menu(mtm),
-        window_menu(mtm),
+        window_menu.clone(),
     ] {
         let holder = NSMenuItem::new(mtm);
         holder.setSubmenu(Some(&submenu));
         menu_bar.addItem(&holder);
     }
-    menu_bar
+    application.setMainMenu(Some(&menu_bar));
+    // Registering the Window menu lets AppKit list open windows in it.
+    application.setWindowsMenu(Some(&window_menu));
 }
 
 fn application_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu("wong", mtm);
     menu.addItem(&item(
-        "About wong",
-        Some(sel!(orderFrontStandardAboutPanel:)),
+        Text::MenuAbout,
+        sel!(orderFrontStandardAboutPanel:),
         "",
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item("Hide wong", Some(sel!(hide:)), "h", mtm));
-    let hide_others = item("Hide Others", Some(sel!(hideOtherApplications:)), "h", mtm);
-    hide_others
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Option);
-    menu.addItem(&hide_others);
+    let language = NSMenuItem::new(mtm);
+    language.setTitle(&NSString::from_str(text(Text::MenuLanguage)));
+    language.setSubmenu(Some(&language_menu(mtm)));
+    menu.addItem(&language);
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(Text::MenuHide, sel!(hide:), "h", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuHideOthers,
+        sel!(hideOtherApplications:),
+        "h",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    ));
     menu.addItem(&item(
-        "Show All",
-        Some(sel!(unhideAllApplications:)),
+        Text::MenuShowAll,
+        sel!(unhideAllApplications:),
         "",
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item("Quit wong", Some(sel!(terminate:)), "q", mtm));
+    menu.addItem(&item(Text::MenuQuit, sel!(terminate:), "q", mtm));
+    menu
+}
+
+/// "Use System Language" followed by every language in its own name.
+fn language_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
+    let menu = titled_menu(text(Text::MenuLanguage), mtm);
+    let system = item(Text::MenuLanguageSystem, sel!(setLanguage:), "", mtm);
+    system.setTag(LANGUAGE_SYSTEM_TAG);
+    menu.addItem(&system);
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    for language in Language::ALL {
+        let entry = plain_item(language.native_name(), sel!(setLanguage:), "", mtm);
+        entry.setTag(language_tag(language));
+        menu.addItem(&entry);
+    }
     menu
 }
 
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = titled_menu("File", mtm);
-    menu.addItem(&item("New Window", Some(sel!(newWindow:)), "n", mtm));
-    let private_window = item(
-        "New Private Window",
-        Some(sel!(newPrivateWindow:)),
+    let menu = titled_menu(text(Text::MenuFile), mtm);
+    menu.addItem(&item(Text::MenuNewTab, sel!(newTab:), "t", mtm));
+    menu.addItem(&item(Text::MenuNewWindow, sel!(newWindow:), "n", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuNewPrivateWindow,
+        sel!(newPrivateWindow:),
         "n",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
-    );
-    private_window
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    menu.addItem(&private_window);
+    ));
     menu.addItem(&item(
-        "Open Location…",
-        Some(sel!(focusAddressField:)),
+        Text::MenuOpenLocation,
+        sel!(focusAddressField:),
         "l",
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item("Close Window", Some(sel!(performClose:)), "w", mtm));
+    menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuCloseWindow,
+        sel!(performClose:),
+        "w",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu
 }
 
 fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = titled_menu("Edit", mtm);
-    menu.addItem(&item("Undo", Some(sel!(undo:)), "z", mtm));
-    let redo = item("Redo", Some(sel!(redo:)), "z", mtm);
-    redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    menu.addItem(&redo);
+    let menu = titled_menu(text(Text::MenuEdit), mtm);
+    menu.addItem(&item(Text::MenuUndo, sel!(undo:), "z", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuRedo,
+        sel!(redo:),
+        "z",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item("Cut", Some(sel!(cut:)), "x", mtm));
-    menu.addItem(&item("Copy", Some(sel!(copy:)), "c", mtm));
-    menu.addItem(&item("Paste", Some(sel!(paste:)), "v", mtm));
-    menu.addItem(&item("Select All", Some(sel!(selectAll:)), "a", mtm));
+    menu.addItem(&item(Text::MenuCut, sel!(cut:), "x", mtm));
+    menu.addItem(&item(Text::MenuCopy, sel!(copy:), "c", mtm));
+    menu.addItem(&item(Text::MenuPaste, sel!(paste:), "v", mtm));
+    menu.addItem(&item(Text::MenuSelectAll, sel!(selectAll:), "a", mtm));
     menu
 }
 
 fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = titled_menu("View", mtm);
-    menu.addItem(&item("Reload Page", Some(sel!(reloadPage:)), "r", mtm));
+    let menu = titled_menu(text(Text::MenuView), mtm);
+    menu.addItem(&item(Text::MenuTabsOnTop, sel!(showTabsOnTop:), "", mtm));
+    menu.addItem(&item(
+        Text::MenuTabsInSidebar,
+        sel!(showTabsInSidebar:),
+        "",
+        mtm,
+    ));
+    // Same shortcut as Safari's sidebar.
+    menu.addItem(&item_with_modifiers(
+        Text::MenuToggleSidebar,
+        sel!(toggleSidebar:),
+        "l",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let full_screen = item("Enter Full Screen", Some(sel!(toggleFullScreen:)), "f", mtm);
-    full_screen.setKeyEquivalentModifierMask(
+    menu.addItem(&item(Text::MenuReloadPage, sel!(reloadPage:), "r", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuEnterFullScreen,
+        sel!(toggleFullScreen:),
+        "f",
         NSEventModifierFlags::Command | NSEventModifierFlags::Control,
-    );
-    menu.addItem(&full_screen);
+        mtm,
+    ));
     menu
 }
 
 fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = titled_menu("History", mtm);
-    menu.addItem(&item("Back", Some(sel!(goBack:)), "[", mtm));
-    menu.addItem(&item("Forward", Some(sel!(goForward:)), "]", mtm));
+    let menu = titled_menu(text(Text::MenuHistory), mtm);
+    menu.addItem(&item(Text::MenuBack, sel!(goBack:), "[", mtm));
+    menu.addItem(&item(Text::MenuForward, sel!(goForward:), "]", mtm));
     menu
 }
 
 fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
-    let menu = titled_menu("Window", mtm);
-    menu.addItem(&item("Minimize", Some(sel!(performMiniaturize:)), "m", mtm));
-    menu.addItem(&item("Zoom", Some(sel!(performZoom:)), "", mtm));
-    // Registering the menu lets AppKit list open windows in it automatically.
-    objc2_app_kit::NSApplication::sharedApplication(mtm).setWindowsMenu(Some(&menu));
+    let menu = titled_menu(text(Text::MenuWindow), mtm);
+    menu.addItem(&item(
+        Text::MenuMinimize,
+        sel!(performMiniaturize:),
+        "m",
+        mtm,
+    ));
+    menu.addItem(&item(Text::MenuZoom, sel!(performZoom:), "", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // ⇧⌘] and ⇧⌘[ match Safari's tab switching shortcuts.
+    let shift_command = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
+    menu.addItem(&item_with_modifiers(
+        Text::MenuNextTab,
+        sel!(selectNextTab:),
+        "]",
+        shift_command,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuPreviousTab,
+        sel!(selectPreviousTab:),
+        "[",
+        shift_command,
+        mtm,
+    ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu
 }
 
@@ -123,18 +218,30 @@ fn titled_menu(title: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title))
 }
 
-/// A menu item with ⌘ plus `key` as its shortcut (empty `key` for none).
-fn item(
-    title: &str,
-    action: Option<Sel>,
+/// A localized menu item with ⌘ plus `key` as its shortcut (empty `key` for
+/// none).
+fn item(title: Text, action: Sel, key: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    plain_item(text(title), action, key, mtm)
+}
+
+fn item_with_modifiers(
+    title: Text,
+    action: Sel,
     key: &str,
+    modifiers: NSEventModifierFlags,
     mtm: MainThreadMarker,
 ) -> Retained<NSMenuItem> {
+    let menu_item = item(title, action, key, mtm);
+    menu_item.setKeyEquivalentModifierMask(modifiers);
+    menu_item
+}
+
+fn plain_item(title: &str, action: Sel, key: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
             &NSString::from_str(title),
-            action,
+            Some(action),
             &NSString::from_str(key),
         )
     }

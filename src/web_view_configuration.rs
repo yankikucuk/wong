@@ -14,7 +14,8 @@ pub enum BrowsingMode {
     /// app's own data store.
     Standard,
     /// Every private window gets a fresh in-memory data store that is thrown
-    /// away when the window closes. Two private windows never share cookies.
+    /// away when the window closes. Tabs of one private window share it; two
+    /// private windows never do.
     Private,
 }
 
@@ -26,20 +27,24 @@ pub enum BrowsingMode {
 /// a unique "wong/0.1" token would single users out.
 const SAFARI_COMPATIBLE_APPLICATION_NAME: &str = "Version/27.0 Safari/605.1.15";
 
-/// Creates a configuration for a new web view in the given mode.
+/// The data store for a new window. Call once per window and pass the result
+/// to [`make_configuration`] for each of its tabs.
+pub fn make_data_store(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
+    match mode {
+        BrowsingMode::Standard => unsafe { WKWebsiteDataStore::defaultDataStore(mtm) },
+        BrowsingMode::Private => unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) },
+    }
+}
+
+/// Creates a configuration for a new tab that stores its data in `data_store`.
 pub fn make_configuration(
-    mode: BrowsingMode,
+    data_store: &WKWebsiteDataStore,
     mtm: MainThreadMarker,
 ) -> Retained<WKWebViewConfiguration> {
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
 
-    let data_store = match mode {
-        BrowsingMode::Standard => unsafe { WKWebsiteDataStore::defaultDataStore(mtm) },
-        BrowsingMode::Private => unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) },
-    };
-
     unsafe {
-        configuration.setWebsiteDataStore(&data_store);
+        configuration.setWebsiteDataStore(data_store);
 
         // Rewrite http:// to https:// for hosts known to support it, before
         // any request leaves the machine.
@@ -49,9 +54,9 @@ pub fn make_configuration(
             SAFARI_COMPATIBLE_APPLICATION_NAME,
         )));
 
-        // Pages may not open new windows on their own (pop-unders, ad
-        // windows); user-initiated window.open still works through the UI
-        // delegate once tabs exist.
+        // Pages may not open windows without a user gesture (pop-unders, ad
+        // windows). Links with target="_blank" and window.open from a click
+        // still work and open as tabs through the UI delegate.
         configuration
             .preferences()
             .setJavaScriptCanOpenWindowsAutomatically(false);

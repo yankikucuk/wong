@@ -1,18 +1,26 @@
-//! Application lifecycle: open the first window at launch, reopen one when
-//! the Dock icon is clicked with no windows, and handle app-wide menu actions
-//! (new window, new private window).
+//! Application lifecycle and app-wide menu actions.
 //!
-//! Menu items for these actions have no explicit target. AppKit walks the
-//! responder chain, which ends at the application delegate, so the methods
-//! below receive them no matter which window is focused.
+//! Opens the first window at launch, reopens one when the Dock icon is clicked
+//! with no windows, and handles actions that are not tied to one window: new
+//! window, new private window, tab layout and language.
+//!
+//! Menu items have no explicit target. AppKit walks the responder chain, which
+//! ends at the application delegate, so the methods below receive an action
+//! when no window handled it first. `newTab:` is the example: a focused
+//! browser window adds a tab, and with no window open a new window is created.
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
-use objc2::{MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate};
+use objc2::{MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn, NSMenuItem,
+};
 use objc2_foundation::{MainThreadMarker, NSNotification};
 
 use crate::browser_window::BrowserWindowController;
+use crate::localization::{self, Language};
+use crate::main_menu;
+use crate::settings::{self, LanguagePreference, TabLayout};
 use crate::web_view_configuration::BrowsingMode;
 
 define_class!(
@@ -29,10 +37,10 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn application_did_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
-            // `wong apple.com` opens the given address, which also makes the
-            // app scriptable from a terminal.
-            let initial_input = std::env::args().nth(1);
-            BrowserWindowController::open(BrowsingMode::Standard, initial_input.as_deref(), mtm);
+            // `wong apple.com example.org` opens each address in its own
+            // tab, which also makes the app scriptable from a terminal.
+            let initial_inputs: Vec<String> = std::env::args().skip(1).collect();
+            BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
             NSApplication::sharedApplication(mtm).activate();
         }
 
@@ -41,7 +49,7 @@ define_class!(
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn application_should_handle_reopen(&self, _application: &NSApplication, has_visible_windows: bool) -> bool {
             if !has_visible_windows {
-                BrowserWindowController::open(BrowsingMode::Standard, None, self.mtm());
+                BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
             }
             true
         }
@@ -51,13 +59,51 @@ define_class!(
         /// File > New Window (⌘N).
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
-            BrowserWindowController::open(BrowsingMode::Standard, None, self.mtm());
+            BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
         }
 
         /// File > New Private Window (⇧⌘N).
         #[unsafe(method(newPrivateWindow:))]
         fn new_private_window(&self, _sender: Option<&AnyObject>) {
-            BrowserWindowController::open(BrowsingMode::Private, None, self.mtm());
+            BrowserWindowController::open(BrowsingMode::Private, &[], self.mtm());
+        }
+
+        /// File > New Tab (⌘T) when no browser window is focused.
+        #[unsafe(method(newTab:))]
+        fn new_tab(&self, _sender: Option<&AnyObject>) {
+            BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
+        }
+
+        /// View > Tabs on Top.
+        #[unsafe(method(showTabsOnTop:))]
+        fn show_tabs_on_top(&self, _sender: Option<&AnyObject>) {
+            settings::set_tab_layout(TabLayout::Top);
+            BrowserWindowController::apply_settings_to_all_windows();
+        }
+
+        /// View > Tabs in Sidebar.
+        #[unsafe(method(showTabsInSidebar:))]
+        fn show_tabs_in_sidebar(&self, _sender: Option<&AnyObject>) {
+            settings::set_tab_layout(TabLayout::Sidebar);
+            BrowserWindowController::apply_settings_to_all_windows();
+        }
+
+        /// wong > Language > (System or a language). The item's tag says
+        /// which; see `main_menu::language_tag`.
+        #[unsafe(method(setLanguage:))]
+        fn set_language(&self, sender: &NSMenuItem) {
+            let preference = language_for_tag(sender.tag())
+                .map_or(LanguagePreference::System, LanguagePreference::Fixed);
+            settings::set_language_preference(preference);
+            apply_language(self.mtm());
+            BrowserWindowController::apply_settings_to_all_windows();
+        }
+
+        /// Puts check marks next to the active tab layout and language.
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            update_check_mark(item);
+            true
         }
     }
 );
@@ -67,4 +113,39 @@ impl AppDelegate {
         let this = Self::alloc(mtm).set_ivars(());
         unsafe { msg_send![super(this), init] }
     }
+}
+
+/// Activates the language from the settings and rebuilds the menu bar in it.
+pub fn apply_language(mtm: MainThreadMarker) {
+    localization::set_active_language(settings::resolved_language());
+    main_menu::install(mtm);
+}
+
+/// Sets the check mark of tab layout and language items; other items are
+/// left alone.
+fn update_check_mark(item: &NSMenuItem) {
+    let Some(action) = item.action() else { return };
+    let checked = if action == sel!(showTabsOnTop:) {
+        settings::tab_layout() == TabLayout::Top
+    } else if action == sel!(showTabsInSidebar:) {
+        settings::tab_layout() == TabLayout::Sidebar
+    } else if action == sel!(setLanguage:) {
+        match settings::language_preference() {
+            LanguagePreference::System => item.tag() == main_menu::LANGUAGE_SYSTEM_TAG,
+            LanguagePreference::Fixed(language) => item.tag() == main_menu::language_tag(language),
+        }
+    } else {
+        return;
+    };
+    item.setState(if checked {
+        NSControlStateValueOn
+    } else {
+        NSControlStateValueOff
+    });
+}
+
+fn language_for_tag(tag: isize) -> Option<Language> {
+    Language::ALL
+        .into_iter()
+        .find(|language| main_menu::language_tag(*language) == tag)
 }

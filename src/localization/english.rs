@@ -1,0 +1,60 @@
+//! English interface strings. Follows Apple's macOS menu wording.
+
+use super::Text;
+
+pub fn text(key: Text) -> &'static str {
+    match key {
+        Text::MenuAbout => "About wong",
+        Text::MenuLanguage => "Language",
+        Text::MenuLanguageSystem => "Use System Language",
+        Text::MenuHide => "Hide wong",
+        Text::MenuHideOthers => "Hide Others",
+        Text::MenuShowAll => "Show All",
+        Text::MenuQuit => "Quit wong",
+
+        Text::MenuFile => "File",
+        Text::MenuNewTab => "New Tab",
+        Text::MenuNewWindow => "New Window",
+        Text::MenuNewPrivateWindow => "New Private Window",
+        Text::MenuOpenLocation => "Open Location…",
+        Text::MenuCloseTab => "Close Tab",
+        Text::MenuCloseWindow => "Close Window",
+
+        Text::MenuEdit => "Edit",
+        Text::MenuUndo => "Undo",
+        Text::MenuRedo => "Redo",
+        Text::MenuCut => "Cut",
+        Text::MenuCopy => "Copy",
+        Text::MenuPaste => "Paste",
+        Text::MenuSelectAll => "Select All",
+
+        Text::MenuView => "View",
+        Text::MenuReloadPage => "Reload Page",
+        Text::MenuTabsOnTop => "Tabs on Top",
+        Text::MenuTabsInSidebar => "Tabs in Sidebar",
+        Text::MenuToggleSidebar => "Show or Hide Sidebar",
+        Text::MenuEnterFullScreen => "Enter Full Screen",
+
+        Text::MenuHistory => "History",
+        Text::MenuBack => "Back",
+        Text::MenuForward => "Forward",
+
+        Text::MenuWindow => "Window",
+        Text::MenuMinimize => "Minimize",
+        Text::MenuZoom => "Zoom",
+        Text::MenuNextTab => "Show Next Tab",
+        Text::MenuPreviousTab => "Show Previous Tab",
+
+        Text::ToolbarBack => "Back",
+        Text::ToolbarForward => "Forward",
+        Text::ToolbarReload => "Reload",
+        Text::ToolbarAddress => "Address",
+        Text::ToolbarNewTab => "New Tab",
+        Text::AddressPlaceholder => "Search or enter address",
+        Text::AddressPlaceholderPrivate => "Private · Search or enter address",
+        Text::PrivateWindowTitleSuffix => "Private",
+
+        Text::NewTabTitle => "New Tab",
+        Text::CloseTab => "Close Tab",
+    }
+}
