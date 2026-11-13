@@ -322,6 +322,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ContainerDeleteMessage => {
             "Çerezleri ve site verileri wong bir sonraki açılışta silinir. Onu kullanan çalışma alanları ortak çerezlere döner."
         }
+        Text::ColorNone => "Yok",
         Text::ColorBlue => "Mavi",
         Text::ColorTurquoise => "Turkuaz",
         Text::ColorGreen => "Yeşil",

@@ -695,10 +695,14 @@ pub fn rebuild_workspaces(
         );
         button.setToolTip(Some(&NSString::from_str(&workspace.name)));
         button.setAccessibilityLabel(Some(&NSString::from_str(&workspace.name)));
-        let tint = if is_shown {
-            NSColor::labelColor()
-        } else {
-            NSColor::tertiaryLabelColor()
+        // A coloured workspace's icon is its colour (decision 39).
+        let tint = match (workspace.color.is_empty(), is_shown) {
+            (false, true) => crate::container_ui::color(&workspace.color),
+            (false, false) => {
+                crate::container_ui::color(&workspace.color).colorWithAlphaComponent(0.6)
+            }
+            (true, true) => NSColor::labelColor(),
+            (true, false) => NSColor::tertiaryLabelColor(),
         };
         button.setContentTintColor(Some(&tint));
         if is_shown {

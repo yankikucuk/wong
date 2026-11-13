@@ -28,9 +28,10 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSCursor, NSEvent, NSLayoutConstraint,
-    NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowButton,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSColor, NSCursor, NSEvent,
+    NSLayoutConstraint, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowButton,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 
@@ -72,6 +73,8 @@ pub enum SidebarState {
 pub struct WindowLayout {
     /// The window's content view.
     pub root: Retained<NSView>,
+    /// The shown workspace's colour over the background (decision 39).
+    tint: Retained<WorkspaceTint>,
     sidebar: Retained<NSView>,
     /// Background of the floating panel; hidden while docked, where the
     /// window background shows through the sidebar.
@@ -140,7 +143,9 @@ impl WindowLayout {
 
         // Back to front: background, card, sidebar (it floats over the card
         // in compact mode), resize handle, reveal edge.
+        let tint = WorkspaceTint::new(mtm);
         root.addSubview(&background);
+        root.addSubview(&tint);
         root.addSubview(card);
         root.addSubview(sidebar);
         root.addSubview(&handle);
@@ -204,6 +209,7 @@ impl WindowLayout {
             card_leading_beside_sidebar.clone(),
         ];
         constraints.extend(fill(&background, &root));
+        constraints.extend(fill(&tint, &root));
         constraints.extend(fill(&panel, sidebar));
         constraints.extend(fill(&sidebar_hover, sidebar));
         for constraint in constraints {
@@ -212,6 +218,7 @@ impl WindowLayout {
 
         WindowLayout {
             root,
+            tint,
             sidebar: sidebar.retain(),
             panel,
             handle,
@@ -225,6 +232,25 @@ impl WindowLayout {
             card_leading_beside_sidebar,
             card_leading_from_edge,
             state: Rc::new(Cell::new(SidebarState::Docked)),
+        }
+    }
+
+    /// Tints the window background with `color` (a workspace's), or
+    /// removes the tint.
+    pub fn set_tint(&self, color: Option<Retained<NSColor>>) {
+        let changed = {
+            let current = self.tint.ivars().color.borrow();
+            match (&*current, &color) {
+                (None, None) => false,
+                (Some(old), Some(new)) => {
+                    !objc2::runtime::NSObjectProtocol::isEqual(&**old, Some(new))
+                }
+                _ => true,
+            }
+        };
+        if changed {
+            *self.tint.ivars().color.borrow_mut() = color;
+            self.tint.setNeedsDisplay(true);
         }
     }
 
@@ -427,6 +453,60 @@ fn make_panel(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     }
     panel.setHidden(true);
     panel
+}
+
+/// The colour of the tint.
+pub struct TintIvars {
+    color: std::cell::RefCell<Option<Retained<NSColor>>>,
+}
+
+define_class!(
+    /// A see-through gradient of the shown workspace's colour over the
+    /// window background, strong at the top left and fading to the bottom
+    /// right, like Zen's workspace gradients. Clicks pass through.
+    // SAFETY: NSView has no subclassing requirements; no Drop impl.
+    #[unsafe(super(NSView, NSResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongWorkspaceTint"]
+    #[ivars = TintIvars]
+    pub struct WorkspaceTint;
+
+    impl WorkspaceTint {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let Some(color) = self.ivars().color.borrow().clone() else {
+                return;
+            };
+            let gradient = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(
+                objc2_app_kit::NSGradient::alloc(),
+                &color.colorWithAlphaComponent(TINT_STRONG),
+                &color.colorWithAlphaComponent(TINT_FAINT),
+            );
+            if let Some(gradient) = gradient {
+                gradient.drawInRect_angle(self.bounds(), -35.0);
+            }
+        }
+
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _point: objc2_foundation::NSPoint) -> *mut NSView {
+            std::ptr::null_mut()
+        }
+    }
+);
+
+/// Opacity of the tint at its strong and its faint end.
+const TINT_STRONG: f64 = 0.32;
+const TINT_FAINT: f64 = 0.06;
+
+impl WorkspaceTint {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(TintIvars {
+            color: std::cell::RefCell::new(None),
+        });
+        let tint: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        tint.setTranslatesAutoresizingMaskIntoConstraints(false);
+        tint
+    }
 }
 
 /// Where a hover area sends its pointer events.

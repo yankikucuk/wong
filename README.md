@@ -93,7 +93,8 @@ the current one to edit or delete it. The Window menu has the same commands
 and ⌃⌘] / ⌃⌘[ for the next and previous workspace. A tab's menu moves it to
 another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
-workspaces.
+workspaces. A workspace can have a colour (New / Edit Workspace),
+which tints the window while it is shown.
 
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another

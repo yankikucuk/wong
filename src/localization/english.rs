@@ -317,6 +317,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ContainerDeleteMessage => {
             "Its cookies and site data are removed the next time wong starts. Workspaces using it go back to shared cookies."
         }
+        Text::ColorNone => "None",
         Text::ColorBlue => "Blue",
         Text::ColorTurquoise => "Turquoise",
         Text::ColorGreen => "Green",

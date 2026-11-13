@@ -22,6 +22,8 @@ pub struct WorkspaceDetails {
     pub symbol: String,
     /// A container id, or empty for the shared cookies (decision 38).
     pub container: String,
+    /// Window tint, one of `containers::COLORS` or empty (decision 39).
+    pub color: String,
 }
 
 /// Asks for the name and icon of a new workspace (`existing` is `None`) or
@@ -52,6 +54,10 @@ pub fn ask_details(
         .map(|workspace| workspace.container.as_str())
         .unwrap_or("");
     let container_popup = crate::container_ui::container_picker(&containers, container, mtm);
+    let color = existing
+        .map(|workspace| workspace.color.as_str())
+        .unwrap_or("");
+    let color_popup = crate::container_ui::color_picker(color, true, mtm);
     let accessory = form(
         &[
             (
@@ -68,6 +74,12 @@ pub fn ask_details(
                 Text::WorkspaceContainer,
                 Retained::into_super(Retained::into_super(Retained::into_super(
                     container_popup.clone(),
+                ))),
+            ),
+            (
+                Text::ContainerColor,
+                Retained::into_super(Retained::into_super(Retained::into_super(
+                    color_popup.clone(),
                 ))),
             ),
         ],
@@ -88,6 +100,7 @@ pub fn ask_details(
         name,
         symbol: SYMBOLS.get(index).unwrap_or(&SYMBOLS[0]).to_string(),
         container: crate::container_ui::picked_container(&container_popup, &containers),
+        color: crate::container_ui::picked_color(&color_popup, true),
     })
 }
 

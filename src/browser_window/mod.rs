@@ -917,6 +917,7 @@ define_class!(
             let mut workspaces = settings::workspaces();
             let id = workspaces.add(&details.name, &details.symbol);
             workspaces.set_container(&id, &details.container);
+            workspaces.set_color(&id, &details.color);
             settings::set_workspaces(&workspaces);
             Self::workspaces_changed();
             self.switch_workspace(&id);
@@ -932,6 +933,7 @@ define_class!(
             workspaces.edit(&id, &details.name, &details.symbol);
             // Tabs already open keep their store; new tabs use this one.
             workspaces.set_container(&id, &details.container);
+            workspaces.set_color(&id, &details.color);
             settings::set_workspaces(&workspaces);
             Self::workspaces_changed();
         }
@@ -3034,6 +3036,15 @@ impl BrowserWindowController {
                 .collect(),
         );
         let routes = settings::site_routes();
+        // The shown workspace's colour over the window background.
+        if let Some(window_layout) = ivars.window_layout.get() {
+            let tint = shown_workspace
+                .as_deref()
+                .and_then(|id| workspaces.get(id))
+                .filter(|workspace| !workspace.color.is_empty())
+                .map(|workspace| crate::container_ui::color(&workspace.color));
+            window_layout.set_tint(tint);
+        }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =
             std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
                 workspaces

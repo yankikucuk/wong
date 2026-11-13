@@ -43,6 +43,10 @@ pub struct Workspace {
     /// shared cookies. Lists from before containers have none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
+    /// Window tint (decision 39): one of `containers::COLORS`, empty for
+    /// none. Lists from before colours have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
 }
 
 /// The ordered list of workspaces.
@@ -61,6 +65,7 @@ impl Workspaces {
                 name: first_name.to_string(),
                 symbol: SYMBOLS[0].to_string(),
                 container: String::new(),
+                color: String::new(),
             }],
         }
     }
@@ -114,8 +119,21 @@ impl Workspaces {
             name: clean_name(name),
             symbol: valid_symbol(symbol),
             container: String::new(),
+            color: String::new(),
         });
         id
+    }
+
+    /// Sets workspace `id`'s window tint; anything not in
+    /// `containers::COLORS` means none.
+    pub fn set_color(&mut self, id: &str, color: &str) {
+        if let Some(workspace) = self.list.iter_mut().find(|workspace| workspace.id == id) {
+            workspace.color = if crate::containers::COLORS.contains(&color) {
+                color.to_string()
+            } else {
+                String::new()
+            };
+        }
     }
 
     /// Assigns container `container` (empty for none) to workspace `id`.
@@ -257,6 +275,15 @@ mod tests {
         );
         workspaces.clear_container("c1");
         assert_eq!(workspaces.get(&work).unwrap().container, "");
+    }
+
+    #[test]
+    fn colours_are_checked() {
+        let mut workspaces = Workspaces::initial("Main");
+        workspaces.set_color(FIRST_ID, "purple");
+        assert_eq!(workspaces.list[0].color, "purple");
+        workspaces.set_color(FIRST_ID, "chartreuse");
+        assert_eq!(workspaces.list[0].color, "");
     }
 
     #[test]

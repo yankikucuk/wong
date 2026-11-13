@@ -97,6 +97,49 @@ pub fn picked_container(popup: &NSPopUpButton, containers: &[Container]) -> Stri
         .unwrap_or_default()
 }
 
+/// A pop-up of the [`COLORS`] with their dots, `selected` chosen; with
+/// `with_none`, "None" comes first (workspace colours may be none).
+pub fn color_picker(
+    selected: &str,
+    with_none: bool,
+    mtm: MainThreadMarker,
+) -> Retained<NSPopUpButton> {
+    let popup =
+        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    if with_none {
+        popup.addItemWithTitle(&NSString::from_str(text(Text::ColorNone)));
+    }
+    if let Some(menu) = popup.menu() {
+        for name in COLORS {
+            let item = NSMenuItem::new(mtm);
+            item.setTitle(&NSString::from_str(text(color_label(name))));
+            item.setImage(Some(&dot(name)));
+            menu.addItem(&item);
+        }
+    }
+    let offset = usize::from(with_none);
+    let index = COLORS
+        .iter()
+        .position(|name| *name == selected)
+        .map_or(0, |index| index + offset);
+    popup.selectItemAtIndex(index as isize);
+    popup
+}
+
+/// The colour a [`color_picker`] shows; empty for "None".
+pub fn picked_color(popup: &NSPopUpButton, with_none: bool) -> String {
+    let index = usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
+    let index = if with_none {
+        match index.checked_sub(1) {
+            Some(index) => index,
+            None => return String::new(),
+        }
+    } else {
+        index
+    };
+    COLORS.get(index).unwrap_or(&COLORS[0]).to_string()
+}
+
 /// Asks for a new container's name and colour. `None` when cancelled or
 /// left without a name.
 pub fn ask_new_container(mtm: MainThreadMarker) -> Option<(String, String)> {
@@ -105,16 +148,7 @@ pub fn ask_new_container(mtm: MainThreadMarker) -> Option<(String, String)> {
     alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceCreate)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
     let name_field = NSTextField::textFieldWithString(&NSString::new(), mtm);
-    let color_popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
-    if let Some(menu) = color_popup.menu() {
-        for name in COLORS {
-            let item = NSMenuItem::new(mtm);
-            item.setTitle(&NSString::from_str(text(color_label(name))));
-            item.setImage(Some(&dot(name)));
-            menu.addItem(&item);
-        }
-    }
+    let color_popup = color_picker("", false, mtm);
     let accessory = form(
         &[
             (
@@ -139,8 +173,7 @@ pub fn ask_new_container(mtm: MainThreadMarker) -> Option<(String, String)> {
     if name.trim().is_empty() {
         return None;
     }
-    let index = usize::try_from(color_popup.indexOfSelectedItem()).unwrap_or(0);
-    Some((name, COLORS.get(index).unwrap_or(&COLORS[0]).to_string()))
+    Some((name, picked_color(&color_popup, false)))
 }
 
 /// Asks before deleting `container`.

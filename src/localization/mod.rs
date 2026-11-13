@@ -362,6 +362,7 @@ pub enum Text {
     ContainerNewTitle,
     ContainerColor,
     ContainerDeleteMessage,
+    ColorNone,
     ColorBlue,
     ColorTurquoise,
     ColorGreen,
