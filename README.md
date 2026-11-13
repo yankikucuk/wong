@@ -154,7 +154,8 @@ extension from a folder or `.zip` that contains a `manifest.json`. wong
 copies it, shows what it asks for, and only runs it after you agree.
 Each extension gets a toolbar button that runs its action or opens its
 popup. Extensions can be switched off or removed in the same list, and
-never run in private windows.
+those with settings get an **Options…** button. Extensions may open new
+windows but never private ones, and never run in private windows.
 
 ## Settings
 

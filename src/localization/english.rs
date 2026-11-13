@@ -256,6 +256,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsAddExtension => "Add Extension…",
         Text::SettingsNoExtensions => "No extensions",
         Text::SettingsRemove => "Remove",
+        Text::SettingsExtensionOptions => "Options…",
         Text::SettingsExtensionsNote => {
             "A folder or .zip with a manifest.json (a Chrome or Firefox extension). Extensions never run in private windows."
         }

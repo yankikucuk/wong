@@ -20,6 +20,6 @@ Things found but not fixed yet. Each entry says how it was found.
   For location, first set Settings > Privacy > Location to Ask. Verified
   automatically: location is refused without any prompt by default.
 - **Some extension features are missing.** Native messaging (talking to a
-  helper app), extensions opening new windows, options pages and Safari's
-  `.appex` extensions are not supported yet; such calls fail quietly.
+  helper app) and Safari's `.appex` extensions are not supported yet.
+  (Options pages and new windows were added later on 2026-11-13.)
   Found 2026-11-13 while building web extensions; left for later.

@@ -295,6 +295,7 @@ pub enum Text {
     SettingsAddExtension,
     SettingsNoExtensions,
     SettingsRemove,
+    SettingsExtensionOptions,
     SettingsExtensionsNote,
     // Tabs
     NewTabTitle,

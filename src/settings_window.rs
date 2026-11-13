@@ -129,6 +129,13 @@ define_class!(
         }
 
         /// "Remove" next to an extension; its identifier is the extension id.
+        /// "Options…" next to an extension; its identifier is the extension id.
+        #[unsafe(method(openExtensionOptions:))]
+        fn open_extension_options(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            crate::extensions::open_options(&id, self.mtm());
+        }
+
         #[unsafe(method(removeExtension:))]
         fn remove_extension(&self, sender: &NSButton) {
             let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
@@ -436,6 +443,20 @@ impl SettingsWindowController {
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
             row.setSpacing(10.0);
             row.addArrangedSubview(&toggle);
+            if extension.has_options {
+                let options = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &NSString::from_str(text(Text::SettingsExtensionOptions)),
+                        Some(self),
+                        Some(sel!(openExtensionOptions:)),
+                        mtm,
+                    )
+                };
+                options.setIdentifier(Some(&NSString::from_str(&extension.id)));
+                options.setControlSize(objc2_app_kit::NSControlSize::Small);
+                name_row_button(&options, Text::SettingsExtensionOptions, &extension.name);
+                row.addArrangedSubview(&options);
+            }
             row.addArrangedSubview(&remove);
             rows.push(Retained::into_super(row));
         }

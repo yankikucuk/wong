@@ -259,6 +259,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsAddExtension => "Eklenti Ekle…",
         Text::SettingsNoExtensions => "Eklenti yok",
         Text::SettingsRemove => "Kaldır",
+        Text::SettingsExtensionOptions => "Seçenekler…",
         Text::SettingsExtensionsNote => {
             "manifest.json içeren bir klasör ya da .zip (Chrome veya Firefox eklentisi). Eklentiler gizli pencerelerde hiç çalışmaz."
         }

@@ -45,6 +45,11 @@ import and export, and web extensions. Notes on how each is built and why:
     have no extensions at all, so an extension can never see private
     browsing.
   - Each extension has a toolbar button; its popup opens anchored to it.
-  - Not supported yet (see `KNOWN-ISSUES.md`): native messaging,
-    extensions opening new windows, options pages and Safari's `.appex`
-    extensions.
+  - Options pages open in a tab from Settings > Extensions > Options…
+    or `runtime.openOptionsPage()`. `windows.create` opens a standard
+    window; requests for a private one are rejected with an error.
+    WebKit only loads an extension's own `webkit-extension://` pages in
+    web views made from that extension's configuration, so such tabs are
+    built from it (added 2026-11-13, project decision 35).
+  - Not supported yet (see `KNOWN-ISSUES.md`): native messaging and
+    Safari's `.appex` extensions.

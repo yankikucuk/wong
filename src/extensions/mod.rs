@@ -19,6 +19,8 @@
 //!   window controller reports opened, closed, activated and changed tabs.
 //! - **Toolbar.** Each loaded extension has a toolbar button; clicking it
 //!   performs the extension's action, which may open its popup.
+//! - **Options and windows.** Settings opens an extension's options page in
+//!   a tab; `windows.create` opens a standard window (never a private one).
 
 pub mod registry;
 
@@ -40,7 +42,7 @@ use objc2_web_kit::{
     WKWebExtensionControllerConfiguration, WKWebExtensionControllerDelegate,
     WKWebExtensionMatchPattern, WKWebExtensionPermission, WKWebExtensionTab,
     WKWebExtensionTabChangedProperties, WKWebExtensionTabConfiguration, WKWebExtensionWindow,
-    WKWebView, WKWebViewConfiguration,
+    WKWebExtensionWindowConfiguration, WKWebView, WKWebViewConfiguration,
 };
 
 use crate::browser_window::BrowserWindowController;
@@ -218,6 +220,9 @@ pub struct InstalledExtension {
     pub id: String,
     pub name: String,
     pub enabled: bool,
+    /// Whether the loaded extension declares an options page
+    /// (`options_ui` or `options_page` in its manifest).
+    pub has_options: bool,
 }
 
 pub fn installed() -> Vec<InstalledExtension> {
@@ -231,10 +236,66 @@ pub fn installed() -> Vec<InstalledExtension> {
                 .find(|extension| extension.id == entry.id)
                 .map(|extension| extension.name.clone())
                 .unwrap_or_else(|| entry.file_name.clone()),
+            has_options: entry.enabled && options_page_url(&entry.id).is_some(),
             id: entry.id,
             enabled: entry.enabled,
         })
         .collect()
+}
+
+fn context_for(id: &str) -> Option<Retained<WKWebExtensionContext>> {
+    CONTEXTS.with_borrow(|contexts| {
+        contexts
+            .iter()
+            .find(|(existing, _)| existing == id)
+            .map(|(_, context)| context.clone())
+    })
+}
+
+/// The `webkit-extension://` address of a loaded extension's options page.
+fn options_page_url(id: &str) -> Option<Retained<NSURL>> {
+    context_for(id).and_then(|context| unsafe { context.optionsPageURL() })
+}
+
+/// The error handed back when wong declines an extension's request.
+fn declined_error() -> Retained<NSError> {
+    NSError::new(1, &NSString::from_str("wong.extensions.declined"))
+}
+
+/// The context's web view configuration when `address` is one of its own
+/// `webkit-extension://` pages, which WebKit loads only in web views made
+/// from that configuration.
+fn configuration_for_page(
+    context: &WKWebExtensionContext,
+    address: &str,
+) -> Option<Retained<WKWebViewConfiguration>> {
+    let base = unsafe { context.baseURL() }.absoluteString()?.to_string();
+    if address.starts_with(&base) {
+        unsafe { context.webViewConfiguration() }
+    } else {
+        None
+    }
+}
+
+/// Opens the extension's options page in a new tab of the front standard
+/// window (Settings > Extensions > Options…). Extensions asking through
+/// `runtime.openOptionsPage()` reach the same place: WebKit opens the page
+/// through `openNewTab` when the host has no options handler.
+pub fn open_options(id: &str, mtm: MainThreadMarker) {
+    let Some(context) = context_for(id) else {
+        return;
+    };
+    let address = unsafe { context.optionsPageURL() }
+        .and_then(|url| url.absoluteString())
+        .map(|address| address.to_string());
+    if let Some(address) = address {
+        let configuration = configuration_for_page(&context, &address);
+        BrowserWindowController::open_tab_for_extension(
+            Some(&address),
+            configuration.as_deref(),
+            mtm,
+        );
+    }
 }
 
 /// The extension's toolbar button was clicked in a tab.
@@ -682,14 +743,20 @@ define_class!(
             &self,
             _controller: &WKWebExtensionController,
             configuration: &WKWebExtensionTabConfiguration,
-            _context: &WKWebExtensionContext,
+            context: &WKWebExtensionContext,
             completion: &DynBlock<dyn Fn(*mut ProtocolObject<dyn WKWebExtensionTab>, *mut NSError)>,
         ) {
             let address = unsafe { configuration.url() }
                 .and_then(|url| url.absoluteString())
                 .map(|address| address.to_string());
-            let opened =
-                BrowserWindowController::open_tab_for_extension(address.as_deref(), self.mtm());
+            let extension_page = address
+                .as_deref()
+                .and_then(|address| configuration_for_page(context, address));
+            let opened = BrowserWindowController::open_tab_for_extension(
+                address.as_deref(),
+                extension_page.as_deref(),
+                self.mtm(),
+            );
             match opened {
                 Some(tab) => completion.call((
                     Retained::as_ptr(&ProtocolObject::from_retained(tab)).cast_mut(),
@@ -697,6 +764,40 @@ define_class!(
                 )),
                 None => completion.call((std::ptr::null_mut(), std::ptr::null_mut())),
             }
+        }
+
+        /// `windows.create`: a new standard window with the requested tabs.
+        /// Private windows are declined, since extensions never see them.
+        #[unsafe(method(webExtensionController:openNewWindowUsingConfiguration:forExtensionContext:completionHandler:))]
+        fn open_new_window(
+            &self,
+            _controller: &WKWebExtensionController,
+            configuration: &WKWebExtensionWindowConfiguration,
+            context: &WKWebExtensionContext,
+            completion: &DynBlock<
+                dyn Fn(*mut ProtocolObject<dyn WKWebExtensionWindow>, *mut NSError),
+            >,
+        ) {
+            if unsafe { configuration.shouldBePrivate() } {
+                // An error, not just no window: the extension's promise must
+                // reject rather than resolve with nothing.
+                let error = declined_error();
+                completion.call((std::ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
+                return;
+            }
+            let addresses: Vec<String> = unsafe { configuration.tabURLs() }
+                .iter()
+                .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
+                .collect();
+            let window = BrowserWindowController::open_window_for_extension(
+                &addresses,
+                |address| configuration_for_page(context, address),
+                self.mtm(),
+            );
+            completion.call((
+                Retained::as_ptr(&ProtocolObject::from_retained(window)).cast_mut(),
+                std::ptr::null_mut(),
+            ));
         }
 
         /// Shows the extension's popup under its toolbar button.

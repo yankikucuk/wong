@@ -2391,8 +2391,12 @@ impl BrowserWindowController {
     }
 
     /// An extension opens a tab: in the front standard window, or a new one.
+    /// `extension_page` is the extension's own web view configuration when
+    /// `address` is one of its `webkit-extension://` pages: WebKit only
+    /// loads those in web views made from it (they stay blank otherwise).
     pub fn open_tab_for_extension(
         address: Option<&str>,
+        extension_page: Option<&WKWebViewConfiguration>,
         mtm: MainThreadMarker,
     ) -> Option<Retained<extensions::ExtensionTab>> {
         let window = match Self::front_standard_window() {
@@ -2402,9 +2406,53 @@ impl BrowserWindowController {
                 Self::front_standard_window()?
             }
         };
-        window.open_new_tab(address);
+        match (address, extension_page) {
+            (Some(address), Some(configuration)) => {
+                window.open_tab_with_configuration(address, configuration)
+            }
+            _ => window.open_new_tab(address),
+        }
         let web_view = window.selected_web_view()?;
         Some(extensions::tab_for(&web_view, &window))
+    }
+
+    /// A new selected tab built from `configuration` (an extension's page).
+    fn open_tab_with_configuration(&self, address: &str, configuration: &WKWebViewConfiguration) {
+        let tab = self.make_tab(Some(configuration));
+        self.ivars().tabs.borrow_mut().push_and_select(tab.clone());
+        self.report_tab_opened(&tab);
+        self.show_selected_tab();
+        self.load_in_selected_tab(address);
+    }
+
+    /// A new standard window for an extension (`windows.create`), with one
+    /// tab per address, or the new tab page when there are none. Addresses
+    /// are loaded as given (they may be the extension's own pages), not
+    /// resolved like typed text.
+    pub fn open_window_for_extension(
+        addresses: &[String],
+        configuration_for: impl Fn(&str) -> Option<Retained<WKWebViewConfiguration>>,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        Self::open(BrowsingMode::Standard, &[], mtm);
+        let window = OPEN_WINDOWS
+            .with_borrow(|windows| windows.last().cloned())
+            .expect("a window was just opened");
+        if !addresses.is_empty() {
+            for address in addresses {
+                match configuration_for(address) {
+                    Some(configuration) => {
+                        window.open_tab_with_configuration(address, &configuration)
+                    }
+                    None => window.open_new_tab(Some(address)),
+                }
+            }
+            // Drop the new tab page the window opened with.
+            window.close_tab_at(0);
+            window.ivars().tabs.borrow_mut().select(0);
+            window.show_selected_tab();
+        }
+        window
     }
 
     pub fn index_of_web_view(&self, web_view: &WKWebView) -> Option<usize> {
