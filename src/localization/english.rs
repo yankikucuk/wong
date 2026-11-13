@@ -263,6 +263,34 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuWelcome => "Welcome to wong…",
+        Text::WelcomeWindowTitle => "Welcome",
+        Text::WelcomePageOf => "{page} of {count}",
+        Text::WelcomeBack => "Back",
+        Text::WelcomeNext => "Next",
+        Text::WelcomeDone => "Get Started",
+        Text::WelcomeTitle => "Welcome to wong",
+        Text::WelcomeIntro => {
+            "A calm, fast browser that keeps to itself: no telemetry, trackers and ads blocked, and nothing leaves your Mac unless you ask. A few choices and you are ready."
+        }
+        Text::WelcomeLayoutTitle => "Where should tabs go?",
+        Text::WelcomeLayoutBody => "You can change this any time in Settings > Tabs.",
+        Text::WelcomeSidebar => "In the sidebar",
+        Text::WelcomeTop => "On top",
+        Text::WelcomeBringTitle => "Bring your things",
+        Text::WelcomeBringBody => {
+            "Import bookmarks exported from another browser as an HTML file, and make wong the browser that opens links."
+        }
+        Text::WelcomeImportBookmarks => "Import Bookmarks…",
+        Text::WelcomeTipsTitle => "Good to know",
+        Text::WelcomeTipsBody => "A few things that make wong yours.",
+        Text::WelcomeTipWorkspaces => {
+            "Workspaces keep tabs apart; swipe sideways over the sidebar to switch."
+        }
+        Text::WelcomeTipEssentials => "Essentials are pinned tabs every workspace shares.",
+        Text::WelcomeTipCommands => "Type a command's name in the address field to run it.",
+        Text::WelcomeTipSplit => "Drag a tab onto the page to see two side by side.",
+        Text::WelcomeTipLibrary => "⌥⌘L shows downloads, history and bookmarks.",
         Text::MenuImportShared => "Import…",
         Text::MenuExportWorkspace => "Export Workspace…",
         Text::MenuExportSplitView => "Export Split View…",

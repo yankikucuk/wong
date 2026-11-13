@@ -25,6 +25,7 @@
 //! - `session`: open windows and tabs saved at quit (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 //! - `settings_window`: the Settings window (⌘,).
+//! - `welcome_window`: the first-launch tour (wong > Welcome to wong…).
 //! - `site_permissions`: remembered camera/microphone answers (tested).
 //! - `tab_folders`: which tab is in which sidebar folder (pure, tested).
 //! - `site_styles`: per-site Boosts and Zaps as CSS (pure, tested).
@@ -79,6 +80,7 @@ mod tab_folders;
 mod tab_list;
 mod tab_sleep;
 mod web_view_configuration;
+mod welcome_window;
 mod workspace_dialogs;
 mod workspace_themes;
 mod workspaces;

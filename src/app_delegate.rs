@@ -72,6 +72,8 @@ define_class!(
             } else {
                 BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
             }
+            // The first launch shows a short tour (decision 42).
+            crate::welcome_window::show_once(mtm);
             NSApplication::sharedApplication(mtm).activate();
         }
 
@@ -151,6 +153,12 @@ define_class!(
         fn show_bookmarks(&self, _sender: Option<&AnyObject>) {
             let url = internal_pages::BOOKMARKS_URL.to_string();
             BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
+        }
+
+        /// wong > Welcome to wong….
+        #[unsafe(method(showWelcome:))]
+        fn show_welcome(&self, _sender: Option<&AnyObject>) {
+            crate::welcome_window::show(self.mtm());
         }
 
         /// wong > Settings… (⌘,).

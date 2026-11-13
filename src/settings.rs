@@ -30,6 +30,7 @@ const LIVE_FOLDERS_KEY: &str = "LiveFolders";
 const SITE_STYLES_KEY: &str = "SiteStyles";
 const SHORTCUTS_KEY: &str = "Shortcuts";
 const GITHUB_LOGIN_KEY: &str = "GitHubLogin";
+const WELCOME_SHOWN_KEY: &str = "WelcomeShown";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,6 +253,15 @@ pub fn github_login() -> Option<String> {
 
 pub fn set_github_login(login: Option<&str>) {
     write_string(GITHUB_LOGIN_KEY, login);
+}
+
+/// Whether the welcome window was shown once (decision 42).
+pub fn welcome_shown() -> bool {
+    read_string(WELCOME_SHOWN_KEY).is_some()
+}
+
+pub fn set_welcome_shown() {
+    write_string(WELCOME_SHOWN_KEY, Some("yes"));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

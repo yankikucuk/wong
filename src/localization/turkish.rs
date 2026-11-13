@@ -268,6 +268,38 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuWelcome => "wong'a Hoş Geldiniz…",
+        Text::WelcomeWindowTitle => "Hoş Geldiniz",
+        Text::WelcomePageOf => "{page} / {count}",
+        Text::WelcomeBack => "Geri",
+        Text::WelcomeNext => "İleri",
+        Text::WelcomeDone => "Başlayalım",
+        Text::WelcomeTitle => "wong'a hoş geldiniz",
+        Text::WelcomeIntro => {
+            "Kendi hâlinde, sakin ve hızlı bir tarayıcı: telemetri yok, izleyiciler ve reklamlar engelli, siz istemedikçe Mac'inizden hiçbir şey çıkmaz. Birkaç seçimden sonra hazırsınız."
+        }
+        Text::WelcomeLayoutTitle => "Sekmeler nerede dursun?",
+        Text::WelcomeLayoutBody => {
+            "Bunu istediğiniz zaman Ayarlar > Sekmeler'den değiştirebilirsiniz."
+        }
+        Text::WelcomeSidebar => "Kenar çubuğunda",
+        Text::WelcomeTop => "Üstte",
+        Text::WelcomeBringTitle => "Eşyalarınızı getirin",
+        Text::WelcomeBringBody => {
+            "Başka bir tarayıcıdan HTML dosyası olarak dışa aktardığınız yer imlerini içe aktarın ve bağlantıları wong'un açmasını sağlayın."
+        }
+        Text::WelcomeImportBookmarks => "Yer İşaretlerini İçe Aktar…",
+        Text::WelcomeTipsTitle => "Bilmekte fayda var",
+        Text::WelcomeTipsBody => "wong'u size ait kılan birkaç şey.",
+        Text::WelcomeTipWorkspaces => {
+            "Çalışma alanları sekmeleri ayrı tutar; geçmek için kenar çubuğunda yana kaydırın."
+        }
+        Text::WelcomeTipEssentials => "Essentials, her çalışma alanında görünen sabit sekmelerdir.",
+        Text::WelcomeTipCommands => "Bir komutu çalıştırmak için adını adres alanına yazın.",
+        Text::WelcomeTipSplit => {
+            "İki sayfayı yan yana görmek için bir sekmeyi sayfanın üstüne sürükleyin."
+        }
+        Text::WelcomeTipLibrary => "⌥⌘L indirmeleri, geçmişi ve yer işaretlerini gösterir.",
         Text::MenuImportShared => "İçe Aktar…",
         Text::MenuExportWorkspace => "Çalışma Alanını Dışa Aktar…",
         Text::MenuExportSplitView => "Bölünmüş Görünümü Dışa Aktar…",

@@ -319,6 +319,13 @@ popup. Extensions can be switched off or removed in the same list, and
 those with settings get an **Options…** button. Extensions may open new
 windows but never private ones, and never run in private windows.
 
+## Welcome
+
+The first launch shows a short tour: what wong is, where tabs go (the
+choice applies at once), importing bookmarks and making wong the default
+browser, and a few things worth knowing. **wong > Welcome to wong…** shows
+it again.
+
 ## Settings
 
 **wong > Settings…** (⌘,) has one pane per category, picked from its
@@ -500,6 +507,7 @@ src/
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window and its panes' rows
   settings_panes.rs          the Settings panes and their toolbar items (tested)
+  welcome_window.rs          the first-launch tour
   shortcuts.rs               the user's keyboard shortcuts: model and rules (tested)
   command_palette.rs         which menu commands match typed text (tested)
   menu_shortcuts.rs          puts them on the menu bar; lists menu commands
@@ -546,6 +554,7 @@ docs/adr/                    architecture decisions
 - [0025: Site information panel](docs/adr/0025-site-information-panel.md)
 - [0026: Sharing setups as files](docs/adr/0026-sharing-setups.md)
 - [0027: Download animation](docs/adr/0027-download-animation.md)
+- [0028: Welcome tour](docs/adr/0028-welcome-tour.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
