@@ -45,6 +45,7 @@ decisions 29 and 30). Notes on how each is built and why:
   unimplemented `runOpenPanelWithParameters` as Cancel, so file inputs did
   nothing. wong now shows the standard open sheet.
 - **New tab page.** `wong://start` with bookmark tiles and recent pages,
-  letter badges instead of favicons (no requests), no history in private
+  letter badges instead of favicons (no requests; tabs load icons since
+  ADR 0011, the new tab page still does not), no history in private
   windows; it counts as an empty tab for the address field, focus,
   sessions and closed tabs.

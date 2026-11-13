@@ -16,7 +16,7 @@ needs the owner's own decision. Notes on how each item is built and why:
   pinned group, and dragging never crosses the border; Pin/Unpin moves a
   tab across it.
 - **Compact.** In the top strip a pinned tab is a narrow pill with the
-  site's initial (wong fetches no site icons, as on the new tab page); in
+  site's initial (wong fetched no site icons then; see ADR 0011); in
   the sidebar it is a shorter row with a pin glyph. Pinned tabs have no
   close button.
 - **⌘W keeps pinned tabs (Safari's behaviour).** Pressing ⌘W on a pinned

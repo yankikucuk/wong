@@ -66,6 +66,25 @@ into Stop (⌘.). When a page cannot be opened (no internet, unknown site,
 timeout, insecure connection, an address on the blocking lists), the tab
 explains why and offers Try Again instead of staying blank.
 
+## Window and layout
+
+Pages sit on a rounded card a few points in from the window edges. Tabs
+are in the sidebar by default; **View > Tabs on Top** switches to a tab
+strip under a toolbar. In the sidebar layout there is no toolbar: back,
+forward, reload, reader and the tracker shield sit next to the window
+buttons, the address field below them, downloads and extensions at the
+bottom. Drag the sidebar's right edge to resize it.
+
+- **Compact mode:** **View > Show or Hide Sidebar** (⇧⌘L) hides the
+  sidebar and the page fills the window. Move the pointer to the left edge
+  and the sidebar slides in over the page; move away and it slides out.
+- **Floating address bar:** ⌘L and new tabs open the address field large in
+  the middle of the page; Enter opens the page, Esc closes it. Clicking the
+  address field edits it in place.
+- **Site icons:** tabs show the site's icon. wong loads it once per site
+  and window from the site that is open (no icon services, no cookies) and
+  keeps it in memory only.
+
 ## Tabs
 
 Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -80,7 +99,8 @@ one; links that ask for a new window open as a new tab.
 
 **Pinned tabs:** right-click a tab (or use the Window menu) and choose
 Pin Tab. Pinned tabs stay at the start of the tab list and are compact:
-the site's initial in the top strip, a short row in the sidebar. ⌘W does
+the site's icon (or initial) in the top strip, tiles four to a row above
+the tab list in the sidebar. ⌘W does
 not close a pinned tab; it shows the next unpinned tab instead (like
 Safari). Close Tab in the tab's menu still closes it.
 
@@ -100,7 +120,8 @@ that still needs translating.
 
 - No telemetry, crash reporting or update checks. The browser makes no network
   requests of its own; only the pages you open do, and extensions you
-  install yourself.
+  install yourself. The one addition is a page's own icon, loaded once from
+  that same site inside the page (see Window and layout).
 - Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
   lists, applied by WebKit before a request leaves the page. The shield in
   the toolbar shows the state and turns protection off for one site when a
@@ -227,7 +248,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⇧⌘T | Reopen the last closed tab |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
-| ⇧⌘L | Show or hide the sidebar |
+| ⇧⌘L | Show or hide the sidebar (hidden: compact mode) |
 | ⌘D | Add bookmark |
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
@@ -259,6 +280,10 @@ src/
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
+    window_layout.rs         background, sidebar, page card; compact mode
+    page_card.rs             the rounded card pages are shown on
+    sidebar_controls.rs      the sidebar layout's single toolbar
+    address_palette.rs       the floating address bar (⌘L, ⌘T)
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
@@ -267,6 +292,7 @@ src/
     printing.rs              print and Export as PDF
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
+  site_icons.rs              choosing and decoding site icons (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   default_browser.rs         the default browser state and button (tested)
@@ -318,6 +344,7 @@ docs/adr/                    architecture decisions
 - [0008: Everyday browsing features](docs/adr/0008-everyday-browsing.md)
 - [0009: Phase 8 additions and web extensions](docs/adr/0009-phase-8-additions.md)
 - [0010: Phase 10 additions](docs/adr/0010-phase-10-additions.md)
+- [0011: Design round inspired by Zen Browser](docs/adr/0011-design-round.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
