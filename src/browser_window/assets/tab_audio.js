@@ -92,6 +92,27 @@
   // unmuted.
   globalThis.wongSetTabMuted = setMuted;
 
+  // The media card in the sidebar (decision 39): pause what plays, and
+  // later resume only what wong paused, so media the page or the user
+  // paused stays paused.
+  const pausedByWong = new WeakSet();
+  globalThis.wongPauseMedia = () => {
+    for (const element of mediaElements()) {
+      if (!element.paused) {
+        pausedByWong.add(element);
+        element.pause();
+      }
+    }
+  };
+  globalThis.wongResumeMedia = () => {
+    for (const element of mediaElements()) {
+      if (pausedByWong.has(element)) {
+        pausedByWong.delete(element);
+        element.play().catch(() => {});
+      }
+    }
+  };
+
   // Introduces the frame and learns whether the tab is already muted (a
   // restored session, or a tab muted before it navigated).
   send(false);

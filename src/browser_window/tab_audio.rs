@@ -120,6 +120,20 @@ impl<Frame: Clone> TabAudio<Frame> {
             .collect()
     }
 
+    /// Every frame of the tab that reported, to reach them all (media card).
+    pub fn frames(&self, tab: usize) -> Vec<Frame> {
+        self.tabs
+            .get(&tab)
+            .map(|state| {
+                state
+                    .frames
+                    .values()
+                    .map(|(_, frame)| frame.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// What the tab's pill shows.
     pub fn indicator(&self, tab: usize) -> AudioIndicator {
         match self.tabs.get(&tab) {

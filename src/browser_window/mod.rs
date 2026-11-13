@@ -25,6 +25,7 @@ mod address_suggestions;
 mod error_page;
 mod find_bar;
 mod glance;
+mod media_card;
 mod page_card;
 mod page_dialogs;
 mod page_overrides;
@@ -161,6 +162,8 @@ pub struct BrowserWindowState {
     /// (`tab_switcher`).
     recent_tabs: RefCell<Vec<usize>>,
     tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
+    /// The tab the sidebar's media card shows (`media_card`).
+    media: RefCell<Option<media_card::MediaSession>>,
     /// Sleeping tabs and idle times (`tab_sleeping`).
     sleep: RefCell<tab_sleeping::SleepBook>,
     /// A link previewed over the page (⌥-click); see `glance`.
@@ -1019,6 +1022,24 @@ define_class!(
             self.split_glance();
         }
 
+        /// Media card: play or pause the tab playing in the background.
+        #[unsafe(method(toggleMediaFromCard:))]
+        fn toggle_media_from_card_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_media_from_card();
+        }
+
+        /// Media card ×: pause and hide the card.
+        #[unsafe(method(closeMediaCard:))]
+        fn close_media_card_action(&self, _sender: Option<&AnyObject>) {
+            self.close_media_card();
+        }
+
+        /// Media card title: show the tab.
+        #[unsafe(method(showMediaTab:))]
+        fn show_media_tab_action(&self, _sender: Option<&AnyObject>) {
+            self.show_media_tab();
+        }
+
         /// Tab menu > Put Tab to Sleep; the tag is the tab index.
         #[unsafe(method(sleepTabFromMenu:))]
         fn sleep_tab_from_menu(&self, sender: &NSMenuItem) {
@@ -1459,6 +1480,7 @@ impl BrowserWindowController {
             recent_tabs: RefCell::new(Vec::new()),
             tab_switcher: RefCell::new(None),
             sleep: RefCell::new(tab_sleeping::SleepBook::default()),
+            media: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3034,6 +3056,7 @@ impl BrowserWindowController {
                     let pinned_count = ivars.tabs.borrow().pinned_count().min(summaries.len());
                     let (pinned, unpinned) = summaries.split_at(pinned_count);
                     tab_views::rebuild_pinned_grid(&sidebar.pinned_grid, pinned, self, mtm);
+                    self.refresh_media_card(&sidebar.media_slot);
                     tab_views::rebuild_workspaces(
                         sidebar,
                         &workspaces.list,

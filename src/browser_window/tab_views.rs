@@ -413,6 +413,8 @@ pub struct TabSidebar {
     pub workspace_title: Retained<NSTextField>,
     /// One button per workspace and "+", above New Tab.
     pub workspace_switcher: Retained<NSStackView>,
+    /// Holds the media card when a hidden tab plays sound (decision 39).
+    pub media_slot: Retained<NSStackView>,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -516,6 +518,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     workspace_switcher.setSpacing(4.0);
     workspace_switcher.setTranslatesAutoresizingMaskIntoConstraints(false);
     root.addSubview(&workspace_switcher);
+    let media_slot = NSStackView::new(mtm);
+    media_slot.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    media_slot.setTranslatesAutoresizingMaskIntoConstraints(false);
+    root.addSubview(&media_slot);
     root.addSubview(&controls.navigation_row);
     root.addSubview(&controls.address_row);
     root.addSubview(&controls.accessory_row);
@@ -570,7 +576,16 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&root.trailingAnchor()),
         scroll
             .bottomAnchor()
+            .constraintEqualToAnchor_constant(&media_slot.topAnchor(), -6.0),
+        media_slot
+            .bottomAnchor()
             .constraintEqualToAnchor_constant(&workspace_switcher.topAnchor(), -6.0),
+        media_slot
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
+        media_slot
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
         workspace_switcher
             .bottomAnchor()
             .constraintEqualToAnchor_constant(&new_tab_button.topAnchor(), -8.0),
@@ -618,6 +633,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         controls,
         workspace_title,
         workspace_switcher,
+        media_slot,
     }
 }
 

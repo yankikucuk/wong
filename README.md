@@ -119,6 +119,10 @@ it comes back with the session.
 
 ## Tabs
 
+When a tab you are not looking at plays sound, a card at the bottom of the
+sidebar shows it with play/pause; its title takes you to the tab and its ×
+stops the sound.
+
 Tabs you have not looked at for a while (30 minutes by default; Settings >
 General > Sleep tabs) go to sleep: they give back their memory, look dimmed
 and load again, history included, when selected. Pinned tabs and tabs
@@ -322,6 +326,7 @@ src/
     toolbar.rs               toolbar items per tab layout
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
     tab_sleeping.rs          putting tabs to sleep and waking them
+    media_card.rs            the sidebar card for sound in another tab
     tab_switcher.rs          the Control-Tab list of recently used tabs
     tab_rename.rs            renaming tabs in place
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
