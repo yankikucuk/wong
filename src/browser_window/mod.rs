@@ -44,6 +44,7 @@ mod page_dialogs;
 mod page_overrides;
 mod printing;
 mod sidebar_controls;
+mod sidebar_metrics;
 mod split_view;
 mod tab_audio;
 mod tab_rename;

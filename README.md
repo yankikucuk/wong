@@ -455,6 +455,7 @@ src/
     window_layout.rs         background, sidebar, page card; compact mode
     page_card.rs             the rounded card pages are shown on
     sidebar_controls.rs      the sidebar layout's single toolbar
+    sidebar_metrics.rs       the sidebar's sizes on a 4/8 point grid
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     address_field.rs         the address field: site only until focused
     reader_detection.rs      whether a page reads like an article

@@ -44,3 +44,16 @@ and only happens if nothing is editing then.
   trailing edge, with the same menu; it hides while the field is edited.
   The toolbar's separate shield item and the sidebar's shield button are
   gone.
+
+## 3. Sidebar hierarchy
+
+- `sidebar_metrics.rs` holds the sidebar's sizes on a 4/8 point grid (tab
+  rows 32, pinned rows and live folder rows 24, folder headers 28, indent
+  16, section gap 8) and its three type sizes (13 titles, 12 entries, 11
+  headings); the tab list, folders and live folders take theirs from it.
+- Live folders read as a side section: their headers are 11 point
+  semibold in the secondary colour, their entries 12 point, and a hairline
+  with a section gap separates them from the tabs. New live folders start
+  closed (existing ones keep their state).
+- Tab folder headers are 13 point semibold, as large as tab titles: a
+  folder holds tabs, so it reads with them.

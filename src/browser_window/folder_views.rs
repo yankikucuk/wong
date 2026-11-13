@@ -23,9 +23,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
 use crate::localization::{Text, text};
 
-/// How far a folder's tabs are indented under its header.
-pub const FOLDER_INDENT: f64 = 12.0;
-const HEADER_HEIGHT: f64 = 28.0;
+use super::sidebar_metrics::{FOLDER_HEADER_HEIGHT, INDENT, TITLE_SIZE};
 
 /// What the tab list needs to know about a tab's folder.
 pub struct FolderSummary {
@@ -91,8 +89,9 @@ pub fn folder_header(
     };
     header.setBordered(false);
     header.setAlignment(NSTextAlignment::Left);
-    header.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
-        objc2_app_kit::NSFontWeightMedium
+    // As large as tab titles, a little heavier: a folder holds tabs.
+    header.setFont(Some(&NSFont::systemFontOfSize_weight(TITLE_SIZE, unsafe {
+        objc2_app_kit::NSFontWeightSemibold
     })));
     let symbol = if folder.collapsed {
         "folder"
@@ -123,7 +122,7 @@ pub fn folder_header(
     unsafe { header.setMenu(Some(&folder_menu(&folder.id, target, mtm))) };
     header
         .heightAnchor()
-        .constraintEqualToConstant(HEADER_HEIGHT)
+        .constraintEqualToConstant(FOLDER_HEADER_HEIGHT)
         .setActive(true);
     header.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(header))
@@ -249,7 +248,7 @@ pub fn add_folder_block(
     for pill in pills {
         block.addArrangedSubview(&pill);
         pill.widthAnchor()
-            .constraintEqualToAnchor_constant(&block.widthAnchor(), -FOLDER_INDENT)
+            .constraintEqualToAnchor_constant(&block.widthAnchor(), -INDENT)
             .setActive(true);
     }
     list.addArrangedSubview(&block);

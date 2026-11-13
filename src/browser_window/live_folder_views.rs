@@ -18,15 +18,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
-use super::folder_views::{FOLDER_INDENT, menu_item};
+use super::folder_views::menu_item;
+use super::sidebar_metrics::{
+    ENTRY_SIZE, HEADING_SIZE, INDENT, LIVE_ENTRY_HEIGHT, LIVE_HEADER_HEIGHT, SECTION_GAP,
+};
 use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS};
 use crate::live_folder_fetch::{self, FetchState};
 use crate::live_folders::{LiveFolder, Source};
 use crate::localization::{Text, text};
 use crate::settings;
-
-const HEADER_HEIGHT: f64 = 28.0;
-const ENTRY_HEIGHT: f64 = 26.0;
 
 impl BrowserWindowController {
     /// Redraws the shown workspace's live folders at the top of the
@@ -48,6 +48,19 @@ impl BrowserWindowController {
                 .constraintEqualToAnchor(&stack.widthAnchor())
                 .setActive(true);
         }
+        // A hairline sets the live folders apart from the tabs below.
+        if !folders.is_empty() {
+            let line = objc2_app_kit::NSBox::new(self.mtm());
+            line.setBoxType(objc2_app_kit::NSBoxType::Separator);
+            line.setTranslatesAutoresizingMaskIntoConstraints(false);
+            stack.insertArrangedSubview_atIndex(&line, folders.len() as isize);
+            line.widthAnchor()
+                .constraintEqualToAnchor_constant(&stack.widthAnchor(), -INDENT)
+                .setActive(true);
+            stack.setCustomSpacing_afterView(SECTION_GAP, &line);
+            let last_folder = stack.arrangedSubviews().objectAtIndex(folders.len() - 1);
+            stack.setCustomSpacing_afterView(SECTION_GAP, &last_folder);
+        }
     }
 
     /// File > New Live Folder…: adds one to the shown workspace.
@@ -64,7 +77,8 @@ impl BrowserWindowController {
             name,
             workspace: self.workspace_id(),
             source,
-            collapsed: false,
+            // New live folders start closed: a quiet section until opened.
+            collapsed: true,
         });
         settings::set_live_folders(&folders);
         Self::live_folders_changed();
@@ -163,7 +177,7 @@ fn live_folder_block(
     for row in rows {
         block.addArrangedSubview(&row);
         row.widthAnchor()
-            .constraintEqualToAnchor_constant(&block.widthAnchor(), -FOLDER_INDENT)
+            .constraintEqualToAnchor_constant(&block.widthAnchor(), -INDENT)
             .setActive(true);
     }
     Retained::into_super(block)
@@ -189,9 +203,12 @@ fn header(folder: &LiveFolder, target: &AnyObject, mtm: MainThreadMarker) -> Ret
     };
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
-    button.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
-        objc2_app_kit::NSFontWeightMedium
-    })));
+    // Small and grey: live folders are a side section, not tabs.
+    button.setFont(Some(&NSFont::systemFontOfSize_weight(
+        HEADING_SIZE,
+        unsafe { objc2_app_kit::NSFontWeightSemibold },
+    )));
+    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(symbol_for(&folder.source)),
         None,
@@ -226,7 +243,7 @@ fn header(folder: &LiveFolder, target: &AnyObject, mtm: MainThreadMarker) -> Ret
     unsafe { button.setMenu(Some(&menu)) };
     button
         .heightAnchor()
-        .constraintEqualToConstant(HEADER_HEIGHT)
+        .constraintEqualToConstant(LIVE_HEADER_HEIGHT)
         .setActive(true);
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(button))
@@ -252,7 +269,7 @@ fn entry(
     };
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
-    button.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+    button.setFont(Some(&NSFont::systemFontOfSize(ENTRY_SIZE)));
     let symbol = match source {
         Source::Feed { .. } => "doc.text",
         _ => symbol_for(source),
@@ -275,7 +292,7 @@ fn entry(
     button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     button
         .heightAnchor()
-        .constraintEqualToConstant(ENTRY_HEIGHT)
+        .constraintEqualToConstant(LIVE_ENTRY_HEIGHT)
         .setActive(true);
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(button))

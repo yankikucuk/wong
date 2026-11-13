@@ -40,13 +40,13 @@ use crate::localization::{Text, text};
 /// Height of the strip under the toolbar in the top layout.
 const TAB_STRIP_HEIGHT: f64 = 36.0;
 const TAB_PILL_HEIGHT_TOP: f64 = 28.0;
-const TAB_PILL_HEIGHT_SIDEBAR: f64 = 32.0;
+const TAB_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::TAB_ROW_HEIGHT;
 const TAB_CORNER_RADIUS: f64 = 8.0;
 /// Width of a pinned tab in the top strip, without and with a speaker.
 const PINNED_PILL_WIDTH: f64 = 40.0;
 const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
-const PINNED_PILL_HEIGHT_SIDEBAR: f64 = 26.0;
+const PINNED_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::PINNED_ROW_HEIGHT;
 /// Pinned tabs in the sidebar are tiles in a grid above the tab list
 /// (decision 36, like Zen's "Essentials").
 const PINNED_GRID_COLUMNS: usize = 4;
@@ -471,7 +471,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
 
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setSpacing(2.0);
+    stack.setSpacing(super::sidebar_metrics::ROW_GAP);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
 
     let bookmarks_heading =
