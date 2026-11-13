@@ -31,6 +31,7 @@ use crate::localization::{Language, Text, text};
 use crate::search_engine::SearchEngine;
 use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::site_permissions::{Capability, Decision};
+use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
@@ -109,6 +110,30 @@ define_class!(
         #[unsafe(method(locationModeChanged:))]
         fn location_mode_changed(&self, sender: &NSPopUpButton) {
             settings::set_location_requests_allowed(sender.indexOfSelectedItem() == 1);
+        }
+
+        /// "Add Extension…".
+        #[unsafe(method(addExtension:))]
+        fn add_extension(&self, _sender: Option<&AnyObject>) {
+            crate::extensions::install_with_panel(self.mtm());
+            self.rebuild();
+        }
+
+        /// Checkbox next to an extension; its identifier is the extension id.
+        #[unsafe(method(extensionToggled:))]
+        fn extension_toggled(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            crate::extensions::set_enabled(&id, enabled, self.mtm());
+            self.rebuild();
+        }
+
+        /// "Remove" next to an extension; its identifier is the extension id.
+        #[unsafe(method(removeExtension:))]
+        fn remove_extension(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            crate::extensions::remove(&id);
+            self.rebuild();
         }
 
         /// "Forget" next to a remembered camera/microphone answer; the tag
@@ -214,6 +239,10 @@ impl SettingsWindowController {
 
         content.addArrangedSubview(&section_title(Text::SettingsGeneral, mtm));
         content.addArrangedSubview(&self.general_rows(mtm));
+        content.addArrangedSubview(&form(
+            vec![(Text::SettingsExtensions, self.extensions_list(mtm))],
+            mtm,
+        ));
         content.addArrangedSubview(&separator(mtm));
         content.addArrangedSubview(&section_title(Text::SettingsPrivacy, mtm));
         content.addArrangedSubview(&self.privacy_rows(mtm));
@@ -371,6 +400,63 @@ impl SettingsWindowController {
             ],
             mtm,
         )
+    }
+
+    /// Installed extensions with an on/off checkbox and "Remove", then
+    /// "Add Extension…".
+    fn extensions_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for extension in crate::extensions::installed() {
+            let toggle = unsafe {
+                NSButton::checkboxWithTitle_target_action(
+                    &NSString::from_str(&extension.name),
+                    Some(self),
+                    Some(sel!(extensionToggled:)),
+                    mtm,
+                )
+            };
+            toggle.setIdentifier(Some(&NSString::from_str(&extension.id)));
+            toggle.setState(if extension.enabled {
+                objc2_app_kit::NSControlStateValueOn
+            } else {
+                objc2_app_kit::NSControlStateValueOff
+            });
+            let remove = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(Text::SettingsRemove)),
+                    Some(self),
+                    Some(sel!(removeExtension:)),
+                    mtm,
+                )
+            };
+            remove.setIdentifier(Some(&NSString::from_str(&extension.id)));
+            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(10.0);
+            row.addArrangedSubview(&toggle);
+            row.addArrangedSubview(&remove);
+            rows.push(Retained::into_super(row));
+        }
+        if rows.is_empty() {
+            let empty = NSTextField::labelWithString(
+                &NSString::from_str(text(Text::SettingsNoExtensions)),
+                mtm,
+            );
+            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            rows.push(into_view(empty));
+        }
+        let add = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsAddExtension)),
+                Some(self),
+                Some(sel!(addExtension:)),
+                mtm,
+            )
+        };
+        rows.push(into_view(add));
+        rows.push(note(Text::SettingsExtensionsNote, mtm));
+        stacked(rows, mtm)
     }
 
     /// "Always refuse" (default) or "Ask" for location requests.

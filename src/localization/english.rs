@@ -245,6 +245,21 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ExportFileName => "wong Bookmarks.html",
 
+        Text::ExtensionInstallTitle => "Add “{name}”?",
+        Text::ExtensionInstallPermissions => "It asks for: {permissions}",
+        Text::ExtensionInstallSites => "It can read and change: {sites}",
+        Text::ExtensionInstallNone => "It asks for no permissions.",
+        Text::ExtensionAdd => "Add",
+        Text::ExtensionLoadFailed => "This extension could not be loaded",
+        Text::ExtensionPermissionRequest => "“{name}” asks for more access: {items}",
+        Text::SettingsExtensions => "Extensions:",
+        Text::SettingsAddExtension => "Add Extension…",
+        Text::SettingsNoExtensions => "No extensions",
+        Text::SettingsRemove => "Remove",
+        Text::SettingsExtensionsNote => {
+            "A folder or .zip with a manifest.json (a Chrome or Firefox extension). Extensions never run in private windows."
+        }
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

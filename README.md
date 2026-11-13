@@ -139,6 +139,15 @@ only and are never written to disk.
 
 File inputs on web pages open the standard macOS file picker.
 
+## Extensions
+
+**Settings > Extensions > Add Extension…** installs a Chrome or Firefox
+extension from a folder or `.zip` that contains a `manifest.json`. wong
+copies it, shows what it asks for, and only runs it after you agree.
+Each extension gets a toolbar button that runs its action or opens its
+popup. Extensions can be switched off or removed in the same list, and
+never run in private windows.
+
 ## Settings
 
 **wong > Settings…** (⌘,) holds the tab layout, language and search
@@ -239,6 +248,8 @@ src/
   internal_pages/            wong://history, wong://bookmarks, wong://start
     routes.rs                request routing and api/ (tested)
     assets/                  the pages' HTML, CSS and JavaScript
+  extensions/                web extensions on WebKit's WKWebExtension API
+    registry.rs              installed extensions list and copying (tested)
   downloads/                 saving files, quarantine, the downloads list
     file_names.rs            safe, unique destination names (tested)
   reader/                    reader view
@@ -273,6 +284,7 @@ docs/adr/                    architecture decisions
 - [0006: Downloads and reader view](docs/adr/0006-downloads-and-reader.md)
 - [0007: App bundle, distribution and the Settings window](docs/adr/0007-app-bundle-and-settings.md)
 - [0008: Everyday browsing features](docs/adr/0008-everyday-browsing.md)
+- [0009: Phase 8 additions and web extensions](docs/adr/0009-phase-8-additions.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

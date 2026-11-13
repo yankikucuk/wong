@@ -248,6 +248,21 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ExportFileName => "wong Yer İmleri.html",
 
+        Text::ExtensionInstallTitle => "“{name}” eklensin mi?",
+        Text::ExtensionInstallPermissions => "İstediği izinler: {permissions}",
+        Text::ExtensionInstallSites => "Okuyup değiştirebileceği siteler: {sites}",
+        Text::ExtensionInstallNone => "Hiçbir izin istemiyor.",
+        Text::ExtensionAdd => "Ekle",
+        Text::ExtensionLoadFailed => "Bu eklenti yüklenemedi",
+        Text::ExtensionPermissionRequest => "“{name}” ek erişim istiyor: {items}",
+        Text::SettingsExtensions => "Eklentiler:",
+        Text::SettingsAddExtension => "Eklenti Ekle…",
+        Text::SettingsNoExtensions => "Eklenti yok",
+        Text::SettingsRemove => "Kaldır",
+        Text::SettingsExtensionsNote => {
+            "manifest.json içeren bir klasör ya da .zip (Chrome veya Firefox eklentisi). Eklentiler gizli pencerelerde hiç çalışmaz."
+        }
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

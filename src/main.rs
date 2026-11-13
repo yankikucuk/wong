@@ -18,6 +18,7 @@
 //! - `library_menus`, `library_dialogs`: History/Bookmarks menus and dialogs.
 //! - `internal_pages`: the `wong://history` and `wong://bookmarks` pages.
 //! - `downloads`: saving files to ~/Downloads with quarantine.
+//! - `extensions`: web extensions (WKWebExtension); registry tested.
 //! - `reader`: reader view built on Mozilla Readability.
 //! - `localization`: interface strings per language (pure, tested).
 //! - `search_engine`: address field search engines (pure, tested).
@@ -32,6 +33,7 @@ mod app_delegate;
 mod browser_window;
 mod content_blocking;
 mod downloads;
+mod extensions;
 mod internal_pages;
 mod library;
 mod library_dialogs;

@@ -52,7 +52,13 @@ pub fn make_toolbar(
 
 /// Item identifiers from left to right for `layout`. The downloads button
 /// only appears once something was downloaded this session.
-pub fn item_identifiers(layout: TabLayout, show_downloads: bool) -> Retained<NSArray<NSString>> {
+/// `extension_ids` adds one button per loaded web extension before the
+/// shield.
+pub fn item_identifiers(
+    layout: TabLayout,
+    show_downloads: bool,
+    extension_ids: &[String],
+) -> Retained<NSArray<NSString>> {
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     let mut identifiers = Vec::new();
     if layout == TabLayout::Sidebar {
@@ -72,6 +78,12 @@ pub fn item_identifiers(layout: TabLayout, show_downloads: bool) -> Retained<NSA
     if show_downloads {
         identifiers.push(NSString::from_str(DOWNLOADS));
     }
+    identifiers.extend(extension_ids.iter().map(|id| {
+        NSString::from_str(&format!(
+            "{}{id}",
+            crate::extensions::TOOLBAR_IDENTIFIER_PREFIX
+        ))
+    }));
     identifiers.extend([NSString::from_str(PROTECTION), NSString::from_str(NEW_TAB)]);
     NSArray::from_retained_slice(&identifiers)
 }

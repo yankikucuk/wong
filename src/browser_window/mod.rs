@@ -57,13 +57,14 @@ use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
-    WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKSecurityOrigin, WKUIDelegate, WKWebExtensionContext, WKWebExtensionTab, WKWebExtensionWindow,
+    WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use crate::address_input;
 use crate::content_blocking;
 use crate::downloads;
+use crate::extensions;
 use crate::internal_pages;
 use crate::library;
 use crate::library_dialogs;
@@ -75,6 +76,7 @@ use crate::site_permissions::{self, Capability, Decision};
 use crate::tab_list::{AfterClose, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
 use crate::zoom;
+use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 use self::tab_views::{TabSidebar, TabStrip, TabSummary};
 
@@ -147,6 +149,8 @@ pub struct BrowserWindowState {
     security_badge: OnceCell<Retained<NSButton>>,
     /// Insecure (http) pages found to contain a password field.
     password_pages: RefCell<std::collections::HashSet<usize>>,
+    /// Web extension toolbar buttons by extension id (popups anchor here).
+    extension_buttons: RefCell<std::collections::HashMap<String, Retained<NSButton>>>,
     /// Find in page (⌘F).
     find_bar: OnceCell<find_bar::FindBar>,
     /// The thin progress bar over the top of the page and its width.
@@ -176,6 +180,14 @@ define_class!(
     unsafe impl NSObjectProtocol for BrowserWindowController {}
 
     unsafe impl NSWindowDelegate for BrowserWindowController {
+        /// Tells web extensions which window is in front.
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn window_did_become_key(&self, _notification: &NSNotification) {
+            if self.ivars().mode == BrowsingMode::Standard {
+                extensions::window_focused(self);
+            }
+        }
+
         /// The list is placed for the old size; close it.
         #[unsafe(method(windowDidResize:))]
         fn window_did_resize(&self, _notification: &NSNotification) {
@@ -202,12 +214,12 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids())
         }
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids())
         }
     }
 
@@ -248,6 +260,46 @@ define_class!(
 
     unsafe impl NSTextFieldDelegate for BrowserWindowController {}
 
+    /// A browser window as WebKit's extension API sees it.
+    unsafe impl WKWebExtensionWindow for BrowserWindowController {
+        #[unsafe(method_id(tabsForWebExtensionContext:))]
+        fn extension_tabs(&self, _context: &WKWebExtensionContext) -> Retained<NSArray<ProtocolObject<dyn WKWebExtensionTab>>> {
+            let tabs: Vec<Retained<WKWebView>> = self.ivars().tabs.borrow().iter().cloned().collect();
+            let objects: Vec<Retained<ProtocolObject<dyn WKWebExtensionTab>>> = tabs
+                .iter()
+                .map(|web_view| ProtocolObject::from_retained(extensions::tab_for(web_view, self)))
+                .collect();
+            NSArray::from_retained_slice(&objects)
+        }
+
+        #[unsafe(method_id(activeTabForWebExtensionContext:))]
+        fn extension_active_tab(&self, _context: &WKWebExtensionContext) -> Option<Retained<ProtocolObject<dyn WKWebExtensionTab>>> {
+            self.selected_web_view()
+                .map(|web_view| ProtocolObject::from_retained(extensions::tab_for(&web_view, self)))
+        }
+
+        #[unsafe(method(isPrivateForWebExtensionContext:))]
+        fn extension_is_private(&self, _context: &WKWebExtensionContext) -> bool {
+            self.ivars().mode == BrowsingMode::Private
+        }
+
+        #[unsafe(method(focusForWebExtensionContext:completionHandler:))]
+        fn extension_focus(&self, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
+            if let Some(window) = self.ivars().window.get() {
+                window.makeKeyAndOrderFront(None);
+            }
+            completion.call((ptr::null_mut(),));
+        }
+
+        #[unsafe(method(closeForWebExtensionContext:completionHandler:))]
+        fn extension_close(&self, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
+            if let Some(window) = self.ivars().window.get() {
+                window.performClose(None);
+            }
+            completion.call((ptr::null_mut(),));
+        }
+    }
+
     unsafe impl NSSearchFieldDelegate for BrowserWindowController {}
 
     unsafe impl WKNavigationDelegate for BrowserWindowController {
@@ -267,6 +319,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view);
+            self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
             self.schedule_refresh();
         }
@@ -323,6 +376,7 @@ define_class!(
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.record_visit(web_view);
             self.check_insecure_password_field(web_view);
+            self.report_tab_changed(web_view);
             self.schedule_refresh();
         }
     }
@@ -341,6 +395,7 @@ define_class!(
         ) -> Option<Retained<WKWebView>> {
             let tab = self.make_tab(Some(configuration));
             self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
+            self.report_tab_opened(&tab);
             self.show_selected_tab();
             Some(tab)
         }
@@ -688,6 +743,15 @@ define_class!(
             Self::set_protection_enabled(true, self.mtm());
         }
 
+        /// A web extension's toolbar button; its identifier is the extension id.
+        #[unsafe(method(extensionActionClicked:))]
+        fn extension_action_clicked(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            if let Some(web_view) = self.selected_web_view() {
+                extensions::perform_action(&id, &web_view, self);
+            }
+        }
+
         /// File > Print… (⌘P).
         #[unsafe(method(printPage:))]
         fn print_page(&self, _sender: Option<&AnyObject>) {
@@ -833,6 +897,9 @@ impl BrowserWindowController {
         let controller = Self::new(mode, mtm);
         controller.build_window(mtm);
         OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));
+        if mode == BrowsingMode::Standard {
+            extensions::window_opened(&controller);
+        }
         if let Some(window) = controller.ivars().window.get() {
             window.makeKeyAndOrderFront(None);
         }
@@ -969,6 +1036,7 @@ impl BrowserWindowController {
             error_pages: RefCell::new(page_overrides::PageOverrides::default()),
             loading_bar: OnceCell::new(),
             find_bar: OnceCell::new(),
+            extension_buttons: RefCell::new(std::collections::HashMap::new()),
             address_container: OnceCell::new(),
             security_badge: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
@@ -1216,6 +1284,10 @@ impl BrowserWindowController {
             None => {
                 own_configuration =
                     web_view_configuration::make_configuration(&self.ivars().data_store, mtm);
+                // Web extensions run in standard windows only.
+                if self.ivars().mode == BrowsingMode::Standard {
+                    extensions::attach(&own_configuration);
+                }
                 &own_configuration
             }
         };
@@ -1249,7 +1321,8 @@ impl BrowserWindowController {
     /// address field.
     fn open_new_tab(&self, url: Option<&str>) {
         let tab = self.make_tab(None);
-        self.ivars().tabs.borrow_mut().push_and_select(tab);
+        self.ivars().tabs.borrow_mut().push_and_select(tab.clone());
+        self.report_tab_opened(&tab);
         self.show_selected_tab();
         match url {
             Some(url) => self.load_in_selected_tab(url),
@@ -1307,6 +1380,9 @@ impl BrowserWindowController {
             if let Some(bar) = ivars.find_bar.get() {
                 bar.hide();
             }
+            if ivars.mode == BrowsingMode::Standard {
+                extensions::tab_activated(&selected, self);
+            }
             // Swap web views only; the waiting note stays on top.
             for subview in container.subviews().iter() {
                 if subview.downcast_ref::<WKWebView>().is_some() {
@@ -1359,6 +1435,9 @@ impl BrowserWindowController {
     /// web view is released.
     fn release_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::tab_closed(web_view, false);
+        }
         self.ivars().reader_pages.borrow_mut().forget(web_view);
         self.ivars()
             .password_pages
@@ -2048,7 +2127,8 @@ impl BrowserWindowController {
             self.ivars()
                 .tabs
                 .borrow_mut()
-                .insert_after_selected(tab, false);
+                .insert_after_selected(tab.clone(), false);
+            self.report_tab_opened(&tab);
             self.schedule_refresh();
             return WKNavigationActionPolicy::Cancel;
         }
@@ -2215,6 +2295,141 @@ impl BrowserWindowController {
         self.refresh_waiting_view();
         self.refresh_loading_state();
         self.refresh_security_badge();
+    }
+
+    // MARK: Web extensions
+
+    fn extension_ids(&self) -> Vec<String> {
+        if self.ivars().mode == BrowsingMode::Private {
+            return Vec::new();
+        }
+        extensions::loaded()
+            .into_iter()
+            .map(|extension| extension.id)
+            .collect()
+    }
+
+    /// A toolbar button showing the extension's icon.
+    fn make_extension_item(
+        &self,
+        identifier: &NSString,
+        id: &str,
+    ) -> Option<Retained<NSToolbarItem>> {
+        let mtm = self.mtm();
+        let extension = extensions::loaded()
+            .into_iter()
+            .find(|extension| extension.id == id)?;
+        let image = extension.icon.or_else(|| {
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str("puzzlepiece.extension"),
+                None,
+            )
+        })?;
+        let button = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &image,
+                Some(self),
+                Some(sel!(extensionActionClicked:)),
+                mtm,
+            )
+        };
+        button.setBordered(false);
+        button.setToolTip(Some(&NSString::from_str(&extension.name)));
+        button.setIdentifier(Some(&NSString::from_str(id)));
+        let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), identifier);
+        item.setLabel(&NSString::from_str(&extension.name));
+        item.setView(Some(&button));
+        self.ivars()
+            .extension_buttons
+            .borrow_mut()
+            .insert(id.to_string(), button);
+        Some(item)
+    }
+
+    /// The toolbar button of extension `id`, to show its popup under.
+    pub fn extension_button(&self, id: &str) -> Option<Retained<NSButton>> {
+        self.ivars().extension_buttons.borrow().get(id).cloned()
+    }
+
+    fn report_tab_opened(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::tab_opened(web_view, self);
+        }
+    }
+
+    fn report_tab_changed(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::tab_changed(web_view, self);
+        }
+    }
+
+    /// Open standard windows (extensions never see private windows).
+    pub fn standard_windows() -> Vec<Retained<BrowserWindowController>> {
+        OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
+                .cloned()
+                .collect()
+        })
+    }
+
+    /// The key standard window, or the last opened one.
+    pub fn front_standard_window() -> Option<Retained<BrowserWindowController>> {
+        let windows = Self::standard_windows();
+        windows
+            .iter()
+            .find(|controller| {
+                controller
+                    .ivars()
+                    .window
+                    .get()
+                    .is_some_and(|window| window.isKeyWindow())
+            })
+            .or_else(|| windows.last())
+            .cloned()
+    }
+
+    /// An extension opens a tab: in the front standard window, or a new one.
+    pub fn open_tab_for_extension(
+        address: Option<&str>,
+        mtm: MainThreadMarker,
+    ) -> Option<Retained<extensions::ExtensionTab>> {
+        let window = match Self::front_standard_window() {
+            Some(window) => window,
+            None => {
+                Self::open(BrowsingMode::Standard, &[], mtm);
+                Self::front_standard_window()?
+            }
+        };
+        window.open_new_tab(address);
+        let web_view = window.selected_web_view()?;
+        Some(extensions::tab_for(&web_view, &window))
+    }
+
+    pub fn index_of_web_view(&self, web_view: &WKWebView) -> Option<usize> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .position(|tab| ptr::eq(&**tab, web_view))
+    }
+
+    pub fn is_selected_web_view(&self, web_view: &WKWebView) -> bool {
+        self.selected_web_view()
+            .is_some_and(|selected| ptr::eq(&*selected, web_view))
+    }
+
+    pub fn select_web_view(&self, web_view: &WKWebView) {
+        if let Some(index) = self.index_of_web_view(web_view) {
+            self.ivars().tabs.borrow_mut().select(index);
+            self.show_selected_tab();
+        }
+    }
+
+    pub fn close_web_view(&self, web_view: &WKWebView) {
+        if let Some(index) = self.index_of_web_view(web_view) {
+            self.close_tab_at(index);
+        }
     }
 
     // MARK: Insecure pages
@@ -2391,6 +2606,12 @@ impl BrowserWindowController {
     /// Creates toolbar items for the toolbar delegate. The protection item is
     /// kept so `refresh_now` can update its symbol and menu.
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if let Some(id) = identifier
+            .to_string()
+            .strip_prefix(extensions::TOOLBAR_IDENTIFIER_PREFIX)
+        {
+            return self.make_extension_item(identifier, id);
+        }
         if identifier.to_string() == toolbar::RELOAD {
             let item = toolbar::make_item(identifier, self, None, self.mtm())?;
             *self.ivars().reload_item.borrow_mut() = Some(item.clone());
@@ -2488,6 +2709,9 @@ impl BrowserWindowController {
     /// stops the object from being freed while this method is still running.
     fn tear_down(&self) {
         let keep_alive = self.retain();
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::window_closed(self);
+        }
         // A closed window's tabs can be reopened one by one with ⇧⌘T.
         let addresses: Vec<String> = self
             .ivars()

@@ -58,6 +58,7 @@ define_class!(
             // the first launch after the lists change compiles for up to a
             // minute while the shield says "starting".
             content_blocking::start(mtm, BrowserWindowController::protection_ready);
+            crate::extensions::start(mtm);
             // Addresses given at launch win; otherwise the windows open at
             // the last quit come back.
             start_session_autosave();
