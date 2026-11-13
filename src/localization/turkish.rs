@@ -30,6 +30,9 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuSearchTabs => "Sekmelerde Ara…",
         Text::MenuMoveTabLeft => "Sekmeyi Sola Taşı",
         Text::MenuMoveTabRight => "Sekmeyi Sağa Taşı",
+        Text::MenuLinkHints => "Klavyeyle Tıkla",
+        Text::MenuFocusNextArea => "Odağı Sonraki Alana Taşı",
+        Text::MenuFocusPreviousArea => "Odağı Önceki Alana Taşı",
         Text::MenuCloseTab => "Sekmeyi Kapat",
         Text::MenuCloseWindow => "Pencereyi Kapat",
 

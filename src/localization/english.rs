@@ -29,6 +29,9 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuSearchTabs => "Search Tabs…",
         Text::MenuMoveTabLeft => "Move Tab Left",
         Text::MenuMoveTabRight => "Move Tab Right",
+        Text::MenuLinkHints => "Click with the Keyboard",
+        Text::MenuFocusNextArea => "Move Focus to Next Area",
+        Text::MenuFocusPreviousArea => "Move Focus to Previous Area",
         Text::MenuCloseTab => "Close Tab",
         Text::MenuCloseWindow => "Close Window",
 

@@ -78,6 +78,7 @@ pub use site_style_views::styles_changed;
 mod glance;
 mod json_viewer;
 mod keyboard_commands;
+mod keyboard_focus;
 mod media_card;
 mod motion;
 mod page_card;
@@ -200,6 +201,8 @@ pub struct BrowserWindowState {
     /// Whether the controls currently show the selected tab as loading, so
     /// progress updates only redraw them when that flips.
     controls_show_loading: Cell<bool>,
+    /// Whether the sidebar has the keyboard (F6; `keyboard_focus`).
+    sidebar_has_keyboard: Cell<bool>,
     /// Whether `sidebar_bookmarks` must be read from the library again.
     bookmarks_stale: Cell<bool>,
     /// The enabled menu commands while the address field is being edited
@@ -885,6 +888,24 @@ define_class!(
             if let Ok(index) = usize::try_from(sender.tag()) {
                 self.close_tab_at(index);
             }
+        }
+
+        /// View > Click with the Keyboard (⌃⌥F): link hints.
+        #[unsafe(method(showLinkHints:))]
+        fn show_link_hints_action(&self, _sender: Option<&AnyObject>) {
+            self.show_link_hints();
+        }
+
+        /// Window > Move Focus to Next Area (F6).
+        #[unsafe(method(focusNextArea:))]
+        fn focus_next_area(&self, _sender: Option<&AnyObject>) {
+            self.move_focus_between_areas(false);
+        }
+
+        /// Window > Move Focus to Previous Area (⇧F6).
+        #[unsafe(method(focusPreviousArea:))]
+        fn focus_previous_area(&self, _sender: Option<&AnyObject>) {
+            self.move_focus_between_areas(true);
         }
 
         /// File > Close Other Tabs (⌥⌘W).

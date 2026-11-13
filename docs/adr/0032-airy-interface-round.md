@@ -176,3 +176,24 @@ third-party macOS apps (see KNOWN-ISSUES).
   (`charactersByApplyingModifiers`), so ⇧ı is not taken for i.
 - **Not done here:** a Vim-style single-key mode needs its own key layer
   that stays off while typing; it belongs with link hints (section 10).
+
+## 10. Keyboard-only use
+
+- **Link hints** (View > Click with the Keyboard, ⌃⌥F): `assets/link_hints.js`
+  runs through `callAsyncJavaScript` in its own content world, so the page
+  cannot see or call it. It labels visible links and controls with
+  home-row letters (pairs past nine), draws the labels in a closed shadow
+  root, and clicks what the typed label names; ⇧ on the last letter
+  returns the link's address and wong opens it in a background tab. Esc,
+  a click or scrolling ends it, and the promise always resolves, so no
+  call is left waiting.
+- **Areas** (F6 / ⇧F6): address field, sidebar (when shown) and page, as
+  in Chrome and Firefox. The sidebar's rows are buttons that take the
+  keyboard only with Full Keyboard Access, so the window keeps the
+  keyboard and a key watcher handles ↑↓ (select), ⌥↑↓ (move), ⌫ (close),
+  ↩ / Esc (back to the page) while an accent outline shows the sidebar
+  has it; any click ends it.
+- **Left out on purpose:** `?` for the shortcut list, because sites such as
+  GitHub and Gmail use it for their own (Help > Keyboard Shortcuts opens
+  the list instead); a Vim-style single-key mode, which the owner did not
+  choose (option 9 on the decision page).

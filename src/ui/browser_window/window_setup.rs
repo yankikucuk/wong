@@ -28,6 +28,7 @@ impl BrowserWindowController {
             layout: Cell::new(settings::tab_layout()),
             refresh_scheduled: Cell::new(false),
             controls_show_loading: Cell::new(false),
+            sidebar_has_keyboard: Cell::new(false),
             bookmarks_stale: Cell::new(true),
             command_entries: RefCell::new(None),
             trusted_internal_load: Cell::new(false),

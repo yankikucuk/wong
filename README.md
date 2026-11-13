@@ -453,6 +453,8 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌃⇧⇞ / ⌃⇧⇟ | Move the tab left / right |
 | ⇧⌘A | Search open tabs (the address bar with `@`) |
 | ⌘K | Commands (the address bar with `>`) |
+| ⌃⌥F | Click with the keyboard: letters on every link and control; type one to click it (⇧ on the last letter: new background tab) |
+| F6 / ⇧F6 | Move between the address field, the sidebar and the page; in the sidebar ↑↓ choose a tab, ⌥↑↓ move it, ⌫ closes it, ↩ or Esc go back to the page |
 | ⌃M | Mute or unmute the tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar (hidden: compact mode) |

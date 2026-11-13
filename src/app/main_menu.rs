@@ -274,6 +274,13 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&item(Text::MenuCommands, sel!(showCommands:), "k", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuLinkHints,
+        sel!(showLinkHints:),
+        "f",
+        NSEventModifierFlags::Control | NSEventModifierFlags::Option,
+        mtm,
+    ));
     menu.addItem(&item(Text::MenuStop, sel!(stopLoading:), ".", mtm));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuActualSize, sel!(actualSize:), "0", mtm));
@@ -457,6 +464,21 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         alias.setAllowsKeyEquivalentWhenHidden(true);
         menu.addItem(&alias);
     }
+    // F6 / ⇧F6 move between the address field, the sidebar and the page.
+    menu.addItem(&item_with_modifiers(
+        Text::MenuFocusNextArea,
+        sel!(focusNextArea:),
+        "\u{F709}",
+        NSEventModifierFlags::empty(),
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuFocusPreviousArea,
+        sel!(focusPreviousArea:),
+        "\u{F709}",
+        NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu.addItem(&item_with_modifiers(
         Text::MenuSearchTabs,
         sel!(searchTabs:),

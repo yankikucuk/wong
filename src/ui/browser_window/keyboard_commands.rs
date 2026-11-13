@@ -8,6 +8,11 @@
 //! Objective-C methods, which call these.
 
 use super::*;
+use objc2_web_kit::WKContentWorld;
+
+/// The link hints script and the content world it runs in.
+const LINK_HINTS_SCRIPT: &str = include_str!("assets/link_hints.js");
+const LINK_HINTS_WORLD: &str = "wong-link-hints";
 
 /// What the address bar lists when its text starts with this: open tabs
 /// only (Search Tabs, ⇧⌘A).
@@ -169,5 +174,53 @@ impl BrowserWindowController {
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&panes[next]));
         }
+    }
+
+    /// View > Click with the Keyboard (⌃⌥F): labels the page's links and
+    /// controls with letters (`assets/link_hints.js`); typing one clicks
+    /// it. ⇧ on the last letter opens a link in a background tab.
+    pub(super) fn show_link_hints(&self) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let mtm = self.mtm();
+        let controller = self.retain();
+        let handler = block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: WebKit passes the resolved value or null.
+            let address = unsafe { result.as_ref() }
+                .and_then(|object| object.downcast_ref::<NSString>())
+                .map(|text| text.to_string());
+            if let Some(address) = address {
+                controller.open_in_background_tab(&address);
+            }
+        });
+        let body = format!("{LINK_HINTS_SCRIPT}\nreturn await globalThis.wongShowHints();");
+        let arguments = objc2_foundation::NSDictionary::<NSString, AnyObject>::new();
+        let world =
+            unsafe { WKContentWorld::worldWithName(&NSString::from_str(LINK_HINTS_WORLD), mtm) };
+        unsafe {
+            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(&body),
+                Some(&arguments),
+                None,
+                &world,
+                Some(&handler),
+            );
+        }
+    }
+
+    /// Opens `address` in a new tab after the selected one, staying here.
+    fn open_in_background_tab(&self, address: &str) {
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
+            return;
+        };
+        let tab = self.make_tab(None);
+        load_url(&tab, &url);
+        self.ivars()
+            .tabs
+            .borrow_mut()
+            .insert_after_selected(tab.clone(), false);
+        self.report_tab_opened(&tab);
+        self.schedule_refresh();
     }
 }
