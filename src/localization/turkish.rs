@@ -243,6 +243,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Yoğunluk:",
         Text::SettingsDensityAiry => "Ferah",
+        Text::SettingsHideSidebar => "Kenar çubuğunu gizleyince:",
+        Text::SettingsHideSidebarFully => "Tamamen gizlensin",
+        Text::SettingsHideSidebarToRail => "Simge şeridi kalsın",
         Text::SettingsDensityCompact => "Kompakt",
         Text::SettingsDensityNote => {
             "Kompakt, ekrana daha çok sekme sığdırır. Açık pencereler yeniden açılınca tamamen değişir."

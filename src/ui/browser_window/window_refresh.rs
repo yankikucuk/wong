@@ -226,7 +226,19 @@ impl BrowserWindowController {
                     // Pinned tabs come first in the tab list; they get the grid.
                     let pinned_count = ivars.tabs.borrow().pinned_count().min(summaries.len());
                     let (pinned, unpinned) = summaries.split_at(pinned_count);
-                    tab_views::rebuild_pinned_grid(&sidebar.pinned_grid, pinned, self, mtm);
+                    let rail = sidebar.rail.get();
+                    let columns = if rail {
+                        1
+                    } else {
+                        tab_views::PINNED_GRID_COLUMNS
+                    };
+                    tab_views::rebuild_pinned_grid(
+                        &sidebar.pinned_grid,
+                        pinned,
+                        columns,
+                        self,
+                        mtm,
+                    );
                     self.refresh_media_card(&sidebar.media_slot);
                     tab_views::rebuild_workspaces(
                         sidebar,
@@ -235,15 +247,29 @@ impl BrowserWindowController {
                         self,
                         mtm,
                     );
-                    tab_views::rebuild(
-                        &sidebar.stack,
-                        unpinned,
-                        NSUserInterfaceLayoutOrientation::Vertical,
-                        pinned_count,
-                        self,
-                        mtm,
-                    );
-                    self.refresh_live_folders(&sidebar.stack);
+                    if rail {
+                        for old in sidebar.stack.arrangedSubviews().iter() {
+                            sidebar.stack.removeArrangedSubview(&old);
+                            old.removeFromSuperview();
+                        }
+                        tab_views::rebuild_rail_list(
+                            &sidebar.stack,
+                            unpinned,
+                            pinned_count,
+                            self,
+                            mtm,
+                        );
+                    } else {
+                        tab_views::rebuild(
+                            &sidebar.stack,
+                            unpinned,
+                            NSUserInterfaceLayoutOrientation::Vertical,
+                            pinned_count,
+                            self,
+                            mtm,
+                        );
+                        self.refresh_live_folders(&sidebar.stack);
+                    }
                     self.reveal_new_rows(&sidebar.root);
                     // The database is read again only after the library
                     // changed (`library_did_change`), not on every refresh.

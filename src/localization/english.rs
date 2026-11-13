@@ -238,6 +238,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Density:",
         Text::SettingsDensityAiry => "Airy",
+        Text::SettingsHideSidebar => "Hiding the sidebar:",
+        Text::SettingsHideSidebarFully => "Hides it completely",
+        Text::SettingsHideSidebarToRail => "Leaves an icon rail",
         Text::SettingsDensityCompact => "Compact",
         Text::SettingsDensityNote => {
             "Compact fits more tabs. Open windows change fully once reopened."

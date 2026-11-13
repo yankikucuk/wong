@@ -34,6 +34,21 @@ impl SettingsWindowController {
         )
     }
 
+    /// What hiding the sidebar does: hide it completely, or narrow it to
+    /// the icon rail (decision 50).
+    pub(super) fn sidebar_hiding_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let popup = self.popup(
+            &[
+                text(Text::SettingsHideSidebarFully),
+                text(Text::SettingsHideSidebarToRail),
+            ],
+            usize::from(settings::sidebar_hides_to_rail()),
+            sel!(sidebarHidingChanged:),
+            mtm,
+        );
+        into_view(popup)
+    }
+
     /// Site routing (decision 39): "site → workspace" with Remove, or a
     /// note on how to add one.
     pub(super) fn site_routes_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {

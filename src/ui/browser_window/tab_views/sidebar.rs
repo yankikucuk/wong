@@ -44,6 +44,36 @@ pub struct TabSidebar {
     /// Where the navigation row sits beside the window buttons.
     pub navigation_centre: Retained<objc2_app_kit::NSLayoutConstraint>,
     pub navigation_leading: Retained<objc2_app_kit::NSLayoutConstraint>,
+    /// Whether the sidebar is the icon rail (`set_rail`).
+    pub rail: std::cell::Cell<bool>,
+}
+
+impl TabSidebar {
+    /// Shows the sidebar as the icon rail (decision 50) or in full: the
+    /// rail keeps only the tab icons (and New Tab's "+"); the address,
+    /// navigation, bookmarks, workspace and footer rows wait until the
+    /// sidebar is full again. The address is reached with ⌘L, which opens
+    /// the floating address bar.
+    pub fn set_rail(&self, on: bool) {
+        self.rail.set(on);
+        for view in [
+            &*self.controls.navigation_row as &NSView,
+            &self.controls.address_row,
+            &self.controls.accessory_row,
+            &self.workspace_title,
+            &self.workspace_switcher,
+            &self.bookmarks_stack,
+            &self.media_slot,
+        ] {
+            view.setHidden(on);
+        }
+        let title = if on { "" } else { text(Text::MenuNewTab) };
+        self.new_tab_button.setTitle(&NSString::from_str(title));
+        self.new_tab_button.setToolTip(
+            on.then(|| NSString::from_str(text(Text::MenuNewTab)))
+                .as_deref(),
+        );
+    }
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -289,6 +319,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         scroll,
         navigation_centre,
         navigation_leading,
+        rail: std::cell::Cell::new(false),
     }
 }
 
@@ -561,13 +592,38 @@ pub(super) fn rebuild_sidebar_list(
     }
 }
 
+/// The icon rail's list: every tab as an icon tile, folders flattened
+/// (there is no room for their headers).
+pub fn rebuild_rail_list(
+    stack: &NSStackView,
+    tabs: &[TabSummary],
+    first_index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    for (offset, tab) in tabs.iter().enumerate() {
+        let tile = make_pill(
+            tab,
+            first_index + offset,
+            PillStyle::PinnedTile,
+            target,
+            mtm,
+        );
+        stack.addArrangedSubview(&tile);
+        tile.widthAnchor()
+            .constraintEqualToAnchor(&stack.widthAnchor())
+            .setActive(true);
+    }
+}
+
 /// Replaces the sidebar's pinned-tab grid with one tile per pinned tab,
-/// [`PINNED_GRID_COLUMNS`] to a row. `tabs` are the pinned tabs, which are
+/// `columns` to a row ([`PINNED_GRID_COLUMNS`], or 1 in the icon rail). `tabs` are the pinned tabs, which are
 /// always the first tabs, so their indices start at 0. The grid hides when
 /// there are none.
 pub fn rebuild_pinned_grid(
     grid: &NSStackView,
     tabs: &[TabSummary],
+    columns: usize,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
@@ -576,17 +632,18 @@ pub fn rebuild_pinned_grid(
         old.removeFromSuperview();
     }
     grid.setHidden(tabs.is_empty());
-    for (row_number, row_tabs) in tabs.chunks(PINNED_GRID_COLUMNS).enumerate() {
+    let columns = columns.max(1);
+    for (row_number, row_tabs) in tabs.chunks(columns).enumerate() {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setDistribution(NSStackViewDistribution::FillEqually);
         row.setSpacing(space::SMALL);
         for (column, tab) in row_tabs.iter().enumerate() {
-            let index = row_number * PINNED_GRID_COLUMNS + column;
+            let index = row_number * columns + column;
             row.addArrangedSubview(&make_pill(tab, index, PillStyle::PinnedTile, target, mtm));
         }
         // Empty places keep the tiles of a short last row the same width.
-        for _ in row_tabs.len()..PINNED_GRID_COLUMNS {
+        for _ in row_tabs.len()..columns {
             row.addArrangedSubview(&NSView::new(mtm));
         }
         grid.addArrangedSubview(&row);

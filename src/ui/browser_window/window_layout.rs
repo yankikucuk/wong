@@ -50,6 +50,9 @@ const MARGIN_BESIDE_SIDEBAR: f64 = space::EXTRA_SMALL;
 pub const SIDEBAR_MINIMUM_WIDTH: f64 = 180.0;
 pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 420.0;
 const SIDEBAR_DEFAULT_WIDTH: f64 = 248.0;
+/// The icon rail (decision 50): wide enough for the window's three buttons
+/// at its top, with tab icons below.
+pub const RAIL_WIDTH: f64 = 76.0;
 /// Width of the invisible drag area on the sidebar's right edge.
 const HANDLE_WIDTH: f64 = 6.0;
 /// Width of the invisible strip on the left edge that reveals the sidebar
@@ -286,6 +289,20 @@ impl WindowLayout {
             }
         }
         set_window_buttons_hidden(window, on || self.state.get() == SidebarState::Hidden);
+    }
+
+    /// Narrows the docked sidebar to the icon rail, or gives it back the
+    /// width the user chose. The resize handle only works at full width.
+    pub fn set_rail(&self, on: bool) {
+        let width = if on {
+            RAIL_WIDTH
+        } else {
+            settings::sidebar_width()
+                .unwrap_or(SIDEBAR_DEFAULT_WIDTH)
+                .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH)
+        };
+        self.sidebar_width.setConstant(width);
+        self.handle.setHidden(on);
     }
 
     /// Whether the sidebar is slid in over the card (compact mode).

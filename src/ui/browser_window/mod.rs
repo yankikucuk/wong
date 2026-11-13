@@ -1031,6 +1031,13 @@ define_class!(
                 self.reveal_floating_sidebar();
                 return;
             }
+            // The icon rail instead of hiding (decision 50), when chosen in
+            // Settings, or to get back from the rail.
+            let in_rail = ivars.sidebar.get().is_some_and(|sidebar| sidebar.rail.get());
+            if in_rail || (ivars.sidebar_shown.get() && settings::sidebar_hides_to_rail()) {
+                self.set_rail(!in_rail);
+                return;
+            }
             ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
             if let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get()) {
                 window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get(), window);

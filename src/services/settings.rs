@@ -23,6 +23,7 @@ const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
+const SIDEBAR_RAIL_KEY: &str = "HideSidebarToRail";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -324,6 +325,16 @@ pub fn set_compact_density(compact: bool) {
         COMPACT_DENSITY_KEY,
         Some(if compact { "on" } else { "off" }),
     );
+}
+
+/// Whether hiding the sidebar (⇧⌘L) narrows it to the icon rail instead
+/// of hiding it completely (decision 50; off by default).
+pub fn sidebar_hides_to_rail() -> bool {
+    read_string(SIDEBAR_RAIL_KEY).is_some_and(|value| value == "on")
+}
+
+pub fn set_sidebar_hides_to_rail(rail: bool) {
+    write_string(SIDEBAR_RAIL_KEY, Some(if rail { "on" } else { "off" }));
 }
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).

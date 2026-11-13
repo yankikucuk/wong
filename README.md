@@ -379,8 +379,8 @@ toolbar:
   links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
 - **Tabs:** top or sidebar layout, density (Airy by default, or Compact
-  for more tabs on screen), when idle tabs go to sleep, and which sites
-  open in which workspace.
+  for more tabs on screen), whether hiding the sidebar leaves an icon rail,
+  when idle tabs go to sleep, and which sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
   by default; muted previews still play), whether JSON is shown formatted
   (on by default), whether sites may ask for your location, and

@@ -120,6 +120,12 @@ define_class!(
             BrowserWindowController::apply_settings_to_all_windows();
         }
 
+        /// Settings > Tabs > Hiding the sidebar (decision 50).
+        #[unsafe(method(sidebarHidingChanged:))]
+        fn sidebar_hiding_changed(&self, sender: &NSPopUpButton) {
+            settings::set_sidebar_hides_to_rail(sender.indexOfSelectedItem() == 1);
+        }
+
         #[unsafe(method(tabLayoutChanged:))]
         fn tab_layout_changed(&self, sender: &NSPopUpButton) {
             let layout = if sender.indexOfSelectedItem() == 1 { TabLayout::Sidebar } else { TabLayout::Top };
@@ -541,6 +547,7 @@ impl SettingsWindowController {
             Pane::Tabs => vec![
                 (Text::SettingsTabLayout, self.tab_layout_popup(mtm)),
                 (Text::SettingsDensity, self.density_popup(mtm)),
+                (Text::SettingsHideSidebar, self.sidebar_hiding_popup(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
                 (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
             ],

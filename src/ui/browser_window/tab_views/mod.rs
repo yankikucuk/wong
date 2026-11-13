@@ -76,7 +76,7 @@ fn pinned_pill_height_sidebar() -> f64 {
 
 /// Pinned tabs in the sidebar are tiles in a grid above the tab list
 /// (decision 36, like Zen's "Essentials").
-const PINNED_GRID_COLUMNS: usize = 4;
+pub const PINNED_GRID_COLUMNS: usize = 4;
 
 fn pinned_tile_height() -> f64 {
     crate::ui::design::density::pick(44.0, 36.0)

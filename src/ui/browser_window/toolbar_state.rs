@@ -175,4 +175,16 @@ impl BrowserWindowController {
             unsafe { button.setMenu(Some(&menu)) };
         }
     }
+
+    /// Shows the sidebar as the icon rail or in full (decision 50).
+    pub(super) fn set_rail(&self, on: bool) {
+        let ivars = self.ivars();
+        if let Some(window_layout) = ivars.window_layout.get() {
+            window_layout.set_rail(on);
+        }
+        if let Some(sidebar) = ivars.sidebar.get() {
+            sidebar.set_rail(on);
+        }
+        self.schedule_refresh();
+    }
 }

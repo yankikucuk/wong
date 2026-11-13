@@ -74,3 +74,16 @@ application layer applies it to the interface (`app_delegate::apply_density`)
 so services stay independent of the interface. Tab rows follow at once;
 controls built with a window (the address field, icon buttons) follow in
 windows opened afterwards, which the Settings note says.
+
+## 4. Icon rail
+
+Settings > Tabs > "Hiding the sidebar" chooses what ⇧⌘L does in the
+sidebar layout: hide the sidebar completely (compact mode, the default) or
+narrow it to an icon rail. The rail is 76 pt, not the 60 pt sketched on the
+decision page: macOS's three window buttons need that width at the top.
+It shows pinned and open tabs as icon tiles in one column (folders
+flattened), each with its title as a tooltip, and New Tab's "+". The
+address, navigation, bookmark, workspace and footer rows wait until the
+sidebar is full again; ⌘L opens the floating address bar meanwhile. The
+rail never hides or expands by itself (auto-hiding sidebars were the most
+common complaint about Zen and Firefox).
