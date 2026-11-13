@@ -204,6 +204,8 @@ pub fn text(key: Text) -> &'static str {
             "Sites ask each time unless you chose to remember. Location requests are always refused."
         }
 
+        Text::StartPageEmpty => "Bookmarks and recently visited pages appear here.",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

@@ -1,0 +1,40 @@
+# 0008: Everyday browsing features (phase 7)
+
+Date: 2026-11-13
+Status: accepted
+
+The owner chose eight everyday features before distribution (project
+decisions 29 and 30). Notes on how each is built and why:
+
+- **Loading and errors.** Progress comes from KVO on `estimatedProgress`
+  and `loading` and only touches the progress line and the Reload/Stop
+  button, not the whole window. Failed loads show a generated page
+  (`error_page.rs`) loaded with the failing address as base URL; it runs no
+  scripts. Cancellations, downloads and held loads are not errors.
+- **Generated pages.** The reader view and error pages share
+  `page_overrides.rs`: mark the tab pending before loading, active on
+  commit, cleared by any other commit. This keeps the original address for
+  leaving the reader, retrying, saving the session and reopening tabs.
+- **Find in page.** `WKWebView.findString` with a floating glass bar. WebKit
+  reports only whether something matched, so there is no match count.
+- **Zoom.** `pageZoom` in Safari's steps, remembered per site in standard
+  windows only; a private window's zoom would reveal visited sites.
+- **Print / PDF.** The standard print sheet (WebKit needs the print view
+  sized first, or it prints blank pages) and `createPDF` for one
+  continuous PDF.
+- **Tab order.** The tab title is an `NSButton` subclass that tells a click
+  from a drag, so keyboard and VoiceOver "press" still work.
+- **Closed tabs and sessions.** Closed tabs are remembered in memory only;
+  the session (addresses and selected tab per standard window) is written
+  at quit to `session.json` with a write-then-rename, and sanitised on load
+  (only web and wong:// addresses, at most 100 tabs per window).
+- **Camera and microphone.** WebKit first asks macOS for the app's own
+  permission, then wong asks per site, naming it; answers can be
+  remembered (never in private windows) and are listed in Settings. The
+  bundle declares the usage texts and the hardened-runtime camera and
+  audio-input entitlements. Location stays refused: on macOS WebKit only
+  offers it through private interfaces.
+- **New tab page.** `wong://start` with bookmark tiles and recent pages,
+  letter badges instead of favicons (no requests), no history in private
+  windows; it counts as an empty tab for the address field, focus,
+  sessions and closed tabs.

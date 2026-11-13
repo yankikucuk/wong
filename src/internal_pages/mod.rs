@@ -1,5 +1,5 @@
-//! Built-in pages under the `wong://` scheme: `wong://history` and
-//! `wong://bookmarks`.
+//! Built-in pages under the `wong://` scheme: `wong://history`,
+//! `wong://bookmarks` and the new tab page `wong://start`.
 //!
 //! The pages are HTML, CSS and JavaScript compiled into the binary
 //! (`assets/`), served by a `WKURLSchemeHandler`. Their data and actions go
@@ -24,6 +24,9 @@ use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewCon
 pub const SCHEME: &str = "wong";
 pub const HISTORY_URL: &str = "wong://history/";
 pub const BOOKMARKS_URL: &str = "wong://bookmarks/";
+/// The new tab page; private windows add `?private=1` (no history shown).
+pub const START_URL: &str = "wong://start/";
+pub const PRIVATE_START_URL: &str = "wong://start/?private=1";
 
 define_class!(
     /// Serves `wong://` requests. Answers synchronously, so stopping a task
@@ -64,6 +67,12 @@ pub fn register(configuration: &WKWebViewConfiguration, mtm: MainThreadMarker) {
             &NSString::from_str(SCHEME),
         );
     }
+}
+
+/// Whether `url` is the new tab page, which counts as an empty tab: the
+/// address field stays empty and nothing about it is kept.
+pub fn is_start_page(url: &NSURL) -> bool {
+    is_internal_url(url) && url.host().is_some_and(|host| host.to_string() == "start")
 }
 
 /// Whether `url` is an internal page.

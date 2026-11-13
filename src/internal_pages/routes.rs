@@ -28,6 +28,12 @@ const HISTORY_HTML: &str = include_str!("assets/history.html");
 const HISTORY_JS: &str = include_str!("assets/history.js");
 const BOOKMARKS_HTML: &str = include_str!("assets/bookmarks.html");
 const BOOKMARKS_JS: &str = include_str!("assets/bookmarks.js");
+const START_HTML: &str = include_str!("assets/start.html");
+const START_JS: &str = include_str!("assets/start.js");
+
+/// Bookmarks and recent pages shown on the new tab page.
+const START_PAGE_BOOKMARKS: usize = 12;
+const START_PAGE_RECENT: usize = 8;
 
 /// Most visits the history page lists at once.
 const HISTORY_PAGE_LIMIT: usize = 1_000;
@@ -84,6 +90,8 @@ impl Response {
 enum Page {
     History,
     Bookmarks,
+    /// The new tab page (7h).
+    Start,
 }
 
 impl Page {
@@ -91,6 +99,7 @@ impl Page {
         match host {
             "history" => Some(Page::History),
             "bookmarks" => Some(Page::Bookmarks),
+            "start" => Some(Page::Start),
             _ => None,
         }
     }
@@ -108,6 +117,7 @@ pub fn respond(request: &Request) -> Response {
             match page {
                 Page::History => HISTORY_HTML,
                 Page::Bookmarks => BOOKMARKS_HTML,
+                Page::Start => START_HTML,
             },
         ),
         ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
@@ -117,6 +127,7 @@ pub fn respond(request: &Request) -> Response {
             match page {
                 Page::History => HISTORY_JS,
                 Page::Bookmarks => BOOKMARKS_JS,
+                Page::Start => START_JS,
             },
         ),
         (_, path) if path.starts_with("/api/") && !request.from_internal_page => {
@@ -152,6 +163,40 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("yesterday", Text::HistoryPageYesterday),
                 ]),
                 "entries": entries.iter().map(history_entry_json).collect::<Vec<_>>(),
+            })
+        }
+        Page::Start => {
+            // Private windows open the page with `private=1`: no history.
+            let private = request
+                .query
+                .get("private")
+                .is_some_and(|value| value == "1");
+            let bookmarks: Vec<Value> = with_library(Library::bookmark_tree)
+                .unwrap_or_default()
+                .iter()
+                .filter(|node| node.kind == NodeKind::Bookmark)
+                .take(START_PAGE_BOOKMARKS)
+                .map(bookmark_node_json)
+                .collect();
+            let recent: Vec<Value> = if private {
+                Vec::new()
+            } else {
+                with_library(|library| library.recent_visits(START_PAGE_RECENT))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(history_entry_json)
+                    .collect()
+            };
+            json!({
+                "language": language,
+                "strings": strings(&[
+                    ("title", Text::NewTabTitle),
+                    ("bookmarks", Text::MenuBookmarks),
+                    ("recent", Text::MenuRecentlyVisited),
+                    ("empty", Text::StartPageEmpty),
+                ]),
+                "bookmarks": bookmarks,
+                "recent": recent,
             })
         }
         Page::Bookmarks => {
@@ -314,6 +359,18 @@ mod tests {
         assert_eq!(
             respond(&request("GET", "bookmarks", "/page.js", true)).body,
             BOOKMARKS_JS.as_bytes()
+        );
+    }
+
+    #[test]
+    fn the_start_page_is_served() {
+        assert_eq!(
+            respond(&request("GET", "start", "/", true)).body,
+            START_HTML.as_bytes()
+        );
+        assert_eq!(
+            respond(&request("GET", "start", "/api/data", false)).status,
+            403
         );
     }
 

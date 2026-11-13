@@ -1170,7 +1170,16 @@ impl BrowserWindowController {
         self.show_selected_tab();
         match url {
             Some(url) => self.load_in_selected_tab(url),
-            None => self.focus_address(),
+            None => {
+                // An empty tab shows the new tab page, with the cursor in
+                // the address field ready for typing.
+                let start = match self.ivars().mode {
+                    BrowsingMode::Standard => internal_pages::START_URL,
+                    BrowsingMode::Private => internal_pages::PRIVATE_START_URL,
+                };
+                self.load_in_selected_tab(start);
+                self.focus_address();
+            }
         }
     }
 
@@ -1251,7 +1260,9 @@ impl BrowserWindowController {
         }
 
         if let Some(window) = ivars.window.get() {
-            let has_page = unsafe { selected.URL() }.is_some();
+            // The new tab page counts as empty: focus goes to the address.
+            let has_page =
+                unsafe { selected.URL() }.is_some_and(|url| !internal_pages::is_start_page(&url));
             if has_page {
                 window.makeFirstResponder(Some(&selected));
             } else {
@@ -1411,7 +1422,7 @@ impl BrowserWindowController {
             .original(web_view)
             .or_else(|| self.ivars().error_pages.borrow().original(web_view));
         original
-            .or_else(|| unsafe { web_view.URL() })
+            .or_else(|| unsafe { web_view.URL() }.filter(|url| !internal_pages::is_start_page(url)))
             .and_then(|url| url.absoluteString())
             .map(|address| address.to_string())
             .or_else(|| Self::held_address(web_view))
@@ -2112,6 +2123,7 @@ impl BrowserWindowController {
         let address = selected
             .as_ref()
             .and_then(|web_view| unsafe { web_view.URL() })
+            .filter(|url| !internal_pages::is_start_page(url))
             .and_then(|url| url.absoluteString())
             .map(|address| address.to_string())
             .or_else(|| selected.as_deref().and_then(Self::held_address))

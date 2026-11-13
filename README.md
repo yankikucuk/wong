@@ -46,6 +46,12 @@ default) is removed at launch.
   history and organising bookmarks (rename, delete, folders, drag to move).
   Websites cannot open them or read their data.
 
+## New tab page
+
+New tabs show `wong://start`: your bookmarks as tiles and recently visited
+pages (bookmarks only in private windows). Letter badges stand in for site
+icons, so opening a new tab contacts no website.
+
 ## Loading and errors
 
 A thin accent line shows page loading progress and the Reload button turns
@@ -205,7 +211,7 @@ src/
   library/                   history, bookmarks, suggestions in SQLite (tested)
   library_menus.rs           live History and Bookmarks menus
   library_dialogs.rs         Add Bookmark and Clear History dialogs
-  internal_pages/            wong://history and wong://bookmarks
+  internal_pages/            wong://history, wong://bookmarks, wong://start
     routes.rs                request routing and api/ (tested)
     assets/                  the pages' HTML, CSS and JavaScript
   downloads/                 saving files, quarantine, the downloads list
@@ -240,6 +246,7 @@ docs/adr/                    architecture decisions
 - [0005: History, bookmarks and wong:// pages](docs/adr/0005-library-and-internal-pages.md)
 - [0006: Downloads and reader view](docs/adr/0006-downloads-and-reader.md)
 - [0007: App bundle, distribution and the Settings window](docs/adr/0007-app-bundle-and-settings.md)
+- [0008: Everyday browsing features](docs/adr/0008-everyday-browsing.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

@@ -205,6 +205,8 @@ pub fn text(key: Text) -> &'static str {
             "Hatırlamayı seçmediğin sürece siteler her seferinde sorar. Konum istekleri her zaman reddedilir."
         }
 
+        Text::StartPageEmpty => "Yer imlerin ve son ziyaret ettiğin sayfalar burada görünür.",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

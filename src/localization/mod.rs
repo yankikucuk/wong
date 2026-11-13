@@ -250,6 +250,8 @@ pub enum Text {
     SettingsDenied,
     SettingsForget,
     SettingsSitePermissionsNote,
+    // New tab page
+    StartPageEmpty,
     // Tabs
     NewTabTitle,
     CloseTab,
