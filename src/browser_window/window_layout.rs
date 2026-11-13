@@ -235,21 +235,15 @@ impl WindowLayout {
         }
     }
 
-    /// Tints the window background with `color` (a workspace's), or
-    /// removes the tint.
-    pub fn set_tint(&self, color: Option<Retained<NSColor>>) {
+    /// Tints the window background with `tint` (the shown workspace's
+    /// colour or theme), or removes the tint.
+    pub fn set_tint(&self, tint: Option<Tint>) {
         let changed = {
-            let current = self.tint.ivars().color.borrow();
-            match (&*current, &color) {
-                (None, None) => false,
-                (Some(old), Some(new)) => {
-                    !objc2::runtime::NSObjectProtocol::isEqual(&**old, Some(new))
-                }
-                _ => true,
-            }
+            let current = self.tint.ivars().tint.borrow();
+            current.as_ref().map(|tint| &tint.key) != tint.as_ref().map(|tint| &tint.key)
         };
         if changed {
-            *self.tint.ivars().color.borrow_mut() = color;
+            *self.tint.ivars().tint.borrow_mut() = tint;
             self.tint.setNeedsDisplay(true);
         }
     }
@@ -455,15 +449,56 @@ fn make_panel(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     panel
 }
 
-/// The colour of the tint.
+/// What the window background is tinted with.
+pub struct Tint {
+    /// Colours from the strong end (top left) to the faint end.
+    pub colors: Vec<Retained<NSColor>>,
+    /// Opacity at the strong and the faint end.
+    pub strong: f64,
+    pub faint: f64,
+    /// Identifies the tint, so an unchanged one is not redrawn.
+    pub key: String,
+}
+
+impl Tint {
+    /// A single workspace colour (decision 39).
+    pub fn single(color: Retained<NSColor>, name: &str) -> Tint {
+        Tint {
+            colors: vec![color],
+            strong: TINT_STRONG,
+            faint: TINT_FAINT,
+            key: format!("color:{name}"),
+        }
+    }
+
+    /// A gradient theme (decision 42).
+    pub fn theme(theme: &crate::workspace_themes::Theme) -> Tint {
+        let (strong, faint) = theme.opacities();
+        Tint {
+            colors: theme
+                .components()
+                .into_iter()
+                .map(|(red, green, blue)| {
+                    NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0)
+                })
+                .collect(),
+            strong,
+            faint,
+            key: format!("theme:{}:{}", theme.colors.join(","), theme.intensity),
+        }
+    }
+}
+
+/// The tint drawn.
 pub struct TintIvars {
-    color: std::cell::RefCell<Option<Retained<NSColor>>>,
+    tint: std::cell::RefCell<Option<Tint>>,
 }
 
 define_class!(
-    /// A see-through gradient of the shown workspace's colour over the
-    /// window background, strong at the top left and fading to the bottom
-    /// right, like Zen's workspace gradients. Clicks pass through.
+    /// A see-through gradient of the shown workspace's colour or theme
+    /// colours over the window background, strong at the top left and
+    /// fading to the bottom right, like Zen's workspace gradients. Clicks
+    /// pass through.
     // SAFETY: NSView has no subclassing requirements; no Drop impl.
     #[unsafe(super(NSView, NSResponder))]
     #[thread_kind = MainThreadOnly]
@@ -474,15 +509,7 @@ define_class!(
     impl WorkspaceTint {
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
-            let Some(color) = self.ivars().color.borrow().clone() else {
-                return;
-            };
-            let gradient = objc2_app_kit::NSGradient::initWithStartingColor_endingColor(
-                objc2_app_kit::NSGradient::alloc(),
-                &color.colorWithAlphaComponent(TINT_STRONG),
-                &color.colorWithAlphaComponent(TINT_FAINT),
-            );
-            if let Some(gradient) = gradient {
+            if let Some(gradient) = self.ivars().tint.borrow().as_ref().and_then(gradient_of) {
                 gradient.drawInRect_angle(self.bounds(), -35.0);
             }
         }
@@ -494,6 +521,29 @@ define_class!(
     }
 );
 
+/// The gradient for `tint`: its colours evenly spread, fading from the
+/// strong opacity to the faint one. One colour fades into itself.
+fn gradient_of(tint: &Tint) -> Option<Retained<objc2_app_kit::NSGradient>> {
+    let colors: Vec<Retained<NSColor>> = match tint.colors.as_slice() {
+        [] => return None,
+        [only] => vec![only.clone(), only.clone()],
+        many => many.to_vec(),
+    };
+    let last = (colors.len() - 1) as f64;
+    let faded: Vec<Retained<NSColor>> = colors
+        .iter()
+        .enumerate()
+        .map(|(position, color)| {
+            let share = position as f64 / last;
+            color.colorWithAlphaComponent(tint.strong + (tint.faint - tint.strong) * share)
+        })
+        .collect();
+    objc2_app_kit::NSGradient::initWithColors(
+        objc2_app_kit::NSGradient::alloc(),
+        &objc2_foundation::NSArray::from_retained_slice(&faded),
+    )
+}
+
 /// Opacity of the tint at its strong and its faint end.
 const TINT_STRONG: f64 = 0.32;
 const TINT_FAINT: f64 = 0.06;
@@ -501,7 +551,7 @@ const TINT_FAINT: f64 = 0.06;
 impl WorkspaceTint {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TintIvars {
-            color: std::cell::RefCell::new(None),
+            tint: std::cell::RefCell::new(None),
         });
         let tint: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         tint.setTranslatesAutoresizingMaskIntoConstraints(false);

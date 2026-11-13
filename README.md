@@ -102,6 +102,11 @@ workspaces. A workspace can have a colour (New / Edit Workspace),
 which tints the window while it is shown. Swipe sideways with two
 fingers over the sidebar to move to the next or previous workspace.
 
+**Window > Workspace Theme…** gives the shown workspace a gradient instead
+of a single colour, like Zen's theme picker: pick one of the ready-made
+gradients or up to three colours of your own, and set how strongly it
+shows. No Theme goes back to the plain colour.
+
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another
 app go there (switching to it). Settings > General lists the routes.
@@ -401,6 +406,7 @@ src/
     tab_rename.rs            renaming tabs in place
     tab_selection.rs         selecting several tabs; dragging a tab to split
     essentials.rs            Essentials and pinned tabs' home pages
+    theme_panel.rs           the workspace theme panel
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -435,6 +441,7 @@ src/
   site_icons.rs              choosing and decoding site icons (tested)
   site_routes.rs             which sites open in which workspace (tested)
   workspaces.rs              the workspace list and its rules (tested)
+  workspace_themes.rs        workspace gradients and ready-made themes (tested)
   workspace_dialogs.rs       new / edit / delete workspace dialogs
   containers.rs              containers (separate cookie jars) and their rules (tested)
   container_ui.rs            container colours, picker and dialogs
@@ -505,6 +512,7 @@ docs/adr/                    architecture decisions
 - [0020: GitHub sign-in for live folders](docs/adr/0020-github-sign-in.md)
 - [0021: Essentials](docs/adr/0021-essentials.md)
 - [0022: Commands from the address field](docs/adr/0022-command-palette.md)
+- [0023: Workspace themes](docs/adr/0023-workspace-themes.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

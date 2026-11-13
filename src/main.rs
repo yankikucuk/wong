@@ -79,6 +79,7 @@ mod tab_list;
 mod tab_sleep;
 mod web_view_configuration;
 mod workspace_dialogs;
+mod workspace_themes;
 mod workspaces;
 mod zoom;
 

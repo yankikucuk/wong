@@ -47,6 +47,9 @@ pub struct Workspace {
     /// none. Lists from before colours have none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub color: String,
+    /// Gradient theme (decision 42); replaces `color` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<crate::workspace_themes::Theme>,
 }
 
 /// The ordered list of workspaces.
@@ -66,6 +69,7 @@ impl Workspaces {
                 symbol: SYMBOLS[0].to_string(),
                 container: String::new(),
                 color: String::new(),
+                theme: None,
             }],
         }
     }
@@ -120,8 +124,17 @@ impl Workspaces {
             symbol: valid_symbol(symbol),
             container: String::new(),
             color: String::new(),
+            theme: None,
         });
         id
+    }
+
+    /// Sets workspace `id`'s gradient theme (`None` removes it); invalid
+    /// colours are dropped.
+    pub fn set_theme(&mut self, id: &str, theme: Option<crate::workspace_themes::Theme>) {
+        if let Some(workspace) = self.list.iter_mut().find(|workspace| workspace.id == id) {
+            workspace.theme = theme.and_then(crate::workspace_themes::Theme::sanitized);
+        }
     }
 
     /// Sets workspace `id`'s window tint; anything not in

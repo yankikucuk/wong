@@ -45,6 +45,7 @@ mod tab_selection;
 mod tab_sleeping;
 mod tab_switcher;
 mod tab_views;
+mod theme_panel;
 mod toolbar;
 mod waiting_view;
 mod window_layout;
@@ -181,6 +182,8 @@ pub struct BrowserWindowState {
     boost_site: RefCell<Option<String>>,
     /// Essentials and pinned tabs' homes (`essentials`).
     pinned_book: RefCell<essentials::PinnedBook>,
+    /// The open workspace theme panel (`theme_panel`).
+    theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1088,6 +1091,30 @@ define_class!(
             }
         }
 
+        /// Window > Workspace Theme….
+        #[unsafe(method(editWorkspaceTheme:))]
+        fn edit_workspace_theme(&self, _sender: Option<&AnyObject>) {
+            self.show_theme_panel();
+        }
+
+        /// A ready-made gradient in the theme panel; the tag is its index.
+        #[unsafe(method(themePresetChosen:))]
+        fn theme_preset_chosen_action(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.theme_preset_chosen(index);
+            }
+        }
+
+        #[unsafe(method(themeControlsChanged:))]
+        fn theme_controls_changed_action(&self, _sender: Option<&AnyObject>) {
+            self.theme_controls_changed();
+        }
+
+        #[unsafe(method(clearWorkspaceTheme:))]
+        fn clear_workspace_theme_action(&self, _sender: Option<&AnyObject>) {
+            self.clear_theme();
+        }
+
         /// Tab menu > Add to Essentials / Remove from Essentials.
         #[unsafe(method(toggleEssentialFromTab:))]
         fn toggle_essential_from_tab(&self, sender: &NSMenuItem) {
@@ -1759,6 +1786,7 @@ impl BrowserWindowController {
             folders: RefCell::new(crate::tab_folders::Folders::default()),
             boost_site: RefCell::new(None),
             pinned_book: RefCell::new(essentials::PinnedBook::default()),
+            theme_panel: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3299,6 +3327,7 @@ impl BrowserWindowController {
                     .and_then(|web_view| site_of(&web_view))
                     .is_some()
         } else if action == sel!(newWorkspace:)
+            || action == sel!(editWorkspaceTheme:)
             || action == sel!(newLiveFolder:)
             || action == sel!(editWorkspace:)
             || action == sel!(nextWorkspace:)
@@ -3354,13 +3383,19 @@ impl BrowserWindowController {
                 .collect(),
         );
         let routes = settings::site_routes();
-        // The shown workspace's colour over the window background.
+        // The shown workspace's theme or colour over the window background.
         if let Some(window_layout) = ivars.window_layout.get() {
             let tint = shown_workspace
                 .as_deref()
                 .and_then(|id| workspaces.get(id))
-                .filter(|workspace| !workspace.color.is_empty())
-                .map(|workspace| crate::container_ui::color(&workspace.color));
+                .and_then(|workspace| match &workspace.theme {
+                    Some(theme) => Some(window_layout::Tint::theme(theme)),
+                    None if !workspace.color.is_empty() => Some(window_layout::Tint::single(
+                        crate::container_ui::color(&workspace.color),
+                        &workspace.color,
+                    )),
+                    None => None,
+                });
             window_layout.set_tint(tint);
         }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =

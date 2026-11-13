@@ -351,6 +351,12 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&item(
+        Text::MenuWorkspaceTheme,
+        sel!(editWorkspaceTheme:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
         Text::MenuEditWorkspace,
         sel!(editWorkspace:),
         "",
