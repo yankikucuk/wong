@@ -47,6 +47,11 @@ const PINNED_PILL_WIDTH: f64 = 40.0;
 const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
 const PINNED_PILL_HEIGHT_SIDEBAR: f64 = 26.0;
+/// Pinned tabs in the sidebar are tiles in a grid above the tab list
+/// (decision 36, like Zen's "Essentials").
+const PINNED_GRID_COLUMNS: usize = 4;
+const PINNED_TILE_HEIGHT: f64 = 40.0;
+const PINNED_TILE_ICON_SIZE: f64 = 20.0;
 /// Site icons in tab rows, in points.
 const SITE_ICON_SIZE: f64 = 16.0;
 
@@ -54,6 +59,8 @@ const SITE_ICON_SIZE: f64 = 16.0;
 /// button, which is only visible on the selected row and under the pointer.
 pub struct TabRowIvars {
     is_selected: std::cell::Cell<bool>,
+    /// The tab this row shows, for working out where a dragged tab lands.
+    tab_index: usize,
     close: std::cell::OnceCell<Retained<NSButton>>,
 }
 
@@ -102,9 +109,10 @@ define_class!(
 );
 
 impl TabRow {
-    fn new(is_selected: bool, mtm: MainThreadMarker) -> Retained<Self> {
+    fn new(is_selected: bool, tab_index: usize, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TabRowIvars {
             is_selected: std::cell::Cell::new(is_selected),
+            tab_index,
             close: std::cell::OnceCell::new(),
         });
         let row: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -261,7 +269,19 @@ impl TabTitleButton {
         let Some((pill, stack)) = pill else { return };
         pill.setAlphaValue(1.0);
         let from = self.tag();
-        let to = drop_index(&stack, &pill, stack.convertPoint_fromView(last, None)) as isize;
+        // The stack may start at any tab (the sidebar list starts after the
+        // pinned grid; a grid row after the rows above it).
+        let first_in_stack = stack
+            .arrangedSubviews()
+            .iter()
+            .filter_map(|view| {
+                view.downcast_ref::<TabRow>()
+                    .map(|row| row.ivars().tab_index)
+            })
+            .min()
+            .unwrap_or(0);
+        let position = drop_index(&stack, &pill, stack.convertPoint_fromView(last, None));
+        let to = (first_in_stack + position) as isize;
         if let Some(target) = self.target() {
             unsafe {
                 let _: () = msg_send![&*target, moveTabFrom: from, to: to];
@@ -350,6 +370,8 @@ pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
 /// button underneath.
 pub struct TabSidebar {
     pub root: Retained<NSView>,
+    /// Pinned tabs as tiles, above the list; hidden when none are pinned.
+    pub pinned_grid: Retained<NSStackView>,
     pub stack: Retained<NSStackView>,
     pub new_tab_button: Retained<NSButton>,
     /// "Bookmarks" heading above the top-level bookmarks; hidden when there
@@ -390,14 +412,25 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     bookmarks_stack.addArrangedSubview(&bookmarks_heading);
     bookmarks_stack.setCustomSpacing_afterView(4.0, &bookmarks_heading);
 
-    // Tabs, then the bookmarks section, top to bottom.
+    let pinned_grid = NSStackView::new(mtm);
+    pinned_grid.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    pinned_grid.setSpacing(6.0);
+    pinned_grid.setHidden(true);
+
+    // Pinned tiles, tabs, then the bookmarks section, top to bottom.
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     content.setAlignment(NSLayoutAttribute::Leading);
     content.setSpacing(6.0);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
+    content.addArrangedSubview(&pinned_grid);
     content.addArrangedSubview(&stack);
     content.addArrangedSubview(&bookmarks_stack);
+    content.setCustomSpacing_afterView(12.0, &pinned_grid);
+    pinned_grid
+        .widthAnchor()
+        .constraintEqualToAnchor(&content.widthAnchor())
+        .setActive(true);
     content.setCustomSpacing_afterView(18.0, &stack);
     stack
         .widthAnchor()
@@ -524,6 +557,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
 
     TabSidebar {
         root,
+        pinned_grid,
         stack,
         new_tab_button,
         bookmarks_heading,
@@ -590,10 +624,13 @@ pub fn rebuild_bookmarks(
 }
 
 /// Replaces the pills in `stack` with one per tab.
+/// `first_index` is the tab index of `tabs[0]` (the sidebar list starts
+/// after the pinned tabs, which have their own grid).
 pub fn rebuild(
     stack: &NSStackView,
     tabs: &[TabSummary],
     orientation: NSUserInterfaceLayoutOrientation,
+    first_index: usize,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
@@ -602,11 +639,16 @@ pub fn rebuild(
         old.removeFromSuperview();
     }
     let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
+    let style = if horizontal {
+        PillStyle::TopStrip
+    } else {
+        PillStyle::SidebarList
+    };
     // Unpinned tabs share the strip's free width equally (like Safari);
     // pinned ones keep their compact width.
     let mut first_unpinned: Option<Retained<NSView>> = None;
-    for (index, tab) in tabs.iter().enumerate() {
-        let pill = make_pill(tab, index, orientation, target, mtm);
+    for (offset, tab) in tabs.iter().enumerate() {
+        let pill = make_pill(tab, first_index + offset, style, target, mtm);
         stack.addArrangedSubview(&pill);
         if !horizontal {
             pill.widthAnchor()
@@ -634,14 +676,60 @@ pub fn rebuild(
     }
 }
 
+/// Replaces the sidebar's pinned-tab grid with one tile per pinned tab,
+/// [`PINNED_GRID_COLUMNS`] to a row. `tabs` are the pinned tabs, which are
+/// always the first tabs, so their indices start at 0. The grid hides when
+/// there are none.
+pub fn rebuild_pinned_grid(
+    grid: &NSStackView,
+    tabs: &[TabSummary],
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    for old in grid.arrangedSubviews().iter() {
+        grid.removeArrangedSubview(&old);
+        old.removeFromSuperview();
+    }
+    grid.setHidden(tabs.is_empty());
+    for (row_number, row_tabs) in tabs.chunks(PINNED_GRID_COLUMNS).enumerate() {
+        let row = NSStackView::new(mtm);
+        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        row.setDistribution(NSStackViewDistribution::FillEqually);
+        row.setSpacing(6.0);
+        for (column, tab) in row_tabs.iter().enumerate() {
+            let index = row_number * PINNED_GRID_COLUMNS + column;
+            row.addArrangedSubview(&make_pill(tab, index, PillStyle::PinnedTile, target, mtm));
+        }
+        // Empty places keep the tiles of a short last row the same width.
+        for _ in row_tabs.len()..PINNED_GRID_COLUMNS {
+            row.addArrangedSubview(&NSView::new(mtm));
+        }
+        grid.addArrangedSubview(&row);
+        row.widthAnchor()
+            .constraintEqualToAnchor(&grid.widthAnchor())
+            .setActive(true);
+    }
+}
+
+/// Where a pill is shown, which decides its size and what it contains.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PillStyle {
+    /// In the strip under the toolbar (top-tabs layout).
+    TopStrip,
+    /// A row in the sidebar's tab list.
+    SidebarList,
+    /// A tile in the sidebar's pinned grid: icon (or initial) only.
+    PinnedTile,
+}
+
 fn make_pill(
     tab: &TabSummary,
     index: usize,
-    orientation: NSUserInterfaceLayoutOrientation,
+    style: PillStyle,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let surface = TabRow::new(tab.is_selected, mtm);
+    let surface = TabRow::new(tab.is_selected, index, mtm);
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
@@ -651,18 +739,21 @@ fn make_pill(
     // row picks its fill (selected, under the pointer, plain) itself.
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-    let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
-    let compact = tab.is_pinned && horizontal;
-    let height = match orientation {
-        NSUserInterfaceLayoutOrientation::Vertical if tab.is_pinned => PINNED_PILL_HEIGHT_SIDEBAR,
-        NSUserInterfaceLayoutOrientation::Vertical => TAB_PILL_HEIGHT_SIDEBAR,
-        _ => TAB_PILL_HEIGHT_TOP,
+    // Centred text and compact content everywhere but the sidebar list.
+    let horizontal = style != PillStyle::SidebarList;
+    let compact = style == PillStyle::PinnedTile || (tab.is_pinned && style == PillStyle::TopStrip);
+    let height = match style {
+        PillStyle::PinnedTile => PINNED_TILE_HEIGHT,
+        PillStyle::SidebarList if tab.is_pinned => PINNED_PILL_HEIGHT_SIDEBAR,
+        PillStyle::SidebarList => TAB_PILL_HEIGHT_SIDEBAR,
+        PillStyle::TopStrip => TAB_PILL_HEIGHT_TOP,
     };
     surface
         .heightAnchor()
         .constraintEqualToConstant(height)
         .setActive(true);
-    if compact {
+    // Tiles get their width from the grid row.
+    if compact && style == PillStyle::TopStrip {
         let width = if tab.audio == AudioIndicator::None {
             PINNED_PILL_WIDTH
         } else {
@@ -694,7 +785,12 @@ fn make_pill(
         title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));
     }
     if let Some(icon) = &tab.icon {
-        icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
+        let size = if style == PillStyle::PinnedTile {
+            PINNED_TILE_ICON_SIZE
+        } else {
+            SITE_ICON_SIZE
+        };
+        icon.setSize(NSSize::new(size, size));
         title.setImage(Some(icon));
         title.setImagePosition(if compact {
             objc2_app_kit::NSCellImagePosition::ImageOnly

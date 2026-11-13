@@ -170,7 +170,6 @@ impl<T> TabList<T> {
     }
 
     /// How many tabs are pinned (they are the first ones).
-    #[cfg(test)]
     pub fn pinned_count(&self) -> usize {
         self.pinned_count
     }

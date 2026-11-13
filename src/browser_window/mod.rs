@@ -2528,6 +2528,7 @@ impl BrowserWindowController {
                         &strip.stack,
                         &summaries,
                         NSUserInterfaceLayoutOrientation::Horizontal,
+                        0,
                         self,
                         mtm,
                     );
@@ -2535,10 +2536,15 @@ impl BrowserWindowController {
             }
             TabLayout::Sidebar => {
                 if let Some(sidebar) = ivars.sidebar.get() {
+                    // Pinned tabs come first in the tab list; they get the grid.
+                    let pinned_count = ivars.tabs.borrow().pinned_count().min(summaries.len());
+                    let (pinned, unpinned) = summaries.split_at(pinned_count);
+                    tab_views::rebuild_pinned_grid(&sidebar.pinned_grid, pinned, self, mtm);
                     tab_views::rebuild(
                         &sidebar.stack,
-                        &summaries,
+                        unpinned,
                         NSUserInterfaceLayoutOrientation::Vertical,
+                        pinned_count,
                         self,
                         mtm,
                     );
