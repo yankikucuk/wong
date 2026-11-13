@@ -643,6 +643,7 @@ docs/adr/                    architecture decisions
 - [0029: Calmer interface](docs/adr/0029-calmer-interface.md)
 - [0030: Architecture layers and design system](docs/adr/0030-architecture-and-design-system.md)
 - [0031: Local files, the JSON viewer, images and media](docs/adr/0031-local-files-json-and-media.md)
+- [0032: The airy interface round](docs/adr/0032-airy-interface-round.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

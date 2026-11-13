@@ -165,7 +165,11 @@ impl BrowserWindowController {
         container.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         container.setSpacing(space::SMALL);
         container.addArrangedSubview(&badge);
-        container.addArrangedSubview(&address_field);
+        let shield = ivars
+            .address_shield
+            .get()
+            .expect("make_address_field creates the shield");
+        container.addArrangedSubview(&address_field::surface(&address_field, shield, mtm));
         let _ = ivars.address_field.set(address_field);
         let _ = ivars.security_badge.set(badge);
         let _ = ivars.address_container.set(container);
@@ -255,7 +259,6 @@ impl BrowserWindowController {
         custom.set_badge(&shield);
         let _ = self.ivars().address_shield.set(shield);
         let field = address_field::as_text_field(custom);
-        field.setBezelStyle(objc2_app_kit::NSTextFieldBezelStyle::RoundedBezel);
         field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         unsafe {
             field.setTarget(Some(self));

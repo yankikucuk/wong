@@ -11,10 +11,14 @@ use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{NSResponder, NSTextAlignment, NSTextField, NSView};
-use objc2_foundation::{MainThreadMarker, NSNotification, NSString};
+use objc2_app_kit::{
+    NSBox, NSBoxType, NSColor, NSFocusRingType, NSResponder, NSTextAlignment, NSTextField,
+    NSTitlePosition, NSView,
+};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSSize, NSString};
 
 use crate::model::address_input::display_form;
+use crate::ui::design::{control_size, radius, space};
 
 /// The page's address and its short form.
 #[derive(Default)]
@@ -47,6 +51,7 @@ define_class!(
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
             self.show_full_form();
+            set_surface_focused(self, true);
             unsafe { msg_send![super(self), becomeFirstResponder] }
         }
 
@@ -73,6 +78,7 @@ define_class!(
         fn shorten_if_idle(&self) {
             if self.currentEditor().is_none() {
                 self.ivars().editing.set(false);
+                set_surface_focused(self, false);
                 self.show_short_form();
             }
         }
@@ -133,20 +139,9 @@ impl AddressField {
         }
     }
 
-    /// Puts `badge` inside the field at its trailing edge.
+    /// Remembers the shield shown at the field's trailing end (placed by
+    /// [`surface`]) so editing can hide it.
     pub fn set_badge(&self, badge: &NSView) {
-        badge.setTranslatesAutoresizingMaskIntoConstraints(false);
-        self.addSubview(badge);
-        for constraint in [
-            badge
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&self.trailingAnchor(), -4.0),
-            badge
-                .centerYAnchor()
-                .constraintEqualToAnchor(&self.centerYAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
         *self.ivars().badge.borrow_mut() = Some(badge.retain());
     }
 }
@@ -154,4 +149,71 @@ impl AddressField {
 /// The field as the plain text field the rest of the window uses.
 pub fn as_text_field(field: Retained<AddressField>) -> Retained<NSTextField> {
     Retained::into_super(field)
+}
+
+/// The rounded surface the address field sits on (decision 50): a box of
+/// `control_size::FIELD` height and `radius::FIELD` corners, with the field
+/// (frameless, so its text centres vertically) and the shield inside. The
+/// box draws with dynamic system colours, so it follows light and dark
+/// appearance; its border takes the accent colour while the field is
+/// edited (`set_surface_focused`).
+pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Retained<NSBox> {
+    field.setBezeled(false);
+    field.setDrawsBackground(false);
+    field.setFocusRingType(NSFocusRingType::None);
+    let surface = NSBox::new(mtm);
+    surface.setBoxType(NSBoxType::Custom);
+    surface.setTitlePosition(NSTitlePosition::NoTitle);
+    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
+    surface.setCornerRadius(radius::FIELD);
+    surface.setBorderWidth(1.0);
+    surface.setBorderColor(&NSColor::separatorColor());
+    surface.setFillColor(&NSColor::textBackgroundColor().colorWithAlphaComponent(0.72));
+    surface.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let Some(content) = surface.contentView() else {
+        return surface;
+    };
+    for view in [field as &NSView, badge] {
+        view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        content.addSubview(view);
+    }
+    for constraint in [
+        surface
+            .heightAnchor()
+            .constraintEqualToConstant(control_size::FIELD),
+        field
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), space::SMALL),
+        field
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&badge.leadingAnchor(), -space::HAIRLINE),
+        field
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor()),
+        badge
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -space::HAIRLINE),
+        badge
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    surface
+}
+
+/// Shows on the field's surface whether the field is being edited.
+fn set_surface_focused(field: &NSView, focused: bool) {
+    // SAFETY: plain view hierarchy reads on the main thread.
+    let surface = unsafe { field.superview().and_then(|content| content.superview()) }
+        .and_then(|view| view.downcast::<NSBox>().ok());
+    if let Some(surface) = surface {
+        let color = if focused {
+            NSColor::controlAccentColor()
+        } else {
+            NSColor::separatorColor()
+        };
+        surface.setBorderColor(&color);
+        surface.setBorderWidth(if focused { 2.0 } else { 1.0 });
+    }
 }

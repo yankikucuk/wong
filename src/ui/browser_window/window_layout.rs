@@ -47,9 +47,9 @@ const MARGIN_UNDER_TAB_STRIP: f64 = space::HAIRLINE;
 /// Next to the sidebar half a margin is enough: the sidebar has its own
 /// inner padding.
 const MARGIN_BESIDE_SIDEBAR: f64 = space::EXTRA_SMALL;
-pub const SIDEBAR_MINIMUM_WIDTH: f64 = 240.0;
-pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 400.0;
-const SIDEBAR_DEFAULT_WIDTH: f64 = 260.0;
+pub const SIDEBAR_MINIMUM_WIDTH: f64 = 180.0;
+pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 420.0;
+const SIDEBAR_DEFAULT_WIDTH: f64 = 248.0;
 /// Width of the invisible drag area on the sidebar's right edge.
 const HANDLE_WIDTH: f64 = 6.0;
 /// Width of the invisible strip on the left edge that reveals the sidebar

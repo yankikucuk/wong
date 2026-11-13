@@ -1,0 +1,37 @@
+# 0032: The airy interface round
+
+Date: 2026-11-13
+Status: accepted (project decision 50)
+
+Eight research reports (concept designs on Dribbble and Behance, the most
+praised shipping browsers, user opinions, the interface code of Zen,
+Firefox and Chromium, Apple's macOS 27 guidance, browser shortcuts and
+shortcut customisation, secondary surfaces) were summarised on a decision
+page for the owner, who accepted every recommendation. The common thread:
+an interface feels spacious through calm hierarchy (few, grouped controls,
+generous rows, one even margin around the page), not through empty bands
+of chrome; wong's sizes sat at the dense end of what other browsers use.
+
+The round is built in phases, each recorded below as it lands.
+
+## 1. Sizes
+
+| Token | Before | Now | Reference |
+|---|---|---|---|
+| Sidebar tab row | 32 | 34 (+ 2 gap) | Zen 32 + 2 + 2, Firefox 32, Chromium 30 |
+| Pinned row / tile | 24 / 40 | 32 / 44 | Zen tiles 46 |
+| Folder header | 28 | 34 (= tab row) | Firefox and Zen use the tab height |
+| Live folder header and entries | 24 | 28 | quieter than tabs, no longer cramped |
+| Sidebar side padding | 8 | 12 | Firefox and Chromium 12 |
+| Sidebar width | 260 (240–400) | 248 (180–420) | Firefox 240, Zen 163–500 |
+| Top tab strip / tab | 36 / 28 | 44 / 32 | Firefox 44 / 32–36, Chromium 41 / 35 |
+| Address field | system bezel, about 28 | 34 pt surface, radius 12 | Chromium 34 |
+| Icon button | 28 | 32 | Firefox 32 (28 is its compact size) |
+| Row radius | 8 | 10 (`radius::ROW`) | Zen 14 superellipse |
+| Spacing scale | 2 4 8 12 16 24 32 | adds 6 (`space::TIGHT`) | Firefox, Chromium and Zen use 6 |
+
+The address field no longer uses the system's rounded bezel, whose height
+the system fixes: the frameless field sits on an `NSBox` surface
+(`address_field::surface`) of `control_size::FIELD` with the shield at its
+end. The box draws with dynamic system colours, and its border takes the
+accent colour while the field is edited.

@@ -17,11 +17,13 @@ pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     // (one tab fills the strip, many share it, like Safari); pinned tabs
     // keep their compact width, which FillEqually would not allow.
     stack.setDistribution(NSStackViewDistribution::Fill);
-    stack.setSpacing(space::EXTRA_SMALL);
+    // 44 pt strip around 32 pt tabs (decision 50): even room above and
+    // below, the same gap between tabs.
+    stack.setSpacing(space::TIGHT);
     stack.setEdgeInsets(NSEdgeInsets {
-        top: space::HAIRLINE,
+        top: space::TIGHT,
         left: space::SMALL,
-        bottom: space::SMALL,
+        bottom: space::TIGHT,
         right: space::SMALL,
     });
     stack.setFrameSize(NSSize::new(800.0, TAB_STRIP_HEIGHT));

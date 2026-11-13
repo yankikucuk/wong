@@ -50,13 +50,13 @@ pub use sidebar::*;
 pub use strip::*;
 
 /// Height of the strip under the toolbar in the top layout.
-const TAB_STRIP_HEIGHT: f64 = 36.0;
+const TAB_STRIP_HEIGHT: f64 = 44.0;
 
-const TAB_PILL_HEIGHT_TOP: f64 = 28.0;
+const TAB_PILL_HEIGHT_TOP: f64 = 32.0;
 
 const TAB_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::TAB_ROW_HEIGHT;
 
-const TAB_CORNER_RADIUS: f64 = radius::CONTROL;
+const TAB_CORNER_RADIUS: f64 = radius::ROW;
 
 /// Width of a pinned tab in the top strip, without and with a speaker.
 const PINNED_PILL_WIDTH: f64 = 40.0;
@@ -70,7 +70,7 @@ const PINNED_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::PINNED_ROW_HEIGH
 /// (decision 36, like Zen's "Essentials").
 const PINNED_GRID_COLUMNS: usize = 4;
 
-const PINNED_TILE_HEIGHT: f64 = 40.0;
+const PINNED_TILE_HEIGHT: f64 = 44.0;
 
 const PINNED_TILE_ICON_SIZE: f64 = 20.0;
 

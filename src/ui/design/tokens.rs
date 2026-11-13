@@ -12,6 +12,9 @@ pub mod space {
     pub const HAIRLINE: f64 = 2.0;
     /// Inside compact controls; between a symbol and its text.
     pub const EXTRA_SMALL: f64 = 4.0;
+    /// Inner padding between the 4 and 8 steps (tab strip, compact
+    /// buttons; decision 50). The only step on the 2-point half grid.
+    pub const TIGHT: f64 = 6.0;
     /// Between controls in a row; padding of small surfaces.
     pub const SMALL: f64 = 8.0;
     /// Between rows of a form or blocks of a panel.
@@ -40,8 +43,13 @@ pub mod radius {
     /// The page card, inset `space::SMALL` from the window edge, so its
     /// corner is concentric with the window's.
     pub const CARD: f64 = WINDOW - space::SMALL;
-    /// Rows and small surfaces: tabs, list rows, hints.
+    /// Small surfaces: hints, buttons, tab pills.
     pub const CONTROL: f64 = 8.0;
+    /// Rows in lists (sidebar tabs, folders): a little softer than
+    /// controls (decision 50).
+    pub const ROW: f64 = 10.0;
+    /// The address field's surface (decision 50).
+    pub const FIELD: f64 = PANEL;
 
     /// A capsule: half the height of the shape it rounds.
     pub fn capsule(height: f64) -> f64 {
@@ -82,7 +90,10 @@ pub mod symbol_size {
 /// Sizes of controls that must line up wherever they appear.
 pub mod control_size {
     /// Width and height of an icon button (toolbar, sidebar, cards).
-    pub const ICON_BUTTON: f64 = 28.0;
+    /// 32 since decision 50 (28 read as cramped).
+    pub const ICON_BUTTON: f64 = 32.0;
+    /// Height of the address field's surface (decision 50).
+    pub const FIELD: f64 = 34.0;
 }
 
 // Corners shrink from the window inwards, so nested shapes stay concentric.
@@ -97,6 +108,8 @@ mod tests {
 
     #[test]
     fn spacing_is_on_the_four_point_grid() {
+        // `TIGHT` (6) is the one deliberate half step.
+        assert_eq!(space::TIGHT % 2.0, 0.0);
         for value in [
             space::EXTRA_SMALL,
             space::SMALL,
