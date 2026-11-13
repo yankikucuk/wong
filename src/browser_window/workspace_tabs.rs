@@ -200,6 +200,8 @@ impl BrowserWindowController {
         }
         if let Some(tab) = ivars.tabs.borrow().get(index) {
             self.forget_in_split(tab);
+            // Folders are per workspace.
+            self.forget_folder_membership(tab);
         }
         let closed = ivars.tabs.borrow_mut().close(index);
         let web_view = match closed {
@@ -314,6 +316,7 @@ impl BrowserWindowController {
                     split: split.len() > 1
                         && split.iter().any(|member| std::ptr::eq(&**member, &**tab)),
                     title: self.custom_title(tab),
+                    folder: self.folder_id_of(tab),
                 })
             })
             .collect();

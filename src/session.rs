@@ -5,9 +5,10 @@
 //!
 //! Only standard windows are saved: private windows leave nothing behind.
 //! The file is `~/Library/Application Support/wong/session.json` and holds
-//! nothing but addresses, which tab was selected and which tabs were pinned
-//! or muted (decision 35, 10c). Pure Rust and tested; the window controller
-//! collects and restores the windows.
+//! nothing but addresses, which tab was selected, which tabs were pinned,
+//! muted or in the split view (decision 35, 10c; decision 38), the names
+//! the user gave tabs and the tab folders (decision 39). Pure Rust and
+//! tested; the window controller collects and restores the windows.
 //!
 //! A plain tab is still written as a bare address string, the format used
 //! before pinning existed, so older files load unchanged; only pinned or
@@ -44,6 +45,19 @@ pub struct WindowSession {
     pub workspace: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_workspaces: Vec<WorkspaceTabs>,
+    /// The window's tab folders (decision 39), for all of its workspaces;
+    /// tabs name theirs in `SavedTab::folder`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<SavedFolder>,
+}
+
+/// One tab folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 /// The tabs a window keeps for a workspace it does not show.
@@ -67,6 +81,8 @@ pub struct SavedTab {
     /// The name the user gave the tab (decision 39), empty for the page
     /// title.
     pub title: String,
+    /// The id of the tab's folder (decision 39), empty outside folders.
+    pub folder: String,
 }
 
 impl SavedTab {
@@ -95,6 +111,8 @@ enum SavedTabFormat {
         split: bool,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        folder: String,
     },
 }
 
@@ -108,12 +126,14 @@ impl From<SavedTabFormat> for SavedTab {
                 muted,
                 split,
                 title,
+                folder,
             } => SavedTab {
                 address,
                 pinned,
                 muted,
                 split,
                 title,
+                folder,
             },
         }
     }
@@ -121,13 +141,14 @@ impl From<SavedTabFormat> for SavedTab {
 
 impl From<SavedTab> for SavedTabFormat {
     fn from(tab: SavedTab) -> SavedTabFormat {
-        if tab.pinned || tab.muted || tab.split || !tab.title.is_empty() {
+        if tab.pinned || tab.muted || tab.split || !tab.title.is_empty() || !tab.folder.is_empty() {
             SavedTabFormat::Detailed {
                 address: tab.address,
                 pinned: tab.pinned,
                 muted: tab.muted,
                 split: tab.split,
                 title: tab.title,
+                folder: tab.folder,
             }
         } else {
             SavedTabFormat::Address(tab.address)
@@ -164,6 +185,7 @@ impl Session {
                     selected,
                     workspace: window.workspace,
                     other_workspaces,
+                    folders: window.folders,
                 })
             })
             .collect();
@@ -329,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_muted_split_and_named_tabs_round_trip() {
+    fn pinned_muted_split_named_and_foldered_tabs_round_trip() {
         let session = Session {
             windows: vec![WindowSession {
                 tabs: vec![
@@ -339,6 +361,7 @@ mod tests {
                         muted: false,
                         split: true,
                         title: "Mail".into(),
+                        folder: String::new(),
                     },
                     SavedTab {
                         address: "https://radio.example/".into(),
@@ -346,9 +369,15 @@ mod tests {
                         muted: true,
                         split: true,
                         title: String::new(),
+                        folder: "f1".into(),
                     },
                 ],
                 selected: 1,
+                folders: vec![SavedFolder {
+                    id: "f1".into(),
+                    name: "Music".into(),
+                    collapsed: true,
+                }],
                 ..WindowSession::default()
             }],
         };
@@ -356,7 +385,10 @@ mod tests {
         assert!(json.contains(
             r#"{"address":"https://mail.example/","pinned":true,"split":true,"title":"Mail"}"#
         ));
-        assert!(json.contains(r#"{"address":"https://radio.example/","muted":true,"split":true}"#));
+        assert!(json.contains(
+            r#"{"address":"https://radio.example/","muted":true,"split":true,"folder":"f1"}"#
+        ));
+        assert!(json.contains(r#""folders":[{"id":"f1","name":"Music","collapsed":true}]"#));
         assert_eq!(serde_json::from_str::<Session>(&json).unwrap(), session);
     }
 

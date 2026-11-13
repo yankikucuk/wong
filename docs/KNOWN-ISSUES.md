@@ -47,3 +47,7 @@ Things found but not fixed yet. Each entry says how it was found.
   page's one-page PDF, and a PDF page cannot be taller. Very long pages are
   cut there; the visible-area screenshot is not affected. Found 2026-11-13
   while building screenshots (decision 39).
+- **Folders cannot be dragged as a whole.** Tabs can be reordered inside a
+  folder and around it, but moving a folder means moving its tabs. Folders
+  also show only in the sidebar layout. Found 2026-11-13 while building
+  folders (ADR 0016).

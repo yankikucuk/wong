@@ -142,6 +142,13 @@ General > Sleep tabs) go to sleep: they give back their memory, look dimmed
 and load again, history included, when selected. Pinned tabs and tabs
 playing sound stay awake; a tab's menu can also put it to sleep at once.
 
+In the sidebar, tabs can be kept in folders: a tab's menu has **Add to
+Folder** (a new folder or an existing one) and **Remove from Folder**, and
+with several tabs selected **New Folder with N Tabs**. Click a folder's
+header to open or close it (a closed folder still shows the tab you are
+on); right-click it to rename it, remove it (its tabs stay) or close its
+tabs. Folders are kept with the session.
+
 Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
 in its menu) to give it your own name; an empty name goes back to the page
 title, and names are kept with the session. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -344,6 +351,8 @@ src/
     tab_switcher.rs          the Control-Tab list of recently used tabs
     tab_rename.rs            renaming tabs in place
     tab_selection.rs         selecting several tabs; dragging a tab to split
+    folder_actions.rs        tab folders: adding, removing, renaming
+    folder_views.rs          the folder blocks in the sidebar's tab list
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode
@@ -362,6 +371,7 @@ src/
     printing.rs              print and Export as PDF
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
+  tab_folders.rs             which tab is in which folder (tested)
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
   site_routes.rs             which sites open in which workspace (tested)
@@ -425,6 +435,7 @@ docs/adr/                    architecture decisions
 - [0013: Split view](docs/adr/0013-split-view.md)
 - [0014: Glance](docs/adr/0014-glance.md)
 - [0015: Containers](docs/adr/0015-containers.md)
+- [0016: Tab folders](docs/adr/0016-tab-folders.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

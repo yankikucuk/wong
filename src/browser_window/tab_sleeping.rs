@@ -188,6 +188,7 @@ impl BrowserWindowController {
         if !custom.is_empty() {
             self.set_custom_title(new, &custom);
         }
+        self.move_folder_membership(old, new);
         if ivars.tab_audio.borrow().is_muted(page_key(old)) {
             ivars.tab_audio.borrow_mut().set_muted(page_key(new), true);
         }

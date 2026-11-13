@@ -60,7 +60,7 @@ const SITE_ICON_SIZE: f64 = 16.0;
 pub struct TabRowIvars {
     is_selected: std::cell::Cell<bool>,
     /// The tab this row shows, for working out where a dragged tab lands.
-    tab_index: usize,
+    pub(super) tab_index: usize,
     close: std::cell::OnceCell<Retained<NSButton>>,
 }
 
@@ -168,6 +168,11 @@ pub struct TabSummary {
     pub route_choices: std::rc::Rc<Vec<(String, String)>>,
     /// The workspace the tab's site is routed to now.
     pub routed_to: Option<String>,
+    /// The tab's folder (decision 39), shared by the folder's tabs.
+    pub folder: Option<std::rc::Rc<super::folder_views::FolderSummary>>,
+    /// Folders of the shown workspace (id, name) for Add to Folder; `None`
+    /// where folders do not apply (pinned tabs, the top layout).
+    pub folder_choices: Option<std::rc::Rc<Vec<(String, String)>>>,
 }
 
 /// The letter a pinned tab shows while it has no site icon: the first
@@ -322,10 +327,7 @@ impl TabTitleButton {
         let first_in_stack = stack
             .arrangedSubviews()
             .iter()
-            .filter_map(|view| {
-                view.downcast_ref::<TabRow>()
-                    .map(|row| row.ivars().tab_index)
-            })
+            .filter_map(|view| super::folder_views::first_tab_index(&view))
             .min()
             .unwrap_or(0);
         let position = drop_index(&stack, &pill, stack.convertPoint_fromView(last, None));
@@ -374,6 +376,8 @@ pub fn find_title_button(root: &NSView, index: usize) -> Option<Retained<NSButto
 
 /// Where a dragged pill lands: the number of other pills before the drop
 /// point along the stack's direction.
+/// How many tabs come before `point` in `stack`, not counting `dragged`.
+/// A folder block counts as all of its tabs (`folder_views::tab_weight`).
 fn drop_index(stack: &NSStackView, dragged: &NSView, point: objc2_foundation::NSPoint) -> usize {
     let horizontal = stack.orientation() == NSUserInterfaceLayoutOrientation::Horizontal;
     stack
@@ -390,7 +394,8 @@ fn drop_index(stack: &NSStackView, dragged: &NSView, point: objc2_foundation::NS
                 frame.origin.y + frame.size.height / 2.0 > point.y
             }
         })
-        .count()
+        .map(|view| super::folder_views::tab_weight(&view))
+        .sum()
 }
 
 /// The top layout's tab strip, hosted as a titlebar accessory so it sits
@@ -970,6 +975,10 @@ pub fn rebuild(
     // Unpinned tabs share the strip's free width equally (like Safari);
     // pinned ones keep their compact width.
     let mut first_unpinned: Option<Retained<NSView>> = None;
+    if !horizontal {
+        rebuild_sidebar_list(stack, tabs, first_index, target, mtm);
+        return;
+    }
     for (offset, tab) in tabs.iter().enumerate() {
         let pill = make_pill(tab, first_index + offset, style, target, mtm);
         stack.addArrangedSubview(&pill);
@@ -996,6 +1005,63 @@ pub fn rebuild(
             NSLayoutConstraintOrientation::Horizontal,
         );
         stack.addArrangedSubview(&filler);
+    }
+}
+
+/// Fills the sidebar's tab list: one row per tab, and a block with a
+/// header for each run of tabs in the same folder (`folder_views`). A
+/// closed folder shows only its tab that is on screen.
+fn rebuild_sidebar_list(
+    stack: &NSStackView,
+    tabs: &[TabSummary],
+    first_index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    let mut offset = 0;
+    while offset < tabs.len() {
+        let tab = &tabs[offset];
+        let Some(folder) = tab.folder.clone() else {
+            let pill = make_pill(
+                tab,
+                first_index + offset,
+                PillStyle::SidebarList,
+                target,
+                mtm,
+            );
+            stack.addArrangedSubview(&pill);
+            pill.widthAnchor()
+                .constraintEqualToAnchor(&stack.widthAnchor())
+                .setActive(true);
+            offset += 1;
+            continue;
+        };
+        let run = tabs[offset..]
+            .iter()
+            .take_while(|other| other.folder.as_ref().is_some_and(|f| f.id == folder.id))
+            .count();
+        let pills: Vec<Retained<NSView>> = (offset..offset + run)
+            .filter(|position| !folder.collapsed || tabs[*position].is_selected)
+            .map(|position| {
+                make_pill(
+                    &tabs[position],
+                    first_index + position,
+                    PillStyle::SidebarList,
+                    target,
+                    mtm,
+                )
+            })
+            .collect();
+        super::folder_views::add_folder_block(
+            stack,
+            &folder,
+            first_index + offset,
+            run,
+            pills,
+            target,
+            mtm,
+        );
+        offset += run;
     }
 }
 
@@ -1369,6 +1435,43 @@ fn tab_menu(
         item.setTitle(&NSString::from_str(text(Text::MenuRouteSite)));
         item.setSubmenu(Some(&route_menu(tab, index, target, mtm)));
         menu.insertItem_atIndex(&item, 2);
+    }
+    if let Some(choices) = &tab.folder_choices {
+        let own = tab.folder.as_ref().map(|folder| folder.id.as_str());
+        if own.is_some() {
+            menu.insertItem_atIndex(
+                &super::folder_views::menu_item(
+                    text(Text::FolderRemoveTab),
+                    sel!(removeTabFromFolder:),
+                    "",
+                    index as isize,
+                    target,
+                    mtm,
+                ),
+                2,
+            );
+        }
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::FolderAddTo)));
+        item.setSubmenu(Some(&super::folder_views::add_to_folder_menu(
+            choices, own, index, target, mtm,
+        )));
+        menu.insertItem_atIndex(&item, 2);
+        if tab.selection_count > 1 {
+            let title =
+                text(Text::FolderNewWithTabs).replace("{count}", &tab.selection_count.to_string());
+            menu.insertItem_atIndex(
+                &super::folder_views::menu_item(
+                    &title,
+                    sel!(newFolderFromTab:),
+                    "",
+                    index as isize,
+                    target,
+                    mtm,
+                ),
+                2,
+            );
+        }
     }
     if let Some(move_menu) = move_menu {
         // Above the separator, after Pin and Mute.

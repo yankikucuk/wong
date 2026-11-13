@@ -24,6 +24,8 @@ mod address_palette;
 mod address_suggestions;
 mod error_page;
 mod find_bar;
+mod folder_actions;
+mod folder_views;
 mod glance;
 mod media_card;
 mod page_card;
@@ -168,6 +170,8 @@ pub struct BrowserWindowState {
     /// shown while a tab is dragged over the page (`tab_selection`).
     multi_selection: RefCell<Vec<usize>>,
     split_hint: RefCell<Option<Retained<NSView>>>,
+    /// Tab folders of all of the window's workspaces (`folder_actions`).
+    folders: RefCell<crate::tab_folders::Folders>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1016,6 +1020,59 @@ define_class!(
             }
         }
 
+        /// Tab menu > Add to Folder > New Folder… (or New Folder with N
+        /// Tabs); the tag is the tab index.
+        #[unsafe(method(newFolderFromTab:))]
+        fn new_folder_from_tab_menu(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.new_folder_from_tab(index);
+            }
+        }
+
+        /// Tab menu > Add to Folder > (folder): the identifier is its id.
+        #[unsafe(method(addTabToFolder:))]
+        fn add_tab_to_folder_menu(&self, sender: &NSMenuItem) {
+            if let (Ok(index), Some(id)) = (usize::try_from(sender.tag()), sender.identifier()) {
+                self.add_tab_to_folder(index, &id.to_string());
+            }
+        }
+
+        #[unsafe(method(removeTabFromFolder:))]
+        fn remove_tab_from_folder_menu(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.remove_tab_from_folder(index);
+            }
+        }
+
+        /// A folder's header was clicked; its identifier is the folder id.
+        #[unsafe(method(toggleFolderFromHeader:))]
+        fn toggle_folder_from_header(&self, sender: &NSButton) {
+            if let Some(id) = sender.identifier() {
+                self.toggle_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(renameFolderFromMenu:))]
+        fn rename_folder_from_menu(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.rename_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(removeFolderFromMenu:))]
+        fn remove_folder_from_menu(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.remove_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(closeFolderTabsFromMenu:))]
+        fn close_folder_tabs_from_menu(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.close_folder_tabs(&id.to_string());
+            }
+        }
+
         /// Tab menu > Split N Tabs.
         #[unsafe(method(splitSelectedTabs:))]
         fn split_selected_tabs(&self, _sender: Option<&AnyObject>) {
@@ -1333,6 +1390,7 @@ impl BrowserWindowController {
                 mtm,
             );
             controller.keep_saved_workspaces(&window.other_workspaces);
+            controller.restore_folders(&window.folders);
             controller.restore_tab_states(&window.tabs);
         }
     }
@@ -1372,6 +1430,7 @@ impl BrowserWindowController {
             if !tab.title.is_empty() {
                 self.set_custom_title(web_view, &tab.title);
             }
+            self.restore_folder_membership(web_view, &tab.folder);
         }
         self.schedule_refresh();
     }
@@ -1393,6 +1452,7 @@ impl BrowserWindowController {
                     selected,
                     workspace: controller.workspace_id(),
                     other_workspaces: controller.saved_waiting_workspaces(),
+                    folders: controller.saved_folders(),
                 })
             })
             .collect();
@@ -1574,6 +1634,7 @@ impl BrowserWindowController {
             media: RefCell::new(None),
             multi_selection: RefCell::new(Vec::new()),
             split_hint: RefCell::new(None),
+            folders: RefCell::new(crate::tab_folders::Folders::default()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -2032,6 +2093,7 @@ impl BrowserWindowController {
         self.forget_in_split(web_view);
         self.forget_custom_title(web_view);
         self.forget_sleep(web_view);
+        self.forget_folder_membership(web_view);
         self.ivars()
             .recent_tabs
             .borrow_mut()
@@ -3122,6 +3184,11 @@ impl BrowserWindowController {
                 Vec::new()
             });
         let multi_count = self.multi_selected_indices().len();
+        self.tidy_folders();
+        let folder_summaries = self.folder_summaries();
+        // Folders are drawn by the sidebar list only.
+        let folder_choices = (ivars.layout.get() == TabLayout::Sidebar)
+            .then(|| std::rc::Rc::new(self.shown_folder_choices()));
         let summaries: Vec<TabSummary> = {
             let tabs = ivars.tabs.borrow();
             let audio = ivars.tab_audio.borrow();
@@ -3134,7 +3201,13 @@ impl BrowserWindowController {
                         .page_url(web_view)
                         .and_then(|url| url.host())
                         .map(|host| host.to_string());
+                    let folder_id = self.folder_id_of(web_view);
                     TabSummary {
+                        folder: folder_summaries.get(&folder_id).cloned(),
+                        folder_choices: folder_choices
+                            .as_ref()
+                            .filter(|_| !tabs.is_pinned(index))
+                            .map(std::rc::Rc::clone),
                         selection_count: if self.is_multi_selected(web_view) {
                             multi_count
                         } else {
