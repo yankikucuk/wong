@@ -75,6 +75,7 @@ use crate::localization::{Text, text};
 use crate::reader;
 use crate::session;
 use crate::settings::{self, TabLayout};
+use crate::site_icons;
 use crate::site_permissions::{self, Capability, Decision};
 use crate::tab_list::{AfterClose, CloseShortcut, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
@@ -129,6 +130,9 @@ pub struct BrowserWindowState {
     /// open one.
     trusted_internal_load: Cell<bool>,
     window: OnceCell<Retained<NSWindow>>,
+    /// Site icons by host, loaded once per window and kept in memory only
+    /// (`site_icons`). `None` marks a host that was tried without success.
+    site_icons: RefCell<std::collections::HashMap<String, Option<Retained<NSImage>>>>,
     /// Background, sidebar and page card (the window's content view).
     window_layout: OnceCell<window_layout::WindowLayout>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -391,6 +395,7 @@ define_class!(
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.record_visit(web_view);
             self.check_insecure_password_field(web_view);
+            self.load_site_icon(web_view);
             self.report_tab_changed(web_view);
             self.schedule_refresh();
         }
@@ -1151,6 +1156,7 @@ impl BrowserWindowController {
             trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
             window_layout: OnceCell::new(),
+            site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
             sidebar: OnceCell::new(),
             tab_strip: OnceCell::new(),
@@ -2508,6 +2514,7 @@ impl BrowserWindowController {
                         is_selected: Some(index) == selected,
                         is_pinned: tabs.is_pinned(index),
                         audio: audio.indicator(page_key(web_view)),
+                        icon: host.as_deref().and_then(|host| self.site_icon(host)),
                     }
                 })
                 .collect()
@@ -2818,6 +2825,106 @@ impl BrowserWindowController {
                     "return document.querySelector('input[type=password]') !== null;",
                 ),
                 None,
+                None,
+                &world,
+                Some(&completion),
+            );
+        }
+    }
+
+    // MARK: Site icons
+
+    fn site_icon(&self, host: &str) -> Option<Retained<NSImage>> {
+        self.ivars()
+            .site_icons
+            .borrow()
+            .get(host)
+            .cloned()
+            .flatten()
+    }
+
+    /// Loads the icon of the page in `web_view` once per host: asks the page
+    /// which icons it declares, picks one on the same site and loads that
+    /// file through the page's own web view (see `site_icons`).
+    fn load_site_icon(&self, web_view: &WKWebView) {
+        let Some(url) = web_page_url(web_view) else {
+            return;
+        };
+        let Some(host) = NSURL::URLWithString(&NSString::from_str(&url))
+            .and_then(|url| url.host())
+            .map(|host| host.to_string())
+        else {
+            return;
+        };
+        {
+            let mut icons = self.ivars().site_icons.borrow_mut();
+            if icons.contains_key(&host) {
+                return;
+            }
+            // Marks the host as tried, so later loads do not ask again.
+            icons.insert(host.clone(), None);
+        }
+        let controller = self.retain();
+        let page = web_view.retain();
+        let completion =
+            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit passes a valid object or null.
+                let declared = unsafe { result.as_ref() }
+                    .and_then(|object| object.downcast_ref::<NSString>())
+                    .and_then(|json| serde_json::from_str(&json.to_string()).ok());
+                let chosen = declared
+                    .as_ref()
+                    .and_then(|declared| site_icons::choose_icon(&host, declared));
+                if let Some(icon_url) = chosen {
+                    controller.load_icon_file(&page, &host, &icon_url);
+                }
+            });
+        let world = unsafe { objc2_web_kit::WKContentWorld::defaultClientWorld(self.mtm()) };
+        unsafe {
+            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(site_icons::DECLARED_ICONS_SCRIPT),
+                None,
+                None,
+                &world,
+                Some(&completion),
+            );
+        }
+    }
+
+    /// Second step of `load_site_icon`: fetches `icon_url` inside the page
+    /// and keeps the image for `host`.
+    fn load_icon_file(&self, web_view: &WKWebView, host: &str, icon_url: &str) {
+        let controller = self.retain();
+        let host = host.to_string();
+        let completion =
+            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit passes a valid object or null.
+                let bytes = unsafe { result.as_ref() }
+                    .and_then(|object| object.downcast_ref::<NSString>())
+                    .and_then(|base64| site_icons::decode_base64(&base64.to_string()))
+                    .filter(|bytes| bytes.len() <= site_icons::MAXIMUM_ICON_BYTES);
+                let image = bytes.and_then(|bytes| {
+                    let data = objc2_foundation::NSData::with_bytes(&bytes);
+                    NSImage::initWithData(<NSImage as objc2::AllocAnyThread>::alloc(), &data)
+                });
+                if let Some(image) = image {
+                    controller
+                        .ivars()
+                        .site_icons
+                        .borrow_mut()
+                        .insert(host.clone(), Some(image));
+                    controller.schedule_refresh();
+                }
+            });
+        let key = NSString::from_str("url");
+        let value = NSString::from_str(icon_url);
+        let arguments: Retained<objc2_foundation::NSDictionary<NSString, AnyObject>> =
+            objc2_foundation::NSDictionary::from_slices(&[&*key], &[value.as_ref()]);
+        let world = unsafe { objc2_web_kit::WKContentWorld::defaultClientWorld(self.mtm()) };
+        unsafe {
+            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(site_icons::LOAD_ICON_SCRIPT),
+                Some(&arguments),
                 None,
                 &world,
                 Some(&completion),

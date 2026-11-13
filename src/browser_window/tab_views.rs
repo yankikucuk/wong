@@ -8,6 +8,12 @@
 //! close button. Clicks go to the window controller with the tab index in the
 //! button's tag.
 //!
+//! Rows are slim (decision 36): the selected tab is a filled surface,
+//! others light up under the pointer, and the close button only shows on
+//! the selected tab and under the pointer (it keeps its space, so titles do
+//! not move). Tabs show the site's icon when one was loaded
+//! (`site_icons`).
+//!
 //! Pinned tabs (decision 35, 10c) are compact: in the top strip a narrow
 //! pill with the site's initial, in the sidebar a shorter row; neither has
 //! a close button. A speaker button appears on tabs playing sound and on
@@ -16,7 +22,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize, NSCursor,
     NSEvent, NSEventMask, NSEventType, NSFont, NSFontWeightMedium, NSFontWeightRegular,
@@ -41,6 +47,91 @@ const PINNED_PILL_WIDTH: f64 = 40.0;
 const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
 const PINNED_PILL_HEIGHT_SIDEBAR: f64 = 26.0;
+/// Site icons in tab rows, in points.
+const SITE_ICON_SIZE: f64 = 16.0;
+
+/// State of one tab row: whether it is the selected tab and its close
+/// button, which is only visible on the selected row and under the pointer.
+pub struct TabRowIvars {
+    is_selected: std::cell::Cell<bool>,
+    close: std::cell::OnceCell<Retained<NSButton>>,
+}
+
+define_class!(
+    /// The surface of one tab: tinted when selected, lighter under the
+    /// pointer, showing its close button only then.
+    // SAFETY: NSBox allows subclassing; no Drop impl.
+    #[unsafe(super(NSBox, NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongTabRow"]
+    #[ivars = TabRowIvars]
+    pub struct TabRow;
+
+    impl TabRow {
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            for area in self.trackingAreas().iter() {
+                self.removeTrackingArea(&area);
+            }
+            let options = objc2_app_kit::NSTrackingAreaOptions::MouseEnteredAndExited
+                | objc2_app_kit::NSTrackingAreaOptions::ActiveInActiveApp
+                | objc2_app_kit::NSTrackingAreaOptions::InVisibleRect;
+            let area = unsafe {
+                objc2_app_kit::NSTrackingArea::initWithRect_options_owner_userInfo(
+                    objc2_app_kit::NSTrackingArea::alloc(),
+                    objc2_foundation::NSRect::ZERO,
+                    options,
+                    Some(self),
+                    None,
+                )
+            };
+            self.addTrackingArea(&area);
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            self.show_hover(true);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.show_hover(false);
+        }
+    }
+);
+
+impl TabRow {
+    fn new(is_selected: bool, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(TabRowIvars {
+            is_selected: std::cell::Cell::new(is_selected),
+            close: std::cell::OnceCell::new(),
+        });
+        let row: Retained<Self> = unsafe { msg_send![super(this), init] };
+        row.show_hover(false);
+        row
+    }
+
+    fn set_close_button(&self, close: &NSButton) {
+        let _ = self.ivars().close.set(close.retain());
+        self.show_hover(false);
+    }
+
+    fn show_hover(&self, hovered: bool) {
+        let selected = self.ivars().is_selected.get();
+        let fill = if selected {
+            NSColor::unemphasizedSelectedContentBackgroundColor()
+        } else if hovered {
+            NSColor::quaternarySystemFillColor()
+        } else {
+            NSColor::clearColor()
+        };
+        self.setFillColor(&fill);
+        if let Some(close) = self.ivars().close.get() {
+            close.setAlphaValue(if selected || hovered { 1.0 } else { 0.0 });
+        }
+    }
+}
 
 /// What one tab pill shows.
 pub struct TabSummary {
@@ -48,15 +139,16 @@ pub struct TabSummary {
     pub is_selected: bool,
     pub is_pinned: bool,
     /// The site's initial, shown instead of the title on compact pinned
-    /// tabs (wong loads no site icons; see `pinned_badge`).
+    /// tabs without a site icon (see `pinned_badge`).
     pub badge: String,
     pub audio: AudioIndicator,
+    /// The site's icon, once loaded.
+    pub icon: Option<Retained<NSImage>>,
 }
 
-/// The letter a pinned tab shows: the first letter or digit of the host
-/// without a leading "www.", or of the title when there is no host. Site
-/// icons would need a request to the site, so wong uses letters, as on the
-/// new tab page.
+/// The letter a pinned tab shows while it has no site icon: the first
+/// letter or digit of the host without a leading "www.", or of the title
+/// when there is no host.
 pub fn pinned_badge(host: Option<&str>, title: &str) -> String {
     let source = host
         .map(|host| host.strip_prefix("www.").unwrap_or(host))
@@ -549,20 +641,14 @@ fn make_pill(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let surface = NSBox::new(mtm);
+    let surface = TabRow::new(tab.is_selected, mtm);
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
     surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    // Dynamic system colours follow light and dark mode automatically. The
-    // selected tab is shown by tinting its whole surface.
-    let fill = if tab.is_selected {
-        NSColor::quaternaryLabelColor()
-    } else {
-        NSColor::clearColor()
-    };
-    surface.setFillColor(&fill);
+    // Dynamic system colours follow light and dark mode automatically; the
+    // row picks its fill (selected, under the pointer, plain) itself.
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
 
     let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
@@ -588,14 +674,36 @@ fn make_pill(
             .setActive(true);
     }
 
-    let shown_title = if compact { &tab.badge } else { &tab.title };
-    let title = TabTitleButton::new(shown_title, target, mtm);
+    let shown_title = match (&tab.icon, compact) {
+        // A compact pinned tab with an icon shows only the icon.
+        (Some(_), true) => "",
+        (None, true) => tab.badge.as_str(),
+        (_, false) => tab.title.as_str(),
+    };
+    // NSButton puts no gap between image and title; a leading space gives
+    // the icon room to breathe. VoiceOver ignores it.
+    let shown_title = if tab.icon.is_some() && !compact {
+        format!(" {shown_title}")
+    } else {
+        shown_title.to_string()
+    };
+    let title = TabTitleButton::new(&shown_title, target, mtm);
     unsafe { title.setMenu(Some(&tab_menu(tab, index, target, mtm))) };
     if compact {
         // VoiceOver reads the page title, not the initial.
         title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));
     }
-    if tab.is_pinned && !horizontal {
+    if let Some(icon) = &tab.icon {
+        icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
+        title.setImage(Some(icon));
+        title.setImagePosition(if compact {
+            objc2_app_kit::NSCellImagePosition::ImageOnly
+        } else {
+            objc2_app_kit::NSCellImagePosition::ImageLeading
+        });
+        // Icon right before the text, not at the far edge.
+        title.setImageHugsTitle(true);
+    } else if tab.is_pinned && !horizontal {
         title.setImage(Some(&symbol_image("pin.fill", 9.0, mtm)));
         title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     }
@@ -678,11 +786,12 @@ fn make_pill(
     // tab menu still offers Close Tab.
     if !tab.is_pinned {
         row.addArrangedSubview(&close);
+        surface.set_close_button(&close);
     }
     surface.setContentView(Some(&row));
 
-    // NSBox is an NSView; hand it back as one.
-    Retained::into_super(surface)
+    // TabRow is an NSBox, which is an NSView; hand it back as one.
+    Retained::into_super(Retained::into_super(surface))
 }
 
 /// The speaker on a tab playing sound or muted; clicking it toggles mute.
