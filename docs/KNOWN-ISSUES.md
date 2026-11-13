@@ -23,3 +23,9 @@ Things found but not fixed yet. Each entry says how it was found.
   helper app) and Safari's `.appex` extensions are not supported yet.
   (Options pages and new windows were added later on 2026-11-13.)
   Found 2026-11-13 while building web extensions; left for later.
+- **Muting a tab does not reach every sound.** WebKit has no public mute
+  for a web view, so wong mutes the page's `<audio>` and `<video>`
+  elements from a script (ADR 0010). Sound made with the Web Audio API,
+  by audio elements never added to the page, or inside shadow roots is not
+  muted and does not show the speaker. Found 2026-11-13 while building
+  pinned tabs and mute; would need a public WebKit API.

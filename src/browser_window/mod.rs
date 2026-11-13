@@ -26,6 +26,7 @@ mod find_bar;
 mod page_dialogs;
 mod page_overrides;
 mod printing;
+mod tab_audio;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
@@ -73,7 +74,7 @@ use crate::reader;
 use crate::session;
 use crate::settings::{self, TabLayout};
 use crate::site_permissions::{self, Capability, Decision};
-use crate::tab_list::{AfterClose, TabList};
+use crate::tab_list::{AfterClose, CloseShortcut, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
 use crate::zoom;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
@@ -166,6 +167,8 @@ pub struct BrowserWindowState {
     suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
     /// Recreated with the toolbar; see `toolbar_item`.
     protection_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
+    /// Which tabs are muted or playing sound, and their reporting frames.
+    tab_audio: RefCell<tab_audio::TabAudio<Retained<objc2_web_kit::WKFrameInfo>>>,
 }
 
 define_class!(
@@ -319,6 +322,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view);
+            self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
             self.schedule_refresh();
@@ -554,12 +558,63 @@ define_class!(
             self.open_new_tab(None);
         }
 
-        /// File > Close Tab (⌘W).
+        /// File > Close Tab (⌘W). A pinned tab is kept and the first
+        /// unpinned tab is shown instead (Safari's behaviour; ADR 0010).
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
+            let shortcut = self.ivars().tabs.borrow().close_shortcut();
+            match shortcut {
+                Some(CloseShortcut::Close(index)) => self.close_tab_at(index),
+                Some(CloseShortcut::Select(index)) => {
+                    self.ivars().tabs.borrow_mut().select(index);
+                    self.show_selected_tab();
+                }
+                Some(CloseShortcut::Stay) | None => {}
+            }
+        }
+
+        /// Close Tab in a tab's context menu; closes pinned tabs too. The
+        /// tag is the tab index.
+        #[unsafe(method(closeTabFromMenu:))]
+        fn close_tab_from_menu(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.close_tab_at(index);
+            }
+        }
+
+        /// Pin Tab / Unpin Tab in a tab's context menu (tag: tab index).
+        #[unsafe(method(togglePinFromTab:))]
+        fn toggle_pin_from_tab(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.toggle_pinned(index);
+            }
+        }
+
+        /// The speaker on a tab, or Mute Tab / Unmute Tab in its context
+        /// menu. Both carry the tab index in their tag.
+        #[unsafe(method(toggleMuteFromTab:))]
+        fn toggle_mute_from_tab(&self, sender: &AnyObject) {
+            let tag: isize = unsafe { msg_send![sender, tag] };
+            if let Ok(index) = usize::try_from(tag) {
+                self.toggle_muted(index);
+            }
+        }
+
+        /// Window > Pin Tab / Unpin Tab, for the selected tab.
+        #[unsafe(method(togglePinSelectedTab:))]
+        fn toggle_pin_selected_tab(&self, _sender: Option<&AnyObject>) {
             let selected = self.ivars().tabs.borrow().selected_index();
             if let Some(index) = selected {
-                self.close_tab_at(index);
+                self.toggle_pinned(index);
+            }
+        }
+
+        /// Window > Mute Tab / Unmute Tab, for the selected tab.
+        #[unsafe(method(toggleMuteSelectedTab:))]
+        fn toggle_mute_selected_tab(&self, _sender: Option<&AnyObject>) {
+            let selected = self.ivars().tabs.borrow().selected_index();
+            if let Some(index) = selected {
+                self.toggle_muted(index);
             }
         }
 
@@ -823,6 +878,7 @@ define_class!(
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             self.update_reader_menu_title(item);
+            self.update_tab_menu_titles(item);
             self.can_perform(item.action())
         }
 
@@ -844,11 +900,40 @@ impl BrowserWindowController {
         Self::open_selecting(mode, initial_inputs, 0, mtm);
     }
 
-    /// Recreates the windows of a saved session (standard windows only).
+    /// Recreates the windows of a saved session (standard windows only),
+    /// with their pinned and muted tabs.
     pub fn restore_session(saved: &session::Session, mtm: MainThreadMarker) {
         for window in &saved.windows {
-            Self::open_selecting(BrowsingMode::Standard, &window.tabs, window.selected, mtm);
+            let addresses: Vec<String> =
+                window.tabs.iter().map(|tab| tab.address.clone()).collect();
+            let controller =
+                Self::open_selecting(BrowsingMode::Standard, &addresses, window.selected, mtm);
+            controller.restore_tab_states(&window.tabs);
         }
+    }
+
+    /// Pins and mutes restored tabs. The saved tabs are already in tab
+    /// order (pinned first), so tab `index` belongs to `saved[index]`; if
+    /// an address could not be opened the counts differ and nothing is
+    /// applied rather than marking the wrong tabs.
+    fn restore_tab_states(&self, saved: &[session::SavedTab]) {
+        let web_views: Vec<Retained<WKWebView>> =
+            self.ivars().tabs.borrow().iter().cloned().collect();
+        if web_views.len() != saved.len() {
+            return;
+        }
+        for (index, (web_view, tab)) in web_views.iter().zip(saved).enumerate() {
+            if tab.pinned {
+                self.ivars().tabs.borrow_mut().set_pinned(index, true);
+            }
+            if tab.muted {
+                self.ivars()
+                    .tab_audio
+                    .borrow_mut()
+                    .set_muted(page_key(web_view), true);
+            }
+        }
+        self.schedule_refresh();
     }
 
     /// The open standard windows and their tabs, for saving at quit.
@@ -860,16 +945,26 @@ impl BrowserWindowController {
             .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
             .filter_map(|controller| {
                 let tabs = controller.ivars().tabs.borrow();
-                let addresses: Vec<String> = tabs
+                let audio = controller.ivars().tab_audio.borrow();
+                let saved: Vec<session::SavedTab> = tabs
                     .iter()
-                    .filter_map(|tab| controller.address_to_keep(tab))
+                    .enumerate()
+                    .filter_map(|(index, tab)| {
+                        controller
+                            .address_to_keep(tab)
+                            .map(|address| session::SavedTab {
+                                address,
+                                pinned: tabs.is_pinned(index),
+                                muted: audio.is_muted(page_key(tab)),
+                            })
+                    })
                     .collect();
                 let selected = tabs
                     .selected_index()
                     .unwrap_or(0)
-                    .min(addresses.len().saturating_sub(1));
-                (!addresses.is_empty()).then_some(session::WindowSession {
-                    tabs: addresses,
+                    .min(saved.len().saturating_sub(1));
+                (!saved.is_empty()).then_some(session::WindowSession {
+                    tabs: saved,
                     selected,
                 })
             })
@@ -893,7 +988,7 @@ impl BrowserWindowController {
         initial_inputs: &[String],
         selected: usize,
         mtm: MainThreadMarker,
-    ) {
+    ) -> Retained<Self> {
         let controller = Self::new(mode, mtm);
         controller.build_window(mtm);
         OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));
@@ -923,6 +1018,7 @@ impl BrowserWindowController {
             drop(tabs);
             controller.show_selected_tab();
         }
+        controller
     }
 
     /// Opens `addresses` as new tabs in the frontmost browser window, or in
@@ -1041,6 +1137,7 @@ impl BrowserWindowController {
             security_badge: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
             reload_item: RefCell::new(None),
+            tab_audio: RefCell::new(tab_audio::TabAudio::default()),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -1284,6 +1381,10 @@ impl BrowserWindowController {
             None => {
                 own_configuration =
                     web_view_configuration::make_configuration(&self.ivars().data_store, mtm);
+                // Per-tab mute and the playing-sound speaker. Pop-ups get
+                // the configuration of the tab that opened them, which
+                // already has it.
+                tab_audio::install(&own_configuration, mtm);
                 // Web extensions run in standard windows only.
                 if self.ivars().mode == BrowsingMode::Standard {
                     extensions::attach(&own_configuration);
@@ -1418,6 +1519,10 @@ impl BrowserWindowController {
             }
         }
 
+        // Show this tab's address before the field may take focus: once it
+        // is being edited, refreshing leaves the text alone, and switching
+        // to an empty tab would keep the previous tab's address.
+        self.refresh_address_field();
         if let Some(window) = ivars.window.get() {
             // The new tab page counts as empty: focus goes to the address.
             let has_page =
@@ -1444,6 +1549,10 @@ impl BrowserWindowController {
             .borrow_mut()
             .remove(&page_key(web_view));
         self.ivars().error_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .tab_audio
+            .borrow_mut()
+            .forget(page_key(web_view));
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }
@@ -1573,6 +1682,99 @@ impl BrowserWindowController {
             .error_pages
             .borrow_mut()
             .navigation_committed(web_view);
+    }
+
+    // MARK: Pinned and muted tabs
+
+    /// Pins an unpinned tab or unpins a pinned one.
+    fn toggle_pinned(&self, index: usize) {
+        let mut tabs = self.ivars().tabs.borrow_mut();
+        let pinned = tabs.is_pinned(index);
+        tabs.set_pinned(index, !pinned);
+        drop(tabs);
+        self.schedule_refresh();
+    }
+
+    /// Mutes a tab or unmutes it, in every frame that reported so far;
+    /// frames that appear later ask for the state themselves.
+    fn toggle_muted(&self, index: usize) {
+        let Some(web_view) = self.ivars().tabs.borrow().get(index).cloned() else {
+            return;
+        };
+        let key = page_key(&web_view);
+        let muted = !self.ivars().tab_audio.borrow().is_muted(key);
+        let frames = self.ivars().tab_audio.borrow_mut().set_muted(key, muted);
+        let world = tab_audio::content_world(self.mtm());
+        let call = NSString::from_str(&tab_audio::set_muted_call(muted));
+        for frame in frames {
+            unsafe {
+                web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &call,
+                    Some(&frame),
+                    &world,
+                    None,
+                );
+            }
+        }
+        self.schedule_refresh();
+    }
+
+    /// A frame of `web_view` reported whether it is audible. Returns whether
+    /// its tab is muted, which the script applies. Called by the shared
+    /// message handler in `tab_audio`.
+    fn tab_audio_reported(
+        web_view: &WKWebView,
+        report: tab_audio::AudioReport,
+        frame: Retained<objc2_web_kit::WKFrameInfo>,
+    ) -> bool {
+        let owner = OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|controller| controller.index_of_web_view(web_view).is_some())
+                .cloned()
+        });
+        let Some(controller) = owner else {
+            return false;
+        };
+        let key = page_key(web_view);
+        let before = controller.ivars().tab_audio.borrow().indicator(key);
+        let muted = controller
+            .ivars()
+            .tab_audio
+            .borrow_mut()
+            .report(key, report, frame);
+        if controller.ivars().tab_audio.borrow().indicator(key) != before {
+            controller.schedule_refresh();
+        }
+        muted
+    }
+
+    /// Window menu titles that follow the selected tab: Pin/Unpin and
+    /// Mute/Unmute.
+    fn update_tab_menu_titles(&self, item: &NSMenuItem) {
+        let action = item.action();
+        let tabs = self.ivars().tabs.borrow();
+        let Some(index) = tabs.selected_index() else {
+            return;
+        };
+        if action == Some(sel!(togglePinSelectedTab:)) {
+            let title = if tabs.is_pinned(index) {
+                Text::MenuUnpinTab
+            } else {
+                Text::MenuPinTab
+            };
+            item.setTitle(&NSString::from_str(text(title)));
+        } else if action == Some(sel!(toggleMuteSelectedTab:)) {
+            let muted = tabs.selected().is_some_and(|web_view| {
+                self.ivars().tab_audio.borrow().is_muted(page_key(web_view))
+            });
+            let title = if muted {
+                Text::MenuUnmuteTab
+            } else {
+                Text::MenuMuteTab
+            };
+            item.setTitle(&NSString::from_str(text(title)));
+        }
     }
 
     // MARK: Closed tabs and sessions
@@ -2214,6 +2416,12 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(addBookmark:) {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
+        } else if action == sel!(closeTab:) {
+            // Off when ⌘W would do nothing: only pinned tabs are open.
+            !matches!(
+                self.ivars().tabs.borrow().close_shortcut(),
+                Some(CloseShortcut::Stay) | None
+            )
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
             self.ivars().tabs.borrow().len() > 1
         } else {
@@ -2247,12 +2455,22 @@ impl BrowserWindowController {
         let ivars = self.ivars();
         let summaries: Vec<TabSummary> = {
             let tabs = ivars.tabs.borrow();
+            let audio = ivars.tab_audio.borrow();
             let selected = tabs.selected_index();
             tabs.iter()
                 .enumerate()
-                .map(|(index, web_view)| TabSummary {
-                    title: tab_title(web_view),
-                    is_selected: Some(index) == selected,
+                .map(|(index, web_view)| {
+                    let title = tab_title(web_view);
+                    let host = unsafe { web_view.URL() }
+                        .and_then(|url| url.host())
+                        .map(|host| host.to_string());
+                    TabSummary {
+                        badge: tab_views::pinned_badge(host.as_deref(), &title),
+                        title,
+                        is_selected: Some(index) == selected,
+                        is_pinned: tabs.is_pinned(index),
+                        audio: audio.indicator(page_key(web_view)),
+                    }
                 })
                 .collect()
         };

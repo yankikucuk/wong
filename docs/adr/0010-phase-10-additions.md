@@ -1,0 +1,54 @@
+# 0010: Phase 10 additions
+
+Date: 2026-11-13
+Status: accepted, awaiting the owner's review (project decision 35)
+
+Phase 10 adds smaller everyday features on top of the finished browser.
+Extension options pages and new windows (10a) are described in ADR 0009.
+Password saving (10b) is deliberately not part of this phase's work; it
+needs the owner's own decision. Notes on how each item is built and why:
+
+## Pinned tabs and per-tab mute (10c)
+
+- **Where pinned tabs live.** Pinned tabs are always the first tabs of a
+  window. `TabList` keeps a pinned count and every operation preserves the
+  rule: new tabs (even links opened from a pinned tab) land after the
+  pinned group, and dragging never crosses the border; Pin/Unpin moves a
+  tab across it.
+- **Compact.** In the top strip a pinned tab is a narrow pill with the
+  site's initial (wong fetches no site icons, as on the new tab page); in
+  the sidebar it is a shorter row with a pin glyph. Pinned tabs have no
+  close button.
+- **⌘W keeps pinned tabs (Safari's behaviour).** Pressing ⌘W on a pinned
+  tab shows the first unpinned tab instead of closing it; when only pinned
+  tabs are open, ⌘W does nothing and Close Tab is disabled. A confirmation
+  dialog was the alternative; it was rejected because it interrupts every
+  time and trains people to click through it, while "pinned tabs stay put"
+  is what Safari users already expect. Close Tab in the tab's context menu
+  and closing the window still close pinned tabs.
+- **Commands.** Pin/Unpin and Mute/Unmute are in each tab's context menu
+  (right-click or Control-click) and in the Window menu for the selected
+  tab, whose titles follow the tab's state.
+- **Mute uses a page script, not WebKit API.** WebKit has no public way to
+  mute a `WKWebView` (only private calls) and no public "is playing audio"
+  state: `requestMediaPlaybackState` reports silent, muted autoplay
+  previews as playing too. So `browser_window/assets/tab_audio.js` runs at
+  document start in every frame, in wong's own content world
+  (`wong-tab-audio`), where the page's scripts cannot see, call or detect
+  it. It reports when its frame becomes audible or silent and sets `muted`
+  on the frame's `<audio>` and `<video>` elements while the tab is muted,
+  re-muting any the page unmutes. On unmute it restores only the elements
+  it muted itself. Each report is answered with the tab's mute state, so
+  frames loaded later and restored tabs mute themselves.
+- **Known limits of the script approach.** Sound from the Web Audio API,
+  from media elements never added to the document (`new Audio()`), or
+  inside shadow roots is neither muted nor shown by the speaker. A tab
+  already playing when it is muted may sound for a moment while the
+  message travels. Listed in `KNOWN-ISSUES.md`.
+- **Speaker.** Tabs that play sound show a speaker; muted tabs show a
+  crossed-out speaker even while silent, so a muted tab can always be found
+  and unmuted. Clicking the speaker toggles mute.
+- **Sessions.** Pinned and muted state is saved with the session and
+  restored at launch. A plain tab is still written as a bare address, so
+  session files from before this change load unchanged. Private windows
+  are never saved, so their pins and mutes leave nothing behind.

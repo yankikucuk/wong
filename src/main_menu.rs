@@ -297,6 +297,21 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // Titles switch to Unpin / Unmute for the selected tab in
+    // validateMenuItem: (browser_window).
+    menu.addItem(&item(
+        Text::MenuPinTab,
+        sel!(togglePinSelectedTab:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuMuteTab,
+        sel!(toggleMuteSelectedTab:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
     // ⌘1…⌘8 select a tab, ⌘9 the last one (Safari's shortcuts). Hidden so
     // the menu stays short; the shortcuts still work.
     for number in 1..=9 {

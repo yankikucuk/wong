@@ -263,5 +263,11 @@ pub fn text(key: Text) -> &'static str {
 
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
+        Text::MenuPinTab => "Pin Tab",
+        Text::MenuUnpinTab => "Unpin Tab",
+        Text::MenuMuteTab => "Mute Tab",
+        Text::MenuUnmuteTab => "Unmute Tab",
+        Text::TabPlayingSound => "This tab is playing sound",
+        Text::TabMuted => "This tab is muted",
     }
 }

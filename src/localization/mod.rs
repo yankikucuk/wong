@@ -300,6 +300,12 @@ pub enum Text {
     // Tabs
     NewTabTitle,
     CloseTab,
+    MenuPinTab,
+    MenuUnpinTab,
+    MenuMuteTab,
+    MenuUnmuteTab,
+    TabPlayingSound,
+    TabMuted,
 }
 
 thread_local! {

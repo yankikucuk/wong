@@ -266,5 +266,11 @@ pub fn text(key: Text) -> &'static str {
 
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
+        Text::MenuPinTab => "Sekmeyi Sabitle",
+        Text::MenuUnpinTab => "Sekmenin Sabitlemesini Kaldır",
+        Text::MenuMuteTab => "Sekmenin Sesini Kapat",
+        Text::MenuUnmuteTab => "Sekmenin Sesini Aç",
+        Text::TabPlayingSound => "Bu sekmede ses çalıyor",
+        Text::TabMuted => "Bu sekmenin sesi kapalı",
     }
 }

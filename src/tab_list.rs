@@ -3,6 +3,11 @@
 //! Generic over the tab type and free of AppKit, so the rules for where new
 //! tabs go and what gets selected after a close are unit tested here. The
 //! window controller stores its web views in a `TabList<Tab>`.
+//!
+//! Pinned tabs (project decision 35, 10c) are always the first
+//! `pinned_count` items. Every operation keeps that invariant: new tabs
+//! never land among the pinned ones, and dragging a tab never crosses the
+//! border between the two groups (pin or unpin it instead).
 
 /// An ordered, non-empty-or-empty list with exactly one selected item when
 /// it is not empty.
@@ -10,6 +15,20 @@
 pub struct TabList<T> {
     items: Vec<T>,
     selected: usize,
+    /// How many tabs at the start of `items` are pinned.
+    pinned_count: usize,
+}
+
+/// What ⌘W does to the selected tab.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CloseShortcut {
+    /// Close the tab at this index.
+    Close(usize),
+    /// The tab is pinned: keep it and show this unpinned tab instead, as
+    /// Safari does, so ⌘W never throws away a pinned tab by accident.
+    Select(usize),
+    /// The tab is pinned and every other tab is too: nothing happens.
+    Stay,
 }
 
 /// What closing a tab left behind.
@@ -26,6 +45,7 @@ impl<T> TabList<T> {
         TabList {
             items: Vec::new(),
             selected: 0,
+            pinned_count: 0,
         }
     }
 
@@ -66,11 +86,13 @@ impl<T> TabList<T> {
 
     /// Inserts a tab right after the selected one (links opened in a new
     /// tab stay next to the page they came from). Selects it when `select`.
+    /// A link opened from a pinned tab goes right after the pinned group,
+    /// so the new tab is never pinned itself.
     pub fn insert_after_selected(&mut self, item: T, select: bool) -> usize {
         let index = if self.items.is_empty() {
             0
         } else {
-            self.selected + 1
+            (self.selected + 1).max(self.pinned_count)
         };
         self.items.insert(index, item);
         if select || self.items.len() == 1 {
@@ -91,8 +113,23 @@ impl<T> TabList<T> {
 
     /// Moves the tab at `from` to position `to` (dragging a tab). The
     /// selection stays on the same tab. Out-of-range indices do nothing.
+    /// The target is kept inside the tab's own group: a pinned tab stays
+    /// among the pinned ones and an unpinned tab cannot be dropped there.
     pub fn move_tab(&mut self, from: usize, to: usize) {
-        if from >= self.items.len() || to >= self.items.len() || from == to {
+        if from >= self.items.len() || to >= self.items.len() {
+            return;
+        }
+        let to = if from < self.pinned_count {
+            to.min(self.pinned_count - 1)
+        } else {
+            to.max(self.pinned_count)
+        };
+        self.move_item(from, to);
+    }
+
+    /// Moves an item without looking at the pinned groups.
+    fn move_item(&mut self, from: usize, to: usize) {
+        if from == to {
             return;
         }
         let item = self.items.remove(from);
@@ -132,15 +169,70 @@ impl<T> TabList<T> {
         }
     }
 
+    /// How many tabs are pinned (they are the first ones).
+    #[cfg(test)]
+    pub fn pinned_count(&self) -> usize {
+        self.pinned_count
+    }
+
+    pub fn is_pinned(&self, index: usize) -> bool {
+        index < self.pinned_count
+    }
+
+    /// Pins or unpins the tab at `index` and returns where it is now. A
+    /// newly pinned tab goes to the end of the pinned group; an unpinned
+    /// one becomes the first unpinned tab, right where the border was, so
+    /// it moves as little as possible. The selection stays on the same tab.
+    pub fn set_pinned(&mut self, index: usize, pinned: bool) -> Option<usize> {
+        if index >= self.items.len() {
+            return None;
+        }
+        if pinned == self.is_pinned(index) {
+            return Some(index);
+        }
+        let destination = if pinned {
+            self.pinned_count
+        } else {
+            self.pinned_count - 1
+        };
+        self.move_item(index, destination);
+        if pinned {
+            self.pinned_count += 1;
+        } else {
+            self.pinned_count -= 1;
+        }
+        Some(destination)
+    }
+
+    /// What ⌘W should do with the selected tab. An unpinned tab closes; a
+    /// pinned one stays and the nearest unpinned tab is shown instead (the
+    /// first one after the pinned group). The tab's own close command in
+    /// its context menu still closes a pinned tab.
+    pub fn close_shortcut(&self) -> Option<CloseShortcut> {
+        let selected = self.selected_index()?;
+        if !self.is_pinned(selected) {
+            return Some(CloseShortcut::Close(selected));
+        }
+        Some(if self.pinned_count < self.items.len() {
+            CloseShortcut::Select(self.pinned_count)
+        } else {
+            CloseShortcut::Stay
+        })
+    }
+
     /// Removes the tab at `index`. Closing the selected tab selects its right
     /// neighbour, or the left one when it was the last, like Safari.
     pub fn close(&mut self, index: usize) -> Option<AfterClose<T>> {
         if index >= self.items.len() {
             return None;
         }
+        if index < self.pinned_count {
+            self.pinned_count -= 1;
+        }
         let removed = self.items.remove(index);
         if self.items.is_empty() {
             self.selected = 0;
+            self.pinned_count = 0;
             return Some(AfterClose::ClosedLast(removed));
         }
         if index < self.selected || self.selected == self.items.len() {
@@ -286,5 +378,86 @@ mod tests {
         assert_eq!(list.selected(), Some(&"a"));
         list.select_previous();
         assert_eq!(list.selected(), Some(&"c"));
+    }
+
+    fn pinned_list(
+        items: &[&'static str],
+        pinned: usize,
+        selected: usize,
+    ) -> TabList<&'static str> {
+        let mut list = list_of(items, selected);
+        for index in 0..pinned {
+            list.set_pinned(index, true);
+        }
+        list
+    }
+
+    fn order(list: &TabList<&'static str>) -> Vec<&'static str> {
+        list.iter().copied().collect()
+    }
+
+    #[test]
+    fn pinning_moves_the_tab_to_the_end_of_the_pinned_group() {
+        let mut list = list_of(&["a", "b", "c", "d"], 3);
+        assert_eq!(list.set_pinned(2, true), Some(0));
+        assert_eq!(order(&list), ["c", "a", "b", "d"]);
+        assert_eq!(list.set_pinned(3, true), Some(1));
+        assert_eq!(order(&list), ["c", "d", "a", "b"]);
+        assert_eq!(list.pinned_count(), 2);
+        assert!(list.is_pinned(1) && !list.is_pinned(2));
+        assert_eq!(list.selected(), Some(&"d"));
+        // Pinning a pinned tab changes nothing.
+        assert_eq!(list.set_pinned(0, true), Some(0));
+        assert_eq!(list.pinned_count(), 2);
+    }
+
+    #[test]
+    fn unpinning_puts_the_tab_first_after_the_pinned_group() {
+        let mut list = pinned_list(&["a", "b", "c", "d"], 3, 0);
+        assert_eq!(list.set_pinned(0, false), Some(2));
+        assert_eq!(order(&list), ["b", "c", "a", "d"]);
+        assert_eq!(list.pinned_count(), 2);
+        assert_eq!(list.selected(), Some(&"a"));
+        assert_eq!(list.set_pinned(9, false), None);
+    }
+
+    #[test]
+    fn dragging_never_crosses_the_pinned_border() {
+        let mut list = pinned_list(&["a", "b", "c", "d"], 2, 0);
+        list.move_tab(0, 3);
+        assert_eq!(order(&list), ["b", "a", "c", "d"]);
+        list.move_tab(3, 0);
+        assert_eq!(order(&list), ["b", "a", "d", "c"]);
+        assert_eq!(list.pinned_count(), 2);
+    }
+
+    #[test]
+    fn links_from_a_pinned_tab_open_after_the_pinned_group() {
+        let mut list = pinned_list(&["a", "b", "c"], 2, 0);
+        assert_eq!(list.insert_after_selected("link", false), 2);
+        assert_eq!(order(&list), ["a", "b", "link", "c"]);
+        assert_eq!(list.pinned_count(), 2);
+    }
+
+    #[test]
+    fn command_w_keeps_pinned_tabs() {
+        let mut list = pinned_list(&["a", "b", "c"], 1, 0);
+        assert_eq!(list.close_shortcut(), Some(CloseShortcut::Select(1)));
+        list.select(2);
+        assert_eq!(list.close_shortcut(), Some(CloseShortcut::Close(2)));
+        let only_pinned = pinned_list(&["a", "b"], 2, 1);
+        assert_eq!(only_pinned.close_shortcut(), Some(CloseShortcut::Stay));
+        assert_eq!(TabList::<u8>::new().close_shortcut(), None);
+    }
+
+    #[test]
+    fn closing_a_pinned_tab_shrinks_the_pinned_group() {
+        let mut list = pinned_list(&["a", "b", "c"], 2, 2);
+        list.close(0);
+        assert_eq!(list.pinned_count(), 1);
+        assert_eq!(order(&list), ["b", "c"]);
+        list.close(1);
+        list.close(0);
+        assert_eq!(list.pinned_count(), 0);
     }
 }

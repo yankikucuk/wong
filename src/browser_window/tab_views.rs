@@ -7,6 +7,12 @@
 //! layouts: a rounded surface (tinted when selected), the page title and a
 //! close button. Clicks go to the window controller with the tab index in the
 //! button's tag.
+//!
+//! Pinned tabs (decision 35, 10c) are compact: in the top strip a narrow
+//! pill with the site's initial, in the sidebar a shorter row; neither has
+//! a close button. A speaker button appears on tabs playing sound and on
+//! muted tabs. Right-click (or Control-click) on a tab opens its menu: pin,
+//! mute, close.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -21,6 +27,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
+use super::tab_audio::AudioIndicator;
 use crate::library::{BookmarkNode, NodeKind};
 use crate::localization::{Text, text};
 
@@ -29,11 +36,37 @@ const TAB_STRIP_HEIGHT: f64 = 36.0;
 const TAB_PILL_HEIGHT_TOP: f64 = 28.0;
 const TAB_PILL_HEIGHT_SIDEBAR: f64 = 32.0;
 const TAB_CORNER_RADIUS: f64 = 8.0;
+/// Width of a pinned tab in the top strip, without and with a speaker.
+const PINNED_PILL_WIDTH: f64 = 40.0;
+const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
+/// Pinned rows in the sidebar are a little shorter than ordinary ones.
+const PINNED_PILL_HEIGHT_SIDEBAR: f64 = 26.0;
 
 /// What one tab pill shows.
 pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
+    pub is_pinned: bool,
+    /// The site's initial, shown instead of the title on compact pinned
+    /// tabs (wong loads no site icons; see `pinned_badge`).
+    pub badge: String,
+    pub audio: AudioIndicator,
+}
+
+/// The letter a pinned tab shows: the first letter or digit of the host
+/// without a leading "www.", or of the title when there is no host. Site
+/// icons would need a request to the site, so wong uses letters, as on the
+/// new tab page.
+pub fn pinned_badge(host: Option<&str>, title: &str) -> String {
+    let source = host
+        .map(|host| host.strip_prefix("www.").unwrap_or(host))
+        .filter(|host| !host.is_empty())
+        .unwrap_or(title);
+    source
+        .chars()
+        .find(|character| character.is_alphanumeric())
+        .map(|character| character.to_uppercase().collect())
+        .unwrap_or_else(|| "•".to_string())
 }
 
 define_class!(
@@ -76,7 +109,16 @@ define_class!(
     impl TabTitleButton {
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            self.track_click_or_drag(event);
+            // Control-click is a right click on the Mac: show the tab menu.
+            let control = event
+                .modifierFlags()
+                .contains(objc2_app_kit::NSEventModifierFlags::Control);
+            match self.menu() {
+                Some(menu) if control => {
+                    objc2_app_kit::NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
+                }
+                _ => self.track_click_or_drag(event),
+            }
         }
     }
 );
@@ -186,8 +228,10 @@ pub struct TabStrip {
 pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    // Equal widths: one tab fills the strip, many tabs share it, like Safari.
-    stack.setDistribution(NSStackViewDistribution::FillEqually);
+    // Unpinned tabs get equal widths from constraints made in `rebuild`
+    // (one tab fills the strip, many share it, like Safari); pinned tabs
+    // keep their compact width, which FillEqually would not allow.
+    stack.setDistribution(NSStackViewDistribution::Fill);
     stack.setSpacing(4.0);
     stack.setEdgeInsets(NSEdgeInsets {
         top: 2.0,
@@ -417,14 +461,36 @@ pub fn rebuild(
         stack.removeArrangedSubview(&old);
         old.removeFromSuperview();
     }
+    let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
+    // Unpinned tabs share the strip's free width equally (like Safari);
+    // pinned ones keep their compact width.
+    let mut first_unpinned: Option<Retained<NSView>> = None;
     for (index, tab) in tabs.iter().enumerate() {
         let pill = make_pill(tab, index, orientation, target, mtm);
         stack.addArrangedSubview(&pill);
-        if orientation == NSUserInterfaceLayoutOrientation::Vertical {
+        if !horizontal {
             pill.widthAnchor()
                 .constraintEqualToAnchor_constant(&stack.widthAnchor(), 0.0)
                 .setActive(true);
+        } else if !tab.is_pinned {
+            match &first_unpinned {
+                Some(first) => pill
+                    .widthAnchor()
+                    .constraintEqualToAnchor(&first.widthAnchor())
+                    .setActive(true),
+                None => first_unpinned = Some(pill.clone()),
+            }
         }
+    }
+    if horizontal && first_unpinned.is_none() {
+        // Only pinned tabs: an empty view takes the rest of the strip so
+        // the compact pills keep their width.
+        let filler = NSView::new(mtm);
+        filler.setContentHuggingPriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        stack.addArrangedSubview(&filler);
     }
 }
 
@@ -451,7 +517,10 @@ fn make_pill(
     surface.setFillColor(&fill);
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
 
+    let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
+    let compact = tab.is_pinned && horizontal;
     let height = match orientation {
+        NSUserInterfaceLayoutOrientation::Vertical if tab.is_pinned => PINNED_PILL_HEIGHT_SIDEBAR,
         NSUserInterfaceLayoutOrientation::Vertical => TAB_PILL_HEIGHT_SIDEBAR,
         _ => TAB_PILL_HEIGHT_TOP,
     };
@@ -459,13 +528,35 @@ fn make_pill(
         .heightAnchor()
         .constraintEqualToConstant(height)
         .setActive(true);
+    if compact {
+        let width = if tab.audio == AudioIndicator::None {
+            PINNED_PILL_WIDTH
+        } else {
+            PINNED_PILL_WIDTH_WITH_SPEAKER
+        };
+        surface
+            .widthAnchor()
+            .constraintEqualToConstant(width)
+            .setActive(true);
+    }
 
-    let title = TabTitleButton::new(&tab.title, target, mtm);
+    let shown_title = if compact { &tab.badge } else { &tab.title };
+    let title = TabTitleButton::new(shown_title, target, mtm);
+    unsafe { title.setMenu(Some(&tab_menu(tab, index, target, mtm))) };
+    if compact {
+        // VoiceOver reads the page title, not the initial.
+        title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));
+    }
+    if tab.is_pinned && !horizontal {
+        title.setImage(Some(&symbol_image("pin.fill", 9.0, mtm)));
+        title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+    }
     title.setBordered(false);
     title.setTag(index as isize);
-    title.setAlignment(match orientation {
-        NSUserInterfaceLayoutOrientation::Vertical => NSTextAlignment::Left,
-        _ => NSTextAlignment::Center,
+    title.setAlignment(if horizontal {
+        NSTextAlignment::Center
+    } else {
+        NSTextAlignment::Left
     });
     if let Some(cell) = title.cell() {
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -524,18 +615,116 @@ fn make_pill(
     // close button sits at the trailing edge.
     row.setDistribution(NSStackViewDistribution::Fill);
     row.setSpacing(4.0);
+    let side_inset = if compact { 4.0 } else { 10.0 };
     row.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 10.0,
+        left: side_inset,
         bottom: 0.0,
-        right: 8.0,
+        right: if compact { 4.0 } else { 8.0 },
     });
     row.addArrangedSubview(&title);
-    row.addArrangedSubview(&close);
+    if let Some(speaker) = speaker_button(tab, index, target, mtm) {
+        row.addArrangedSubview(&speaker);
+    }
+    // Pinned tabs have no close button: they are meant to stay, and the
+    // tab menu still offers Close Tab.
+    if !tab.is_pinned {
+        row.addArrangedSubview(&close);
+    }
     surface.setContentView(Some(&row));
 
     // NSBox is an NSView; hand it back as one.
     Retained::into_super(surface)
+}
+
+/// The speaker on a tab playing sound or muted; clicking it toggles mute.
+/// The tag is the tab index.
+fn speaker_button(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSButton>> {
+    let (symbol, description, action) = match tab.audio {
+        AudioIndicator::None => return None,
+        AudioIndicator::Playing => (
+            "speaker.wave.2.fill",
+            Text::TabPlayingSound,
+            Text::MenuMuteTab,
+        ),
+        AudioIndicator::Muted => ("speaker.slash.fill", Text::TabMuted, Text::MenuUnmuteTab),
+    };
+    let button = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &symbol_image(symbol, 10.0, mtm),
+            Some(target),
+            Some(sel!(toggleMuteFromTab:)),
+            mtm,
+        )
+    };
+    button.setBordered(false);
+    button.setTag(index as isize);
+    button.setControlSize(NSControlSize::Small);
+    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setToolTip(Some(&NSString::from_str(&format!(
+        "{} — {}",
+        text(description),
+        text(action)
+    ))));
+    button.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+        "{}: {}",
+        text(action),
+        tab.title
+    ))));
+    button.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    Some(button)
+}
+
+/// The tab's context menu: Pin/Unpin, Mute/Unmute, Close Tab. Every item's
+/// tag is the tab index.
+fn tab_menu(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    let pin = if tab.is_pinned {
+        Text::MenuUnpinTab
+    } else {
+        Text::MenuPinTab
+    };
+    let mute = if tab.audio == AudioIndicator::Muted {
+        Text::MenuUnmuteTab
+    } else {
+        Text::MenuMuteTab
+    };
+    for entry in [
+        Some((pin, sel!(togglePinFromTab:))),
+        Some((mute, sel!(toggleMuteFromTab:))),
+        None,
+        Some((Text::MenuCloseTab, sel!(closeTabFromMenu:))),
+    ] {
+        let Some((title, action)) = entry else {
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+            continue;
+        };
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(title)),
+                Some(action),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.addItem(&item);
+    }
+    menu
 }
 
 /// An SF Symbol at `point_size`, semibold, for compact controls.
@@ -557,5 +746,20 @@ fn symbol_image(name: &str, point_size: f64, _mtm: MainThreadMarker) -> Retained
 fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {
     for constraint in constraints {
         constraint.setActive(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_badges_use_the_site_initial() {
+        assert_eq!(pinned_badge(Some("www.github.com"), "GitHub"), "G");
+        assert_eq!(pinned_badge(Some("mail.example.org"), "Inbox"), "M");
+        assert_eq!(pinned_badge(Some("ılık.com.tr"), ""), "I");
+        assert_eq!(pinned_badge(None, "  9gag"), "9");
+        assert_eq!(pinned_badge(Some(""), "New Tab"), "N");
+        assert_eq!(pinned_badge(None, "…"), "•");
     }
 }

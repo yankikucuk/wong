@@ -5,8 +5,13 @@
 //!
 //! Only standard windows are saved: private windows leave nothing behind.
 //! The file is `~/Library/Application Support/wong/session.json` and holds
-//! nothing but addresses and which tab was selected. Pure Rust and tested;
-//! the window controller collects and restores the windows.
+//! nothing but addresses, which tab was selected and which tabs were pinned
+//! or muted (decision 35, 10c). Pure Rust and tested; the window controller
+//! collects and restores the windows.
+//!
+//! A plain tab is still written as a bare address string, the format used
+//! before pinning existed, so older files load unchanged; only pinned or
+//! muted tabs are written as small objects.
 
 use std::path::{Path, PathBuf};
 
@@ -22,31 +27,111 @@ pub struct Session {
     pub windows: Vec<WindowSession>,
 }
 
-/// One window: its tab addresses in order and the selected tab.
+/// One window: its tabs in order and the selected tab.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSession {
-    pub tabs: Vec<String>,
+    pub tabs: Vec<SavedTab>,
     pub selected: usize,
+}
+
+/// One saved tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedTabFormat", into = "SavedTabFormat")]
+pub struct SavedTab {
+    pub address: String,
+    pub pinned: bool,
+    pub muted: bool,
+}
+
+impl SavedTab {
+    /// An ordinary tab: not pinned, not muted.
+    pub fn plain(address: impl Into<String>) -> SavedTab {
+        SavedTab {
+            address: address.into(),
+            ..SavedTab::default()
+        }
+    }
+}
+
+/// How a tab is written in the file: a bare address for ordinary tabs
+/// (the original format), an object when it carries more.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedTabFormat {
+    Address(String),
+    Detailed {
+        address: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pinned: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        muted: bool,
+    },
+}
+
+impl From<SavedTabFormat> for SavedTab {
+    fn from(format: SavedTabFormat) -> SavedTab {
+        match format {
+            SavedTabFormat::Address(address) => SavedTab::plain(address),
+            SavedTabFormat::Detailed {
+                address,
+                pinned,
+                muted,
+            } => SavedTab {
+                address,
+                pinned,
+                muted,
+            },
+        }
+    }
+}
+
+impl From<SavedTab> for SavedTabFormat {
+    fn from(tab: SavedTab) -> SavedTabFormat {
+        if tab.pinned || tab.muted {
+            SavedTabFormat::Detailed {
+                address: tab.address,
+                pinned: tab.pinned,
+                muted: tab.muted,
+            }
+        } else {
+            SavedTabFormat::Address(tab.address)
+        }
+    }
 }
 
 impl Session {
     /// Keeps only addresses wong can open again (web and wong:// pages),
-    /// drops empty windows and fixes out-of-range selections.
+    /// drops empty windows, fixes out-of-range selections and moves pinned
+    /// tabs to the front (where the tab list keeps them) without losing
+    /// which tab was selected.
     pub fn sanitized(self) -> Session {
         let windows = self
             .windows
             .into_iter()
             .filter_map(|window| {
-                let tabs: Vec<String> = window
+                let kept: Vec<(usize, SavedTab)> = window
                     .tabs
                     .into_iter()
-                    .filter(|address| is_restorable(address))
+                    .enumerate()
+                    .filter(|(_, tab)| is_restorable(&tab.address))
                     .take(MAXIMUM_TABS_PER_WINDOW)
                     .collect();
-                if tabs.is_empty() {
+                if kept.is_empty() {
                     return None;
                 }
-                let selected = window.selected.min(tabs.len() - 1);
+                let selected_original = kept
+                    .iter()
+                    .position(|(original, _)| *original == window.selected)
+                    .unwrap_or_else(|| window.selected.min(kept.len() - 1));
+                let selected_original = kept[selected_original].0;
+                let (pinned, unpinned): (Vec<_>, Vec<_>) =
+                    kept.into_iter().partition(|(_, tab)| tab.pinned);
+                let ordered: Vec<(usize, SavedTab)> = pinned.into_iter().chain(unpinned).collect();
+                let selected = ordered
+                    .iter()
+                    .position(|(original, _)| *original == selected_original)
+                    .unwrap_or(0);
+                let tabs = ordered.into_iter().map(|(_, tab)| tab).collect();
                 Some(WindowSession { tabs, selected })
             })
             .collect();
@@ -125,9 +210,67 @@ mod tests {
 
     fn window(tabs: &[&str], selected: usize) -> WindowSession {
         WindowSession {
-            tabs: tabs.iter().map(|tab| tab.to_string()).collect(),
+            tabs: tabs.iter().map(|tab| SavedTab::plain(*tab)).collect(),
             selected,
         }
+    }
+
+    #[test]
+    fn plain_tabs_keep_the_original_file_format() {
+        let old_file = r#"{"windows":[{"tabs":["https://a.com/"],"selected":0}]}"#;
+        let session: Session = serde_json::from_str(old_file).unwrap();
+        assert_eq!(
+            session,
+            Session {
+                windows: vec![window(&["https://a.com/"], 0)]
+            }
+        );
+        assert_eq!(serde_json::to_string(&session).unwrap(), old_file);
+    }
+
+    #[test]
+    fn pinned_and_muted_tabs_round_trip() {
+        let session = Session {
+            windows: vec![WindowSession {
+                tabs: vec![
+                    SavedTab {
+                        address: "https://mail.example/".into(),
+                        pinned: true,
+                        muted: false,
+                    },
+                    SavedTab {
+                        address: "https://radio.example/".into(),
+                        pinned: false,
+                        muted: true,
+                    },
+                ],
+                selected: 1,
+            }],
+        };
+        let json = serde_json::to_string(&session).unwrap();
+        assert!(json.contains(r#"{"address":"https://mail.example/","pinned":true}"#));
+        assert!(json.contains(r#"{"address":"https://radio.example/","muted":true}"#));
+        assert_eq!(serde_json::from_str::<Session>(&json).unwrap(), session);
+    }
+
+    #[test]
+    fn sanitizing_moves_pinned_tabs_first_and_keeps_the_selection() {
+        let mut saved = window(&["https://a.com/", "https://b.com/", "https://c.com/"], 1);
+        saved.tabs[2].pinned = true;
+        let session = Session {
+            windows: vec![saved],
+        }
+        .sanitized();
+        let addresses: Vec<&str> = session.windows[0]
+            .tabs
+            .iter()
+            .map(|tab| tab.address.as_str())
+            .collect();
+        assert_eq!(
+            addresses,
+            ["https://c.com/", "https://a.com/", "https://b.com/"]
+        );
+        assert_eq!(session.windows[0].selected, 2);
     }
 
     #[test]

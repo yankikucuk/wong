@@ -74,6 +74,16 @@ open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
 one; links that ask for a new window open as a new tab.
 
+**Pinned tabs:** right-click a tab (or use the Window menu) and choose
+Pin Tab. Pinned tabs stay at the start of the tab list and are compact:
+the site's initial in the top strip, a short row in the sidebar. ⌘W does
+not close a pinned tab; it shows the next unpinned tab instead (like
+Safari). Close Tab in the tab's menu still closes it.
+
+**Muting a tab:** a speaker appears on tabs that play sound; click it, or
+choose Mute Tab in the tab's menu or the Window menu. Muted tabs show a
+crossed-out speaker. Pinned and muted tabs come back with the session.
+
 ## Languages
 
 The interface follows the macOS language list (Turkish or English, otherwise
@@ -206,7 +216,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | Shortcut | Action |
 |----------|--------|
 | ⌘T | New tab |
-| ⌘W | Close tab (the window closes with its last tab) |
+| ⌘W | Close tab (the window closes with its last tab; pinned tabs stay) |
 | ⇧⌘T | Reopen the last closed tab |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
@@ -240,6 +250,8 @@ src/
     mod.rs                   one window: tabs, address field, web views
     toolbar.rs               toolbar items per tab layout
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
+    tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
+    assets/tab_audio.js      the script behind it, in wong's own content world
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
@@ -247,7 +259,7 @@ src/
     find_bar.rs              find in page
     printing.rs              print and Export as PDF
     waiting_view.rs          note shown while a page waits for protection
-  tab_list.rs                tab order and selection rules (tested)
+  tab_list.rs                tab order, pinned tabs and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   content_blocking/          tracker and ad blocking: list loading, per-site switch
@@ -268,7 +280,7 @@ src/
     vendor/                  Mozilla Readability 0.6.0 and its licence
   localization/              interface strings, one file per language (tested)
   search_engine.rs           address field search engines (tested)
-  session.rs                 windows and tabs saved at quit (tested)
+  session.rs                 windows, tabs, pins and mutes saved at quit (tested)
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window
   site_permissions.rs        remembered camera/microphone answers (tested)
@@ -296,6 +308,7 @@ docs/adr/                    architecture decisions
 - [0007: App bundle, distribution and the Settings window](docs/adr/0007-app-bundle-and-settings.md)
 - [0008: Everyday browsing features](docs/adr/0008-everyday-browsing.md)
 - [0009: Phase 8 additions and web extensions](docs/adr/0009-phase-8-additions.md)
+- [0010: Phase 10 additions](docs/adr/0010-phase-10-additions.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
