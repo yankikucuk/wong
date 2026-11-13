@@ -5,7 +5,7 @@
 
 use objc2::rc::Retained;
 use objc2_foundation::{MainThreadMarker, NSString};
-use objc2_web_kit::{WKWebViewConfiguration, WKWebsiteDataStore};
+use objc2_web_kit::{WKAudiovisualMediaTypes, WKWebViewConfiguration, WKWebsiteDataStore};
 
 /// Whether a window keeps what it learns about the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +60,17 @@ pub fn make_configuration(
         configuration
             .preferences()
             .setJavaScriptCanOpenWindowsAutomatically(false);
+
+        // Media with sound waits for a click or key press unless the user
+        // turned this off in Settings (decision 32, 8f). Muted autoplay
+        // (animated previews) still plays. WebKit reads this once per web
+        // view, so a change applies to new tabs.
+        let requires_user_action = if crate::settings::block_autoplay_with_sound() {
+            WKAudiovisualMediaTypes::Audio
+        } else {
+            WKAudiovisualMediaTypes::None
+        };
+        configuration.setMediaTypesRequiringUserActionForPlayback(requires_user_action);
 
         // Videos and pages may go full screen (YouTube's full screen
         // button). WKWebView leaves the Fullscreen API off by default.

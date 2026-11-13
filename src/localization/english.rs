@@ -230,6 +230,10 @@ pub fn text(key: Text) -> &'static str {
 
         Text::SettingsSearchEngine => "Search engine:",
 
+        Text::SettingsAutoplay => "Autoplay:",
+        Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
+        Text::SettingsAutoplayNote => "Applies to new tabs. Muted previews still play.",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

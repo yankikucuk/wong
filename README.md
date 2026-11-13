@@ -139,8 +139,9 @@ File inputs on web pages open the standard macOS file picker.
 
 ## Settings
 
-**wong > Settings…** (⌘,) holds the tab layout, language and search engine, tracker and
-ad blocking on or off, how long
+**wong > Settings…** (⌘,) holds the tab layout, language and search
+engine, whether videos may start with sound by themselves (blocked by
+default; muted previews still play), tracker and ad blocking on or off, how long
 history is kept (one day to forever, 30 days by default), the sites where
 protection is off, and a button that removes all website data (cookies,
 caches, site storage).

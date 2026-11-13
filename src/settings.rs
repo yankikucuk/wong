@@ -20,6 +20,7 @@ const PAGE_ZOOM_KEY: &str = "PageZoom";
 const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
+const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +181,15 @@ pub fn set_media_permission(site: &str, capability: Capability, decision: Option
         entries.push((wanted, decision.code().to_string()));
     }
     write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// Whether pages must wait for a click before playing sound (on by default).
+pub fn block_autoplay_with_sound() -> bool {
+    read_string(BLOCK_AUTOPLAY_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_block_autoplay_with_sound(block: bool) {
+    write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
 }
 
 /// The engine the address field searches with (DuckDuckGo by default).

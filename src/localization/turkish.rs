@@ -231,6 +231,12 @@ pub fn text(key: Text) -> &'static str {
 
         Text::SettingsSearchEngine => "Arama motoru:",
 
+        Text::SettingsAutoplay => "Otomatik oynatma:",
+        Text::SettingsBlockAutoplay => "Sesli videoları kendiliğinden başlatma",
+        Text::SettingsAutoplayNote => {
+            "Yeni sekmelerde geçerli olur. Sessiz önizlemeler oynamaya devam eder."
+        }
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

@@ -72,6 +72,12 @@ define_class!(
             self.rebuild();
         }
 
+        /// "Don't start videos with sound" checkbox.
+        #[unsafe(method(autoplayToggled:))]
+        fn autoplay_toggled(&self, sender: &NSButton) {
+            settings::set_block_autoplay_with_sound(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// Search engine pop-up; index into `SearchEngine::ALL`.
         #[unsafe(method(searchEngineChanged:))]
         fn search_engine_changed(&self, sender: &NSPopUpButton) {
@@ -262,7 +268,29 @@ impl SettingsWindowController {
                 (Text::SettingsTabs, into_view(tabs)),
                 (Text::SettingsLanguage, into_view(language)),
                 (Text::SettingsSearchEngine, into_view(search_engine)),
+                (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
             ],
+            mtm,
+        )
+    }
+
+    /// "Don't start videos with sound by themselves" with its note.
+    fn autoplay_checkbox(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let checkbox = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsBlockAutoplay)),
+                Some(self),
+                Some(sel!(autoplayToggled:)),
+                mtm,
+            )
+        };
+        checkbox.setState(if settings::block_autoplay_with_sound() {
+            objc2_app_kit::NSControlStateValueOn
+        } else {
+            objc2_app_kit::NSControlStateValueOff
+        });
+        stacked(
+            vec![into_view(checkbox), note(Text::SettingsAutoplayNote, mtm)],
             mtm,
         )
     }
