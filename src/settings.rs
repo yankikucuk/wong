@@ -24,6 +24,7 @@ const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
+const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +190,17 @@ pub fn containers() -> crate::containers::Containers {
 
 pub fn set_containers(containers: &crate::containers::Containers) {
     write_string(CONTAINERS_KEY, Some(&containers.to_json()));
+}
+
+/// How long a tab may stay unseen before it sleeps (decision 39).
+pub fn sleep_tabs_after() -> crate::tab_sleep::SleepAfter {
+    read_string(SLEEP_TABS_AFTER_KEY)
+        .and_then(|code| crate::tab_sleep::SleepAfter::from_code(&code))
+        .unwrap_or(crate::tab_sleep::SleepAfter::DEFAULT)
+}
+
+pub fn set_sleep_tabs_after(choice: crate::tab_sleep::SleepAfter) {
+    write_string(SLEEP_TABS_AFTER_KEY, Some(&choice.code()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

@@ -48,6 +48,11 @@ impl BrowserWindowController {
     /// Moves `web_view` to the front of the recently-used order.
     pub(super) fn note_tab_shown(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
+        let previous = self.ivars().recent_tabs.borrow().first().copied();
+        if let Some(previous) = previous.filter(|previous| *previous != key) {
+            // The tab that was in front was just left (for tab sleeping).
+            self.stamp_left(previous);
+        }
         let mut order = self.ivars().recent_tabs.borrow_mut();
         order.retain(|existing| *existing != key);
         order.insert(0, key);

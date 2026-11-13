@@ -65,6 +65,7 @@ define_class!(
             // Addresses given at launch win; otherwise the windows open at
             // the last quit come back.
             start_session_autosave();
+            start_tab_sleep_checks();
             let saved = session::load(&session::default_path());
             if initial_inputs.is_empty() && !saved.is_empty() {
                 BrowserWindowController::restore_session(&saved, mtm);
@@ -279,6 +280,18 @@ fn start_session_autosave() {
     };
     // A scheduled timer is retained by the run loop and repeats until wong
     // quits; this handle is not needed.
+    drop(timer);
+}
+
+/// Checks every minute for idle tabs to put to sleep (decision 39).
+fn start_tab_sleep_checks() {
+    let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+        BrowserWindowController::sleep_idle_tabs();
+    });
+    let timer = unsafe {
+        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(60.0, true, &tick)
+    };
+    // Retained by the run loop until wong quits.
     drop(timer);
 }
 

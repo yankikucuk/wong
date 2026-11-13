@@ -146,6 +146,8 @@ pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
     pub is_pinned: bool,
+    /// Asleep (decision 39): shown dimmed; selecting it loads it again.
+    pub is_sleeping: bool,
     /// Whether the tab menu offers Open in Split View (not the selected
     /// tab, not already in its group, group not full).
     pub can_split: bool,
@@ -1041,6 +1043,8 @@ fn make_pill(
     title.setFont(Some(&NSFont::systemFontOfSize_weight(12.5, weight)));
     let title_color = if tab.is_selected {
         NSColor::labelColor()
+    } else if tab.is_sleeping {
+        NSColor::tertiaryLabelColor()
     } else {
         NSColor::secondaryLabelColor()
     };
@@ -1205,6 +1209,19 @@ fn tab_menu(
                 objc2_app_kit::NSMenuItem::alloc(mtm),
                 &NSString::from_str(text(Text::MenuRenameTab)),
                 Some(sel!(renameTabFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if !tab.is_selected && !tab.is_sleeping {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuSleepTab)),
+                Some(sel!(sleepTabFromMenu:)),
                 &NSString::new(),
             )
         };

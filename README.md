@@ -119,6 +119,11 @@ it comes back with the session.
 
 ## Tabs
 
+Tabs you have not looked at for a while (30 minutes by default; Settings >
+General > Sleep tabs) go to sleep: they give back their memory, look dimmed
+and load again, history included, when selected. Pinned tabs and tabs
+playing sound stay awake; a tab's menu can also put it to sleep at once.
+
 Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
 in its menu) to give it your own name; an empty name goes back to the page
 title, and names are kept with the session. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -316,6 +321,9 @@ src/
     mod.rs                   one window: tabs, address field, web views
     toolbar.rs               toolbar items per tab layout
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
+    tab_sleeping.rs          putting tabs to sleep and waking them
+    tab_switcher.rs          the Control-Tab list of recently used tabs
+    tab_rename.rs            renaming tabs in place
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode
@@ -333,6 +341,7 @@ src/
     printing.rs              print and Export as PDF
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
+  tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
   workspaces.rs              the workspace list and its rules (tested)
   workspace_dialogs.rs       new / edit / delete workspace dialogs

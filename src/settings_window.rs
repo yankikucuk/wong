@@ -90,6 +90,15 @@ define_class!(
             }
         }
 
+        /// Sleep tabs pop-up; index into `SleepAfter::CHOICES`.
+        #[unsafe(method(sleepTabsChanged:))]
+        fn sleep_tabs_changed(&self, sender: &NSPopUpButton) {
+            let index = usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0);
+            if let Some(choice) = crate::tab_sleep::SleepAfter::CHOICES.get(index) {
+                settings::set_sleep_tabs_after(*choice);
+            }
+        }
+
         /// History pop-up; index into `HistoryRetention::CHOICES`.
         #[unsafe(method(historyRetentionChanged:))]
         fn history_retention_changed(&self, sender: &NSPopUpButton) {
@@ -344,6 +353,7 @@ impl SettingsWindowController {
                 (Text::SettingsLanguage, into_view(language)),
                 (Text::SettingsSearchEngine, into_view(search_engine)),
                 (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
+                (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
             ],
             mtm,
@@ -656,6 +666,32 @@ impl SettingsWindowController {
         rows.push(into_view(add));
         rows.push(note(Text::SettingsContainersNote, mtm));
         stacked(rows, mtm)
+    }
+
+    /// "Sleep tabs:" pop-up with a note (decision 39).
+    fn sleep_tabs_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        use crate::tab_sleep::SleepAfter;
+        let labels: Vec<&str> = SleepAfter::CHOICES
+            .iter()
+            .map(|choice| {
+                text(match choice {
+                    SleepAfter::Never => Text::SleepNever,
+                    SleepAfter::Minutes(15) => Text::SleepAfter15,
+                    SleepAfter::Minutes(60) => Text::SleepAfter60,
+                    SleepAfter::Minutes(120) => Text::SleepAfter120,
+                    SleepAfter::Minutes(_) => Text::SleepAfter30,
+                })
+            })
+            .collect();
+        let current = SleepAfter::CHOICES
+            .iter()
+            .position(|choice| *choice == settings::sleep_tabs_after())
+            .unwrap_or(2);
+        let popup = self.popup(&labels, current, sel!(sleepTabsChanged:), mtm);
+        stacked(
+            vec![into_view(popup), note(Text::SettingsSleepTabsNote, mtm)],
+            mtm,
+        )
     }
 
     fn disabled_sites_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {

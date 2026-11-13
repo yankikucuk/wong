@@ -169,6 +169,13 @@ impl<T> TabList<T> {
         }
     }
 
+    /// Puts `item` in place of the item at `index` (same position, pin and
+    /// selection) and returns the old one.
+    pub fn replace(&mut self, index: usize, item: T) -> Option<T> {
+        let slot = self.items.get_mut(index)?;
+        Some(std::mem::replace(slot, item))
+    }
+
     /// How many tabs are pinned (they are the first ones).
     pub fn pinned_count(&self) -> usize {
         self.pinned_count
@@ -249,6 +256,21 @@ impl<T> Default for TabList<T> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn replacing_keeps_position_pin_and_selection() {
+        let mut tabs = TabList::new();
+        tabs.push_and_select("a");
+        tabs.push_and_select("b");
+        tabs.set_pinned(0, true);
+        tabs.select(1);
+        assert_eq!(tabs.replace(0, "a2"), Some("a"));
+        assert!(tabs.is_pinned(0));
+        assert_eq!(tabs.selected(), Some(&"b"));
+        assert_eq!(tabs.get(0), Some(&"a2"));
+        assert_eq!(tabs.replace(5, "x"), None);
+    }
+
     use super::*;
 
     fn list_of(items: &[&'static str], selected: usize) -> TabList<&'static str> {

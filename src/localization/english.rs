@@ -265,6 +265,16 @@ pub fn text(key: Text) -> &'static str {
         Text::CloseTab => "Close Tab",
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
+        Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::SettingsSleepTabs => "Sleep tabs:",
+        Text::SleepNever => "Never",
+        Text::SleepAfter15 => "After 15 minutes",
+        Text::SleepAfter30 => "After 30 minutes",
+        Text::SleepAfter60 => "After 1 hour",
+        Text::SleepAfter120 => "After 2 hours",
+        Text::SettingsSleepTabsNote => {
+            "Tabs you have not looked at give back their memory and load again when selected. Pinned tabs and tabs playing sound stay awake."
+        }
         Text::MenuCopyAddress => "Copy Address",
         Text::MenuCopyAddressMarkdown => "Copy Address as Markdown",
         Text::MenuScreenshot => "Save Screenshot…",

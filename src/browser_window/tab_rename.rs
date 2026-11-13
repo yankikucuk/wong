@@ -37,6 +37,7 @@ impl BrowserWindowController {
             .borrow()
             .get(&page_key(web_view))
             .cloned()
+            .or_else(|| self.sleeping_title(web_view))
             .unwrap_or_else(|| tab_title(web_view))
     }
 

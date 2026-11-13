@@ -33,6 +33,7 @@ mod sidebar_controls;
 mod split_view;
 mod tab_audio;
 mod tab_rename;
+mod tab_sleeping;
 mod tab_switcher;
 mod tab_views;
 mod toolbar;
@@ -160,6 +161,8 @@ pub struct BrowserWindowState {
     /// (`tab_switcher`).
     recent_tabs: RefCell<Vec<usize>>,
     tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
+    /// Sleeping tabs and idle times (`tab_sleeping`).
+    sleep: RefCell<tab_sleeping::SleepBook>,
     /// A link previewed over the page (⌥-click); see `glance`.
     glance: RefCell<Option<glance::Glance>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -1016,6 +1019,14 @@ define_class!(
             self.split_glance();
         }
 
+        /// Tab menu > Put Tab to Sleep; the tag is the tab index.
+        #[unsafe(method(sleepTabFromMenu:))]
+        fn sleep_tab_from_menu(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.sleep_tab_now(index);
+            }
+        }
+
         /// Tab menu > Open in Split View; the tag is the tab index.
         #[unsafe(method(openTabInSplitView:))]
         fn open_tab_in_split_view(&self, sender: &NSMenuItem) {
@@ -1447,6 +1458,7 @@ impl BrowserWindowController {
             renaming: RefCell::new(None),
             recent_tabs: RefCell::new(Vec::new()),
             tab_switcher: RefCell::new(None),
+            sleep: RefCell::new(tab_sleeping::SleepBook::default()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1793,6 +1805,8 @@ impl BrowserWindowController {
                 );
             }
         }
+        // Idle time for tab sleeping counts from here until first shown.
+        self.stamp_left(page_key(&web_view));
         web_view
     }
 
@@ -1866,6 +1880,9 @@ impl BrowserWindowController {
             }
         }
         self.note_tab_shown(&selected);
+        for shown in self.shown_web_views() {
+            self.wake_if_asleep(&shown);
+        }
         // The selected tab alone, or its split group; the waiting note
         // stays on top. The page fills the card; `window_layout` keeps the
         // card below the toolbar and tab strip.
@@ -1898,6 +1915,7 @@ impl BrowserWindowController {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         self.forget_in_split(web_view);
         self.forget_custom_title(web_view);
+        self.forget_sleep(web_view);
         self.ivars()
             .recent_tabs
             .borrow_mut()
@@ -2152,7 +2170,10 @@ impl BrowserWindowController {
             .original(web_view)
             .or_else(|| self.ivars().error_pages.borrow().original(web_view));
         original
-            .or_else(|| unsafe { web_view.URL() }.filter(|url| !internal_pages::is_start_page(url)))
+            .or_else(|| {
+                self.page_url(web_view)
+                    .filter(|url| !internal_pages::is_start_page(url))
+            })
             .and_then(|url| url.absoluteString())
             .map(|address| address.to_string())
             .or_else(|| Self::held_address(web_view))
@@ -2969,10 +2990,12 @@ impl BrowserWindowController {
                 .enumerate()
                 .map(|(index, web_view)| {
                     let title = self.display_title(web_view);
-                    let host = unsafe { web_view.URL() }
+                    let host = self
+                        .page_url(web_view)
                         .and_then(|url| url.host())
                         .map(|host| host.to_string());
                     TabSummary {
+                        is_sleeping: self.is_asleep(web_view),
                         badge: tab_views::pinned_badge(host.as_deref(), &title),
                         title,
                         // Every pane of a shown split view looks selected.

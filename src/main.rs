@@ -53,6 +53,7 @@ mod share_text;
 mod site_icons;
 mod site_permissions;
 mod tab_list;
+mod tab_sleep;
 mod web_view_configuration;
 mod workspace_dialogs;
 mod workspaces;

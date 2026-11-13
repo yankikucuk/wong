@@ -270,6 +270,16 @@ pub fn text(key: Text) -> &'static str {
         Text::CloseTab => "Sekmeyi Kapat",
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
+        Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::SettingsSleepTabs => "Sekmeleri uyut:",
+        Text::SleepNever => "Hiçbir zaman",
+        Text::SleepAfter15 => "15 dakika sonra",
+        Text::SleepAfter30 => "30 dakika sonra",
+        Text::SleepAfter60 => "1 saat sonra",
+        Text::SleepAfter120 => "2 saat sonra",
+        Text::SettingsSleepTabsNote => {
+            "Bakılmayan sekmeler belleği bırakır, seçilince yeniden yüklenir. Sabit sekmeler ve ses çalanlar uyanık kalır."
+        }
         Text::MenuCopyAddress => "Adresi Kopyala",
         Text::MenuCopyAddressMarkdown => "Adresi Markdown Olarak Kopyala",
         Text::MenuScreenshot => "Ekran Görüntüsünü Kaydet…",
