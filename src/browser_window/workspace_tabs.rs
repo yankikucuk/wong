@@ -80,9 +80,16 @@ impl BrowserWindowController {
     /// Shows workspace `id` in this window: the current tabs wait, the
     /// target's tabs come back (or open, or a new tab when it has none).
     pub fn switch_workspace(&self, id: &str) {
+        self.switch_workspace_opening(id, None);
+    }
+
+    /// Like [`Self::switch_workspace`]; a workspace without tabs opens
+    /// `first` instead of an empty new tab. Returns whether `first` was
+    /// opened that way (otherwise the caller opens it where it wants).
+    pub fn switch_workspace_opening(&self, id: &str, first: Option<&str>) -> bool {
         let ivars = self.ivars();
         if ivars.mode == BrowsingMode::Private || *ivars.workspace.borrow() == id {
-            return;
+            return false;
         }
         self.hide_suggestions();
         self.close_address_palette();
@@ -116,10 +123,16 @@ impl BrowserWindowController {
             Some((WaitingTabs::Saved { tabs, selected }, _)) => {
                 self.open_saved_tabs(&tabs, selected)
             }
-            None => self.open_new_tab(None),
+            None => {
+                self.open_new_tab(first);
+                self.show_selected_tab();
+                self.schedule_refresh();
+                return first.is_some();
+            }
         }
         self.show_selected_tab();
         self.schedule_refresh();
+        false
     }
 
     /// The container of workspace `id` (the shown one for `None`), or empty

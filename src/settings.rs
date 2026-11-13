@@ -25,6 +25,7 @@ const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
 const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
+const SITE_ROUTES_KEY: &str = "SiteRoutes";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +202,15 @@ pub fn sleep_tabs_after() -> crate::tab_sleep::SleepAfter {
 
 pub fn set_sleep_tabs_after(choice: crate::tab_sleep::SleepAfter) {
     write_string(SLEEP_TABS_AFTER_KEY, Some(&choice.code()));
+}
+
+/// Sites that always open in a chosen workspace (decision 39).
+pub fn site_routes() -> crate::site_routes::Routes {
+    crate::site_routes::Routes::from_json(read_string(SITE_ROUTES_KEY).as_deref())
+}
+
+pub fn set_site_routes(routes: &crate::site_routes::Routes) {
+    write_string(SITE_ROUTES_KEY, Some(&routes.to_json()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

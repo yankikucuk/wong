@@ -266,6 +266,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuRouteSite => "Always Open This Site In",
+        Text::RouteAnywhere => "Any Workspace",
+        Text::SettingsSiteRoutes => "Site routing:",
+        Text::SettingsSiteRoutesNote => {
+            "Pages of these sites opened from the address field or another app go to their workspace. Add one from a tab's menu."
+        }
         Text::MediaPlay => "Play",
         Text::MediaPause => "Pause",
         Text::MediaClose => "Stop and Close",

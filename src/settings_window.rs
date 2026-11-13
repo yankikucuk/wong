@@ -90,6 +90,16 @@ define_class!(
             }
         }
 
+        /// "Remove" next to a site route; its identifier is the domain.
+        #[unsafe(method(removeSiteRoute:))]
+        fn remove_site_route(&self, sender: &NSButton) {
+            let domain = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let mut routes = settings::site_routes();
+            routes.remove(&domain);
+            settings::set_site_routes(&routes);
+            self.rebuild();
+        }
+
         /// Sleep tabs pop-up; index into `SleepAfter::CHOICES`.
         #[unsafe(method(sleepTabsChanged:))]
         fn sleep_tabs_changed(&self, sender: &NSPopUpButton) {
@@ -354,6 +364,7 @@ impl SettingsWindowController {
                 (Text::SettingsSearchEngine, into_view(search_engine)),
                 (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
+                (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
             ],
             mtm,
@@ -665,6 +676,48 @@ impl SettingsWindowController {
         };
         rows.push(into_view(add));
         rows.push(note(Text::SettingsContainersNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// Site routing (decision 39): "site → workspace" with Remove, or a
+    /// note on how to add one.
+    fn site_routes_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let workspaces = settings::workspaces();
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for route in settings::site_routes().list {
+            let workspace = workspaces
+                .get(&route.workspace)
+                .map(|workspace| workspace.name.clone())
+                .unwrap_or_default();
+            let label = NSTextField::labelWithString(
+                &NSString::from_str(&format!("{} → {workspace}", route.domain)),
+                mtm,
+            );
+            let remove = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(Text::SettingsRemove)),
+                    Some(self),
+                    Some(sel!(removeSiteRoute:)),
+                    mtm,
+                )
+            };
+            remove.setIdentifier(Some(&NSString::from_str(&route.domain)));
+            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
+            name_row_button(&remove, Text::SettingsRemove, &route.domain);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(10.0);
+            row.addArrangedSubview(&label);
+            row.addArrangedSubview(&remove);
+            rows.push(Retained::into_super(row));
+        }
+        if rows.is_empty() {
+            let empty =
+                NSTextField::labelWithString(&NSString::from_str(text(Text::SettingsNoSites)), mtm);
+            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            rows.push(into_view(empty));
+        }
+        rows.push(note(Text::SettingsSiteRoutesNote, mtm));
         stacked(rows, mtm)
     }
 

@@ -95,6 +95,10 @@ another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
 workspaces.
 
+**Site routing:** a tab's menu has **Always Open This Site In**: pick a
+workspace, and pages of that site opened from the address field or another
+app go there (switching to it). Settings > General lists the routes.
+
 **Containers** keep cookies and site data apart, as in Zen: give a
 workspace a container (Personal, Work, Banking, Shopping or your own) in
 **Window > Edit Workspace**, and its tabs get their own cookie jar, so you
@@ -348,6 +352,7 @@ src/
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
+  site_routes.rs             which sites open in which workspace (tested)
   workspaces.rs              the workspace list and its rules (tested)
   workspace_dialogs.rs       new / edit / delete workspace dialogs
   containers.rs              containers (separate cookie jars) and their rules (tested)

@@ -52,6 +52,7 @@ mod settings_window;
 mod share_text;
 mod site_icons;
 mod site_permissions;
+mod site_routes;
 mod tab_list;
 mod tab_sleep;
 mod web_view_configuration;

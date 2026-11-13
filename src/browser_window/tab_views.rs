@@ -160,6 +160,11 @@ pub struct TabSummary {
     /// Workspaces this tab can move to (id, name), shared by all tabs of a
     /// window; empty in private windows and with one workspace.
     pub move_targets: std::rc::Rc<Vec<(String, String)>>,
+    /// Workspaces the tab's site can be routed to (id, name); empty when
+    /// routing does not apply (private window, one workspace, no site).
+    pub route_choices: std::rc::Rc<Vec<(String, String)>>,
+    /// The workspace the tab's site is routed to now.
+    pub routed_to: Option<String>,
 }
 
 /// The letter a pinned tab shows while it has no site icon: the first
@@ -716,6 +721,46 @@ pub fn rebuild_workspaces(
     switcher.addArrangedSubview(&add);
 }
 
+/// "Always Open This Site In": one item per workspace (the current route
+/// checked) and "Any Workspace" to remove the route. Tags are the tab
+/// index; identifiers the workspace id (empty for any).
+fn route_menu(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    let any = (String::new(), text(Text::RouteAnywhere).to_string());
+    for (id, name) in std::iter::once(&any).chain(tab.route_choices.iter()) {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(name),
+                Some(sel!(routeSiteFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
+            &*item,
+            Some(&NSString::from_str(id)),
+        );
+        let checked = tab.routed_to.as_deref().unwrap_or("") == id.as_str();
+        item.setState(if checked {
+            objc2_app_kit::NSControlStateValueOn
+        } else {
+            objc2_app_kit::NSControlStateValueOff
+        });
+        menu.addItem(&item);
+        if id.is_empty() {
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+        }
+    }
+    menu
+}
+
 /// The "Move to Workspace" submenu: one item per other workspace; the tag
 /// is the tab index and the identifier the workspace id.
 fn move_to_workspace_menu(
@@ -1256,6 +1301,12 @@ fn tab_menu(
         };
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if !tab.route_choices.is_empty() {
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::MenuRouteSite)));
+        item.setSubmenu(Some(&route_menu(tab, index, target, mtm)));
         menu.insertItem_atIndex(&item, 2);
     }
     if let Some(move_menu) = move_menu {
