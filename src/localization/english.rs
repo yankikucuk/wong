@@ -145,6 +145,14 @@ pub fn text(key: Text) -> &'static str {
             "The page opens as soon as tracker and ad blocking is ready. This happens once after an update."
         }
 
+        Text::ProtectionOffEverywhere => "Tracker and ad blocking is off",
+        Text::ProtectionTurnOnEverywhere => "Turn On Protection",
+        Text::SettingsProtection => "Protection:",
+        Text::SettingsBlockTrackers => "Block trackers and ads",
+        Text::SettingsProtectionNote => {
+            "Applies when a page loads. While off, pages load without blocking."
+        }
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

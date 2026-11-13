@@ -106,6 +106,7 @@ pub fn update_protection_item(
     use crate::content_blocking::ProtectionState;
 
     let (symbol, headline) = match status.state {
+        ProtectionState::Off => ("shield.slash", Text::ProtectionOffEverywhere),
         ProtectionState::Starting => ("shield", Text::ProtectionStarting),
         ProtectionState::Failed => ("exclamationmark.shield", Text::ProtectionUnavailable),
         ProtectionState::Ready if status.disabled_for_site => {
@@ -143,6 +144,13 @@ pub fn update_protection_item(
             unsafe {
                 switch_item.setTarget(Some(target));
                 switch_item.setAction(Some(sel!(toggleProtectionForSite:)));
+            }
+        }
+        (_, ProtectionState::Off) => {
+            switch_item.setTitle(&NSString::from_str(text(Text::ProtectionTurnOnEverywhere)));
+            unsafe {
+                switch_item.setTarget(Some(target));
+                switch_item.setAction(Some(sel!(turnProtectionOn:)));
             }
         }
         _ => {

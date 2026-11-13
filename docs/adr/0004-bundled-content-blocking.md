@@ -42,25 +42,23 @@ never load unprotected.
   navigation the tab's content controller gets the lists attached or
   removed for the destination site.
 
-## Precompiled lists in the app (2026-11-13)
+## Precompiled lists in the app: tried and reverted (2026-11-13)
 
-Compiling ~114 000 rules takes about 40 seconds, and every new user and
-every list update would pay it on first launch. `scripts/bundle.sh` now
-runs `wong --compile-content-rules` while packaging and places the result
-in `wong.app/Contents/Resources/ContentRuleLists` before signing, so the
-signature covers it. At launch wong looks there first (read only), then in
-its own store, and compiles into its own store only when neither has a
-usable copy.
+Shipping the compiled lists inside `wong.app` made even the first launch
+instant, but grew the app by about 70 MB (76 MB app, 31 MB DMG). The owner
+decided that is too much for this benefit, so the change (fa334c8) was
+reverted: the one-time compile on first launch stays, covered by the
+"Getting protection ready" note.
 
-Compiled lists depend on the WebKit version. After a macOS update that
-makes them unreadable, WebKit reports the lookup as failed and wong
-compiles that list once into its own store (verified by corrupting a copy
-of the bundled list: the page opened after the one-time compile, the
-undamaged list still came from the bundle).
+## Switching protection off (2026-11-13, project decision 28)
 
-Cost: the app grows by about 70 MB (the DMG compresses it). `cargo run`
-builds have no bundle, so development still compiles once into the `wong`
-store.
+Settings > Privacy > "Block trackers and ads" turns protection off and on
+for every site; the shield menu offers "Turn On Protection" while it is
+off. It is on by default. While off, the lists are not compiled or
+attached at all, so a launch with protection off has no compile wait and
+pages are never held back. Turning it on loads the cached lists, or
+compiles them once with the usual note. The change applies to each tab's
+next page load.
 
 ## Consequences
 

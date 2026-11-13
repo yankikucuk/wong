@@ -80,6 +80,14 @@ define_class!(
             }
         }
 
+        /// "Block trackers and ads" checkbox.
+        #[unsafe(method(protectionToggled:))]
+        fn protection_toggled(&self, sender: &NSButton) {
+            let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            BrowserWindowController::set_protection_enabled(enabled, self.mtm());
+            self.rebuild();
+        }
+
         /// "Turn On" next to a site; the tag indexes the current list.
         #[unsafe(method(enableProtectionForSite:))]
         fn enable_protection_for_site(&self, sender: &NSButton) {
@@ -259,8 +267,27 @@ impl SettingsWindowController {
             mtm,
         );
 
+        let checkbox = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsBlockTrackers)),
+                Some(self),
+                Some(sel!(protectionToggled:)),
+                mtm,
+            )
+        };
+        checkbox.setState(if settings::protection_enabled() {
+            objc2_app_kit::NSControlStateValueOn
+        } else {
+            objc2_app_kit::NSControlStateValueOff
+        });
+        let protection = stacked(
+            vec![into_view(checkbox), note(Text::SettingsProtectionNote, mtm)],
+            mtm,
+        );
+
         form(
             vec![
+                (Text::SettingsProtection, protection),
                 (Text::SettingsHistory, history),
                 (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
                 (Text::SettingsWebsiteData, website_data),

@@ -144,6 +144,14 @@ pub fn text(key: Text) -> &'static str {
             "Sayfa, izleyici ve reklam engelleme hazır olur olmaz açılacak. Bu yalnızca güncellemeden sonra bir kez olur."
         }
 
+        Text::ProtectionOffEverywhere => "İzleyici ve reklam engelleme kapalı",
+        Text::ProtectionTurnOnEverywhere => "Korumayı Aç",
+        Text::SettingsProtection => "Koruma:",
+        Text::SettingsBlockTrackers => "İzleyicileri ve reklamları engelle",
+        Text::SettingsProtectionNote => {
+            "Sayfa yüklenirken geçerli olur. Kapalıyken sayfalar engelleme olmadan yüklenir."
+        }
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

@@ -12,6 +12,7 @@ const TAB_LAYOUT_KEY: &str = "TabLayout";
 const LANGUAGE_KEY: &str = "Language";
 const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
 const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
+const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +132,19 @@ pub fn history_retention() -> HistoryRetention {
 
 pub fn set_history_retention(retention: HistoryRetention) {
     write_string(HISTORY_RETENTION_KEY, Some(&retention.code()));
+}
+
+/// Whether tracker and ad blocking is on (decision 28). On unless the user
+/// turned it off in Settings: privacy first.
+pub fn protection_enabled() -> bool {
+    read_string(PROTECTION_ENABLED_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_protection_enabled(enabled: bool) {
+    write_string(
+        PROTECTION_ENABLED_KEY,
+        Some(if enabled { "on" } else { "off" }),
+    );
 }
 
 /// Whether the user turned tracker and ad blocking off for `site` (a key

@@ -520,6 +520,12 @@ define_class!(
             downloads::clear_finished(self.mtm());
         }
 
+        /// Shield menu > Turn On Protection, while protection is off.
+        #[unsafe(method(turnProtectionOn:))]
+        fn turn_protection_on(&self, _sender: Option<&AnyObject>) {
+            Self::set_protection_enabled(true, self.mtm());
+        }
+
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
@@ -602,6 +608,31 @@ impl BrowserWindowController {
         let held = HELD_LOADS.with_borrow_mut(std::mem::take);
         for (web_view, request) in held {
             unsafe { web_view.loadRequest(&request) };
+        }
+        Self::library_did_change();
+    }
+
+    /// Turns tracker and ad blocking on or off everywhere (Settings, shield
+    /// menu). Every open tab gets the new rules for its next page load;
+    /// pages held back while protection started are released.
+    pub fn set_protection_enabled(enabled: bool, mtm: MainThreadMarker) {
+        content_blocking::set_enabled(enabled, mtm, Self::protection_ready);
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in &windows {
+            let tabs: Vec<Retained<WKWebView>> =
+                controller.ivars().tabs.borrow().iter().cloned().collect();
+            for web_view in tabs {
+                let host = unsafe { web_view.URL() }
+                    .and_then(|url| url.host())
+                    .map(|host| host.to_string());
+                let content_controller =
+                    unsafe { web_view.configuration().userContentController() };
+                content_blocking::configure_for_host(&content_controller, host.as_deref());
+            }
+        }
+        if !enabled {
+            // Nothing to wait for any more.
+            Self::protection_ready();
         }
         Self::library_did_change();
     }

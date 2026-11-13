@@ -7,30 +7,26 @@
 //! which caches the compiled form on disk. Later launches only look the
 //! cached lists up, keyed by a hash of the list text and converter version.
 //!
-//! Release builds also carry the compiled lists inside the app
-//! (`Contents/Resources/ContentRuleLists`, made by `scripts/bundle.sh`
-//! through [`compile_into_directory`]). Launch looks there first, so even
-//! the very first launch is instant. Compiled lists are tied to the WebKit
-//! version; after a macOS update makes them unreadable, wong compiles once
-//! into its own store and uses that from then on.
-//!
 //! WebKit applies the compiled lists inside the web content process, before
 //! a request is sent. It does not report what it blocked, so wong shows
 //! whether protection is on, not a count.
 //!
-//! Protection can be turned off per site. Rule lists are attached to or
+//! Protection can be turned off entirely in Settings (project decision 28).
+//! While it is off the lists are not compiled at all, so turning it off
+//! also skips the one-time compile; turning it back on starts it.
+//!
+//! Protection can also be turned off per site. Rule lists are attached to or
 //! removed from a tab's `WKUserContentController` before each main-frame
 //! navigation, depending on the destination site.
 
 pub mod filter_converter;
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
 use std::rc::Rc;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{MainThreadMarker, NSArray, NSBundle, NSError, NSString, NSURL};
+use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
 use crate::settings;
@@ -47,6 +43,8 @@ const IDENTIFIER_PREFIX: &str = "wong.";
 /// Whether blocking could be set up at launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtectionState {
+    /// The user turned blocking off in Settings.
+    Off,
     /// Still compiling (first launch or after an update).
     Starting,
     Ready,
@@ -56,6 +54,9 @@ pub enum ProtectionState {
 }
 
 thread_local! {
+    /// Set while `prepare` runs, so turning protection on twice does not
+    /// compile twice.
+    static PREPARING: Cell<bool> = const { Cell::new(false) };
     static STATE: Cell<ProtectionState> = const { Cell::new(ProtectionState::Starting) };
     static COMPILED_LISTS: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
 }
@@ -84,139 +85,88 @@ impl RuleListKind {
     }
 }
 
-/// Folder inside the app bundle that holds the precompiled lists.
-pub const BUNDLED_STORE_FOLDER: &str = "ContentRuleLists";
-
 /// Shared between the asynchronous WebKit callbacks of one `prepare` call.
 struct Preparation {
     pending: Cell<usize>,
     failed: Cell<bool>,
-    /// Remove lists of older versions from the default store afterwards.
-    /// Off when compiling for packaging, which must not touch it.
-    cleans_default_store: bool,
     /// Converted lazily: only needed when a cached list is missing.
     converted: RefCell<Option<filter_converter::ConvertedRules>>,
     on_ready: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
-/// Loads the rule lists, then calls `on_ready` on the main thread. Looks
-/// in the app bundle first, then in wong's own store, and compiles into
-/// wong's own store only when neither has a usable copy. `on_ready` runs
-/// even if compiling fails. Until then `state()` is `Starting` and the
-/// window controller holds page loads back.
-pub fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
-    let Some(own_store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
+/// Starts protection at launch if the user has it on; otherwise records
+/// that it is off and compiles nothing. `on_ready` runs once the lists are
+/// ready (only when protection is on).
+pub fn start(mtm: MainThreadMarker, on_ready: fn()) {
+    if settings::protection_enabled() {
+        prepare(mtm, on_ready);
+    } else {
+        STATE.set(ProtectionState::Off);
+    }
+}
+
+/// Turns protection on or off from Settings and saves the choice. Turning it
+/// on loads (or compiles) the lists unless they are already loaded;
+/// `on_ready` runs when they are.
+pub fn set_enabled(enabled: bool, mtm: MainThreadMarker, on_ready: fn()) {
+    settings::set_protection_enabled(enabled);
+    if !enabled {
+        STATE.set(ProtectionState::Off);
+        return;
+    }
+    let loaded = COMPILED_LISTS.with_borrow(|lists| !lists.is_empty());
+    if loaded {
+        STATE.set(ProtectionState::Ready);
+        on_ready();
+    } else if !PREPARING.get() {
+        STATE.set(ProtectionState::Starting);
+        prepare(mtm, on_ready);
+    } else {
+        STATE.set(ProtectionState::Starting);
+    }
+}
+
+/// Loads (or compiles on first use) the rule lists, then calls `on_ready`
+/// on the main thread. `on_ready` runs even if compiling fails. Until then
+/// `state()` is `Starting` and the window controller holds page loads back.
+fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
+    PREPARING.set(true);
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
         STATE.set(ProtectionState::Failed);
         on_ready();
         return;
     };
-    let bundled_store = bundled_store(mtm);
     let hash = content_hash();
     let preparation = Rc::new(Preparation {
         pending: Cell::new(RuleListKind::ALL.len()),
         failed: Cell::new(false),
-        cleans_default_store: true,
         converted: RefCell::new(None),
         on_ready: RefCell::new(Some(Box::new(on_ready))),
     });
 
     for kind in RuleListKind::ALL {
         let identifier = NSString::from_str(&kind.identifier(hash));
-        let look_in_own_store = {
-            let preparation = preparation.clone();
-            let own_store = own_store.clone();
-            let identifier = identifier.clone();
-            move || {
-                let compile_if_missing = {
-                    let preparation = preparation.clone();
-                    let own_store = own_store.clone();
-                    let identifier = identifier.clone();
-                    move || compile(&own_store, &identifier, kind, preparation)
-                };
-                look_up(&own_store, &identifier, preparation, compile_if_missing);
+        let preparation = preparation.clone();
+        let store_for_compile = store.clone();
+        let identifier_for_compile = identifier.clone();
+        let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
+            // SAFETY: WebKit passes a valid list or null.
+            match unsafe { Retained::retain(list) } {
+                Some(list) => finish_one(&preparation, Some(list), None),
+                None => compile(
+                    &store_for_compile,
+                    &identifier_for_compile,
+                    kind,
+                    preparation.clone(),
+                ),
             }
+        });
+        unsafe {
+            store.lookUpContentRuleListForIdentifier_completionHandler(
+                Some(&identifier),
+                Some(&looked_up),
+            )
         };
-        match &bundled_store {
-            Some(bundled) => look_up(bundled, &identifier, preparation.clone(), look_in_own_store),
-            None => look_in_own_store(),
-        }
-    }
-}
-
-/// Looks `identifier` up in `store`; a hit finishes that list, a miss (or a
-/// list WebKit can no longer read) runs `on_missing`.
-fn look_up(
-    store: &WKContentRuleListStore,
-    identifier: &NSString,
-    preparation: Rc<Preparation>,
-    on_missing: impl FnOnce() + 'static,
-) {
-    let on_missing = RefCell::new(Some(on_missing));
-    let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
-        // SAFETY: WebKit passes a valid list or null.
-        match unsafe { Retained::retain(list) } {
-            Some(list) => finish_one(&preparation, Some(list), None),
-            None => {
-                if let Some(on_missing) = on_missing.borrow_mut().take() {
-                    on_missing();
-                }
-            }
-        }
-    });
-    unsafe {
-        store.lookUpContentRuleListForIdentifier_completionHandler(
-            Some(identifier),
-            Some(&looked_up),
-        )
-    };
-}
-
-/// The read-only store inside the app bundle, when this is a packaged app
-/// that carries precompiled lists.
-fn bundled_store(mtm: MainThreadMarker) -> Option<Retained<WKContentRuleListStore>> {
-    let resources = NSBundle::mainBundle().resourcePath()?.to_string();
-    let folder = Path::new(&resources).join(BUNDLED_STORE_FOLDER);
-    if !folder.is_dir() {
-        return None;
-    }
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
-    unsafe { WKContentRuleListStore::storeWithURL(Some(&url), mtm) }
-}
-
-/// Packaging step (`wong --compile-content-rules <folder>`): compiles both
-/// lists into `folder` for `scripts/bundle.sh` to place in the app, then
-/// calls `on_done` with whether it worked.
-pub fn compile_into_directory(
-    folder: &Path,
-    mtm: MainThreadMarker,
-    on_done: impl FnOnce(bool) + 'static,
-) {
-    if std::fs::create_dir_all(folder).is_err() {
-        on_done(false);
-        return;
-    }
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
-    let Some(store) = (unsafe { WKContentRuleListStore::storeWithURL(Some(&url), mtm) }) else {
-        on_done(false);
-        return;
-    };
-    let preparation = Rc::new(Preparation {
-        pending: Cell::new(RuleListKind::ALL.len()),
-        failed: Cell::new(false),
-        cleans_default_store: false,
-        converted: RefCell::new(None),
-        on_ready: RefCell::new(Some(Box::new(move || {
-            on_done(state() == ProtectionState::Ready)
-        }))),
-    });
-    let hash = content_hash();
-    for kind in RuleListKind::ALL {
-        compile(
-            &store,
-            &NSString::from_str(&kind.identifier(hash)),
-            kind,
-            preparation.clone(),
-        );
     }
 }
 
@@ -285,14 +235,17 @@ fn finish_one(
         return;
     }
 
+    PREPARING.set(false);
     if preparation.failed.get() {
         COMPILED_LISTS.with_borrow_mut(Vec::clear);
         STATE.set(ProtectionState::Failed);
     } else {
         STATE.set(ProtectionState::Ready);
-        if preparation.cleans_default_store {
-            remove_stale_lists();
-        }
+        remove_stale_lists();
+    }
+    // The user may have turned protection off while the lists compiled.
+    if !settings::protection_enabled() {
+        STATE.set(ProtectionState::Off);
     }
     // The converted rules are only needed while compiling.
     preparation.converted.borrow_mut().take();
@@ -340,6 +293,9 @@ fn remove_stale_lists() {
 /// navigation to `host`. Call before the main frame loads.
 pub fn configure_for_host(controller: &WKUserContentController, host: Option<&str>) {
     unsafe { controller.removeAllContentRuleLists() };
+    if state() == ProtectionState::Off {
+        return;
+    }
     let disabled = host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
     if disabled {
         return;

@@ -56,7 +56,7 @@ define_class!(
             // loads unprotected. Cached rules are ready within milliseconds;
             // the first launch after the lists change compiles for up to a
             // minute while the shield says "starting".
-            content_blocking::prepare(mtm, BrowserWindowController::protection_ready);
+            content_blocking::start(mtm, BrowserWindowController::protection_ready);
             BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
             NSApplication::sharedApplication(mtm).activate();
         }

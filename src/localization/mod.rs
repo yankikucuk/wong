@@ -127,6 +127,11 @@ pub enum Text {
     ProtectionTurnOnForSite,
     ProtectionNoSite,
     ProtectionStartingTitle,
+    ProtectionOffEverywhere,
+    ProtectionTurnOnEverywhere,
+    SettingsProtection,
+    SettingsBlockTrackers,
+    SettingsProtectionNote,
     ProtectionStartingDetail,
     // History and bookmarks menus and dialogs
     MenuShowAllHistory,

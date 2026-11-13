@@ -70,7 +70,8 @@ that still needs translating.
   the toolbar shows the state and turns protection off for one site when a
   site misbehaves. The lists ship with the app and are never downloaded by
   the browser (see [`filter-lists/README.md`](filter-lists/README.md) for
-  sources and licence).
+  sources and licence). Blocking is on by default and can be turned off
+  for every site in Settings.
 - Known hosts are upgraded from `http://` to `https://` before any request
   is sent.
 - WebKit's Intelligent Tracking Prevention stays on, which blocks
@@ -84,16 +85,16 @@ that still needs translating.
 The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs)
 and [`src/content_blocking/`](src/content_blocking/).
 
-The packaged app carries the lists already compiled, so it opens pages
-immediately, even on its first launch. Compiling them takes about 40
-seconds, which happens only when the app's copy cannot be used (after a
-macOS update changes WebKit) or in development builds (`cargo run`); the
-window still opens at once, a "Getting protection ready" note covers the
-tab, and pages load as soon as protection is ready, never before.
+The first launch after the lists change takes up to about 40 seconds while
+WebKit compiles them: the window opens at once, a "Getting protection
+ready" note covers the tab, and pages load as soon as protection is ready,
+never before. After that, launches are instant. With protection turned off
+nothing is compiled.
 
 ## Settings
 
-**wong > Settings…** (⌘,) holds the tab layout and language, how long
+**wong > Settings…** (⌘,) holds the tab layout and language, tracker and
+ad blocking on or off, how long
 history is kept (one day to forever, 30 days by default), the sites where
 protection is off, and a button that removes all website data (cookies,
 caches, site storage).
@@ -117,7 +118,7 @@ cargo fmt                    # format
 ## Packaging and distribution
 
 ```sh
-scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg (rules precompiled)
+scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg
 WONG_NOTARY_PROFILE=wong-notary scripts/bundle.sh  # also notarize and staple
 ```
 
