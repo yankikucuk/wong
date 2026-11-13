@@ -123,6 +123,14 @@ in it; it is outlined, and the address field follows it. **View > Close
 Split View** shows one tab again. Each workspace keeps its split view, and
 it comes back with the session.
 
+You can also drag a tab from the list onto the page: the right half lights
+up, and dropping the tab there opens it beside the current one.
+
+⌘-click tabs to select several (⇧-click selects a range from the current
+tab). A selected tab's menu then offers **Split N Tabs** (two to four),
+**Close N Tabs** and Move to Workspace for all of them; a plain click ends
+the selection.
+
 ## Tabs
 
 When a tab you are not looking at plays sound, a card at the bottom of the
@@ -335,6 +343,7 @@ src/
     media_card.rs            the sidebar card for sound in another tab
     tab_switcher.rs          the Control-Tab list of recently used tabs
     tab_rename.rs            renaming tabs in place
+    tab_selection.rs         selecting several tabs; dragging a tab to split
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode

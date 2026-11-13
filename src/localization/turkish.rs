@@ -271,6 +271,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuSplitTabs => "{count} Sekmeyi Böl",
+        Text::MenuCloseTabs => "{count} Sekmeyi Kapat",
         Text::MenuRouteSite => "Bu Siteyi Hep Şurada Aç",
         Text::RouteAnywhere => "Herhangi Bir Alan",
         Text::SettingsSiteRoutes => "Site yönlendirme:",

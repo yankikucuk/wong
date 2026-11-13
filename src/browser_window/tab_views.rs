@@ -146,6 +146,9 @@ pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
     pub is_pinned: bool,
+    /// How many tabs are selected together when this one is among them
+    /// (⌘/⇧-click; decision 39), else 0.
+    pub selection_count: usize,
     /// Asleep (decision 39): shown dimmed; selecting it loads it again.
     pub is_sleeping: bool,
     /// Whether the tab menu offers Open in Split View (not the selected
@@ -223,13 +226,17 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             // Control-click is a right click on the Mac: show the tab menu.
-            let control = event
-                .modifierFlags()
-                .contains(objc2_app_kit::NSEventModifierFlags::Control);
+            let flags = event.modifierFlags();
+            let control = flags.contains(objc2_app_kit::NSEventModifierFlags::Control);
+            let command = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
+            let shift = flags.contains(objc2_app_kit::NSEventModifierFlags::Shift);
             match self.menu() {
                 Some(menu) if control => {
                     objc2_app_kit::NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
                 }
+                // ⌘-click and ⇧-click select several tabs (decision 39).
+                _ if command => self.send_to_target(sel!(toggleTabSelectionFromButton:)),
+                _ if shift => self.send_to_target(sel!(extendTabSelectionFromButton:)),
                 // Double-click renames the tab (decision 39).
                 _ if event.clickCount() == 2 => {
                     if let Some(target) = self.target() {
@@ -243,6 +250,14 @@ define_class!(
 );
 
 impl TabTitleButton {
+    /// Sends `action` to the button's target with the button as sender.
+    fn send_to_target(&self, action: objc2::runtime::Sel) {
+        if let Some(target) = self.target() {
+            let _: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&*target, performSelector: action, withObject: self] };
+        }
+    }
+
     fn new(title: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<Self> {
         let button: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
         button.setTitle(&NSString::from_str(title));
@@ -260,6 +275,7 @@ impl TabTitleButton {
         let start = down.locationInWindow();
         let pill = self.enclosing_pill();
         let mut dragging = false;
+        let mut over_page = false;
         let mut last = start;
         loop {
             let Some(event) = window
@@ -279,6 +295,13 @@ impl TabTitleButton {
                     pill.setAlphaValue(0.55);
                 }
             }
+            if dragging && let Some(target) = self.target() {
+                // Over the page, a drop splits (decision 39).
+                over_page = unsafe { msg_send![&*target, tabDragMovedTo: last] };
+            }
+        }
+        if let Some(target) = self.target() {
+            let _: () = unsafe { msg_send![&*target, tabDragFinished] };
         }
         NSCursor::arrowCursor().set();
         if !dragging {
@@ -287,6 +310,12 @@ impl TabTitleButton {
         }
         let Some((pill, stack)) = pill else { return };
         pill.setAlphaValue(1.0);
+        if over_page {
+            if let Some(target) = self.target() {
+                let _: () = unsafe { msg_send![&*target, splitTabFromDrag: self] };
+            }
+            return;
+        }
         let from = self.tag();
         // The stack may start at any tab (the sidebar list starts after the
         // pinned grid; a grid row after the rows above it).
@@ -1023,7 +1052,8 @@ fn make_pill(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let surface = TabRow::new(tab.is_selected, index, mtm);
+    // Tabs selected together look selected too.
+    let surface = TabRow::new(tab.is_selected || tab.selection_count > 1, index, mtm);
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
@@ -1287,6 +1317,26 @@ fn tab_menu(
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
         menu.insertItem_atIndex(&item, 2);
+    }
+    if tab.selection_count > 1 {
+        let count = tab.selection_count.to_string();
+        let mut entries = vec![(Text::MenuCloseTabs, sel!(closeSelectedTabs:))];
+        if tab.selection_count <= 4 {
+            entries.insert(0, (Text::MenuSplitTabs, sel!(splitSelectedTabs:)));
+        }
+        for (position, (title, action)) in entries.into_iter().enumerate() {
+            let item = unsafe {
+                objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                    objc2_app_kit::NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&text(title).replace("{count}", &count)),
+                    Some(action),
+                    &NSString::new(),
+                )
+            };
+            unsafe { item.setTarget(Some(target)) };
+            menu.insertItem_atIndex(&item, position as isize);
+        }
+        menu.insertItem_atIndex(&objc2_app_kit::NSMenuItem::separatorItem(mtm), 2);
     }
     if !tab.is_selected && !tab.is_sleeping {
         let item = unsafe {

@@ -316,6 +316,8 @@ pub enum Text {
     MenuPinTab,
     MenuRenameTab,
     MenuSleepTab,
+    MenuSplitTabs,
+    MenuCloseTabs,
     MenuRouteSite,
     RouteAnywhere,
     SettingsSiteRoutes,

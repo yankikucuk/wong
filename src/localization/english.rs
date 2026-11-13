@@ -266,6 +266,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuSplitTabs => "Split {count} Tabs",
+        Text::MenuCloseTabs => "Close {count} Tabs",
         Text::MenuRouteSite => "Always Open This Site In",
         Text::RouteAnywhere => "Any Workspace",
         Text::SettingsSiteRoutes => "Site routing:",

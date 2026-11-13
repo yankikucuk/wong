@@ -29,3 +29,11 @@ Friday's defaults, reported to the owner.
 - **Placement.** `show_selected_tab` hands the shown web views to
   `place_web_views`, which re-lays them out only when the set changes, so
   selecting another pane does not reload or move anything.
+- **Dragging and selecting (decision 39, added the same day).** Dragging a
+  tab from the list over the page tints the page's right half; dropping it
+  there opens the tab in the split view, the same as its menu item. While a
+  tab is dragged the list's drag loop asks the window whether the point is
+  over the page. ⌘-click and ⇧-click select several tabs, like Zen's
+  multi-select; their shared menu splits (two to four), closes or moves them
+  all. The selection is kept by page key, so it survives list rebuilds, and
+  a plain click ends it (`browser_window/tab_selection.rs`).

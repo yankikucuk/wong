@@ -34,6 +34,7 @@ mod sidebar_controls;
 mod split_view;
 mod tab_audio;
 mod tab_rename;
+mod tab_selection;
 mod tab_sleeping;
 mod tab_switcher;
 mod tab_views;
@@ -163,6 +164,10 @@ pub struct BrowserWindowState {
     /// (`tab_switcher`).
     recent_tabs: RefCell<Vec<usize>>,
     tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
+    /// Page keys of tabs selected together (⌘/⇧-click) and the split hint
+    /// shown while a tab is dragged over the page (`tab_selection`).
+    multi_selection: RefCell<Vec<usize>>,
+    split_hint: RefCell<Option<Retained<NSView>>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -696,6 +701,8 @@ define_class!(
         /// A tab pill was clicked; its tag is the tab index.
         #[unsafe(method(selectTabFromButton:))]
         fn select_tab_from_button(&self, sender: &NSButton) {
+            // A plain click ends a ⌘/⇧-click selection.
+            self.clear_multi_selection();
             let selected = usize::try_from(sender.tag())
                 .is_ok_and(|index| self.ivars().tabs.borrow_mut().select(index));
             if selected {
@@ -986,7 +993,59 @@ define_class!(
         #[unsafe(method(moveTabToWorkspace:))]
         fn move_tab_to_workspace_from_menu(&self, sender: &NSMenuItem) {
             let (Ok(index), Some(id)) = (usize::try_from(sender.tag()), sender.identifier()) else { return };
-            self.move_tab_to_workspace(index, &id.to_string());
+            if self.multi_selected_indices().contains(&index) {
+                self.move_multi_selection(&id.to_string());
+            } else {
+                self.move_tab_to_workspace(index, &id.to_string());
+            }
+        }
+
+        /// ⌘-click on a tab's title.
+        #[unsafe(method(toggleTabSelectionFromButton:))]
+        fn toggle_tab_selection_from_button(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.toggle_in_selection(index);
+            }
+        }
+
+        /// ⇧-click on a tab's title.
+        #[unsafe(method(extendTabSelectionFromButton:))]
+        fn extend_tab_selection_from_button(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.extend_selection(index);
+            }
+        }
+
+        /// Tab menu > Split N Tabs.
+        #[unsafe(method(splitSelectedTabs:))]
+        fn split_selected_tabs(&self, _sender: Option<&AnyObject>) {
+            self.split_multi_selection();
+        }
+
+        /// Tab menu > Close N Tabs.
+        #[unsafe(method(closeSelectedTabs:))]
+        fn close_selected_tabs(&self, _sender: Option<&AnyObject>) {
+            self.close_multi_selection();
+        }
+
+        /// A tab is being dragged; the point is in window coordinates.
+        /// Returns whether it is over the page (a drop there splits).
+        #[unsafe(method(tabDragMovedTo:))]
+        fn tab_drag_moved_to(&self, point: NSPoint) -> bool {
+            self.tab_drag_moved(point)
+        }
+
+        #[unsafe(method(tabDragFinished))]
+        fn tab_drag_finished_action(&self) {
+            self.tab_drag_finished();
+        }
+
+        /// A dragged tab was dropped on the page; its tag is the tab index.
+        #[unsafe(method(splitTabFromDrag:))]
+        fn split_tab_from_drag(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.split_dropped_tab(index);
+            }
         }
 
         /// Double-click on a tab's title: rename it in place.
@@ -1513,6 +1572,8 @@ impl BrowserWindowController {
             sleep: RefCell::new(tab_sleeping::SleepBook::default()),
             swipe: RefCell::new(workspace_swipe::Swipe::default()),
             media: RefCell::new(None),
+            multi_selection: RefCell::new(Vec::new()),
+            split_hint: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3060,6 +3121,7 @@ impl BrowserWindowController {
             } else {
                 Vec::new()
             });
+        let multi_count = self.multi_selected_indices().len();
         let summaries: Vec<TabSummary> = {
             let tabs = ivars.tabs.borrow();
             let audio = ivars.tab_audio.borrow();
@@ -3073,6 +3135,11 @@ impl BrowserWindowController {
                         .and_then(|url| url.host())
                         .map(|host| host.to_string());
                     TabSummary {
+                        selection_count: if self.is_multi_selected(web_view) {
+                            multi_count
+                        } else {
+                            0
+                        },
                         is_sleeping: self.is_asleep(web_view),
                         badge: tab_views::pinned_badge(host.as_deref(), &title),
                         title,
