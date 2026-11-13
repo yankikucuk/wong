@@ -343,6 +343,7 @@ pub enum Text {
     StartEmptyBody,
     StartPrivateTitle,
     StartPrivateBody,
+    StartCustomise,
     MenuFocusMode,
     MenuWelcome,
     WelcomeWindowTitle,

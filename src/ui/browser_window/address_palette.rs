@@ -14,8 +14,8 @@ use crate::ui::design::{radius, type_size};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSGlassEffectView, NSLayoutConstraint, NSTitlePosition,
-    NSView,
+    NSBox, NSBoxType, NSButton, NSColor, NSGlassEffectView, NSLayoutConstraint, NSLayoutGuide,
+    NSTitlePosition, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
@@ -23,10 +23,11 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 const PREFERRED_WIDTH: f64 = 600.0;
 /// Space kept free on each side of the panel in narrow windows.
 const SIDE_ROOM: f64 = 24.0;
-/// How far above the page card's centre the palette sits: high enough to
-/// leave room for suggestions below it, low enough not to cover the top of
-/// the new tab page.
-const ABOVE_CENTRE: f64 = 120.0;
+/// Where the palette's centre sits, as a share of the page card's height
+/// from its top (decision 50): above the middle, leaving room for the
+/// suggestions, and where the new tab page draws its search field (its
+/// style sheet uses the same 38%).
+pub const CENTRE_FROM_TOP: f64 = 0.38;
 const CORNER_RADIUS: f64 = radius::OVERLAY;
 /// Space around the field's 34 pt surface: the palette is 48 pt tall.
 const PADDING: f64 = 7.0;
@@ -58,6 +59,9 @@ impl AddressPalette {
             constraint.setActive(true);
         }
         let glass = controls::glass_surface(CORNER_RADIUS, mtm);
+        // Tinted with the window colour, as the find bar is, so neither the
+        // page nor the new tab page's own search field shows through it.
+        glass.setTintColor(Some(&NSColor::windowBackgroundColor()));
         glass.setTranslatesAutoresizingMaskIntoConstraints(false);
         let holder = NSView::new(mtm);
         holder.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -65,6 +69,17 @@ impl AddressPalette {
         glass.setHidden(true);
         window_root.addSubview(&glass);
 
+        // From the card's top down to where the palette's centre goes.
+        let centre_line = NSLayoutGuide::new();
+        window_root.addLayoutGuide(&centre_line);
+        centre_line
+            .topAnchor()
+            .constraintEqualToAnchor(&card.topAnchor())
+            .setActive(true);
+        centre_line
+            .heightAnchor()
+            .constraintEqualToAnchor_multiplier(&card.heightAnchor(), CENTRE_FROM_TOP)
+            .setActive(true);
         let preferred = glass
             .widthAnchor()
             .constraintEqualToConstant(PREFERRED_WIDTH);
@@ -76,7 +91,7 @@ impl AddressPalette {
                 .constraintEqualToAnchor(&card.centerXAnchor()),
             glass
                 .centerYAnchor()
-                .constraintEqualToAnchor_constant(&card.centerYAnchor(), -ABOVE_CENTRE),
+                .constraintEqualToAnchor(&centre_line.bottomAnchor()),
             glass
                 .widthAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(&card.widthAnchor(), -2.0 * SIDE_ROOM),

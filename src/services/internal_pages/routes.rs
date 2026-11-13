@@ -34,8 +34,9 @@ const START_HTML: &str = include_str!("assets/start.html");
 const START_JS: &str = include_str!("assets/start.js");
 
 /// Bookmarks and recent pages shown on the new tab page.
-const START_PAGE_BOOKMARKS: usize = 12;
-const START_PAGE_RECENT: usize = 8;
+/// One row of each on the new tab page (decision 50).
+const START_PAGE_BOOKMARKS: usize = 8;
+const START_PAGE_RECENT: usize = 5;
 
 /// Most visits the history page lists at once.
 const HISTORY_PAGE_LIMIT: usize = 1_000;
@@ -203,7 +204,12 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("importBookmarks", Text::WelcomeImportBookmarks),
                     ("privateTitle", Text::StartPrivateTitle),
                     ("privateBody", Text::StartPrivateBody),
+                    ("customise", Text::StartCustomise),
                 ]),
+                "sections": {
+                    "favourites": crate::services::settings::start_shows_favourites(),
+                    "recent": crate::services::settings::start_shows_recent(),
+                },
                 "focusAddress": crate::services::internal_pages::FOCUS_ADDRESS_URL,
                 "importBookmarks": crate::services::internal_pages::IMPORT_BOOKMARKS_URL,
                 "bookmarks": bookmarks,
@@ -262,6 +268,13 @@ fn perform_action(page: Page, query: &HashMap<String, String>) -> Option<()> {
     let optional_parent = || number("parent").filter(|parent| *parent > 0);
     let title = || query.get("title").map(|title| title.trim().to_string());
 
+    // The new tab page's Customise choices are settings, not library
+    // changes (decision 50).
+    if let (Page::Start, Some("sections")) = (page, query.get("op").map(String::as_str)) {
+        let shown = |key: &str| query.get(key).is_some_and(|value| value == "1");
+        crate::services::settings::set_start_sections(shown("favourites"), shown("recent"));
+        return Some(());
+    }
     let action: LibraryAction = match (page, query.get("op")?.as_str()) {
         (Page::History, "delete") => {
             let id = number("id")?;

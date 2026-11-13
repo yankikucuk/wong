@@ -108,3 +108,16 @@ common complaint about Zen and Firefox).
   surface). The page behind it is dimmed; clicking the dimmed page closes
   the bar like Esc. Its width now covers the new tab page's own search
   field, which no longer shows through (an issue noted in decision 46).
+
+## 6. New tab page
+
+- The search field's centre sits at 38% of the page's height, and the
+  floating address bar opens exactly there (`CENTRE_FROM_TOP`, a layout
+  guide on the card; the style sheet uses the same 38%).
+- One row of up to eight favourites (88 pt wide) and one row of up to five
+  recent sites; no feed, logo or widgets.
+- Customise (bottom right) shows a switch per section. The choice is saved
+  in the settings through the page's own API (`op=sections`), so it
+  survives restarts and updates; private windows have no Customise.
+- The floating bar's glass is tinted with the window colour (as the find
+  bar's is), so the page's own field never shows through it.

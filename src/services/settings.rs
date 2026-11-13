@@ -24,6 +24,8 @@ const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
 const SIDEBAR_RAIL_KEY: &str = "HideSidebarToRail";
+const START_FAVOURITES_KEY: &str = "StartShowsFavourites";
+const START_RECENT_KEY: &str = "StartShowsRecent";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -335,6 +337,25 @@ pub fn sidebar_hides_to_rail() -> bool {
 
 pub fn set_sidebar_hides_to_rail(rail: bool) {
     write_string(SIDEBAR_RAIL_KEY, Some(if rail { "on" } else { "off" }));
+}
+
+/// Whether the new tab page shows favourites (Customise; decision 50).
+pub fn start_shows_favourites() -> bool {
+    read_string(START_FAVOURITES_KEY).is_none_or(|value| value != "off")
+}
+
+/// Whether the new tab page shows recently visited sites.
+pub fn start_shows_recent() -> bool {
+    read_string(START_RECENT_KEY).is_none_or(|value| value != "off")
+}
+
+/// Saves the new tab page's Customise choices.
+pub fn set_start_sections(favourites: bool, recent: bool) {
+    write_string(
+        START_FAVOURITES_KEY,
+        Some(if favourites { "on" } else { "off" }),
+    );
+    write_string(START_RECENT_KEY, Some(if recent { "on" } else { "off" }));
 }
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).

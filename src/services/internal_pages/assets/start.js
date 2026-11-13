@@ -12,6 +12,8 @@
  *   Bookmarks….
  * - Private windows: a note on what a private window keeps (nothing), and
  *   favourites only.
+ * - Customise (decision 50): switches for each section, saved in the
+ *   settings so they survive restarts and updates.
  */
 
 "use strict";
@@ -19,6 +21,8 @@
 const content = document.getElementById("content");
 const isPrivate = new URLSearchParams(location.search).get("private") === "1";
 const svgNamespace = "http://www.w3.org/2000/svg";
+/** Whether the Customise card is open; kept across redraws. */
+let customiseOpen = false;
 
 async function refresh() {
   const data = await loadPageData(isPrivate ? { private: "1" } : {});
@@ -30,13 +34,15 @@ async function refresh() {
   if (isPrivate) {
     content.append(note("lock", data.strings.privateTitle, data.strings.privateBody));
   }
-  if (data.bookmarks.length > 0) {
+  const showFavourites = data.sections.favourites;
+  const showRecent = data.sections.recent;
+  if (showFavourites && data.bookmarks.length > 0) {
     content.append(
       element("h2", { textContent: data.strings.favourites }),
       element("div", { className: "favourites" }, ...data.bookmarks.map((bookmark) => favourite(bookmark.title, bookmark.url))),
     );
   }
-  if (data.recent.length > 0) {
+  if (showRecent && data.recent.length > 0) {
     content.append(
       element("h2", { textContent: data.strings.recent }),
       element("div", { className: "recent" }, ...data.recent.map((visit) => chip(visit.url))),
@@ -47,6 +53,35 @@ async function refresh() {
     card.append(element("a", { className: "note-action", href: data.importBookmarks, textContent: data.strings.importBookmarks }));
     content.append(card);
   }
+  if (!isPrivate) {
+    content.append(customise(data));
+  }
+}
+
+/**
+ * The Customise button and its card: one switch per section. A change is
+ * saved at once and the page redrawn.
+ * @param {any} data The page data (strings and current sections).
+ */
+function customise(data) {
+  const card = element("div", { className: "customise-card", hidden: !customiseOpen });
+  const sections = { favourites: data.sections.favourites, recent: data.sections.recent };
+  for (const [key, label] of [["favourites", data.strings.favourites], ["recent", data.strings.recent]]) {
+    const box = element("input", { type: "checkbox", checked: sections[key], id: `section-${key}` });
+    box.addEventListener("change", async () => {
+      sections[key] = box.checked;
+      await performAction({ op: "sections", favourites: sections.favourites ? 1 : 0, recent: sections.recent ? 1 : 0 });
+      await refresh();
+    });
+    card.append(element("label", { htmlFor: `section-${key}` }, box, label));
+  }
+  const button = element("button", { className: "customise-button", textContent: data.strings.customise, "aria-expanded": String(customiseOpen) });
+  button.addEventListener("click", () => {
+    customiseOpen = !customiseOpen;
+    card.hidden = !customiseOpen;
+    button.setAttribute("aria-expanded", String(customiseOpen));
+  });
+  return element("div", { className: "customise" }, card, button);
 }
 
 /**

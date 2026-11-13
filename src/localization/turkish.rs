@@ -304,6 +304,7 @@ pub fn text(key: Text) -> &'static str {
             "En sık girdiğiniz siteleri yer işaretlerine ekleyin (⌘D); burada favori olarak görünürler, son ziyaret ettiğiniz siteler de altlarında."
         }
         Text::StartPrivateTitle => "Gizli pencere",
+        Text::StartCustomise => "Özelleştir",
         Text::StartPrivateBody => {
             "Burada açtığınız sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."
         }

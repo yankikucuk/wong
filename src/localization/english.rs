@@ -299,6 +299,7 @@ pub fn text(key: Text) -> &'static str {
             "Bookmark the sites you visit most (⌘D) and they appear here as favourites, with the sites you visited lately below."
         }
         Text::StartPrivateTitle => "Private window",
+        Text::StartCustomise => "Customise",
         Text::StartPrivateBody => {
             "Pages you open here are not added to history, and their cookies and site data are forgotten when the window closes."
         }

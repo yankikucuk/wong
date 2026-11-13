@@ -84,7 +84,10 @@ field, your top-level bookmarks as favourite tiles and recently visited
 sites as small chips, each site once. Each site keeps a quiet tone of its
 own drawn from its name; no website is contacted for icons. An empty page
 says how it fills up and offers Import Bookmarks…; a private window says
-what it keeps (nothing) and shows favourites only.
+what it keeps (nothing) and shows favourites only. The search field sits
+where the floating address bar opens; favourites and recent sites are one
+row each, and **Customise** in the corner turns either section off for
+good.
 
 ## Loading and errors
 
