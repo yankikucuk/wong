@@ -41,6 +41,10 @@ impl<T> TabList<T> {
         self.items.iter()
     }
 
+    pub fn get(&self, index: usize) -> Option<&T> {
+        self.items.get(index)
+    }
+
     pub fn selected_index(&self) -> Option<usize> {
         (!self.is_empty()).then_some(self.selected)
     }

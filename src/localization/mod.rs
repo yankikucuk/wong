@@ -80,6 +80,7 @@ pub enum Text {
     MenuNewPrivateWindow,
     MenuOpenLocation,
     MenuCloseTab,
+    MenuReopenClosedTab,
     MenuCloseWindow,
     // Edit menu
     MenuEdit,

@@ -128,6 +128,13 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
     menu.addItem(&item_with_modifiers(
+        Text::MenuReopenClosedTab,
+        sel!(reopenClosedTab:),
+        "t",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
         Text::MenuCloseWindow,
         sel!(performClose:),
         "w",

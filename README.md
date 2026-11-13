@@ -55,7 +55,10 @@ explains why and offers Try Again instead of staying blank.
 
 ## Tabs
 
-Drag a tab to reorder it. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
+Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
+only). When wong quits it saves the open windows and their tab addresses to
+`~/Library/Application Support/wong/session.json` and opens them again at
+the next launch; private windows are never saved. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
 open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
 one; links that ask for a new window open as a new tab.
@@ -146,6 +149,7 @@ and says the app runs on this Mac only. Bundle identifier:
 |----------|--------|
 | ⌘T | New tab |
 | ⌘W | Close tab (the window closes with its last tab) |
+| ⇧⌘T | Reopen the last closed tab |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar |
@@ -201,6 +205,7 @@ src/
     page.rs                  reader page HTML (tested)
     vendor/                  Mozilla Readability 0.6.0 and its licence
   localization/              interface strings, one file per language (tested)
+  session.rs                 windows and tabs saved at quit (tested)
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window
   zoom.rs                    page zoom steps (tested)

@@ -187,6 +187,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPrint => "Yazdır…",
         Text::MenuExportPDF => "PDF Olarak Dışa Aktar…",
 
+        Text::MenuReopenClosedTab => "Kapatılan Sekmeyi Yeniden Aç",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

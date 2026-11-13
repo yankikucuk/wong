@@ -24,6 +24,7 @@ use crate::downloads;
 use crate::internal_pages;
 use crate::localization::{self, Language};
 use crate::main_menu;
+use crate::session;
 use crate::settings::{self, LanguagePreference, TabLayout};
 use crate::web_view_configuration::BrowsingMode;
 use crate::{library_dialogs, library_menus};
@@ -57,8 +58,24 @@ define_class!(
             // the first launch after the lists change compiles for up to a
             // minute while the shield says "starting".
             content_blocking::start(mtm, BrowserWindowController::protection_ready);
-            BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+            // Addresses given at launch win; otherwise the windows open at
+            // the last quit come back.
+            let saved = session::load(&session::default_path());
+            if initial_inputs.is_empty() && !saved.is_empty() {
+                BrowserWindowController::restore_session(&saved, mtm);
+            } else {
+                BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+            }
             NSApplication::sharedApplication(mtm).activate();
+        }
+
+        /// Saves the open standard windows for the next launch.
+        #[unsafe(method(applicationWillTerminate:))]
+        fn application_will_terminate(&self, _notification: &NSNotification) {
+            let current = BrowserWindowController::current_session();
+            if let Err(error) = session::save(&session::default_path(), &current) {
+                eprintln!("wong: could not save the session: {error}");
+            }
         }
 
         /// Links opened from other apps or Finder when wong is the default
@@ -139,6 +156,14 @@ define_class!(
             crate::settings_window::show(self.mtm());
         }
 
+        /// File > Reopen Closed Tab (⇧⌘T) with no window open.
+        #[unsafe(method(reopenClosedTab:))]
+        fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
+            if let Some(address) = BrowserWindowController::pop_closed_tab() {
+                BrowserWindowController::open(BrowsingMode::Standard, &[address], self.mtm());
+            }
+        }
+
         /// History > Clear History….
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {
@@ -175,8 +200,7 @@ define_class!(
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             update_check_mark(item);
-            // Adding a bookmark needs a page; windows enable it themselves.
-            item.action() != Some(sel!(addBookmark:))
+            is_enabled_without_window(item)
         }
     }
 );
@@ -218,6 +242,19 @@ pub fn represented_url(item: &NSMenuItem) -> Option<String> {
     let object = item.representedObject()?;
     let url = object.downcast_ref::<objc2_foundation::NSString>()?;
     Some(url.to_string())
+}
+
+/// Whether a menu item works with no browser window focused: adding a
+/// bookmark needs a page (windows enable it themselves), reopening a tab
+/// needs a closed tab.
+fn is_enabled_without_window(item: &NSMenuItem) -> bool {
+    match item.action() {
+        Some(action) if action == sel!(reopenClosedTab:) => {
+            BrowserWindowController::has_closed_tabs()
+        }
+        Some(action) => action != sel!(addBookmark:),
+        None => true,
+    }
 }
 
 /// Sets the check mark of tab layout and language items; other items are

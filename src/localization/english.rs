@@ -186,6 +186,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPrint => "Print…",
         Text::MenuExportPDF => "Export as PDF…",
 
+        Text::MenuReopenClosedTab => "Reopen Closed Tab",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

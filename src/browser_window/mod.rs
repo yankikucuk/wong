@@ -64,6 +64,7 @@ use crate::library;
 use crate::library_dialogs;
 use crate::localization::{Text, text};
 use crate::reader;
+use crate::session;
 use crate::settings::{self, TabLayout};
 use crate::tab_list::{AfterClose, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
@@ -85,7 +86,14 @@ const OBSERVED_KEY_PATHS: [&str; 4] = ["title", "URL", "estimatedProgress", "loa
 /// `buttonNumber` WebKit reports for the middle mouse button.
 const MIDDLE_MOUSE_BUTTON: isize = 2;
 
+/// How many closed tabs ⇧⌘T can bring back.
+const MAXIMUM_CLOSED_TABS: usize = 20;
+
 thread_local! {
+    /// Addresses of recently closed tabs in standard windows, newest last.
+    /// In memory only: nothing about closed tabs is written to disk.
+    static CLOSED_TABS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+
     /// Page loads requested while the blocking rules were still compiling,
     /// replayed by `protection_ready`.
     static HELD_LOADS: RefCell<Vec<(Retained<WKWebView>, Retained<NSURLRequest>)>> = const { RefCell::new(Vec::new()) };
@@ -446,6 +454,14 @@ define_class!(
             }
         }
 
+        /// File > Reopen Closed Tab (⇧⌘T).
+        #[unsafe(method(reopenClosedTab:))]
+        fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
+            if let Some(address) = Self::pop_closed_tab() {
+                self.open_new_tab(Some(&address));
+            }
+        }
+
         /// A tab title was dragged from position `from` to `to`.
         #[unsafe(method(moveTabFrom:to:))]
         fn move_tab_from_to(&self, from: isize, to: isize) {
@@ -691,6 +707,59 @@ impl BrowserWindowController {
     /// typed address field text. With none, the window starts with one empty
     /// tab and the address field takes focus.
     pub fn open(mode: BrowsingMode, initial_inputs: &[String], mtm: MainThreadMarker) {
+        Self::open_selecting(mode, initial_inputs, 0, mtm);
+    }
+
+    /// Recreates the windows of a saved session (standard windows only).
+    pub fn restore_session(saved: &session::Session, mtm: MainThreadMarker) {
+        for window in &saved.windows {
+            Self::open_selecting(BrowsingMode::Standard, &window.tabs, window.selected, mtm);
+        }
+    }
+
+    /// The open standard windows and their tabs, for saving at quit.
+    /// Private windows are left out on purpose.
+    pub fn current_session() -> session::Session {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        let windows = windows
+            .iter()
+            .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
+            .filter_map(|controller| {
+                let tabs = controller.ivars().tabs.borrow();
+                let addresses: Vec<String> = tabs
+                    .iter()
+                    .filter_map(|tab| controller.address_to_keep(tab))
+                    .collect();
+                let selected = tabs
+                    .selected_index()
+                    .unwrap_or(0)
+                    .min(addresses.len().saturating_sub(1));
+                (!addresses.is_empty()).then_some(session::WindowSession {
+                    tabs: addresses,
+                    selected,
+                })
+            })
+            .collect();
+        session::Session { windows }
+    }
+
+    /// Takes the most recently closed tab's address (⇧⌘T).
+    pub fn pop_closed_tab() -> Option<String> {
+        CLOSED_TABS.with_borrow_mut(Vec::pop)
+    }
+
+    pub fn has_closed_tabs() -> bool {
+        CLOSED_TABS.with_borrow(|closed| !closed.is_empty())
+    }
+
+    /// Opens a window whose tabs load `initial_inputs`, with tab `selected`
+    /// in front.
+    fn open_selecting(
+        mode: BrowsingMode,
+        initial_inputs: &[String],
+        selected: usize,
+        mtm: MainThreadMarker,
+    ) {
         let controller = Self::new(mode, mtm);
         controller.build_window(mtm);
         OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));
@@ -708,8 +777,13 @@ impl BrowserWindowController {
             controller.open_new_tab(Some(url));
         }
         if !initial_urls.is_empty() {
-            // Show the first address, like opening several links at once.
-            controller.ivars().tabs.borrow_mut().select(0);
+            // Show the first address (like opening several links at once),
+            // or the tab that was selected when the session was saved.
+            let mut tabs = controller.ivars().tabs.borrow_mut();
+            if !tabs.select(selected) {
+                tabs.select(0);
+            }
+            drop(tabs);
             controller.show_selected_tab();
         }
     }
@@ -1086,6 +1160,15 @@ impl BrowserWindowController {
     }
 
     fn close_tab_at(&self, index: usize) {
+        let address = self
+            .ivars()
+            .tabs
+            .borrow()
+            .get(index)
+            .and_then(|tab| self.address_to_keep(tab));
+        if let Some(address) = address {
+            self.remember_closed(address);
+        }
         let closed = self.ivars().tabs.borrow_mut().close(index);
         match closed {
             Some(AfterClose::Closed(web_view)) => {
@@ -1298,6 +1381,39 @@ impl BrowserWindowController {
             .error_pages
             .borrow_mut()
             .navigation_committed(web_view);
+    }
+
+    // MARK: Closed tabs and sessions
+
+    /// The address worth reopening for a tab: the article behind a reader
+    /// view, the address behind an error page, a page still waiting for
+    /// protection, or simply the page. `None` for empty tabs.
+    fn address_to_keep(&self, web_view: &WKWebView) -> Option<String> {
+        let original = self
+            .ivars()
+            .reader_pages
+            .borrow()
+            .original(web_view)
+            .or_else(|| self.ivars().error_pages.borrow().original(web_view));
+        original
+            .or_else(|| unsafe { web_view.URL() })
+            .and_then(|url| url.absoluteString())
+            .map(|address| address.to_string())
+            .or_else(|| Self::held_address(web_view))
+            .filter(|address| address != "about:blank")
+    }
+
+    /// Adds a closed tab to ⇧⌘T's list; private windows never do.
+    fn remember_closed(&self, address: String) {
+        if self.ivars().mode == BrowsingMode::Private {
+            return;
+        }
+        CLOSED_TABS.with_borrow_mut(|closed| {
+            closed.push(address);
+            if closed.len() > MAXIMUM_CLOSED_TABS {
+                closed.remove(0);
+            }
+        });
     }
 
     // MARK: Zoom
@@ -1694,6 +1810,8 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
         } else if action == sel!(goForward:) {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(reopenClosedTab:) {
+            Self::has_closed_tabs()
         } else if action == sel!(printPage:) || action == sel!(exportPDF:) {
             selected.is_some_and(|web_view| unsafe { web_view.URL() }.is_some())
         } else if action == sel!(stopLoading:) {
@@ -1946,6 +2064,17 @@ impl BrowserWindowController {
     /// stops the object from being freed while this method is still running.
     fn tear_down(&self) {
         let keep_alive = self.retain();
+        // A closed window's tabs can be reopened one by one with ⇧⌘T.
+        let addresses: Vec<String> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter_map(|tab| self.address_to_keep(tab))
+            .collect();
+        for address in addresses {
+            self.remember_closed(address);
+        }
         let tabs = std::mem::take(&mut *self.ivars().tabs.borrow_mut());
         for web_view in tabs.iter() {
             self.release_web_view(web_view);
