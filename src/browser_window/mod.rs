@@ -27,6 +27,7 @@ mod download_animation;
 mod error_page;
 mod essentials;
 mod find_bar;
+mod focus_mode;
 mod folder_actions;
 mod folder_views;
 mod library_panel;
@@ -207,6 +208,9 @@ pub struct BrowserWindowState {
     scroll_edge: OnceCell<Retained<NSView>>,
     /// Tabs listed at the last rebuild, so new rows can fade in (`motion`).
     listed_rows: RefCell<std::collections::HashSet<usize>>,
+    /// Focus mode, and whether the sidebar was shown before it (`focus_mode`).
+    focus_mode: Cell<bool>,
+    sidebar_before_focus: Cell<bool>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -947,6 +951,11 @@ define_class!(
             if ivars.layout.get() != TabLayout::Sidebar {
                 return;
             }
+            // In focus mode the shortcut brings the sidebar over the page.
+            if self.is_focus_mode() {
+                self.reveal_floating_sidebar();
+                return;
+            }
             ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
             if let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get()) {
                 window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get(), window);
@@ -1474,7 +1483,20 @@ define_class!(
         /// Compact mode: the pointer reached the window's left edge.
         #[unsafe(method(revealCompactSidebar:))]
         fn reveal_compact_sidebar(&self, _sender: Option<&AnyObject>) {
-            self.reveal_floating_sidebar();
+            // In focus mode the pointer has to rest there first.
+            self.edge_reached();
+        }
+
+        /// Focus mode: the wait at the left edge is over.
+        #[unsafe(method(revealSidebarIfResting:))]
+        fn reveal_sidebar_if_resting(&self, _sender: Option<&AnyObject>) {
+            self.reveal_if_resting();
+        }
+
+        /// View > Focus Mode (⇧⌘F).
+        #[unsafe(method(toggleFocusMode:))]
+        fn toggle_focus_mode_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_focus_mode();
         }
 
         /// Compact mode: the pointer left the edge strip. The sidebar slid
@@ -1483,6 +1505,7 @@ define_class!(
         /// (once the slide is done) whether it is still over the sidebar.
         #[unsafe(method(compactEdgeExited:))]
         fn compact_edge_exited(&self, _sender: Option<&AnyObject>) {
+            self.edge_left();
             let none: Option<&AnyObject> = None;
             unsafe {
                 let _: () = msg_send![
@@ -1622,6 +1645,13 @@ define_class!(
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             self.update_reader_menu_title(item);
             self.update_tab_menu_titles(item);
+            if item.action() == Some(sel!(toggleFocusMode:)) {
+                item.setState(if self.is_focus_mode() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             if item.action() == Some(sel!(toggleLibrary:)) {
                 // A check mark while the library panel is open.
                 item.setState(if self.is_library_open() {
@@ -1921,6 +1951,8 @@ impl BrowserWindowController {
             scrolled_pages: RefCell::new(std::collections::HashSet::new()),
             scroll_edge: OnceCell::new(),
             listed_rows: RefCell::new(std::collections::HashSet::new()),
+            focus_mode: Cell::new(false),
+            sidebar_before_focus: Cell::new(true),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),

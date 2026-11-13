@@ -268,6 +268,7 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuFocusMode => "Odak Modu",
         Text::MenuWelcome => "wong'a Hoş Geldiniz…",
         Text::WelcomeWindowTitle => "Hoş Geldiniz",
         Text::WelcomePageOf => "{page} / {count}",

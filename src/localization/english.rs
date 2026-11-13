@@ -263,6 +263,7 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuFocusMode => "Focus Mode",
         Text::MenuWelcome => "Welcome to wong…",
         Text::WelcomeWindowTitle => "Welcome",
         Text::WelcomePageOf => "{page} of {count}",

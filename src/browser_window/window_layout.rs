@@ -87,6 +87,10 @@ pub struct WindowLayout {
     card_top_below_toolbar: Retained<NSLayoutConstraint>,
     card_leading_beside_sidebar: Retained<NSLayoutConstraint>,
     card_leading_from_edge: Retained<NSLayoutConstraint>,
+    card_trailing: Retained<NSLayoutConstraint>,
+    card_bottom: Retained<NSLayoutConstraint>,
+    /// The card (its frame view), to drop its rounding in focus mode.
+    card: Retained<NSView>,
     /// Shared with the slide-out animation, which checks it when it ends.
     state: Rc<Cell<SidebarState>>,
 }
@@ -172,6 +176,12 @@ impl WindowLayout {
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&root.leadingAnchor(), MARGIN);
 
+        let card_trailing = card
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -MARGIN);
+        let card_bottom = card
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -MARGIN);
         let mut constraints = vec![
             sidebar_width.clone(),
             sidebar_leading.clone(),
@@ -199,10 +209,8 @@ impl WindowLayout {
             reveal_edge
                 .bottomAnchor()
                 .constraintEqualToAnchor(&root.bottomAnchor()),
-            card.trailingAnchor()
-                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -MARGIN),
-            card.bottomAnchor()
-                .constraintEqualToAnchor_constant(&root.bottomAnchor(), -MARGIN),
+            card_trailing.clone(),
+            card_bottom.clone(),
             card_top_from_window_edge.clone(),
             card_leading_beside_sidebar.clone(),
         ];
@@ -229,6 +237,9 @@ impl WindowLayout {
             card_top_below_toolbar,
             card_leading_beside_sidebar,
             card_leading_from_edge,
+            card_trailing,
+            card_bottom,
+            card: card.retain(),
             state: Rc::new(Cell::new(SidebarState::Docked)),
         }
     }
@@ -244,6 +255,36 @@ impl WindowLayout {
             *self.tint.ivars().tint.borrow_mut() = tint;
             self.tint.setNeedsDisplay(true);
         }
+    }
+
+    /// Focus mode (decision 43): the card runs to the window's edges with
+    /// square corners, so only the page is left; off restores the margins
+    /// and rounding. The window's own corners still round the page.
+    pub fn set_focus(&self, on: bool, layout: TabLayout, window: &NSWindow) {
+        let margin = if on { 0.0 } else { MARGIN };
+        if layout == TabLayout::Top {
+            // With the toolbar hidden the card climbs to the window's top.
+            switch(
+                &self.card_top_from_window_edge,
+                &self.card_top_below_toolbar,
+                on,
+            );
+        }
+        self.card_top_from_window_edge.setConstant(margin);
+        self.card_leading_from_edge.setConstant(margin);
+        self.card_trailing.setConstant(-margin);
+        self.card_bottom.setConstant(-margin);
+        let radius = if on {
+            0.0
+        } else {
+            super::page_card::CORNER_RADIUS
+        };
+        for view in std::iter::once(self.card.clone()).chain(self.card.subviews().iter()) {
+            if let Some(layer) = view.layer() {
+                layer.setCornerRadius(radius);
+            }
+        }
+        set_window_buttons_hidden(window, on || self.state.get() == SidebarState::Hidden);
     }
 
     /// Whether the sidebar is slid in over the card (compact mode).

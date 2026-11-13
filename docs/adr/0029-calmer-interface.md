@@ -118,3 +118,20 @@ Closing a tab simply removes its row.
   at 24 % (instead of the system's grey), and the Essentials' outline, the
   split view's focus line and the loading line use it. A workspace with
   neither keeps the system's quiet colours.
+
+## 9. Focus mode
+
+View > Focus Mode (⇧⌘F, `focus_mode.rs`) leaves only the page, like
+Brave's Focus Mode and Zen's compact mode taken further. In the sidebar
+layout it enters compact mode (remembering whether the sidebar was shown)
+and hides the window buttons; with tabs on top it hides the toolbar and
+the tab strip and makes the title bar transparent. In both, the card loses
+its margins and rounding (`WindowLayout::set_focus`) and reaches the
+window's top.
+
+The sidebar does not jump out when the pointer brushes the left edge,
+the complaint most often made about Zen's compact mode: in focus mode it
+comes only after the pointer rests at the edge for 0.6 seconds (moving
+away cancels it), or with ⇧⌘L, which brings it over the page. ⇧⌘F again
+restores the previous state. Compact mode outside focus mode keeps its
+immediate reveal.

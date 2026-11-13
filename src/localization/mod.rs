@@ -313,6 +313,7 @@ pub enum Text {
     MenuPinTab,
     MenuRenameTab,
     MenuSleepTab,
+    MenuFocusMode,
     MenuWelcome,
     WelcomeWindowTitle,
     WelcomePageOf,

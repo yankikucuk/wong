@@ -279,6 +279,14 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // Only the page (decision 43).
+    menu.addItem(&item_with_modifiers(
+        Text::MenuFocusMode,
+        sel!(toggleFocusMode:),
+        "f",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu.addItem(&item_with_modifiers(
         Text::MenuEnterFullScreen,
         sel!(toggleFullScreen:),

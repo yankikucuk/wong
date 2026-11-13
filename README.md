@@ -87,6 +87,11 @@ articles, the address field (with the tracker shield inside it) sits
 below them. New Tab is the last row of the tab list; the footer is one
 line: downloads and extensions on the left, workspaces in the middle. Drag the sidebar's right edge to resize it.
 
+- **Focus mode:** **View > Focus Mode** (⇧⌘F) leaves only the page: no
+  sidebar, toolbar, tab strip or window buttons, and the page runs to the
+  window's edges. The sidebar does not jump out when the pointer brushes
+  the left edge; rest the pointer there for a moment, or press ⇧⌘L. ⇧⌘F
+  again brings everything back.
 - **Compact mode:** **View > Show or Hide Sidebar** (⇧⌘L) hides the
   sidebar and the page fills the window. Move the pointer to the left edge
   and the sidebar slides in over the page; move away and it slides out.
@@ -414,6 +419,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
 | ⌥⌘L | Library (downloads, history, bookmarks) |
+| ⇧⌘F | Focus mode |
 | ⌘, | Settings |
 | ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
@@ -464,6 +470,7 @@ src/
     sidebar_controls.rs      the sidebar layout's single toolbar
     sidebar_metrics.rs       the sidebar's sizes on a 4/8 point grid
     motion.rs                gentle motion; honours Reduce Motion
+    focus_mode.rs            focus mode: only the page
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     address_field.rs         the address field: site only until focused
     reader_detection.rs      whether a page reads like an article
