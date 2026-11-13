@@ -53,3 +53,24 @@ compact sidebar, focus mode and the reveal edge, which the system split
 view does not, and Apple's guidance is that a visual effect sidebar and the
 system glass sidebar should not be mixed. Revisit if AppKit gains a
 floating sidebar behaviour.
+
+## 3. Density setting
+
+Settings > Tabs > Density offers Airy (the default) and Compact, because
+Safari and Firefox both had to bring compact layouts back after removing
+them. Sizes that change are functions reading `design::density::pick`:
+
+| Size | Airy | Compact |
+|---|---|---|
+| Sidebar tab row / folder header | 34 | 28 |
+| Pinned row / tile | 32 / 44 | 26 / 36 |
+| Sidebar side padding | 12 | 8 |
+| Top strip / tab | 44 / 32 | 36 / 28 |
+| Address field | 34 | 28 |
+| Icon button | 32 | 28 |
+
+The setting lives in `services::settings` (`compact_density`); the
+application layer applies it to the interface (`app_delegate::apply_density`)
+so services stay independent of the interface. Tab rows follow at once;
+controls built with a window (the address field, icon buttons) follow in
+windows opened afterwards, which the Settings note says.

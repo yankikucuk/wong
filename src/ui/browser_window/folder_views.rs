@@ -23,7 +23,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
 use crate::localization::{Text, text};
 
-use super::sidebar_metrics::{FOLDER_HEADER_HEIGHT, INDENT, TITLE_SIZE};
+use super::sidebar_metrics::{INDENT, TITLE_SIZE, folder_header_height};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::space;
 
@@ -122,7 +122,7 @@ pub fn folder_header(
     unsafe { header.setMenu(Some(&folder_menu(&folder.id, target, mtm))) };
     header
         .heightAnchor()
-        .constraintEqualToConstant(FOLDER_HEADER_HEIGHT)
+        .constraintEqualToConstant(folder_header_height())
         .setActive(true);
     header.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(header))

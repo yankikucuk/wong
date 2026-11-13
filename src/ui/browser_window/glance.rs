@@ -214,7 +214,7 @@ fn build_overlay(
     ] {
         buttons.addArrangedSubview(&glance_button(symbol, label, action, target, mtm));
     }
-    let glass = controls::glass_surface(radius::capsule(control_size::ICON_BUTTON), mtm);
+    let glass = controls::glass_surface(radius::capsule(control_size::icon_button()), mtm);
     glass.setContentView(Some(&buttons));
     glass.setTranslatesAutoresizingMaskIntoConstraints(false);
 
@@ -257,10 +257,10 @@ fn glance_button(
     for constraint in [
         button
             .widthAnchor()
-            .constraintEqualToConstant(control_size::ICON_BUTTON),
+            .constraintEqualToConstant(control_size::icon_button()),
         button
             .heightAnchor()
-            .constraintEqualToConstant(control_size::ICON_BUTTON),
+            .constraintEqualToConstant(control_size::icon_button()),
     ] {
         constraint.setActive(true);
     }

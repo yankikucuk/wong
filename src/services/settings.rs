@@ -22,6 +22,7 @@ const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
+const COMPACT_DENSITY_KEY: &str = "CompactDensity";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -310,6 +311,19 @@ pub fn block_autoplay_with_sound() -> bool {
 
 pub fn set_block_autoplay_with_sound(block: bool) {
     write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
+}
+
+/// Whether the interface uses Compact density instead of the default
+/// Airy one (decision 50).
+pub fn compact_density() -> bool {
+    read_string(COMPACT_DENSITY_KEY).is_some_and(|value| value == "on")
+}
+
+pub fn set_compact_density(compact: bool) {
+    write_string(
+        COMPACT_DENSITY_KEY,
+        Some(if compact { "on" } else { "off" }),
+    );
 }
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).

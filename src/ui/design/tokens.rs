@@ -89,11 +89,18 @@ pub mod symbol_size {
 
 /// Sizes of controls that must line up wherever they appear.
 pub mod control_size {
-    /// Width and height of an icon button (toolbar, sidebar, cards).
-    /// 32 since decision 50 (28 read as cramped).
-    pub const ICON_BUTTON: f64 = 32.0;
-    /// Height of the address field's surface (decision 50).
-    pub const FIELD: f64 = 34.0;
+    use super::super::density::pick;
+
+    /// Width and height of an icon button (toolbar, sidebar, cards): 32
+    /// since decision 50 (28 read as cramped), 28 in Compact density.
+    pub fn icon_button() -> f64 {
+        pick(32.0, 28.0)
+    }
+
+    /// Height of the address field's surface (decision 50); 28 in Compact.
+    pub fn field() -> f64 {
+        pick(34.0, 28.0)
+    }
 }
 
 // Corners shrink from the window inwards, so nested shapes stay concentric.

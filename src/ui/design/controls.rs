@@ -82,7 +82,7 @@ pub fn symbol_button(
     button
 }
 
-/// A square, borderless icon button of `control_size::ICON_BUTTON`, with a
+/// A square, borderless icon button of `control_size::icon_button()`, with a
 /// `symbol_size::LARGE` symbol: the toolbar and sidebar controls, so rows
 /// of them line up.
 pub fn icon_button(
@@ -98,10 +98,10 @@ pub fn icon_button(
     for constraint in [
         button
             .widthAnchor()
-            .constraintEqualToConstant(control_size::ICON_BUTTON),
+            .constraintEqualToConstant(control_size::icon_button()),
         button
             .heightAnchor()
-            .constraintEqualToConstant(control_size::ICON_BUTTON),
+            .constraintEqualToConstant(control_size::icon_button()),
     ] {
         constraint.setActive(true);
     }

@@ -7,7 +7,9 @@ use super::*;
 pub(super) const NEW_TAB_INSET: f64 = 8.0;
 
 /// Space between the sidebar edges and its rows.
-pub(super) const SIDEBAR_PADDING: f64 = crate::ui::browser_window::sidebar_metrics::SIDE_PADDING;
+pub(super) fn sidebar_padding() -> f64 {
+    crate::ui::browser_window::sidebar_metrics::side_padding()
+}
 
 /// Room for the close, minimise and zoom buttons at the top left, until
 /// the window controller measures the real buttons (`align_navigation_row`).
@@ -68,7 +70,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     // Lines the heading and rows up with the tab titles.
     bookmarks_stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: SIDEBAR_PADDING,
+        left: sidebar_padding(),
         bottom: 0.0,
         right: 0.0,
     });
@@ -148,17 +150,19 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     // Its symbol lines up with the tabs' titles (a tab row's inner inset).
     let new_tab_row = NSView::new(mtm);
     new_tab_row.addSubview(&new_tab_button);
-    activate(&[
-        new_tab_row
-            .heightAnchor()
-            .constraintEqualToConstant(crate::ui::browser_window::sidebar_metrics::TAB_ROW_HEIGHT),
-        new_tab_button
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&new_tab_row.leadingAnchor(), NEW_TAB_INSET),
-        new_tab_button
-            .centerYAnchor()
-            .constraintEqualToAnchor(&new_tab_row.centerYAnchor()),
-    ]);
+    activate(
+        &[
+            new_tab_row.heightAnchor().constraintEqualToConstant(
+                crate::ui::browser_window::sidebar_metrics::tab_row_height(),
+            ),
+            new_tab_button
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&new_tab_row.leadingAnchor(), NEW_TAB_INSET),
+            new_tab_button
+                .centerYAnchor()
+                .constraintEqualToAnchor(&new_tab_row.centerYAnchor()),
+        ],
+    );
     content.insertArrangedSubview_atIndex(&new_tab_row, 3);
     content.setCustomSpacing_afterView(crate::ui::browser_window::sidebar_metrics::ROW_GAP, &stack);
     content.setCustomSpacing_afterView(18.0, &new_tab_row);
@@ -196,7 +200,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         controls
             .navigation_row
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
         controls
             .address_row
             .topAnchor()
@@ -204,17 +208,17 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         controls
             .address_row
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
         controls
             .address_row
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
         // One-line footer (decision 43): downloads and extensions on the
         // left, workspaces in the middle.
         controls
             .accessory_row
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
         controls
             .accessory_row
             .centerYAnchor()
@@ -236,10 +240,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor_constant(&workspace_switcher.topAnchor(), -6.0),
         media_slot
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
         media_slot
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
         workspace_switcher
             .bottomAnchor()
             .constraintEqualToAnchor_constant(&root.bottomAnchor(), -12.0),
@@ -265,7 +269,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&document.bottomAnchor()),
         content
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), sidebar_padding()),
         content
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&document.trailingAnchor(), -10.0),

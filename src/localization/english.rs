@@ -236,6 +236,12 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
         Text::SettingsAutoplayNote => "Applies to new tabs. Muted previews still play.",
         Text::SettingsJson => "JSON:",
+        Text::SettingsDensity => "Density:",
+        Text::SettingsDensityAiry => "Airy",
+        Text::SettingsDensityCompact => "Compact",
+        Text::SettingsDensityNote => {
+            "Compact fits more tabs. Open windows change fully once reopened."
+        }
         Text::SettingsFormatJson => "Show JSON formatted",
         Text::SettingsFormatJsonNote => {
             "JSON from websites and files is shown as a readable tree. Raw shows the original text."

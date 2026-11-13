@@ -241,6 +241,12 @@ pub fn text(key: Text) -> &'static str {
             "Yeni sekmelerde geçerli olur. Sessiz önizlemeler oynamaya devam eder."
         }
         Text::SettingsJson => "JSON:",
+        Text::SettingsDensity => "Yoğunluk:",
+        Text::SettingsDensityAiry => "Ferah",
+        Text::SettingsDensityCompact => "Kompakt",
+        Text::SettingsDensityNote => {
+            "Kompakt, ekrana daha çok sekme sığdırır. Açık pencereler yeniden açılınca tamamen değişir."
+        }
         Text::SettingsFormatJson => "JSON'u düzenli göster",
         Text::SettingsFormatJsonNote => {
             "Sitelerden ve dosyalardan gelen JSON okunur bir ağaç olarak gösterilir. Ham, özgün metni gösterir."

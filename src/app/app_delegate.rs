@@ -55,6 +55,7 @@ define_class!(
                 .filter(|argument| !argument.starts_with("-psn_"))
                 .map(|argument| absolute_if_file(&argument))
                 .collect();
+            apply_density();
             downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
             change_notices::set_handler(forward_change);
             // The window opens at once. Until the blocking rules are ready,
@@ -397,4 +398,14 @@ fn absolute_if_file(argument: &str) -> String {
     std::fs::canonicalize(path)
         .map(|absolute| absolute.to_string_lossy().into_owned())
         .unwrap_or_else(|_| argument.to_string())
+}
+
+/// Sets the interface density from the saved setting (decision 50).
+pub fn apply_density() {
+    use crate::ui::design::density::{self, Density};
+    density::set(if settings::compact_density() {
+        Density::Compact
+    } else {
+        Density::Airy
+    });
 }

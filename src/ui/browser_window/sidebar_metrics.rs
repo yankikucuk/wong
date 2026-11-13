@@ -4,16 +4,27 @@
 //! of the sidebar's lists takes its sizes from here; spacing and type come
 //! from the design tokens (`ui::design`).
 
+use crate::ui::design::density::pick;
 use crate::ui::design::{space, type_size};
 /// Space between the sidebar's edges and its rows.
-pub const SIDE_PADDING: f64 = space::MEDIUM;
+pub fn side_padding() -> f64 {
+    pick(space::MEDIUM, space::SMALL)
+}
 
 /// A tab row in the sidebar list.
-pub const TAB_ROW_HEIGHT: f64 = 34.0;
+pub fn tab_row_height() -> f64 {
+    pick(34.0, 28.0)
+}
+
 /// A pinned tab shown as a row (the grid is the usual place).
-pub const PINNED_ROW_HEIGHT: f64 = 32.0;
-/// A folder's header row.
-pub const FOLDER_HEADER_HEIGHT: f64 = TAB_ROW_HEIGHT;
+pub fn pinned_row_height() -> f64 {
+    pick(32.0, 26.0)
+}
+
+/// A folder's header row: as tall as a tab row.
+pub fn folder_header_height() -> f64 {
+    tab_row_height()
+}
 /// A live folder's header and its entries: smaller, a quieter section.
 pub const LIVE_HEADER_HEIGHT: f64 = 28.0;
 pub const LIVE_ENTRY_HEIGHT: f64 = 28.0;

@@ -26,7 +26,7 @@ pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
         bottom: space::TIGHT,
         right: space::SMALL,
     });
-    stack.setFrameSize(NSSize::new(800.0, TAB_STRIP_HEIGHT));
+    stack.setFrameSize(NSSize::new(800.0, tab_strip_height()));
 
     let accessory = NSTitlebarAccessoryViewController::new(mtm);
     accessory.setView(&stack);

@@ -120,7 +120,7 @@ fn glass_group(buttons: &[&NSButton], mtm: MainThreadMarker) -> Retained<objc2_a
     for button in buttons {
         stack.addArrangedSubview(button);
     }
-    let glass = controls::glass_surface(radius::capsule(control_size::ICON_BUTTON) + 2.0, mtm);
+    let glass = controls::glass_surface(radius::capsule(control_size::icon_button()) + 2.0, mtm);
     glass.setContentView(Some(&stack));
     Retained::into_super(glass)
 }

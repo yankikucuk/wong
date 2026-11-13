@@ -152,7 +152,7 @@ pub fn as_text_field(field: Retained<AddressField>) -> Retained<NSTextField> {
 }
 
 /// The rounded surface the address field sits on (decision 50): a box of
-/// `control_size::FIELD` height and `radius::FIELD` corners, with the field
+/// `control_size::field()` height and `radius::FIELD` corners, with the field
 /// (frameless, so its text centres vertically) and the shield inside. The
 /// box draws with dynamic system colours, so it follows light and dark
 /// appearance; its border takes the accent colour while the field is
@@ -180,7 +180,7 @@ pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Re
     for constraint in [
         surface
             .heightAnchor()
-            .constraintEqualToConstant(control_size::FIELD),
+            .constraintEqualToConstant(control_size::field()),
         field
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&content.leadingAnchor(), space::SMALL),

@@ -111,6 +111,15 @@ define_class!(
         }
 
         /// Tabs pop-up; the selected item's tag is the layout index.
+        /// Settings > Tabs > Density (decision 50). Tab rows follow at
+        /// once; controls built with the window follow in new windows.
+        #[unsafe(method(densityChanged:))]
+        fn density_changed(&self, sender: &NSPopUpButton) {
+            settings::set_compact_density(sender.indexOfSelectedItem() == 1);
+            crate::app::app_delegate::apply_density();
+            BrowserWindowController::apply_settings_to_all_windows();
+        }
+
         #[unsafe(method(tabLayoutChanged:))]
         fn tab_layout_changed(&self, sender: &NSPopUpButton) {
             let layout = if sender.indexOfSelectedItem() == 1 { TabLayout::Sidebar } else { TabLayout::Top };
@@ -531,6 +540,7 @@ impl SettingsWindowController {
             ],
             Pane::Tabs => vec![
                 (Text::SettingsTabLayout, self.tab_layout_popup(mtm)),
+                (Text::SettingsDensity, self.density_popup(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
                 (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
             ],

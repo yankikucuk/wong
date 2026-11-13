@@ -236,9 +236,9 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     content.setSpacing(space::MEDIUM);
     content.setEdgeInsets(NSEdgeInsets {
         top: LIBRARY_TOP_INSET,
-        left: sidebar_metrics::SIDE_PADDING,
-        bottom: sidebar_metrics::SIDE_PADDING,
-        right: sidebar_metrics::SIDE_PADDING,
+        left: sidebar_metrics::side_padding(),
+        bottom: sidebar_metrics::side_padding(),
+        right: sidebar_metrics::side_padding(),
     });
     content.addArrangedSubview(&header);
     content.addArrangedSubview(&search);

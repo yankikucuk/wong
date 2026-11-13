@@ -50,11 +50,17 @@ pub use sidebar::*;
 pub use strip::*;
 
 /// Height of the strip under the toolbar in the top layout.
-const TAB_STRIP_HEIGHT: f64 = 44.0;
+fn tab_strip_height() -> f64 {
+    crate::ui::design::density::pick(44.0, 36.0)
+}
 
-const TAB_PILL_HEIGHT_TOP: f64 = 32.0;
+fn tab_pill_height_top() -> f64 {
+    crate::ui::design::density::pick(32.0, 28.0)
+}
 
-const TAB_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::TAB_ROW_HEIGHT;
+fn tab_pill_height_sidebar() -> f64 {
+    super::sidebar_metrics::tab_row_height()
+}
 
 const TAB_CORNER_RADIUS: f64 = radius::ROW;
 
@@ -64,13 +70,17 @@ const PINNED_PILL_WIDTH: f64 = 40.0;
 const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
 
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
-const PINNED_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::PINNED_ROW_HEIGHT;
+fn pinned_pill_height_sidebar() -> f64 {
+    super::sidebar_metrics::pinned_row_height()
+}
 
 /// Pinned tabs in the sidebar are tiles in a grid above the tab list
 /// (decision 36, like Zen's "Essentials").
 const PINNED_GRID_COLUMNS: usize = 4;
 
-const PINNED_TILE_HEIGHT: f64 = 44.0;
+fn pinned_tile_height() -> f64 {
+    crate::ui::design::density::pick(44.0, 36.0)
+}
 
 const PINNED_TILE_ICON_SIZE: f64 = 20.0;
 

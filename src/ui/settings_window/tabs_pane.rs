@@ -1,4 +1,4 @@
-//! The Tabs pane: tab layout, sleeping tabs and site routes.
+//! The Tabs pane: tab layout, density, sleeping tabs and site routes.
 
 use super::*;
 
@@ -14,6 +14,24 @@ impl SettingsWindowController {
             mtm,
         );
         into_view(tabs)
+    }
+
+    /// Airy (default) or Compact density (decision 50), with a note that
+    /// open windows only fully change once reopened.
+    pub(super) fn density_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let popup = self.popup(
+            &[
+                text(Text::SettingsDensityAiry),
+                text(Text::SettingsDensityCompact),
+            ],
+            usize::from(settings::compact_density()),
+            sel!(densityChanged:),
+            mtm,
+        );
+        stacked(
+            vec![into_view(popup), note(Text::SettingsDensityNote, mtm)],
+            mtm,
+        )
     }
 
     /// Site routing (decision 39): "site → workspace" with Remove, or a

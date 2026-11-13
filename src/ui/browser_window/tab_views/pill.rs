@@ -434,10 +434,10 @@ pub(super) fn make_pill(
     let horizontal = style != PillStyle::SidebarList;
     let compact = style == PillStyle::PinnedTile || (tab.is_pinned && style == PillStyle::TopStrip);
     let height = match style {
-        PillStyle::PinnedTile => PINNED_TILE_HEIGHT,
-        PillStyle::SidebarList if tab.is_pinned => PINNED_PILL_HEIGHT_SIDEBAR,
-        PillStyle::SidebarList => TAB_PILL_HEIGHT_SIDEBAR,
-        PillStyle::TopStrip => TAB_PILL_HEIGHT_TOP,
+        PillStyle::PinnedTile => pinned_tile_height(),
+        PillStyle::SidebarList if tab.is_pinned => pinned_pill_height_sidebar(),
+        PillStyle::SidebarList => tab_pill_height_sidebar(),
+        PillStyle::TopStrip => tab_pill_height_top(),
     };
     surface
         .heightAnchor()
