@@ -113,10 +113,8 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadsClear => "Listeyi Temizle",
 
         Text::MenuSettings => "Ayarlar…",
-        Text::SettingsTitle => "Ayarlar",
         Text::SettingsGeneral => "Genel",
         Text::SettingsPrivacy => "Gizlilik",
-        Text::SettingsTabs => "Sekmeler:",
         Text::SettingsTabsTop => "Üstte",
         Text::SettingsTabsSidebar => "Kenar çubuğunda",
         Text::SettingsLanguage => "Dil:",
@@ -257,7 +255,6 @@ pub fn text(key: Text) -> &'static str {
         Text::ExtensionAdd => "Ekle",
         Text::ExtensionLoadFailed => "Bu eklenti yüklenemedi",
         Text::ExtensionPermissionRequest => "“{name}” ek erişim istiyor: {items}",
-        Text::SettingsExtensions => "Eklentiler:",
         Text::SettingsAddExtension => "Eklenti Ekle…",
         Text::SettingsNoExtensions => "Eklenti yok",
         Text::SettingsRemove => "Kaldır",
@@ -271,6 +268,13 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::SettingsTabLayout => "Düzen:",
+        Text::SettingsCookieJars => "Çerez kutuları:",
+        Text::SettingsInstalledExtensions => "Yüklü:",
+        Text::SettingsPaneTabs => "Sekmeler",
+        Text::SettingsPaneWebsites => "Web Siteleri",
+        Text::SettingsPaneContainers => "Kapsayıcılar",
+        Text::SettingsPaneExtensions => "Uzantılar",
         Text::MenuNewLiveFolder => "Yeni Canlı Klasör…",
         Text::LiveFolderNewTitle => "Yeni Canlı Klasör",
         Text::LiveFolderNewMessage => {
@@ -350,7 +354,6 @@ pub fn text(key: Text) -> &'static str {
         Text::ContainerShopping => "Alışveriş",
         Text::WorkspaceContainer => "Kapsayıcı:",
         Text::ContainerNone => "Yok (ortak çerezler)",
-        Text::SettingsContainers => "Kapsayıcılar:",
         Text::SettingsContainersNote => {
             "Her kapsayıcının çerezleri ve site verileri ayrıdır. Bir çalışma alanına Pencere > Çalışma Alanını Düzenle'den atanır."
         }

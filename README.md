@@ -269,16 +269,23 @@ windows but never private ones, and never run in private windows.
 
 ## Settings
 
-**wong > Settings…** (⌘,) holds the tab layout, language and search
-engine, whether videos may start with sound by themselves (blocked by
-default; muted previews still play), tracker and ad blocking on or off, how long
-history is kept (one day to forever, 30 days by default), the sites where
-protection is off, whether sites may ask for your location, remembered
-camera, microphone and location answers, the installed extensions, a
-button that removes all website data (cookies, caches, site storage), and
-which app opens web links, with a button that makes wong the default
-browser (macOS asks you to confirm; only the installed wong.app can be
-chosen).
+**wong > Settings…** (⌘,) has one pane per category, picked from its
+toolbar:
+
+- **General:** interface language, search engine, and which app opens web
+  links, with a button that makes wong the default browser (macOS asks you
+  to confirm; only the installed wong.app can be chosen).
+- **Tabs:** top or sidebar layout, when idle tabs go to sleep, and which
+  sites open in which workspace.
+- **Websites:** whether videos may start with sound by themselves (blocked
+  by default; muted previews still play), whether sites may ask for your
+  location, and remembered camera, microphone and location answers.
+- **Privacy:** tracker and ad blocking, the sites where protection is off,
+  how long history is kept (one day to forever, 30 days by default), the
+  addresses live folders fetch, and a button that removes all website data
+  (cookies, caches, site storage).
+- **Containers:** the separate cookie jars workspaces can use.
+- **Extensions:** the installed web extensions.
 
 ## Requirements
 
@@ -418,7 +425,8 @@ src/
   search_engine.rs           address field search engines (tested)
   session.rs                 windows, tabs, pins and mutes saved at quit (tested)
   settings.rs                preferences in NSUserDefaults
-  settings_window.rs         the Settings window
+  settings_window.rs         the Settings window and its panes' rows
+  settings_panes.rs          the Settings panes and their toolbar items (tested)
   site_permissions.rs        remembered camera/microphone answers (tested)
   zoom.rs                    page zoom steps (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence

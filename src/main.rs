@@ -58,6 +58,7 @@ mod reader;
 mod search_engine;
 mod session;
 mod settings;
+mod settings_panes;
 mod settings_window;
 mod share_text;
 mod site_icons;

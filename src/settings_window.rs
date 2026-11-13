@@ -1,28 +1,27 @@
 //! The Settings window (wong > Settings…, ⌘,), project decision 23.
 //!
-//! Two sections in one window, laid out as label/control rows:
-//!
-//! - General: tab layout, interface language, search engine, autoplay,
-//!   extensions and the default browser.
-//! - Privacy: history retention, sites with protection turned off, removing
-//!   all website data.
+//! One pane per category (decision 40, `settings_panes`), picked from the
+//! window's toolbar like macOS's own settings windows: General, Tabs,
+//! Websites, Privacy, Containers and Extensions. Each pane is label/control
+//! rows; the window takes the pane's height and its title.
 //!
 //! Every change is saved immediately and applied to open windows; there is
 //! no Apply button, as in macOS's own settings windows. The contents are
 //! rebuilt each time the window is shown or a setting changes, so labels
 //! follow the current language and the site list is always current.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSBox,
-    NSBoxType, NSButton, NSColor, NSFont, NSFontWeightSemibold, NSGridCellPlacement, NSGridView,
-    NSPopUpButton, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSButton,
+    NSColor, NSFont, NSGridCellPlacement, NSGridView, NSImage, NSPopUpButton, NSStackView,
+    NSTextField, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation,
+    NSView, NSWindow, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
@@ -32,11 +31,12 @@ use crate::default_browser::DefaultBrowserState;
 use crate::localization::{Language, Text, text};
 use crate::search_engine::SearchEngine;
 use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
+use crate::settings_panes::Pane;
 use crate::site_permissions::{Capability, Decision};
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 /// Widest a live folder's row label gets in Settings, in points.
-const LIVE_FOLDER_LABEL_WIDTH: f64 = 300.0;
+const LIVE_FOLDER_LABEL_WIDTH: f64 = 240.0;
 
 const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
@@ -55,7 +55,43 @@ define_class!(
 
     unsafe impl NSObjectProtocol for SettingsWindowController {}
 
+    unsafe impl NSToolbarDelegate for SettingsWindowController {
+        #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
+        fn toolbar_item(
+            &self,
+            _toolbar: &NSToolbar,
+            identifier: &NSString,
+            _will_be_inserted: bool,
+        ) -> Option<Retained<NSToolbarItem>> {
+            self.pane_item_for(identifier)
+        }
+
+        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+        fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            pane_identifiers()
+        }
+
+        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+        fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            pane_identifiers()
+        }
+
+        #[unsafe(method_id(toolbarSelectableItemIdentifiers:))]
+        fn toolbar_selectable_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
+            pane_identifiers()
+        }
+    }
+
     impl SettingsWindowController {
+        /// A toolbar pane button; its identifier names the pane.
+        #[unsafe(method(selectSettingsPane:))]
+        fn select_settings_pane(&self, sender: &NSToolbarItem) {
+            if let Some(pane) = Pane::from_identifier(&sender.itemIdentifier().to_string()) {
+                self.ivars().pane.set(pane);
+                self.rebuild();
+            }
+        }
+
         /// Tabs pop-up; the selected item's tag is the layout index.
         #[unsafe(method(tabLayoutChanged:))]
         fn tab_layout_changed(&self, sender: &NSPopUpButton) {
@@ -246,6 +282,8 @@ define_class!(
 /// Instance variables of [`SettingsWindowController`].
 pub struct SettingsWindowState {
     window: OnceCell<Retained<NSWindow>>,
+    /// The pane shown; kept while wong runs.
+    pane: Cell<Pane>,
 }
 
 thread_local! {
@@ -278,6 +316,7 @@ impl SettingsWindowController {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),
+            pane: Cell::new(Pane::default()),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -290,8 +329,41 @@ impl SettingsWindowController {
             )
         };
         unsafe { window.setReleasedWhenClosed(false) };
+        let toolbar = NSToolbar::initWithIdentifier(
+            NSToolbar::alloc(mtm),
+            &NSString::from_str("wong.settings"),
+        );
+        toolbar.setDelegate(Some(ProtocolObject::from_ref(&*this)));
+        toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(Pane::default().identifier())));
+        window.setToolbar(Some(&toolbar));
+        window.setToolbarStyle(NSWindowToolbarStyle::Preference);
         let _ = this.ivars().window.set(window);
         this
+    }
+
+    fn pane_item_for(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        Pane::from_identifier(&identifier.to_string()).map(|pane| self.pane_item(pane))
+    }
+
+    fn pane_item(&self, pane: Pane) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let item = NSToolbarItem::initWithItemIdentifier(
+            NSToolbarItem::alloc(mtm),
+            &NSString::from_str(pane.identifier()),
+        );
+        item.setLabel(&NSString::from_str(text(pane.title())));
+        item.setImage(
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(pane.symbol()),
+                None,
+            )
+            .as_deref(),
+        );
+        unsafe {
+            item.setTarget(Some(self));
+            item.setAction(Some(sel!(selectSettingsPane:)));
+        }
+        item
     }
 
     /// Recreates all controls from the current settings.
@@ -300,7 +372,18 @@ impl SettingsWindowController {
             return;
         };
         let mtm = self.mtm();
-        window.setTitle(&NSString::from_str(text(Text::SettingsTitle)));
+        let pane = self.ivars().pane.get();
+        // Like macOS's settings windows, the title names the pane.
+        window.setTitle(&NSString::from_str(text(pane.title())));
+        if let Some(toolbar) = window.toolbar() {
+            // Labels follow the interface language.
+            for item in toolbar.items().iter() {
+                if let Some(shown) = Pane::from_identifier(&item.itemIdentifier().to_string()) {
+                    item.setLabel(&NSString::from_str(text(shown.title())));
+                }
+            }
+            toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(pane.identifier())));
+        }
 
         let content = NSStackView::new(mtm);
         content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -313,22 +396,68 @@ impl SettingsWindowController {
             right: CONTENT_INSET,
         });
 
-        content.addArrangedSubview(&section_title(Text::SettingsGeneral, mtm));
-        content.addArrangedSubview(&self.general_rows(mtm));
-        content.addArrangedSubview(&form(
-            vec![(Text::SettingsExtensions, self.extensions_list(mtm))],
-            mtm,
-        ));
-        content.addArrangedSubview(&separator(mtm));
-        content.addArrangedSubview(&section_title(Text::SettingsPrivacy, mtm));
-        content.addArrangedSubview(&self.privacy_rows(mtm));
+        content.addArrangedSubview(&form(self.pane_rows(pane, mtm), mtm));
+        // Keeps the width when a pane's controls are narrow.
+        content
+            .widthAnchor()
+            .constraintGreaterThanOrEqualToConstant(WINDOW_WIDTH)
+            .setActive(true);
 
         window.setContentView(Some(&content));
         let size = content.fittingSize();
-        window.setContentSize(NSSize::new(WINDOW_WIDTH, size.height));
+        self.resize_keeping_top(window, NSSize::new(WINDOW_WIDTH, size.height));
     }
 
-    fn general_rows(&self, mtm: MainThreadMarker) -> Retained<NSGridView> {
+    /// The rows of `pane`.
+    fn pane_rows(&self, pane: Pane, mtm: MainThreadMarker) -> Vec<(Text, Retained<NSView>)> {
+        match pane {
+            Pane::General => vec![
+                (Text::SettingsLanguage, self.language_popup(mtm)),
+                (Text::SettingsSearchEngine, self.search_engine_popup(mtm)),
+                (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
+            ],
+            Pane::Tabs => vec![
+                (Text::SettingsTabLayout, self.tab_layout_popup(mtm)),
+                (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
+                (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
+            ],
+            Pane::Websites => vec![
+                (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
+                (Text::SettingsLocation, self.location_popup(mtm)),
+                (
+                    Text::SettingsSitePermissions,
+                    self.site_permissions_list(mtm),
+                ),
+            ],
+            Pane::Privacy => vec![
+                (Text::SettingsProtection, self.protection_row(mtm)),
+                (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
+                (Text::SettingsHistory, self.history_row(mtm)),
+                (Text::SettingsLiveFolders, self.live_folders_list(mtm)),
+                (Text::SettingsWebsiteData, self.website_data_row(mtm)),
+            ],
+            Pane::Containers => vec![(Text::SettingsCookieJars, self.containers_list(mtm))],
+            Pane::Extensions => {
+                vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
+            }
+        }
+    }
+
+    /// Resizes the window to `content` size with its top edge in place, so
+    /// switching panes grows or shrinks it downwards, animated once shown.
+    fn resize_keeping_top(&self, window: &NSWindow, content: NSSize) {
+        let frame = window.frame();
+        let new_frame =
+            window.frameRectForContentRect(NSRect::new(NSPoint::new(0.0, 0.0), content));
+        let top = frame.origin.y + frame.size.height;
+        let resized = NSRect::new(
+            NSPoint::new(frame.origin.x, top - new_frame.size.height),
+            new_frame.size,
+        );
+        window.setFrame_display_animate(resized, true, window.isVisible());
+    }
+
+    fn tab_layout_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let tabs = self.popup(
             &[text(Text::SettingsTabsTop), text(Text::SettingsTabsSidebar)],
             match settings::tab_layout() {
@@ -338,7 +467,10 @@ impl SettingsWindowController {
             sel!(tabLayoutChanged:),
             mtm,
         );
+        into_view(tabs)
+    }
 
+    fn language_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut languages = vec![text(Text::MenuLanguageSystem)];
         languages.extend(Language::ALL.iter().map(|language| language.native_name()));
         let selected_language = match settings::language_preference() {
@@ -351,8 +483,10 @@ impl SettingsWindowController {
                     + 1
             }
         };
-        let language = self.popup(&languages, selected_language, sel!(languageChanged:), mtm);
+        into_view(self.popup(&languages, selected_language, sel!(languageChanged:), mtm))
+    }
 
+    fn search_engine_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let engine_names: Vec<&str> = SearchEngine::ALL
             .iter()
             .map(|engine| engine.name())
@@ -361,25 +495,12 @@ impl SettingsWindowController {
             .iter()
             .position(|engine| *engine == settings::search_engine())
             .unwrap_or(0);
-        let search_engine = self.popup(
+        into_view(self.popup(
             &engine_names,
             current_engine,
             sel!(searchEngineChanged:),
             mtm,
-        );
-
-        form(
-            vec![
-                (Text::SettingsTabs, into_view(tabs)),
-                (Text::SettingsLanguage, into_view(language)),
-                (Text::SettingsSearchEngine, into_view(search_engine)),
-                (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
-                (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
-                (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
-                (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
-            ],
-            mtm,
-        )
+        ))
     }
 
     /// The current default browser and the button that makes wong the
@@ -435,7 +556,8 @@ impl SettingsWindowController {
         )
     }
 
-    fn privacy_rows(&self, mtm: MainThreadMarker) -> Retained<NSGridView> {
+    /// History retention pop-up with its note.
+    fn history_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let retention_labels: Vec<&str> = HistoryRetention::CHOICES
             .iter()
             .map(|choice| {
@@ -458,11 +580,14 @@ impl SettingsWindowController {
             sel!(historyRetentionChanged:),
             mtm,
         );
-        let history = stacked(
+        stacked(
             vec![into_view(retention), note(Text::SettingsHistoryNote, mtm)],
             mtm,
-        );
+        )
+    }
 
+    /// "Remove All Website Data…" with its note.
+    fn website_data_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let clear_button = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str(text(Text::SettingsClearWebsiteData)),
@@ -471,14 +596,17 @@ impl SettingsWindowController {
                 mtm,
             )
         };
-        let website_data = stacked(
+        stacked(
             vec![
                 into_view(clear_button),
                 note(Text::SettingsClearWebsiteDataNote, mtm),
             ],
             mtm,
-        );
+        )
+    }
 
+    /// The tracker and ad blocking checkbox with its note.
+    fn protection_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let checkbox = unsafe {
             NSButton::checkboxWithTitle_target_action(
                 &NSString::from_str(text(Text::SettingsBlockTrackers)),
@@ -492,25 +620,8 @@ impl SettingsWindowController {
         } else {
             objc2_app_kit::NSControlStateValueOff
         });
-        let protection = stacked(
+        stacked(
             vec![into_view(checkbox), note(Text::SettingsProtectionNote, mtm)],
-            mtm,
-        );
-
-        form(
-            vec![
-                (Text::SettingsProtection, protection),
-                (Text::SettingsHistory, history),
-                (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
-                (Text::SettingsLocation, self.location_popup(mtm)),
-                (
-                    Text::SettingsSitePermissions,
-                    self.site_permissions_list(mtm),
-                ),
-                (Text::SettingsContainers, self.containers_list(mtm)),
-                (Text::SettingsLiveFolders, self.live_folders_list(mtm)),
-                (Text::SettingsWebsiteData, website_data),
-            ],
             mtm,
         )
     }
@@ -896,6 +1007,15 @@ impl SettingsWindowController {
     }
 }
 
+/// The toolbar's items: one per pane, in order.
+fn pane_identifiers() -> Retained<NSArray<NSString>> {
+    let identifiers: Vec<Retained<NSString>> = Pane::ALL
+        .iter()
+        .map(|pane| NSString::from_str(pane.identifier()))
+        .collect();
+    NSArray::from_retained_slice(&identifiers)
+}
+
 /// Label/control rows: labels right-aligned in the first column, controls
 /// left-aligned in the second, like macOS settings panes.
 fn form(rows: Vec<(Text, Retained<NSView>)>, mtm: MainThreadMarker) -> Retained<NSGridView> {
@@ -957,29 +1077,12 @@ fn stacked(views: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Retained<NSVi
     Retained::into_super(stack)
 }
 
-fn section_title(title: Text, mtm: MainThreadMarker) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text(title)), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize_weight(15.0, unsafe {
-        NSFontWeightSemibold
-    })));
-    label
-}
-
 fn note(content: Text, mtm: MainThreadMarker) -> Retained<NSView> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text(content)), mtm);
     label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
     label.setTextColor(Some(&NSColor::secondaryLabelColor()));
     label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
     into_view(label)
-}
-
-fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
-    let line = NSBox::new(mtm);
-    line.setBoxType(NSBoxType::Separator);
-    line.widthAnchor()
-        .constraintEqualToConstant(WINDOW_WIDTH - 2.0 * CONTENT_INSET)
-        .setActive(true);
-    line
 }
 
 /// Upcasts any AppKit control to `NSView`.

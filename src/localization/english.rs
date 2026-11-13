@@ -112,10 +112,8 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadsClear => "Clear List",
 
         Text::MenuSettings => "Settings…",
-        Text::SettingsTitle => "Settings",
         Text::SettingsGeneral => "General",
         Text::SettingsPrivacy => "Privacy",
-        Text::SettingsTabs => "Tabs:",
         Text::SettingsTabsTop => "On top",
         Text::SettingsTabsSidebar => "In the sidebar",
         Text::SettingsLanguage => "Language:",
@@ -252,7 +250,6 @@ pub fn text(key: Text) -> &'static str {
         Text::ExtensionAdd => "Add",
         Text::ExtensionLoadFailed => "This extension could not be loaded",
         Text::ExtensionPermissionRequest => "“{name}” asks for more access: {items}",
-        Text::SettingsExtensions => "Extensions:",
         Text::SettingsAddExtension => "Add Extension…",
         Text::SettingsNoExtensions => "No extensions",
         Text::SettingsRemove => "Remove",
@@ -266,6 +263,13 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::SettingsTabLayout => "Layout:",
+        Text::SettingsCookieJars => "Cookie jars:",
+        Text::SettingsInstalledExtensions => "Installed:",
+        Text::SettingsPaneTabs => "Tabs",
+        Text::SettingsPaneWebsites => "Websites",
+        Text::SettingsPaneContainers => "Containers",
+        Text::SettingsPaneExtensions => "Extensions",
         Text::MenuNewLiveFolder => "New Live Folder…",
         Text::LiveFolderNewTitle => "New Live Folder",
         Text::LiveFolderNewMessage => {
@@ -345,7 +349,6 @@ pub fn text(key: Text) -> &'static str {
         Text::ContainerShopping => "Shopping",
         Text::WorkspaceContainer => "Container:",
         Text::ContainerNone => "None (shared cookies)",
-        Text::SettingsContainers => "Containers:",
         Text::SettingsContainersNote => {
             "Each container keeps its own cookies and site data. Choose one for a workspace in Window > Edit Workspace."
         }
