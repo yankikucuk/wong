@@ -263,6 +263,21 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::GitHubRevoke => "Revoke on GitHub…",
+        Text::SettingsGitHub => "GitHub:",
+        Text::GitHubNotConfigured => "Signing in to GitHub is not set up in this build yet.",
+        Text::GitHubSignIn => "Sign In to GitHub…",
+        Text::GitHubFailed => "Signing in did not finish (denied, expired or offline).",
+        Text::GitHubEnterCode => {
+            "Enter this code on GitHub to let wong read your issues and pull requests:"
+        }
+        Text::GitHubCopyAndOpen => "Copy Code and Open GitHub",
+        Text::GitHubSignedInAs => "Signed in as {login}.",
+        Text::GitHubChooseRepositories => "Choose Repositories…",
+        Text::GitHubSignOut => "Sign Out",
+        Text::GitHubNote => {
+            "Lets live folders show private repositories. wong may only read issues, pull requests and repository names, only in the repositories you choose. The token stays in your Keychain and goes only to api.github.com. To revoke it, use GitHub's Settings > Applications."
+        }
         Text::SettingsPaneShortcuts => "Shortcuts",
         Text::SettingsMenuCommands => "Menu commands:",
         Text::SettingsShortcutRecording => "Type shortcut…",

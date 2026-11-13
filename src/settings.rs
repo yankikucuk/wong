@@ -29,6 +29,7 @@ const SITE_ROUTES_KEY: &str = "SiteRoutes";
 const LIVE_FOLDERS_KEY: &str = "LiveFolders";
 const SITE_STYLES_KEY: &str = "SiteStyles";
 const SHORTCUTS_KEY: &str = "Shortcuts";
+const GITHUB_LOGIN_KEY: &str = "GitHubLogin";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +242,16 @@ pub fn shortcut_overrides() -> crate::shortcuts::Overrides {
 
 pub fn set_shortcut_overrides(overrides: &crate::shortcuts::Overrides) {
     write_string(SHORTCUTS_KEY, Some(&overrides.to_json()));
+}
+
+/// The GitHub user name wong is signed in as (decision 42); the token
+/// itself is in the Keychain, never here.
+pub fn github_login() -> Option<String> {
+    read_string(GITHUB_LOGIN_KEY).filter(|login| !login.is_empty())
+}
+
+pub fn set_github_login(login: Option<&str>) {
+    write_string(GITHUB_LOGIN_KEY, login);
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

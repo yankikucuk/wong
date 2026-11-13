@@ -134,6 +134,55 @@ define_class!(
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
+        #[unsafe(method(signInToGitHub:))]
+        fn sign_in_to_github(&self, _sender: Option<&AnyObject>) {
+            crate::github_auth::start_sign_in();
+        }
+
+        #[unsafe(method(cancelGitHubSignIn:))]
+        fn cancel_github_sign_in(&self, _sender: Option<&AnyObject>) {
+            crate::github_auth::cancel_sign_in();
+        }
+
+        #[unsafe(method(signOutOfGitHub:))]
+        fn sign_out_of_github(&self, _sender: Option<&AnyObject>) {
+            crate::github_auth::sign_out();
+        }
+
+        /// Copies the code and opens GitHub's code page in a wong tab.
+        #[unsafe(method(openGitHubVerification:))]
+        fn open_github_verification(&self, _sender: Option<&AnyObject>) {
+            if let crate::github_auth::SignIn::Waiting { user_code, verification_address } =
+                crate::github_auth::state()
+            {
+                let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+                pasteboard.clearContents();
+                pasteboard.setString_forType(
+                    &NSString::from_str(&user_code),
+                    unsafe { objc2_app_kit::NSPasteboardTypeString },
+                );
+                BrowserWindowController::open_in_front_window(&[verification_address], self.mtm());
+            }
+        }
+
+        /// Opens GitHub's page for revoking wong's access.
+        #[unsafe(method(openGitHubAuthorizations:))]
+        fn open_github_authorizations(&self, _sender: Option<&AnyObject>) {
+            BrowserWindowController::open_in_front_window(
+                &[crate::github_auth::AUTHORIZATIONS_ADDRESS.to_string()],
+                self.mtm(),
+            );
+        }
+
+        /// Opens GitHub's page for choosing which repositories wong sees.
+        #[unsafe(method(chooseGitHubRepositories:))]
+        fn choose_github_repositories(&self, _sender: Option<&AnyObject>) {
+            BrowserWindowController::open_in_front_window(
+                &[crate::github_auth::install_address()],
+                self.mtm(),
+            );
+        }
+
         /// A shortcut button: records the next key press for its command
         /// (its identifier).
         #[unsafe(method(recordShortcut:))]
@@ -478,6 +527,7 @@ impl SettingsWindowController {
                 (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
                 (Text::SettingsHistory, self.history_row(mtm)),
                 (Text::SettingsLiveFolders, self.live_folders_list(mtm)),
+                (Text::SettingsGitHub, self.github_row(mtm)),
                 (Text::SettingsWebsiteData, self.website_data_row(mtm)),
             ],
             Pane::Containers => vec![(Text::SettingsCookieJars, self.containers_list(mtm))],
@@ -1082,6 +1132,79 @@ impl SettingsWindowController {
         };
         rows.push(into_view(add));
         rows.push(note(Text::SettingsContainersNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// Signing in to GitHub (decision 42), so live folders can show
+    /// private repositories: a button, the code to enter while waiting, or
+    /// the account with Sign Out.
+    fn github_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        use crate::github_auth::SignIn;
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        let button = |title: Text, action: objc2::runtime::Sel| {
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(title)),
+                    Some(self),
+                    Some(action),
+                    mtm,
+                )
+            };
+            into_view(button)
+        };
+        let line = |content: String| {
+            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&content), mtm);
+            label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
+            into_view(label)
+        };
+        if !crate::github_auth::is_available() {
+            rows.push(line(text(Text::GitHubNotConfigured).to_string()));
+            return stacked(rows, mtm);
+        }
+        match crate::github_auth::state() {
+            SignIn::SignedOut | SignIn::Failed => {
+                if crate::github_auth::state() == SignIn::Failed {
+                    rows.push(line(text(Text::GitHubFailed).to_string()));
+                }
+                rows.push(button(Text::GitHubSignIn, sel!(signInToGitHub:)));
+            }
+            SignIn::Waiting { user_code, .. } => {
+                let code = NSTextField::labelWithString(&NSString::from_str(&user_code), mtm);
+                code.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
+                    20.0,
+                    unsafe { objc2_app_kit::NSFontWeightSemibold },
+                )));
+                code.setSelectable(true);
+                rows.push(line(text(Text::GitHubEnterCode).to_string()));
+                rows.push(into_view(code));
+                let actions = NSStackView::new(mtm);
+                actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+                actions.addArrangedSubview(&button(
+                    Text::GitHubCopyAndOpen,
+                    sel!(openGitHubVerification:),
+                ));
+                actions.addArrangedSubview(&button(Text::DialogCancel, sel!(cancelGitHubSignIn:)));
+                rows.push(Retained::into_super(actions));
+            }
+            SignIn::SignedIn { login } => {
+                rows.push(line(
+                    text(Text::GitHubSignedInAs).replace("{login}", &login),
+                ));
+                let actions = NSStackView::new(mtm);
+                actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+                actions.addArrangedSubview(&button(
+                    Text::GitHubChooseRepositories,
+                    sel!(chooseGitHubRepositories:),
+                ));
+                actions.addArrangedSubview(&button(Text::GitHubSignOut, sel!(signOutOfGitHub:)));
+                actions.addArrangedSubview(&button(
+                    Text::GitHubRevoke,
+                    sel!(openGitHubAuthorizations:),
+                ));
+                rows.push(Retained::into_super(actions));
+            }
+        }
+        rows.push(note(Text::GitHubNote, mtm));
         stacked(rows, mtm)
     }
 

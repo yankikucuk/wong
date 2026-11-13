@@ -140,7 +140,11 @@ an entry to open it in a new tab; click the folder's header to open or
 close it, and right-click it to refresh, rename or remove it. wong fetches
 these addresses itself, over HTTPS only, without cookies, every 30 minutes
 and on Refresh; the entries are kept in memory only. Settings > Privacy
-lists every address and can remove it.
+lists every address and can remove it. To see private repositories, sign
+in to GitHub in Settings > Privacy: wong shows a code to enter on
+GitHub, may then read only issues, pull requests and repository names in
+the repositories you choose, and keeps the token in the Keychain, sending
+it only to api.github.com.
 
 When a tab you are not looking at plays sound, a card at the bottom of the
 sidebar shows it with play/pause; its title takes you to the tab and its ×
@@ -411,7 +415,9 @@ src/
   tab_folders.rs             which tab is in which folder (tested)
   folder_dialogs.rs          folder name and New Live Folder dialogs
   live_folders.rs            live folder sources, feed and GitHub parsers (tested)
-  live_folder_fetch.rs       wong's own cookie-less requests for live folders
+  live_folder_fetch.rs       fetching live folders' entries
+  own_requests.rs            wong's own requests: cookie-less, https only
+  github_auth.rs             signing in to GitHub (device flow, Keychain; tested)
   site_styles.rs             per-site Boosts and Zaps as CSS (tested)
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
@@ -483,6 +489,7 @@ docs/adr/                    architecture decisions
 - [0017: Live folders](docs/adr/0017-live-folders.md)
 - [0018: Boosts and Zaps](docs/adr/0018-boosts-and-zaps.md)
 - [0019: Shortcut editor](docs/adr/0019-shortcut-editor.md)
+- [0020: GitHub sign-in for live folders](docs/adr/0020-github-sign-in.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

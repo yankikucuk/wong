@@ -268,6 +268,21 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::GitHubRevoke => "GitHub'da İptal Et…",
+        Text::SettingsGitHub => "GitHub:",
+        Text::GitHubNotConfigured => "GitHub girişi bu sürümde henüz kurulmadı.",
+        Text::GitHubSignIn => "GitHub'a Giriş Yap…",
+        Text::GitHubFailed => "Giriş tamamlanmadı (reddedildi, süresi doldu ya da bağlantı yok).",
+        Text::GitHubEnterCode => {
+            "wong'un issue ve pull request'lerinizi okuyabilmesi için bu kodu GitHub'a girin:"
+        }
+        Text::GitHubCopyAndOpen => "Kodu Kopyala ve GitHub'ı Aç",
+        Text::GitHubSignedInAs => "{login} olarak giriş yapıldı.",
+        Text::GitHubChooseRepositories => "Depoları Seç…",
+        Text::GitHubSignOut => "Çıkış Yap",
+        Text::GitHubNote => {
+            "Canlı klasörlerin özel depoları da göstermesini sağlar. wong yalnızca seçtiğiniz depolarda issue, pull request ve depo adlarını okuyabilir. Jeton Anahtar Zinciri'nizde kalır ve yalnızca api.github.com'a gider. İptal etmek için GitHub'da Settings > Applications'ı kullanın."
+        }
         Text::SettingsPaneShortcuts => "Kısayollar",
         Text::SettingsMenuCommands => "Menü komutları:",
         Text::SettingsShortcutRecording => "Kısayola basın…",

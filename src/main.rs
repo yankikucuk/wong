@@ -30,8 +30,9 @@
 //! - `site_styles`: per-site Boosts and Zaps as CSS (pure, tested).
 //! - `shortcuts`, `menu_shortcuts`: the user's keyboard shortcuts and
 //!   applying them to the menu bar (model tested).
-//! - `live_folders`, `live_folder_fetch`: live folders and wong's own
-//!   cookie-less requests for them (parsers tested).
+//! - `live_folders`, `live_folder_fetch`: live folders (parsers tested).
+//! - `own_requests`: wong's own cookie-less, https-only requests.
+//! - `github_auth`: optional GitHub sign-in for live folders (tested).
 //! - `zoom`: page zoom steps (pure, tested).
 
 // The window controller's `define_class!` declares well over a hundred
@@ -49,6 +50,7 @@ mod default_browser;
 mod downloads;
 mod extensions;
 mod folder_dialogs;
+mod github_auth;
 mod internal_pages;
 mod library;
 mod library_dialogs;
@@ -58,6 +60,7 @@ mod live_folders;
 mod localization;
 mod main_menu;
 mod menu_shortcuts;
+mod own_requests;
 mod reader;
 mod search_engine;
 mod session;

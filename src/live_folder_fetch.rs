@@ -1,30 +1,21 @@
 //! Fetching live folders' entries (project decision 39; see
 //! `live_folders`).
 //!
-//! wong's own requests go through one ephemeral `NSURLSession` that has no
-//! cookie store, no cache and no credential store, so nothing the user's
-//! browsing stored is sent and nothing is written to disk. Only `https`
-//! responses that stay on `https` after redirects are read, up to
-//! `MAXIMUM_RESPONSE_BYTES`. Entries are kept in memory only and fetched
-//! again at launch, every 30 minutes, and on Refresh.
+//! Requests go through `own_requests`: no cookies, cache or stored
+//! credentials, https only. GitHub sources carry the user's token when they
+//! signed in to GitHub (`github_auth`, decision 42), so private
+//! repositories show; nothing else ever does. Entries are kept in memory
+//! only and fetched again at launch, every 30 minutes, and on Refresh.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use block2::RcBlock;
-use objc2::rc::Retained;
-use objc2_foundation::{
-    NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSOperationQueue, NSString, NSURL,
-    NSURLResponse, NSURLSession, NSURLSessionConfiguration,
-};
-
 use crate::live_folders::{Item, LiveFolder, MAXIMUM_RESPONSE_BYTES, Source};
+use crate::own_requests::{self, Request};
 
 /// How often entries are fetched again.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30 * 60);
-/// How long one request may take.
-const REQUEST_TIMEOUT_SECONDS: f64 = 20.0;
 
 /// Where a live folder's entries stand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,7 +36,6 @@ struct Entry {
 
 thread_local! {
     static ENTRIES: RefCell<HashMap<String, Entry>> = RefCell::new(HashMap::new());
-    static SESSION: RefCell<Option<Retained<NSURLSession>>> = const { RefCell::new(None) };
 }
 
 /// The entries of live folder `id` as last fetched (`None`: never asked).
@@ -71,43 +61,42 @@ pub fn refresh_due(folders: &[LiveFolder]) {
 
 /// Fetches `folder` now (its menu's Refresh).
 pub fn fetch(folder: &LiveFolder) {
-    let Some(url) = NSURL::URLWithString(&NSString::from_str(&folder.source.request_address()))
-    else {
-        set_state(&folder.id, &folder.source, FetchState::Failed);
-        return;
-    };
     set_state(&folder.id, &folder.source, FetchState::Loading);
-    let request = NSMutableURLRequest::requestWithURL(&url);
-    request.setTimeoutInterval(REQUEST_TIMEOUT_SECONDS);
-    // GitHub's API refuses requests without a User-Agent; a plain name says
-    // nothing about the system.
-    request.setValue_forHTTPHeaderField(
-        Some(&NSString::from_str("wong")),
-        &NSString::from_str("User-Agent"),
-    );
+    let mut request = Request::get(folder.source.request_address());
+    if matches!(
+        folder.source,
+        Source::GitHubIssues { .. } | Source::GitHubPullRequests { .. }
+    ) {
+        request = request.header("Accept", "application/vnd.github+json");
+        if let Some(token) = crate::github_auth::token() {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+    }
     let id = folder.id.clone();
     let source = folder.source.clone();
-    let handler = RcBlock::new(
-        move |data: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
-            // SAFETY: the session passes valid objects or null, on the main
-            // queue (the session's delegate queue).
-            let data = unsafe { data.as_ref() };
-            let response = unsafe { response.as_ref() };
-            let failed = !error.is_null();
-            let items = if failed {
-                None
-            } else {
-                read_response(&source, data, response)
-            };
-            let state = items.map_or(FetchState::Failed, FetchState::Ready);
-            set_state(&id, &source, state);
-            crate::browser_window::BrowserWindowController::live_folders_changed();
-        },
-    );
-    // SAFETY: the handler matches the completion signature and is copied
-    // by the session; it runs on the main queue (see `session`).
-    let task = unsafe { session().dataTaskWithRequest_completionHandler(&request, &handler) };
-    task.resume();
+    own_requests::send(request, move |response| {
+        let items = response
+            .filter(|response| {
+                response.is_success() && response.body.len() <= MAXIMUM_RESPONSE_BYTES
+            })
+            .and_then(|response| source.parse(&response.body).ok());
+        let state = items.map_or(FetchState::Failed, FetchState::Ready);
+        set_state(&id, &source, state);
+        crate::browser_window::BrowserWindowController::live_folders_changed();
+    });
+}
+
+/// Signing in or out of GitHub changes what GitHub folders may show: they
+/// are fetched again.
+pub fn refetch_github() {
+    for folder in crate::settings::live_folders().list {
+        if matches!(
+            folder.source,
+            Source::GitHubIssues { .. } | Source::GitHubPullRequests { .. }
+        ) {
+            fetch(&folder);
+        }
+    }
 }
 
 /// Forgets the entries of a removed live folder.
@@ -133,53 +122,4 @@ fn set_state(id: &str, source: &Source, state: FetchState) {
             },
         );
     });
-}
-
-/// The entries in a successful `https` response, else `None`.
-fn read_response(
-    source: &Source,
-    data: Option<&NSData>,
-    response: Option<&NSURLResponse>,
-) -> Option<Vec<Item>> {
-    let response = response?;
-    let final_scheme = response.URL().and_then(|url| url.scheme())?;
-    if final_scheme.to_string() != "https" {
-        return None;
-    }
-    let status = response
-        .downcast_ref::<NSHTTPURLResponse>()
-        .map(|http| http.statusCode())?;
-    if !(200..300).contains(&status) {
-        return None;
-    }
-    let data = data?;
-    if data.length() > MAXIMUM_RESPONSE_BYTES {
-        return None;
-    }
-    source.parse(&data.to_vec()).ok()
-}
-
-/// The one session for wong's own requests: no cookies, cache or stored
-/// credentials; callbacks on the main queue.
-fn session() -> Retained<NSURLSession> {
-    SESSION.with_borrow_mut(|session| {
-        session
-            .get_or_insert_with(|| {
-                let configuration = NSURLSessionConfiguration::ephemeralSessionConfiguration();
-                configuration.setHTTPCookieStorage(None);
-                configuration.setHTTPShouldSetCookies(false);
-                configuration.setURLCache(None);
-                configuration.setURLCredentialStorage(None);
-                configuration.setTimeoutIntervalForRequest(REQUEST_TIMEOUT_SECONDS);
-                // SAFETY: no delegate; the main queue outlives the session.
-                unsafe {
-                    NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
-                        &configuration,
-                        None,
-                        Some(&NSOperationQueue::mainQueue()),
-                    )
-                }
-            })
-            .clone()
-    })
 }

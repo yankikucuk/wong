@@ -16,6 +16,8 @@ feature where wong makes network requests of its own.
   signing in. Zen's GitHub folders use the user's GitHub login; wong
   deliberately does not, so private repositories and "assigned to me"
   lists are out of reach. That keeps the rule of no cookies, no tokens.
+  Superseded in part by ADR 0020 (decision 42): the owner asked for an
+  optional GitHub sign-in so private repositories show too.
 - **Requests.** One ephemeral `NSURLSession` (`live_folder_fetch.rs`) with
   no cookie store, no cache and no credential store, so nothing from the
   user's browsing is sent and nothing is written to disk. Only `https`

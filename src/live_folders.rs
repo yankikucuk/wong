@@ -5,10 +5,10 @@
 //! repository's open issues or pull requests. This is the first place wong
 //! makes network requests of its own, so the rules are strict: only the
 //! addresses the user added are fetched, always over HTTPS, without cookies
-//! or other stored credentials (`live_folder_fetch`), and Settings lists
-//! every address wong contacts. GitHub is read through its public API
-//! without signing in, so private repositories are out of reach on
-//! purpose.
+//! or other stored credentials (`own_requests`), and Settings lists every
+//! address wong contacts. GitHub is read through its REST API; when the
+//! user signed in to GitHub (`github_auth`, decision 42) their token goes
+//! with those requests, so private repositories show too.
 //!
 //! This module is the model and the parsers, apart from AppKit and tested.
 
