@@ -231,10 +231,56 @@ define_class!(
         /// (its identifier).
         #[unsafe(method(recordShortcut:))]
         fn record_shortcut(&self, sender: &NSButton) {
-            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            install_shortcut_recorder();
-            *self.ivars().recording.borrow_mut() = Some((command, sender.retain()));
-            sender.setTitle(&NSString::from_str(text(Text::SettingsShortcutRecording)));
+            self.start_recording(sender, false);
+        }
+
+        /// "+" beside a command: records an extra shortcut (decision 50).
+        #[unsafe(method(recordExtraShortcut:))]
+        fn record_extra_shortcut(&self, sender: &NSButton) {
+            self.start_recording(sender, true);
+        }
+
+        /// An extra shortcut's "✕": removes it. The identifier holds it.
+        #[unsafe(method(removeExtraShortcut:))]
+        fn remove_extra_shortcut(&self, sender: &NSButton) {
+            let identifier = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            if let Ok(shortcut) = serde_json::from_str::<crate::model::shortcuts::Shortcut>(&identifier) {
+                crate::app::menu_shortcuts::remove_extra(&shortcut, self.mtm());
+                self.rebuild();
+            }
+        }
+
+        #[unsafe(method(shortcutSearchChanged:))]
+        fn shortcut_search_changed(&self, sender: &objc2_app_kit::NSSearchField) {
+            *self.ivars().shortcut_query.borrow_mut() = sender.stringValue().to_string();
+            self.rebuild();
+            self.keep_typing_in_shortcut_search();
+        }
+
+        #[unsafe(method(shortcutFilterChanged:))]
+        fn shortcut_filter_changed(&self, sender: &NSPopUpButton) {
+            self.ivars().shortcut_filter.set(usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0));
+            self.rebuild();
+        }
+
+        #[unsafe(method(shortcutPresetChosen:))]
+        fn shortcut_preset_chosen(&self, sender: &NSPopUpButton) {
+            self.ivars().shortcut_preset.set(usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0));
+        }
+
+        #[unsafe(method(applyShortcutPreset:))]
+        fn apply_shortcut_preset_action(&self, _sender: Option<&AnyObject>) {
+            self.apply_shortcut_preset();
+        }
+
+        #[unsafe(method(exportShortcuts:))]
+        fn export_shortcuts_action(&self, _sender: Option<&AnyObject>) {
+            self.export_shortcuts();
+        }
+
+        #[unsafe(method(importShortcuts:))]
+        fn import_shortcuts_action(&self, _sender: Option<&AnyObject>) {
+            self.import_shortcuts();
         }
 
         /// ↺ next to a changed shortcut.
@@ -417,12 +463,31 @@ pub struct SettingsWindowState {
     window: OnceCell<Retained<NSWindow>>,
     /// The pane shown; kept while wong runs.
     pane: Cell<Pane>,
-    /// The command whose new shortcut is being recorded, and its button.
-    recording: RefCell<Option<(String, Retained<NSButton>)>>,
+    /// The command whose new shortcut is being recorded.
+    recording: RefCell<Option<shortcuts_pane::Recording>>,
+    /// Shortcuts pane: the search text, the filter and preset chosen, a
+    /// conflict waiting for confirmation, and the search field (to keep
+    /// typing in it after the list is rebuilt).
+    shortcut_query: RefCell<String>,
+    shortcut_filter: Cell<usize>,
+    shortcut_preset: Cell<usize>,
+    shortcut_conflict: RefCell<Option<shortcuts_pane::Conflict>>,
+    shortcut_search: RefCell<Option<Retained<objc2_app_kit::NSSearchField>>>,
 }
 
 thread_local! {
     static CONTROLLER: OnceCell<Retained<SettingsWindowController>> = const { OnceCell::new() };
+}
+
+/// Shows the settings window on the Shortcuts pane (Help > Keyboard
+/// Shortcuts; decision 50): the searchable list of every shortcut.
+pub fn show_shortcuts(mtm: MainThreadMarker) {
+    let controller = CONTROLLER.with(|cell| {
+        cell.get_or_init(|| SettingsWindowController::new(mtm))
+            .clone()
+    });
+    controller.ivars().pane.set(Pane::Shortcuts);
+    show(mtm);
 }
 
 /// Shows the settings window, creating it on first use.
@@ -448,6 +513,21 @@ pub fn refresh_if_created() {
 }
 
 impl SettingsWindowController {
+    /// Starts recording the main (or an extra) shortcut of the command
+    /// named in `sender`'s identifier.
+    fn start_recording(&self, sender: &NSButton, extra: bool) {
+        let command = sender
+            .identifier()
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        install_shortcut_recorder();
+        self.ivars().shortcut_conflict.borrow_mut().take();
+        *self.ivars().recording.borrow_mut() = Some(shortcuts_pane::Recording { command, extra });
+        sender.setTitle(&NSString::from_str(text(Text::SettingsShortcutRecording)));
+    }
+}
+
+impl SettingsWindowController {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),
@@ -458,6 +538,11 @@ impl SettingsWindowController {
                     .unwrap_or_default(),
             ),
             recording: RefCell::new(None),
+            shortcut_query: RefCell::new(String::new()),
+            shortcut_filter: Cell::new(0),
+            shortcut_preset: Cell::new(0),
+            shortcut_conflict: RefCell::new(None),
+            shortcut_search: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {

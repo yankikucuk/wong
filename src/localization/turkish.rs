@@ -442,11 +442,27 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutChange => "Kısayolu değiştir",
         Text::SettingsShortcutReset => "Varsayılan kısayola dön",
         Text::SettingsShortcutResetAll => "Tüm Kısayolları Sıfırla",
+        Text::SettingsShortcutSearch => "Komut ya da tuş ara",
+        Text::SettingsShortcutFilterAll => "Tüm komutlar",
+        Text::SettingsShortcutFilterChanged => "Değişmiş",
+        Text::SettingsShortcutFilterUnassigned => "Kısayolu olmayan",
+        Text::SettingsShortcutApplyPreset => "Uygula",
+        Text::SettingsShortcutPresetWong => "wong (Safari)",
+        Text::SettingsShortcutPresetConfirm => "Kısayollarınız {preset} setiyle değiştirilsin mi?",
+        Text::SettingsShortcutExport => "Dışa Aktar…",
+        Text::SettingsShortcutImport => "İçe Aktar…",
+        Text::SettingsShortcutImportFailed => "Bu dosya bir wong kısayol dosyası değil.",
+        Text::SettingsShortcutConflict => {
+            "{shortcut}, {command} komutunda kullanılıyor. Buraya taşımak için yeniden basın, vazgeçmek için Esc."
+        }
+        Text::SettingsShortcutAddExtra => "Başka bir kısayol ekle",
+        Text::SettingsShortcutRemoveExtra => "{shortcut} kısayolunu kaldır",
+        Text::SettingsShortcutNoMatch => "Eşleşen komut yok.",
+        Text::MenuHelp => "Yardım",
+        Text::MenuKeyboardShortcuts => "Klavye Kısayolları",
         Text::SettingsShortcutsNote => {
             "Bir kısayola tıklayıp yeni tuşlara basın (⌘ ya da ⌃ ile, veya bir F tuşu). Sil tuşu kısayolu kaldırır, Esc vazgeçer. Değişen komutlar kalın yazılır."
         }
-        Text::SettingsShortcutTaken => "{shortcut} şu komutta kullanılıyor: {command}.",
-        Text::SettingsShortcutUseHere => "Burada Kullan",
         Text::MenuZapElements => "Öğeleri Gizle…",
         Text::MenuShowZappedElements => "Gizlenen Öğeleri Göster",
         Text::ZapHint => "Bu sitede gizlemek için bir şeye tıklayın. Bitirmek için Esc.",

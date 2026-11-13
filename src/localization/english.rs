@@ -433,11 +433,27 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutChange => "Change shortcut",
         Text::SettingsShortcutReset => "Back to built-in shortcut",
         Text::SettingsShortcutResetAll => "Reset All Shortcuts",
+        Text::SettingsShortcutSearch => "Search commands or keys",
+        Text::SettingsShortcutFilterAll => "All commands",
+        Text::SettingsShortcutFilterChanged => "Changed",
+        Text::SettingsShortcutFilterUnassigned => "Without a shortcut",
+        Text::SettingsShortcutApplyPreset => "Apply",
+        Text::SettingsShortcutPresetWong => "wong (Safari)",
+        Text::SettingsShortcutPresetConfirm => "Replace your shortcuts with the {preset} set?",
+        Text::SettingsShortcutExport => "Export…",
+        Text::SettingsShortcutImport => "Import…",
+        Text::SettingsShortcutImportFailed => "This file is not a wong shortcuts file.",
+        Text::SettingsShortcutConflict => {
+            "{shortcut} is used by {command}. Press it again to move it here, or Esc to cancel."
+        }
+        Text::SettingsShortcutAddExtra => "Add another shortcut",
+        Text::SettingsShortcutRemoveExtra => "Remove {shortcut}",
+        Text::SettingsShortcutNoMatch => "No command matches.",
+        Text::MenuHelp => "Help",
+        Text::MenuKeyboardShortcuts => "Keyboard Shortcuts",
         Text::SettingsShortcutsNote => {
             "Click a shortcut, then press the new keys (with ⌘ or ⌃, or an F-key). Delete removes it, Esc cancels. Changed commands are bold."
         }
-        Text::SettingsShortcutTaken => "{shortcut} is used by {command}.",
-        Text::SettingsShortcutUseHere => "Use It Here",
         Text::MenuZapElements => "Zap Elements…",
         Text::MenuShowZappedElements => "Show Hidden Elements",
         Text::ZapHint => "Click something to hide it on this site. Esc to finish.",

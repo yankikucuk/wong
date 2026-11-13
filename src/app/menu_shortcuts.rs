@@ -13,21 +13,29 @@
 //!
 //! Commands that cannot be edited: separators, submenus, hidden alternates,
 //! the generated History and Bookmarks entries and AppKit's window list.
+//!
+//! Extra shortcuts (decision 50) become hidden alias items next to the
+//! command's item, with the same action and tag; they are rebuilt each
+//! time the set is applied.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use objc2::{Message, sel};
+use objc2::rc::Retained;
+use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::app::library_menus::GENERATED_ITEM_TAG;
-use crate::model::shortcuts::{Overrides, Shortcut, command_key};
+use crate::model::shortcuts::{Overrides, Preset, Shortcut, command_key};
 use crate::services::settings;
 
 thread_local! {
     /// Built-in shortcut per command, as `main_menu` set it.
     static BUILT_IN: RefCell<HashMap<String, Option<Shortcut>>> = RefCell::new(HashMap::new());
+    /// The hidden alias items made for extra shortcuts, to remove them
+    /// before the set is applied again.
+    static ALIASES: RefCell<Vec<(Retained<NSMenu>, Retained<NSMenuItem>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// One editable command, for the Settings list.
@@ -38,6 +46,8 @@ pub struct Entry {
     /// Its title inside that menu ("Language › English").
     pub title: String,
     pub current: Option<Shortcut>,
+    /// Extra shortcuts that run it too.
+    pub extras: Vec<Shortcut>,
     /// The user changed it.
     pub changed: bool,
     /// The menu would run it now (validated like an open menu).
@@ -74,6 +84,38 @@ pub fn apply(menu_bar: &NSMenu) {
             None => {}
         }
     });
+    replace_aliases(menu_bar, &overrides);
+}
+
+/// Removes the alias items of the last apply and makes one per extra
+/// shortcut, right after its command's item.
+fn replace_aliases(menu_bar: &NSMenu, overrides: &Overrides) {
+    ALIASES.with_borrow_mut(|aliases| {
+        for (menu, item) in aliases.drain(..) {
+            menu.removeItem(&item);
+        }
+    });
+    let mut places: Vec<(Retained<NSMenu>, isize, Retained<NSMenuItem>)> = Vec::new();
+    visit_menus(menu_bar, &mut |menu, index, item| {
+        if is_editable(item) && !overrides.extras(&command_of(item)).is_empty() {
+            places.push((menu.retain(), index, item.retain()));
+        }
+    });
+    // From the last place backwards, so earlier indices stay right.
+    for (menu, index, item) in places.into_iter().rev() {
+        for shortcut in overrides.extras(&command_of(&item)).iter().rev() {
+            let alias = NSMenuItem::new(menu.mtm());
+            alias.setTitle(&item.title());
+            unsafe { alias.setAction(item.action()) };
+            alias.setTag(item.tag());
+            alias.setAllowsAutomaticKeyEquivalentLocalization(false);
+            set_item_shortcut(&alias, Some(shortcut));
+            alias.setHidden(true);
+            alias.setAllowsKeyEquivalentWhenHidden(true);
+            menu.insertItem_atIndex(&alias, index + 1);
+            ALIASES.with_borrow_mut(|aliases| aliases.push((menu.clone(), alias)));
+        }
+    }
 }
 
 /// Every editable command of the menu bar, in menu order.
@@ -93,7 +135,9 @@ pub fn entries(mtm: MainThreadMarker) -> Vec<Entry> {
         visit(&menu, "", &mut |item, path| {
             let command = command_of(item);
             entries.push(Entry {
-                changed: overrides.get(&command).is_some(),
+                changed: overrides.get(&command).is_some()
+                    || !overrides.extras(&command).is_empty(),
+                extras: overrides.extras(&command).to_vec(),
                 menu: menu_name.clone(),
                 title: path.to_string(),
                 current: shortcut_of(item),
@@ -148,10 +192,50 @@ fn visit_menus(menu: &NSMenu, action: &mut dyn FnMut(&NSMenu, isize, &NSMenuItem
     }
 }
 
+/// Adds `shortcut` as an extra one for `command`, saves and applies.
+pub fn add_extra(command: &str, shortcut: Shortcut, mtm: MainThreadMarker) {
+    let mut overrides = settings::shortcut_overrides();
+    overrides.remove_extra(&shortcut);
+    overrides.add_extra(command, shortcut);
+    settings::set_shortcut_overrides(&overrides);
+    reapply(mtm);
+}
+
+/// Removes the extra shortcut `shortcut` wherever it is, saves and applies.
+pub fn remove_extra(shortcut: &Shortcut, mtm: MainThreadMarker) {
+    let mut overrides = settings::shortcut_overrides();
+    overrides.remove_extra(shortcut);
+    settings::set_shortcut_overrides(&overrides);
+    reapply(mtm);
+}
+
+/// Replaces the user's set with `preset`'s.
+pub fn apply_preset(preset: Preset, mtm: MainThreadMarker) {
+    settings::set_shortcut_overrides(&preset.overrides());
+    reapply(mtm);
+}
+
+/// The user's set as file text (Export…).
+pub fn export_text() -> String {
+    crate::model::shortcuts::export(&settings::shortcut_overrides())
+}
+
+/// Replaces the user's set with one read from a file; `false` when the
+/// text is not a wong shortcuts file.
+pub fn import_text(text: &str, mtm: MainThreadMarker) -> bool {
+    let Some(overrides) = crate::model::shortcuts::import(text) else {
+        return false;
+    };
+    settings::set_shortcut_overrides(&overrides);
+    reapply(mtm);
+    true
+}
+
 /// One command back to its built-in shortcut.
 pub fn set_built_in(command: &str, mtm: MainThreadMarker) {
     let mut overrides = settings::shortcut_overrides();
     overrides.commands.remove(command);
+    overrides.extra.remove(command);
     settings::set_shortcut_overrides(&overrides);
     reapply(mtm);
 }
@@ -164,9 +248,10 @@ pub fn reset_all(mtm: MainThreadMarker) {
 
 /// The command (other than `except`) that has `shortcut` now, if any.
 pub fn owner(shortcut: &Shortcut, except: &str, mtm: MainThreadMarker) -> Option<Entry> {
-    entries(mtm)
-        .into_iter()
-        .find(|entry| entry.command != except && entry.current.as_ref() == Some(shortcut))
+    entries(mtm).into_iter().find(|entry| {
+        entry.command != except
+            && (entry.current.as_ref() == Some(shortcut) || entry.extras.contains(shortcut))
+    })
 }
 
 fn reapply(mtm: MainThreadMarker) {

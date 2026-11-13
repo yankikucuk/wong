@@ -7,6 +7,11 @@
 //! such as Tab 1…8). This module is the model: shortcuts, how they are
 //! shown and stored, and the rules for a usable one. `menu_shortcuts`
 //! applies it to the menu bar. Pure and tested.
+//!
+//! Since decision 50 a command may also have extra shortcuts (Chrome's
+//! ⌥⌘→ beside Safari's ⇧⌘], say), whole sets can be applied from presets
+//! (wong, Chrome, Arc), and the user's set can be exported to a file and
+//! imported on another Mac.
 
 use std::collections::BTreeMap;
 
@@ -103,6 +108,11 @@ pub fn key_symbol(key: &str) -> String {
     if is_function_key(character) {
         return format!("F{}", character as u32 - FUNCTION_KEY_F1 + 1);
     }
+    // The dotless ı of Turkish keyboards would otherwise read "I", the
+    // same as the i key's shortcut; it keeps its own letter.
+    if character == 'ı' {
+        return "ı".to_string();
+    }
     character.to_uppercase().collect()
 }
 
@@ -116,10 +126,13 @@ pub fn command_key(action: &str, tag: isize) -> String {
     }
 }
 
-/// The user's changes: a new shortcut, or `None` for "no shortcut".
+/// The user's changes: a new shortcut, or `None` for "no shortcut", and
+/// extra shortcuts per command.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Overrides {
     pub commands: BTreeMap<String, Option<Shortcut>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Vec<Shortcut>>,
 }
 
 impl Overrides {
@@ -146,6 +159,129 @@ impl Overrides {
             self.commands.insert(command.to_string(), shortcut);
         }
     }
+}
+
+impl Overrides {
+    /// The extra shortcuts of `command`.
+    pub fn extras(&self, command: &str) -> &[Shortcut] {
+        self.extra.get(command).map_or(&[], Vec::as_slice)
+    }
+
+    /// Adds `shortcut` as an extra one for `command` (once).
+    pub fn add_extra(&mut self, command: &str, shortcut: Shortcut) {
+        let list = self.extra.entry(command.to_string()).or_default();
+        if !list.contains(&shortcut) {
+            list.push(shortcut);
+        }
+    }
+
+    /// Removes `shortcut` from every command's extras (it moves elsewhere,
+    /// or the user removed it).
+    pub fn remove_extra(&mut self, shortcut: &Shortcut) {
+        for list in self.extra.values_mut() {
+            list.retain(|existing| existing != shortcut);
+        }
+        self.extra.retain(|_, list| !list.is_empty());
+    }
+
+    /// Keeps only shortcuts that are usable (`Shortcut::is_usable`), for
+    /// sets read from a file.
+    pub fn sanitized(mut self) -> Overrides {
+        for shortcut in self.commands.values_mut() {
+            if shortcut
+                .as_ref()
+                .is_some_and(|shortcut| !shortcut.is_usable())
+            {
+                *shortcut = None;
+            }
+        }
+        for list in self.extra.values_mut() {
+            list.retain(Shortcut::is_usable);
+        }
+        self.extra.retain(|_, list| !list.is_empty());
+        self
+    }
+}
+
+/// Ready-made sets (decision 50): wong's own (Safari's habits) and sets
+/// for people coming from Chrome or Arc. A preset is a set of changes on
+/// top of wong's built-in shortcuts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    Wong,
+    Chrome,
+    Arc,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 3] = [Preset::Wong, Preset::Chrome, Preset::Arc];
+
+    /// The changes this preset makes to the built-in shortcuts.
+    pub fn overrides(self) -> Overrides {
+        let key = |key: &str, command: bool, shift: bool, option: bool| Shortcut {
+            key: key.into(),
+            command,
+            shift,
+            option,
+            control: false,
+        };
+        let mut overrides = Overrides::default();
+        match self {
+            Preset::Wong => {}
+            Preset::Chrome => {
+                // ⇧⌘R reloads without the cache in Chrome; the reader
+                // loses it.
+                overrides.commands.insert(
+                    "reloadFromOrigin:".into(),
+                    Some(key("r", true, true, false)),
+                );
+                overrides.commands.insert("toggleReader:".into(), None);
+                // Chrome's downloads key opens the library.
+                overrides.add_extra("toggleLibrary:", key("j", true, true, false));
+            }
+            Preset::Arc => {
+                // Arc: ⌘S shows or hides the sidebar, ⌘D pins a tab.
+                overrides.commands.insert(
+                    "toggleCompactSidebar:".into(),
+                    Some(key("s", true, false, false)),
+                );
+                overrides.commands.insert(
+                    "togglePinSelectedTab:".into(),
+                    Some(key("d", true, false, false)),
+                );
+                overrides.commands.insert("addBookmark:".into(), None);
+            }
+        }
+        overrides
+    }
+}
+
+/// The file format for sharing a set of shortcuts between Macs.
+#[derive(Debug, Serialize, Deserialize)]
+struct ShortcutsFile {
+    kind: String,
+    version: u32,
+    overrides: Overrides,
+}
+
+const FILE_KIND: &str = "wong-shortcuts";
+const FILE_VERSION: u32 = 1;
+
+/// The user's set as file text (Settings > Shortcuts > Export…).
+pub fn export(overrides: &Overrides) -> String {
+    serde_json::to_string_pretty(&ShortcutsFile {
+        kind: FILE_KIND.into(),
+        version: FILE_VERSION,
+        overrides: overrides.clone(),
+    })
+    .unwrap_or_default()
+}
+
+/// Reads a set from file text; `None` for anything that is not a wong
+/// shortcuts file of a known version. Unusable shortcuts are dropped.
+pub fn import(text: &str) -> Option<Overrides> {
+    let file: ShortcutsFile = serde_json::from_str(text).ok()?;
+    (file.kind == FILE_KIND && file.version <= FILE_VERSION).then(|| file.overrides.sanitized())
 }
 
 #[cfg(test)]
@@ -213,5 +349,53 @@ mod tests {
         overrides.set("reloadPage:", Some(built_in.clone()), Some(&built_in));
         assert!(overrides.get("reloadPage:").is_none());
         assert_eq!(Overrides::from_json(Some("[")), Overrides::default());
+    }
+
+    #[test]
+    fn the_dotless_i_reads_differently_from_i() {
+        assert_eq!(shortcut("i", true, false).display(), "⌘I");
+        assert_eq!(shortcut("ı", true, false).display(), "⌘ı");
+    }
+
+    #[test]
+    fn extras_are_kept_once_and_can_move() {
+        let mut overrides = Overrides::default();
+        let arrow = shortcut("\u{F703}", true, false);
+        overrides.add_extra("selectNextTab:", arrow.clone());
+        overrides.add_extra("selectNextTab:", arrow.clone());
+        assert_eq!(
+            overrides.extras("selectNextTab:"),
+            std::slice::from_ref(&arrow)
+        );
+        overrides.remove_extra(&arrow);
+        assert!(overrides.extras("selectNextTab:").is_empty());
+        assert!(overrides.extra.is_empty());
+    }
+
+    #[test]
+    fn presets_change_only_what_they_mean_to() {
+        assert_eq!(Preset::Wong.overrides(), Overrides::default());
+        let chrome = Preset::Chrome.overrides();
+        assert_eq!(chrome.get("toggleReader:"), Some(&None));
+        assert_eq!(chrome.extras("toggleLibrary:").len(), 1);
+        let arc = Preset::Arc.overrides();
+        assert_eq!(
+            arc.get("toggleCompactSidebar:"),
+            Some(&Some(shortcut("s", true, false)))
+        );
+    }
+
+    #[test]
+    fn files_round_trip_and_unusable_keys_are_dropped() {
+        let mut overrides = Preset::Chrome.overrides();
+        overrides
+            .commands
+            .insert("stopLoading:".into(), Some(shortcut("k", false, false)));
+        let text = export(&overrides);
+        let read = import(&text).expect("a wong shortcuts file");
+        assert_eq!(read.get("stopLoading:"), Some(&None));
+        assert_eq!(read.get("toggleReader:"), Some(&None));
+        assert!(import("{}").is_none());
+        assert!(import(r#"{"kind":"other","version":1,"overrides":{"commands":{}}}"#).is_none());
     }
 }

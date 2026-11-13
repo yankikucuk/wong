@@ -394,11 +394,16 @@ toolbar:
   (cookies, caches, site storage).
 - **Containers:** the separate cookie jars workspaces can use.
 - **Extensions:** the installed web extensions.
-- **Shortcuts:** every menu command, grouped by menu, with its shortcut.
-  Click a shortcut and press the new keys (with ⌘ or ⌃, or an F-key);
-  Delete removes it and Esc cancels. A shortcut another command uses is
-  moved only after you confirm. Changed commands are bold, with ↺ to go
-  back; Reset All Shortcuts restores every built-in one.
+- **Shortcuts:** every menu command, grouped by menu, with its shortcuts;
+  Help > Keyboard Shortcuts opens it too. Search by name or by keys (type
+  "⌘L"), or show only changed commands or those without a shortcut. Click
+  a shortcut and press the new keys (with ⌘ or ⌃, or an F-key); Delete
+  removes it and Esc cancels. "+" adds another shortcut for the same
+  command; an extra one's ✕ removes it. If another command has the keys,
+  the pane says which; pressing them again moves them. Presets set up
+  wong (Safari), Chrome or Arc habits; Export… and Import… carry your set
+  to another Mac. Changed commands are bold, with ↺ to go back; Reset All
+  Shortcuts restores every built-in one.
 
 ## Requirements
 

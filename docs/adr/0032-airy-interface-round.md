@@ -155,3 +155,24 @@ default) or tabs in order.
 
 Picture in picture (Firefox's ⌥⇧⌘]) is left out: WebKit refuses it in
 third-party macOS apps (see KNOWN-ISSUES).
+
+## 9. Personal shortcuts
+
+- **Extra shortcuts:** a command may have more than one (`Overrides::extra`);
+  each extra becomes a hidden alias menu item after the command's item,
+  rebuilt every time the set is applied, so AppKit still does all the key
+  handling.
+- **Presets:** wong (Safari's habits, the built-in set), Chrome (⇧⌘R
+  reloads from origin, ⇧⌘J opens the library) and Arc (⌘S sidebar, ⌘D
+  pins). Applying one replaces the user's changes after asking.
+- **Settings > Shortcuts:** search by command, menu or keys; filters for
+  changed and unassigned commands; Export… / Import… (a small JSON file of
+  kind `wong-shortcuts`, unusable keys dropped on import); conflicts are
+  shown in the pane instead of a modal alert, and pressing the same keys
+  again moves them. Help > Keyboard Shortcuts opens the pane: the list is
+  the cheat sheet, always current.
+- **Turkish keyboards:** the dotless ı key shows as "ı", no longer as the
+  same "I" as the i key. Keys are read without modifiers
+  (`charactersByApplyingModifiers`), so ⇧ı is not taken for i.
+- **Not done here:** a Vim-style single-key mode needs its own key layer
+  that stays off while typing; it belongs with link hints (section 10).

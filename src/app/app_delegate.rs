@@ -171,6 +171,12 @@ define_class!(
             BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
         }
 
+        /// Help > Keyboard Shortcuts: Settings on the Shortcuts pane.
+        #[unsafe(method(showKeyboardShortcuts:))]
+        fn show_keyboard_shortcuts(&self, _sender: Option<&AnyObject>) {
+            crate::ui::settings_window::show_shortcuts(self.mtm());
+        }
+
         /// wong > Welcome to wong….
         #[unsafe(method(showWelcome:))]
         fn show_welcome(&self, _sender: Option<&AnyObject>) {

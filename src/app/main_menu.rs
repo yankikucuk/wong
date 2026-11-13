@@ -39,6 +39,7 @@ pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainT
     let application = NSApplication::sharedApplication(mtm);
     let menu_bar = NSMenu::new(mtm);
     let window_menu = window_menu(mtm);
+    let help_menu = help_menu(mtm);
     for submenu in [
         application_menu(mtm),
         file_menu(mtm),
@@ -47,6 +48,7 @@ pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainT
         history_menu(library_delegate, mtm),
         bookmarks_menu(library_delegate, mtm),
         window_menu.clone(),
+        help_menu.clone(),
     ] {
         let holder = NSMenuItem::new(mtm);
         holder.setSubmenu(Some(&submenu));
@@ -57,6 +59,20 @@ pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainT
     application.setMainMenu(Some(&menu_bar));
     // Registering the Window menu lets AppKit list open windows in it.
     application.setWindowsMenu(Some(&window_menu));
+    // Registering the Help menu gives it macOS's menu search.
+    application.setHelpMenu(Some(&help_menu));
+}
+
+/// Help: the searchable list of every keyboard shortcut (decision 50).
+fn help_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
+    let menu = titled_menu(text(Text::MenuHelp), mtm);
+    menu.addItem(&item(
+        Text::MenuKeyboardShortcuts,
+        sel!(showKeyboardShortcuts:),
+        "",
+        mtm,
+    ));
+    menu
 }
 
 fn application_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
