@@ -1,3 +1,4 @@
-/* English texts macOS shows in its camera and microphone permission prompts. */
+/* English texts macOS shows in its camera, microphone and location permission prompts. */
 "NSCameraUsageDescription" = "Websites you allow can use the camera, for example for video calls.";
 "NSMicrophoneUsageDescription" = "Websites you allow can use the microphone, for example for calls.";
+"NSLocationUsageDescription" = "Websites you allow can use your location, if you turned on location requests in Settings.";

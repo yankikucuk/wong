@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Hardened runtime exceptions wong needs. Camera and microphone access is
-  only used when a website asks and the user allows it (Settings > Privacy).
+  Hardened runtime exceptions wong needs. Camera, microphone and location are
+  only used when a website asks and the user allows it (Settings > Privacy;
+  location only after turning on location requests).
 -->
 <plist version="1.0">
 <dict>
     <key>com.apple.security.device.camera</key>
     <true/>
     <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <key>com.apple.security.personal-information.location</key>
     <true/>
 </dict>
 </plist>

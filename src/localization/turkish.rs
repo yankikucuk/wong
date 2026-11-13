@@ -195,17 +195,24 @@ pub fn text(key: Text) -> &'static str {
         Text::PermissionAllow => "İzin Ver",
         Text::PermissionDeny => "İzin Verme",
         Text::PermissionRemember => "Bu site için kararımı hatırla",
-        Text::SettingsSitePermissions => "Kamera ve mikrofon:",
+        Text::SettingsSitePermissions => "Site izinleri:",
         Text::SettingsCamera => "Kamera",
         Text::SettingsMicrophone => "Mikrofon",
         Text::SettingsAllowed => "izin verildi",
         Text::SettingsDenied => "izin verilmedi",
         Text::SettingsForget => "Unut",
         Text::SettingsSitePermissionsNote => {
-            "Hatırlamayı seçmediğin sürece siteler her seferinde sorar. Konum istekleri her zaman reddedilir."
+            "Hatırlamayı seçmediğin sürece siteler her seferinde sorar."
         }
 
         Text::StartPageEmpty => "Yer imlerin ve son ziyaret ettiğin sayfalar burada görünür.",
+
+        Text::PermissionLocation => "{site} konumunu kullanmak istiyor.",
+        Text::SettingsLocation => "Konum:",
+        Text::SettingsLocationDeny => "Her zaman reddet",
+        Text::SettingsLocationAsk => "Sor",
+        Text::SettingsLocationName => "Konum",
+        Text::PanelChoose => "Seç",
 
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",

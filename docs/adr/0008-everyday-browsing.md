@@ -32,8 +32,18 @@ decisions 29 and 30). Notes on how each is built and why:
   permission, then wong asks per site, naming it; answers can be
   remembered (never in private windows) and are listed in Settings. The
   bundle declares the usage texts and the hardened-runtime camera and
-  audio-input entitlements. Location stays refused: on macOS WebKit only
-  offers it through private interfaces.
+  audio-input entitlements.
+- **Location (corrected 2026-11-13, project decision 31).** The first
+  version said WebKit offers location on macOS only through private
+  interfaces. That was true of the SDK the Rust bindings were generated
+  from; macOS 27 adds a public delegate method
+  (`webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:`),
+  which wong implements by selector. Location is refused by default;
+  Settings > Privacy > Location: Ask turns on per-site questions like the
+  camera's. The bundle declares the location usage text and entitlement.
+- **File uploads (found 2026-11-13).** WebKit on macOS treats an
+  unimplemented `runOpenPanelWithParameters` as Cancel, so file inputs did
+  nothing. wong now shows the standard open sheet.
 - **New tab page.** `wong://start` with bookmark tiles and recent pages,
   letter badges instead of favicons (no requests), no history in private
   windows; it counts as an empty tab for the address field, focus,

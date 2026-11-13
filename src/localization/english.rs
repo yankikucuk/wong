@@ -194,17 +194,22 @@ pub fn text(key: Text) -> &'static str {
         Text::PermissionAllow => "Allow",
         Text::PermissionDeny => "Don't Allow",
         Text::PermissionRemember => "Remember my decision for this site",
-        Text::SettingsSitePermissions => "Camera and microphone:",
+        Text::SettingsSitePermissions => "Site permissions:",
         Text::SettingsCamera => "Camera",
         Text::SettingsMicrophone => "Microphone",
         Text::SettingsAllowed => "allowed",
         Text::SettingsDenied => "not allowed",
         Text::SettingsForget => "Forget",
-        Text::SettingsSitePermissionsNote => {
-            "Sites ask each time unless you chose to remember. Location requests are always refused."
-        }
+        Text::SettingsSitePermissionsNote => "Sites ask each time unless you chose to remember.",
 
         Text::StartPageEmpty => "Bookmarks and recently visited pages appear here.",
+
+        Text::PermissionLocation => "{site} wants to use your location.",
+        Text::SettingsLocation => "Location:",
+        Text::SettingsLocationDeny => "Always refuse",
+        Text::SettingsLocationAsk => "Ask",
+        Text::SettingsLocationName => "Location",
+        Text::PanelChoose => "Choose",
 
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",

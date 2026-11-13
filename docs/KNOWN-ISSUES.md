@@ -11,9 +11,11 @@ Things found but not fixed yet. Each entry says how it was found.
   `wong://bookmarks` is covered by the library and route tests, but the
   HTML drag itself has not been exercised; accessibility tooling cannot
   drive it.
-- **Camera/microphone prompt not tried end to end.** The decision logic
+- **Camera/microphone and location "Ask" not tried end to end.** The decision logic
   and storage are unit tested, but the full flow needs a person: WebKit
   first shows macOS's own camera prompt for the app, which the automated
   test could not answer on the owner's behalf. To try it, open the packaged
   app (not `cargo run`, which makes macOS ask on behalf of Terminal), visit
   a page that calls `getUserMedia`, answer macOS's prompt, then wong's.
+  For location, first set Settings > Privacy > Location to Ask. Verified
+  automatically: location is refused without any prompt by default.

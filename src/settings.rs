@@ -17,6 +17,7 @@ const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
 const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
 const PAGE_ZOOM_KEY: &str = "PageZoom";
 const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
+const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +178,19 @@ pub fn set_media_permission(site: &str, capability: Capability, decision: Option
         entries.push((wanted, decision.code().to_string()));
     }
     write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// Whether sites may ask for the location (decision 31). Off by default:
+/// every location request is refused without asking.
+pub fn location_requests_allowed() -> bool {
+    read_string(LOCATION_REQUESTS_KEY).is_some_and(|value| value == "ask")
+}
+
+pub fn set_location_requests_allowed(allowed: bool) {
+    write_string(
+        LOCATION_REQUESTS_KEY,
+        Some(if allowed { "ask" } else { "deny" }),
+    );
 }
 
 /// Every remembered camera/microphone answer, sorted by site.

@@ -38,12 +38,15 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 
-    <!-- Shown by macOS when a site you allowed first uses the camera or
-         microphone; Turkish versions are in tr.lproj/InfoPlist.strings. -->
+    <!-- Shown by macOS when a site you allowed first uses the camera,
+         microphone or location; Turkish versions are in
+         tr.lproj/InfoPlist.strings. -->
     <key>NSCameraUsageDescription</key>
     <string>Websites you allow can use the camera, for example for video calls.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Websites you allow can use the microphone, for example for calls.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Websites you allow can use your location, if you turned on location requests in Settings.</string>
 
     <!-- Lets macOS offer wong as the default web browser. -->
     <key>CFBundleURLTypes</key>

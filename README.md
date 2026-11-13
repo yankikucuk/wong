@@ -107,14 +107,18 @@ ready" note covers the tab, and pages load as soon as protection is ready,
 never before. After that, launches are instant. With protection turned off
 nothing is compiled.
 
-## Camera and microphone
+## Camera, microphone and location
 
 When a site asks for the camera or microphone, wong asks you first (after
 macOS's own one-time permission for the app), naming the site. "Remember my
 decision" stores the answer for that site; private windows never store
-answers. Remembered answers are listed in Settings and can be forgotten.
-Location requests are always refused: WebKit offers them on macOS only
-through private interfaces, which wong does not use.
+answers. Location requests are refused by default; Settings > Privacy >
+Location: Ask turns on the same kind of question for location. Remembered
+answers are listed in Settings and can be forgotten.
+
+## Uploading files
+
+File inputs on web pages open the standard macOS file picker.
 
 ## Settings
 

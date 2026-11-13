@@ -53,8 +53,9 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKPermissionDecision, WKSecurityOrigin,
-    WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
+    WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWindowFeatures,
 };
 
 use crate::address_input;
@@ -333,6 +334,32 @@ define_class!(
             decision_handler: &DynBlock<dyn Fn(WKPermissionDecision)>,
         ) {
             self.decide_media_permission(origin, kind, decision_handler.copy());
+        }
+
+        /// A page asks for the location (WebKit's public delegate, macOS 27).
+        /// Refused unless the user allowed asking in Settings.
+        #[unsafe(method(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        fn web_view_location_permission(
+            &self,
+            _web_view: &WKWebView,
+            origin: &WKSecurityOrigin,
+            _frame: &WKFrameInfo,
+            decision_handler: &DynBlock<dyn Fn(WKPermissionDecision)>,
+        ) {
+            self.decide_location_permission(origin, decision_handler.copy());
+        }
+
+        /// `<input type="file">`: lets the user pick files to upload.
+        /// Without this WebKit on macOS behaves as if Cancel was pressed.
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn web_view_open_panel(
+            &self,
+            _web_view: &WKWebView,
+            parameters: &WKOpenPanelParameters,
+            _frame: &WKFrameInfo,
+            completion_handler: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>,
+        ) {
+            self.choose_files_for_upload(parameters, completion_handler.copy());
         }
 
         /// `alert()` from a page.
@@ -1504,6 +1531,80 @@ impl BrowserWindowController {
             },
             self.mtm(),
         );
+    }
+
+    /// Location requests: refused at once by default; with "Ask" in
+    /// Settings they work like camera requests.
+    fn decide_location_permission(
+        &self,
+        origin: &WKSecurityOrigin,
+        decision_handler: block2::RcBlock<dyn Fn(WKPermissionDecision)>,
+    ) {
+        if !settings::location_requests_allowed() {
+            return decision_handler.call((WKPermissionDecision::Deny,));
+        }
+        let site = content_blocking::site_key(&unsafe { origin.host() }.to_string());
+        match settings::media_permission(&site, Capability::Location) {
+            Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
+            Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
+            None => {}
+        }
+        let Some(window) = self.ivars().window.get() else {
+            return decision_handler.call((WKPermissionDecision::Deny,));
+        };
+        let question = text(Text::PermissionLocation).replace("{site}", &site);
+        let can_remember = self.ivars().mode == BrowsingMode::Standard;
+        page_dialogs::show_permission_request(
+            window,
+            &question,
+            can_remember,
+            move |allowed, remember| {
+                if remember {
+                    let decision = if allowed {
+                        Decision::Allow
+                    } else {
+                        Decision::Deny
+                    };
+                    settings::set_media_permission(&site, Capability::Location, Some(decision));
+                }
+                let answer = if allowed {
+                    WKPermissionDecision::Grant
+                } else {
+                    WKPermissionDecision::Deny
+                };
+                decision_handler.call((answer,));
+            },
+            self.mtm(),
+        );
+    }
+
+    // MARK: File upload
+
+    /// Shows an open sheet for a file input and hands the chosen files to
+    /// the page (nothing when cancelled).
+    fn choose_files_for_upload(
+        &self,
+        parameters: &WKOpenPanelParameters,
+        completion_handler: block2::RcBlock<dyn Fn(*mut NSArray<NSURL>)>,
+    ) {
+        let Some(window) = self.ivars().window.get() else {
+            return completion_handler.call((ptr::null_mut(),));
+        };
+        let panel = objc2_app_kit::NSOpenPanel::openPanel(self.mtm());
+        panel.setCanChooseFiles(true);
+        panel.setCanChooseDirectories(unsafe { parameters.allowsDirectories() });
+        panel.setAllowsMultipleSelection(unsafe { parameters.allowsMultipleSelection() });
+        panel.setPrompt(Some(&NSString::from_str(text(Text::PanelChoose))));
+        let chosen = panel.clone();
+        let done = block2::RcBlock::new(move |response: isize| {
+            if response == objc2_app_kit::NSModalResponseOK {
+                let urls = chosen.URLs();
+                completion_handler.call((Retained::as_ptr(&urls).cast_mut(),));
+            } else {
+                completion_handler.call((ptr::null_mut(),));
+            }
+        });
+        panel.beginSheetModalForWindow_completionHandler(window, &done);
     }
 
     // MARK: Zoom

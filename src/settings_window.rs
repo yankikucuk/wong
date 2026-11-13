@@ -89,6 +89,12 @@ define_class!(
             self.rebuild();
         }
 
+        /// Location pop-up: 0 always refuse, 1 ask.
+        #[unsafe(method(locationModeChanged:))]
+        fn location_mode_changed(&self, sender: &NSPopUpButton) {
+            settings::set_location_requests_allowed(sender.indexOfSelectedItem() == 1);
+        }
+
         /// "Forget" next to a remembered camera/microphone answer; the tag
         /// indexes the current list.
         #[unsafe(method(forgetSitePermission:))]
@@ -302,6 +308,7 @@ impl SettingsWindowController {
                 (Text::SettingsProtection, protection),
                 (Text::SettingsHistory, history),
                 (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
+                (Text::SettingsLocation, self.location_popup(mtm)),
                 (
                     Text::SettingsSitePermissions,
                     self.site_permissions_list(mtm),
@@ -310,6 +317,20 @@ impl SettingsWindowController {
             ],
             mtm,
         )
+    }
+
+    /// "Always refuse" (default) or "Ask" for location requests.
+    fn location_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let popup = self.popup(
+            &[
+                text(Text::SettingsLocationDeny),
+                text(Text::SettingsLocationAsk),
+            ],
+            usize::from(settings::location_requests_allowed()),
+            sel!(locationModeChanged:),
+            mtm,
+        );
+        into_view(popup)
     }
 
     /// One row per remembered camera/microphone answer, each with "Forget".
@@ -322,6 +343,7 @@ impl SettingsWindowController {
                 let capability = text(match entry.capability {
                     Capability::Camera => Text::SettingsCamera,
                     Capability::Microphone => Text::SettingsMicrophone,
+                    Capability::Location => Text::SettingsLocationName,
                 });
                 let decision = text(match entry.decision {
                     Decision::Allow => Text::SettingsAllowed,

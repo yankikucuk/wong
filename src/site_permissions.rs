@@ -1,11 +1,12 @@
-//! Remembered camera and microphone decisions per site (project decision
-//! 30, 7g).
+//! Remembered camera, microphone and location decisions per site (project
+//! decisions 30 and 31).
 //!
 //! When a page asks for the camera or microphone, wong asks the user; with
 //! "Remember my decision" the answer is stored here and reused for that
-//! site. Private windows never store answers. Location is not offered:
-//! WebKit only exposes it on macOS through private interfaces, so wong
-//! leaves it at WebKit's default, which refuses every request.
+//! site. Private windows never store answers. Location requests are refused
+//! unless the user switched location to "Ask" in Settings; then they work
+//! like camera requests (WebKit's public delegate for this is new in
+//! macOS 27).
 //!
 //! Entries are stored in `NSUserDefaults` as `"camera:example.com" =
 //! "allow"`, readable with `defaults read`. The parsing is pure Rust and
@@ -16,15 +17,21 @@
 pub enum Capability {
     Camera,
     Microphone,
+    Location,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 2] = [Capability::Camera, Capability::Microphone];
+    pub const ALL: [Capability; 3] = [
+        Capability::Camera,
+        Capability::Microphone,
+        Capability::Location,
+    ];
 
     fn code(self) -> &'static str {
         match self {
             Capability::Camera => "camera",
             Capability::Microphone => "microphone",
+            Capability::Location => "location",
         }
     }
 
@@ -109,7 +116,11 @@ mod tests {
         assert_eq!(entry.site, "meet.example.com");
         assert_eq!(entry.capability, Capability::Camera);
         assert_eq!(entry.decision, Decision::Allow);
-        assert_eq!(parse_entry("location:example.com", "allow"), None);
+        assert_eq!(
+            parse_entry("location:example.com", "allow").map(|entry| entry.capability),
+            Some(Capability::Location)
+        );
+        assert_eq!(parse_entry("speaker:example.com", "allow"), None);
         assert_eq!(parse_entry("camera:example.com", "maybe"), None);
     }
 
