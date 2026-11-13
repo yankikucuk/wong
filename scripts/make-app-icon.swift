@@ -1,14 +1,18 @@
 // Builds the macOS app icon from the logo artwork.
 //
-// The source artwork (assets/wong-logo-source.png) is a rounded square on a
-// black, non-transparent background that fills almost the whole canvas.
-// macOS icons need transparent corners and the body inset on Apple's icon
-// grid (an 824 pt body on a 1024 pt canvas), otherwise wong looks larger
-// than every other icon in the Dock. This script:
-//   1. finds the artwork's body by scanning for non-black pixels,
-//   2. scales it to the 824 pt body size, centred on a 1024 canvas,
-//   3. clips the corners just inside the artwork's own rounding so the black
-//      corners disappear.
+// The source artwork (assets/wong-logo-source.png) is a square, non-
+// transparent image. macOS icons need transparent corners and the body
+// inset on Apple's icon grid (an 824 pt body on a 1024 pt canvas),
+// otherwise wong looks larger than every other icon in the Dock. Two kinds
+// of artwork are handled:
+//   - Full bleed (the current logo, 2026-11-13: a black "w" on an
+//     off-white square filling the canvas). The whole image becomes the
+//     body and is clipped to Apple's icon shape, a continuous-corner
+//     square, drawn here as a superellipse.
+//   - A rounded square on black (the first logo). The body is found by
+//     scanning for non-black pixels and clipped just inside the artwork's
+//     own rounding so the black corners disappear.
+// In both cases the body is scaled to 824 pt, centred on a 1024 canvas.
 //
 // Usage: swift scripts/make-app-icon.swift <source.png> <output.png>
 
@@ -27,6 +31,9 @@ let bodyCornerRadius: CGFloat = 235
 let rimTrim: CGFloat = 10
 /// Channel value under which a pixel counts as background black.
 let backgroundThreshold: UInt8 = 24
+/// Exponent of the superellipse approximating Apple's continuous-corner
+/// icon shape for full-bleed artwork.
+let squircleExponent: CGFloat = 5
 
 guard CommandLine.arguments.count == 3 else {
     FileHandle.standardError.write("usage: make-app-icon.swift <source.png> <output.png>\n".data(using: .utf8)!)
@@ -61,7 +68,27 @@ func bodyBounds(of image: CGImage) -> CGRect {
     return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
 }
 
-let bounds = bodyBounds(of: source).insetBy(dx: rimTrim, dy: rimTrim)
+/// A superellipse |x|^n + |y|^n = 1 filling `rect`.
+func squircle(in rect: CGRect, exponent: CGFloat) -> CGPath {
+    let path = CGMutablePath()
+    let steps = 720
+    for step in 0...steps {
+        let angle = CGFloat(step) / CGFloat(steps) * 2 * .pi
+        let cosine = cos(angle), sine = sin(angle)
+        let x = pow(abs(cosine), 2 / exponent) * (cosine < 0 ? -1 : 1)
+        let y = pow(abs(sine), 2 / exponent) * (sine < 0 ? -1 : 1)
+        let point = CGPoint(x: rect.midX + x * rect.width / 2, y: rect.midY + y * rect.height / 2)
+        if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+    }
+    path.closeSubpath()
+    return path
+}
+
+let detected = bodyBounds(of: source)
+/// The artwork reaches every edge: it has no background of its own.
+let isFullBleed = detected.width >= CGFloat(source.width) - 2
+    && detected.height >= CGFloat(source.height) - 2
+let bounds = isFullBleed ? detected : detected.insetBy(dx: rimTrim, dy: rimTrim)
 guard let body = source.cropping(to: bounds) else { fatalError("empty artwork") }
 
 let output = CGContext(
@@ -69,7 +96,9 @@ let output = CGContext(
     space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 let inset = (CGFloat(canvasSize) - bodySize) / 2
 let bodyRect = CGRect(x: inset, y: inset, width: bodySize, height: bodySize)
-output.addPath(CGPath(roundedRect: bodyRect, cornerWidth: bodyCornerRadius, cornerHeight: bodyCornerRadius, transform: nil))
+output.addPath(isFullBleed
+    ? squircle(in: bodyRect, exponent: squircleExponent)
+    : CGPath(roundedRect: bodyRect, cornerWidth: bodyCornerRadius, cornerHeight: bodyCornerRadius, transform: nil))
 output.clip()
 output.interpolationQuality = .high
 output.draw(body, in: bodyRect)
