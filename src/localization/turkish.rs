@@ -152,6 +152,27 @@ pub fn text(key: Text) -> &'static str {
             "Sayfa yüklenirken geçerli olur. Kapalıyken sayfalar engelleme olmadan yüklenir."
         }
 
+        Text::ErrorOfflineTitle => "İnternete bağlı değilsin",
+        Text::ErrorOfflineDetail => "Wi-Fi'ı ya da ağ bağlantını kontrol edip tekrar dene.",
+        Text::ErrorHostTitle => "Bu site bulunamadı",
+        Text::ErrorHostDetail => {
+            "{site} bulunamadı. Adreste yazım hatası olup olmadığını kontrol et."
+        }
+        Text::ErrorTimeoutTitle => "Site çok uzun süre yanıt vermedi",
+        Text::ErrorTimeoutDetail => "{site} yoğun ya da çalışmıyor olabilir. Birazdan tekrar dene.",
+        Text::ErrorSecureTitle => "Güvenli bağlantı kurulamadı",
+        Text::ErrorSecureDetail => {
+            "wong {site} sitesinin kimliğini doğrulayamadığı için sayfayı açmadı."
+        }
+        Text::ErrorBlockedTitle => "Koruma bu sayfayı engelledi",
+        Text::ErrorBlockedDetail => {
+            "{site} izleyici ve reklam listelerinde. Yine de açmak için geldiğin sitede korumayı kapat."
+        }
+        Text::ErrorGenericTitle => "Bu sayfa açılamadı",
+        Text::ErrorGenericDetail => "{site} açılırken bir sorun oluştu.",
+        Text::ErrorRetry => "Tekrar Dene",
+        Text::MenuStop => "Durdur",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

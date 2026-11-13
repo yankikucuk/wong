@@ -206,6 +206,21 @@ pub enum Text {
     DialogOK,
     /// Contains `{site}`.
     PageDialogFrom,
+    // Error pages and loading
+    ErrorOfflineTitle,
+    ErrorOfflineDetail,
+    ErrorHostTitle,
+    ErrorHostDetail,
+    ErrorTimeoutTitle,
+    ErrorTimeoutDetail,
+    ErrorSecureTitle,
+    ErrorSecureDetail,
+    ErrorBlockedTitle,
+    ErrorBlockedDetail,
+    ErrorGenericTitle,
+    ErrorGenericDetail,
+    ErrorRetry,
+    MenuStop,
     // Tabs
     NewTabTitle,
     CloseTab,

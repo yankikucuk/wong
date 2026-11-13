@@ -21,13 +21,14 @@
 //! delegate and observer is detached before a web view or window goes away.
 
 mod address_suggestions;
+mod error_page;
 mod page_dialogs;
+mod page_overrides;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
 
@@ -43,9 +44,9 @@ use objc2_app_kit::{
     NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions,
-    NSNotification, NSObjectNSKeyValueObserverRegistration, NSPoint, NSRect, NSSize, NSString,
-    NSURL, NSURLRequest,
+    MainThreadMarker, NSArray, NSDictionary, NSError, NSKeyValueChangeKey,
+    NSKeyValueObservingOptions, NSNotification, NSObjectNSKeyValueObserverRegistration, NSPoint,
+    NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
@@ -76,7 +77,7 @@ const ADDRESS_FIELD_PREFERRED_WIDTH: f64 = 560.0;
 
 /// `WKWebView` properties observed to keep tab titles and the address field
 /// current, including changes made by page script without a navigation.
-const OBSERVED_KEY_PATHS: [&str; 2] = ["title", "URL"];
+const OBSERVED_KEY_PATHS: [&str; 4] = ["title", "URL", "estimatedProgress", "loading"];
 
 /// `buttonNumber` WebKit reports for the middle mouse button.
 const MIDDLE_MOUSE_BUTTON: isize = 2;
@@ -120,11 +121,17 @@ pub struct BrowserWindowState {
     reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Recreated with the toolbar; present while downloads exist.
     downloads_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
-    /// Tabs showing the reader view, keyed by web view address, with the
-    /// article's original URL. `pending` holds tabs whose reader page is
-    /// loading; the commit moves them to `active`.
-    reader_pending: RefCell<HashMap<usize, Retained<NSURL>>>,
-    reader_active: RefCell<HashMap<usize, Retained<NSURL>>>,
+    /// Tabs showing the reader view, with the article's original address.
+    reader_pages: RefCell<page_overrides::PageOverrides>,
+    /// Tabs showing an error page, with the address that failed.
+    error_pages: RefCell<page_overrides::PageOverrides>,
+    /// The thin progress bar over the top of the page and its width.
+    loading_bar: OnceCell<(
+        Retained<objc2_app_kit::NSBox>,
+        Retained<objc2_app_kit::NSLayoutConstraint>,
+    )>,
+    /// Recreated with the toolbar; turns into Stop while a page loads.
+    reload_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Top-level bookmarks the sidebar shows, looked up by the row tag.
     sidebar_bookmarks: RefCell<Vec<library::BookmarkNode>>,
     /// The list under the address field while typing.
@@ -218,7 +225,7 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            self.update_reader_state_on_commit(web_view);
+            self.update_page_overrides_on_commit(web_view);
             self.schedule_refresh();
         }
 
@@ -247,6 +254,14 @@ define_class!(
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
             downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+        }
+
+        /// The page could not be reached (offline, unknown site, timeout,
+        /// insecure connection, blocked address).
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn web_view_did_fail_provisional(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            self.show_failure(web_view, error);
+            self.schedule_refresh();
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -330,7 +345,13 @@ define_class!(
             _change: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
             _context: *mut c_void,
         ) {
-            let title_changed = key_path.is_some_and(|key_path| key_path.to_string() == "title");
+            let key_path = key_path.map(|key_path| key_path.to_string()).unwrap_or_default();
+            if key_path == "estimatedProgress" || key_path == "loading" {
+                // Frequent while loading: update only the bar and button.
+                self.refresh_loading_state();
+                return;
+            }
+            let title_changed = key_path == "title";
             if let (true, Some(web_view)) = (title_changed, object.and_then(|object| object.downcast_ref::<WKWebView>())) {
                 self.record_title(web_view);
             }
@@ -444,7 +465,24 @@ define_class!(
         #[unsafe(method(reloadPage:))]
         fn reload_page(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.selected_web_view() {
-                unsafe { web_view.reload() };
+                // An error page is retried by loading the address that failed.
+                let failed = self.ivars().error_pages.borrow().original(&web_view);
+                match failed {
+                    Some(address) => unsafe {
+                        web_view.loadRequest(&NSURLRequest::requestWithURL(&address));
+                    },
+                    None => unsafe {
+                        web_view.reload();
+                    },
+                }
+            }
+        }
+
+        /// View > Stop (⌘.) and the toolbar button while a page loads.
+        #[unsafe(method(stopLoading:))]
+        fn stop_loading(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.selected_web_view() {
+                unsafe { web_view.stopLoading() };
             }
         }
 
@@ -678,8 +716,10 @@ impl BrowserWindowController {
             sidebar_bookmarks: RefCell::new(Vec::new()),
             downloads_item: RefCell::new(None),
             reader_item: RefCell::new(None),
-            reader_pending: RefCell::new(HashMap::new()),
-            reader_active: RefCell::new(HashMap::new()),
+            reader_pages: RefCell::new(page_overrides::PageOverrides::default()),
+            error_pages: RefCell::new(page_overrides::PageOverrides::default()),
+            loading_bar: OnceCell::new(),
+            reload_item: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -755,6 +795,28 @@ impl BrowserWindowController {
             constraint.setActive(true);
         }
         let _ = ivars.waiting_view.set(waiting);
+
+        // A 2-point accent line along the top of the page while it loads.
+        let bar = objc2_app_kit::NSBox::new(mtm);
+        bar.setBoxType(objc2_app_kit::NSBoxType::Custom);
+        bar.setBorderWidth(0.0);
+        bar.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+        bar.setFillColor(&objc2_app_kit::NSColor::controlAccentColor());
+        bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        bar.setHidden(true);
+        page_container.addSubview(&bar);
+        let bar_width = bar.widthAnchor().constraintEqualToConstant(0.0);
+        for constraint in [
+            bar.topAnchor()
+                .constraintEqualToAnchor(&safe_area.topAnchor()),
+            bar.leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            bar.heightAnchor().constraintEqualToConstant(2.0),
+            bar_width.clone(),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.loading_bar.set((bar, bar_width));
         let _ = ivars.page_container.set(page_container);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.sidebar_item.set(sidebar_item);
@@ -981,6 +1043,8 @@ impl BrowserWindowController {
     /// web view is released.
     fn release_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
+        self.ivars().reader_pages.borrow_mut().forget(web_view);
+        self.ivars().error_pages.borrow_mut().forget(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }
@@ -1048,18 +1112,18 @@ impl BrowserWindowController {
     // MARK: Reader
 
     fn shows_reader(&self, web_view: &WKWebView) -> bool {
-        self.ivars()
-            .reader_active
-            .borrow()
-            .contains_key(&web_view_key(web_view))
+        self.ivars().reader_pages.borrow().is_active(web_view)
     }
 
     fn toggle_reader_for_selected_tab(&self) {
         let Some(web_view) = self.selected_web_view() else {
             return;
         };
-        let key = web_view_key(&web_view);
-        let original = self.ivars().reader_active.borrow_mut().remove(&key);
+        let original = self
+            .ivars()
+            .reader_pages
+            .borrow_mut()
+            .take_active(&web_view);
         if let Some(original) = original {
             reader::hide(&web_view, &original);
             return;
@@ -1068,15 +1132,16 @@ impl BrowserWindowController {
             return;
         };
         let controller = self.retain();
+        let target = web_view.clone();
         reader::show(
             &web_view,
             self.mtm(),
             move || {
                 controller
                     .ivars()
-                    .reader_pending
+                    .reader_pages
                     .borrow_mut()
-                    .insert(key, original.clone());
+                    .mark_pending(&target, original.clone());
             },
             || NSBeep(),
         );
@@ -1098,21 +1163,89 @@ impl BrowserWindowController {
         item.setTitle(&NSString::from_str(text(title)));
     }
 
-    /// A reader page that just committed becomes active; any other commit
-    /// in a reader tab means the user left the reader.
-    fn update_reader_state_on_commit(&self, web_view: &WKWebView) {
-        let key = web_view_key(web_view);
-        let pending = self.ivars().reader_pending.borrow_mut().remove(&key);
-        match pending {
-            Some(original) => {
-                self.ivars()
-                    .reader_active
-                    .borrow_mut()
-                    .insert(key, original);
-            }
-            None => {
-                self.ivars().reader_active.borrow_mut().remove(&key);
-            }
+    /// Generated pages (reader, error) that just committed become active;
+    /// any other commit means the tab moved on.
+    fn update_page_overrides_on_commit(&self, web_view: &WKWebView) {
+        self.ivars()
+            .reader_pages
+            .borrow_mut()
+            .navigation_committed(web_view);
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .navigation_committed(web_view);
+    }
+
+    // MARK: Loading and errors
+
+    /// Shows an explanation page for a failed page load, unless the
+    /// "failure" is a cancellation wong or the user caused.
+    fn show_failure(&self, web_view: &WKWebView, error: &NSError) {
+        let domain = error.domain().to_string();
+        let handling = error_page::classify(&domain, error.code());
+        let error_page::FailureHandling::ShowPage(kind) = handling else {
+            return;
+        };
+        let failing = error
+            .userInfo()
+            .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
+            .and_then(|object| object.downcast::<NSURL>().ok());
+        let Some(failing) = failing else {
+            return;
+        };
+        let address = failing
+            .absoluteString()
+            .map(|address| address.to_string())
+            .unwrap_or_default();
+        let host = failing
+            .host()
+            .map(|host| host.to_string())
+            .unwrap_or_else(|| address.clone());
+        let detail = error.localizedDescription().to_string();
+        let html = error_page::render(kind, &address, &host, &detail);
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .mark_pending(web_view, failing.clone());
+        unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&failing)) };
+    }
+
+    /// Updates the progress bar and the Reload/Stop button for the selected
+    /// tab. Called often while a page loads, so it touches nothing else.
+    fn refresh_loading_state(&self) {
+        let selected = self.selected_web_view();
+        let loading = selected
+            .as_ref()
+            .is_some_and(|web_view| unsafe { web_view.isLoading() });
+        let progress = selected
+            .as_ref()
+            .map_or(0.0, |web_view| unsafe { web_view.estimatedProgress() });
+
+        if let (Some((bar, width)), Some(container)) = (
+            self.ivars().loading_bar.get(),
+            self.ivars().page_container.get(),
+        ) {
+            bar.setHidden(!loading);
+            // Never empty while loading, so the bar shows something at once.
+            width.setConstant(container.bounds().size.width * progress.max(0.08));
+        }
+
+        if let Some(item) = self.ivars().reload_item.borrow().as_ref() {
+            let (symbol, label, action) = if loading {
+                ("xmark", Text::MenuStop, sel!(stopLoading:))
+            } else {
+                ("arrow.clockwise", Text::ToolbarReload, sel!(reloadPage:))
+            };
+            let label = NSString::from_str(text(label));
+            item.setToolTip(Some(&label));
+            item.setImage(
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str(symbol),
+                    Some(&label),
+                )
+                .as_deref(),
+            );
+            unsafe { item.setAction(Some(action)) };
         }
     }
 
@@ -1306,7 +1439,10 @@ impl BrowserWindowController {
     /// Adds a finished page load to the history. Private windows and wong's
     /// own pages are never recorded.
     fn record_visit(&self, web_view: &WKWebView) {
-        if self.ivars().mode == BrowsingMode::Private || self.shows_reader(web_view) {
+        if self.ivars().mode == BrowsingMode::Private
+            || self.shows_reader(web_view)
+            || self.ivars().error_pages.borrow().is_active(web_view)
+        {
             return;
         }
         let Some(url) = web_page_url(web_view) else {
@@ -1350,6 +1486,8 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
         } else if action == sel!(goForward:) {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(stopLoading:) {
+            selected.is_some_and(|web_view| unsafe { web_view.isLoading() })
         } else if action == sel!(toggleReader:) {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(addBookmark:) {
@@ -1433,6 +1571,7 @@ impl BrowserWindowController {
         self.refresh_downloads_item();
         self.refresh_reader_item();
         self.refresh_waiting_view();
+        self.refresh_loading_state();
     }
 
     /// Shows the "getting protection ready" note while the selected tab's
@@ -1505,6 +1644,11 @@ impl BrowserWindowController {
     /// Creates toolbar items for the toolbar delegate. The protection item is
     /// kept so `refresh_now` can update its symbol and menu.
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if identifier.to_string() == toolbar::RELOAD {
+            let item = toolbar::make_item(identifier, self, None, self.mtm())?;
+            *self.ivars().reload_item.borrow_mut() = Some(item.clone());
+            return Some(item);
+        }
         if identifier.to_string() == toolbar::READER {
             let item = toolbar::make_item(identifier, self, None, self.mtm())?;
             *self.ivars().reader_item.borrow_mut() = Some(item.clone());
@@ -1636,11 +1780,6 @@ fn tab_title(web_view: &WKWebView) -> String {
         .or_else(address)
         .or_else(waiting_for)
         .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
-}
-
-/// Identifies a tab's web view in the reader maps.
-fn web_view_key(web_view: &WKWebView) -> usize {
-    web_view as *const WKWebView as usize
 }
 
 /// A response becomes a download when the tab cannot display its type or

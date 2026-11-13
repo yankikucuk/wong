@@ -1,0 +1,203 @@
+//! The page a tab shows when a page cannot be opened: no internet, unknown
+//! site, timeout, failed secure connection, or an address on the blocking
+//! lists. Before this, a failed load simply left the previous page or a
+//! blank tab, with no explanation.
+//!
+//! The page is plain HTML loaded with the failing address as base URL, so
+//! the address field keeps showing what the user asked for. It runs no
+//! scripts; "Try Again" is an ordinary link to the address.
+
+use crate::localization::{Text, text};
+
+/// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
+const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
+const WEBKIT_ERROR_DOMAIN: &str = "WebKitErrorDomain";
+
+/// Why a page failed, grouped by what the user can do about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    Offline,
+    UnknownHost,
+    TimedOut,
+    InsecureConnection,
+    BlockedByProtection,
+    Other,
+}
+
+/// What to do with a failed navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureHandling {
+    /// Not a real failure: the user stopped the load, a newer navigation
+    /// replaced it, it became a download, or wong held it back.
+    Ignore,
+    ShowPage(FailureKind),
+}
+
+/// Sorts an error by domain and code.
+pub fn classify(domain: &str, code: isize) -> FailureHandling {
+    match (domain, code) {
+        // Cancelled: Stop, a newer navigation, or a load wong held back.
+        (URL_ERROR_DOMAIN, -999) => FailureHandling::Ignore,
+        // Frame load interrupted by a policy change: downloads, background
+        // tabs (⌘-click) and blocked internal pages.
+        (WEBKIT_ERROR_DOMAIN, 102) => FailureHandling::Ignore,
+        // Plug-in handled the load / content shown elsewhere.
+        (WEBKIT_ERROR_DOMAIN, 204) => FailureHandling::Ignore,
+        (WEBKIT_ERROR_DOMAIN, 104) => FailureHandling::ShowPage(FailureKind::BlockedByProtection),
+        (URL_ERROR_DOMAIN, -1009 | -1020 | -1018) => {
+            FailureHandling::ShowPage(FailureKind::Offline)
+        }
+        (URL_ERROR_DOMAIN, -1003 | -1006) => FailureHandling::ShowPage(FailureKind::UnknownHost),
+        (URL_ERROR_DOMAIN, -1001) => FailureHandling::ShowPage(FailureKind::TimedOut),
+        (URL_ERROR_DOMAIN, -1206..=-1200 | -2000) => {
+            FailureHandling::ShowPage(FailureKind::InsecureConnection)
+        }
+        _ => FailureHandling::ShowPage(FailureKind::Other),
+    }
+}
+
+/// A complete HTML document explaining `kind` for `address` (shown as
+/// `host`). `detail` is the system's own description, shown for `Other`.
+pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> String {
+    let (title, explanation) = match kind {
+        FailureKind::Offline => (Text::ErrorOfflineTitle, Text::ErrorOfflineDetail),
+        FailureKind::UnknownHost => (Text::ErrorHostTitle, Text::ErrorHostDetail),
+        FailureKind::TimedOut => (Text::ErrorTimeoutTitle, Text::ErrorTimeoutDetail),
+        FailureKind::InsecureConnection => (Text::ErrorSecureTitle, Text::ErrorSecureDetail),
+        FailureKind::BlockedByProtection => (Text::ErrorBlockedTitle, Text::ErrorBlockedDetail),
+        FailureKind::Other => (Text::ErrorGenericTitle, Text::ErrorGenericDetail),
+    };
+    let explanation = text(explanation).replace("{site}", host);
+    let system_detail = if kind == FailureKind::Other && !detail.is_empty() {
+        format!(r#"<p class="detail">{}</p>"#, escape_html(detail))
+    } else {
+        String::new()
+    };
+    let retry = if kind == FailureKind::BlockedByProtection {
+        String::new()
+    } else {
+        format!(
+            r#"<a class="retry" href="{}">{}</a>"#,
+            escape_html(address),
+            escape_html(text(Text::ErrorRetry))
+        )
+    };
+
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>{title}</title>
+<style>{STYLE}</style>
+</head>
+<body>
+<main>
+<h1>{title}</h1>
+<p>{explanation}</p>
+{system_detail}
+{retry}
+</main>
+</body>
+</html>"#,
+        title = escape_html(text(title)),
+        explanation = escape_html(&explanation),
+    )
+}
+
+const STYLE: &str = r#"
+:root { color-scheme: light dark; }
+body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center;
+  background: #f6f6f8; color: #1d1d1f;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+@media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #f5f5f7; } }
+main { max-width: 440px; padding: 24px; text-align: center; }
+h1 { margin: 0 0 10px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0 0 8px; color: #6e6e73; }
+@media (prefers-color-scheme: dark) { p { color: #a1a1a6; } }
+.detail { font-size: 12px; }
+.retry {
+  display: inline-block; margin-top: 14px; padding: 6px 16px; border-radius: 8px;
+  background: AccentColor; color: AccentColorText; text-decoration: none; font-weight: 500;
+}
+"#;
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellations_and_policy_changes_are_not_errors() {
+        assert_eq!(classify("NSURLErrorDomain", -999), FailureHandling::Ignore);
+        assert_eq!(classify("WebKitErrorDomain", 102), FailureHandling::Ignore);
+    }
+
+    #[test]
+    fn common_failures_are_recognised() {
+        assert_eq!(
+            classify("NSURLErrorDomain", -1009),
+            FailureHandling::ShowPage(FailureKind::Offline)
+        );
+        assert_eq!(
+            classify("NSURLErrorDomain", -1003),
+            FailureHandling::ShowPage(FailureKind::UnknownHost)
+        );
+        assert_eq!(
+            classify("NSURLErrorDomain", -1001),
+            FailureHandling::ShowPage(FailureKind::TimedOut)
+        );
+        assert_eq!(
+            classify("NSURLErrorDomain", -1202),
+            FailureHandling::ShowPage(FailureKind::InsecureConnection)
+        );
+        assert_eq!(
+            classify("WebKitErrorDomain", 104),
+            FailureHandling::ShowPage(FailureKind::BlockedByProtection)
+        );
+        assert_eq!(
+            classify("NSURLErrorDomain", -1100),
+            FailureHandling::ShowPage(FailureKind::Other)
+        );
+    }
+
+    #[test]
+    fn the_page_runs_no_scripts_and_escapes_the_address() {
+        let html = render(
+            FailureKind::UnknownHost,
+            "https://x.test/\"><script>",
+            "x.test",
+            "",
+        );
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&quot;&gt;&lt;script&gt;"));
+    }
+
+    #[test]
+    fn blocked_pages_offer_no_retry() {
+        assert!(
+            !render(
+                FailureKind::BlockedByProtection,
+                "https://ads.test/",
+                "ads.test",
+                ""
+            )
+            .contains(r#"class="retry""#)
+        );
+        assert!(
+            render(FailureKind::Offline, "https://a.test/", "a.test", "")
+                .contains(r#"class="retry""#)
+        );
+    }
+}

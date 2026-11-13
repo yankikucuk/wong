@@ -171,6 +171,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuReloadPage, sel!(reloadPage:), "r", mtm));
+    menu.addItem(&item(Text::MenuStop, sel!(stopLoading:), ".", mtm));
     // Same shortcut as Safari's Reader.
     menu.addItem(&item_with_modifiers(
         Text::MenuShowReader,

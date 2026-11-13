@@ -153,6 +153,25 @@ pub fn text(key: Text) -> &'static str {
             "Applies when a page loads. While off, pages load without blocking."
         }
 
+        Text::ErrorOfflineTitle => "You're offline",
+        Text::ErrorOfflineDetail => "Check your Wi-Fi or network connection, then try again.",
+        Text::ErrorHostTitle => "Can't find this site",
+        Text::ErrorHostDetail => "{site} could not be found. Check the address for typos.",
+        Text::ErrorTimeoutTitle => "The site took too long to answer",
+        Text::ErrorTimeoutDetail => "{site} may be busy or down. Try again in a moment.",
+        Text::ErrorSecureTitle => "Can't connect securely",
+        Text::ErrorSecureDetail => {
+            "wong couldn't verify the identity of {site}, so it didn't open the page."
+        }
+        Text::ErrorBlockedTitle => "Blocked by protection",
+        Text::ErrorBlockedDetail => {
+            "{site} is on the tracker and ad lists. To open it anyway, turn protection off for the site you came from."
+        }
+        Text::ErrorGenericTitle => "Can't open this page",
+        Text::ErrorGenericDetail => "Something went wrong while opening {site}.",
+        Text::ErrorRetry => "Try Again",
+        Text::MenuStop => "Stop",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

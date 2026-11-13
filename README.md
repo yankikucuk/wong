@@ -46,6 +46,13 @@ default) is removed at launch.
   history and organising bookmarks (rename, delete, folders, drag to move).
   Websites cannot open them or read their data.
 
+## Loading and errors
+
+A thin accent line shows page loading progress and the Reload button turns
+into Stop (⌘.). When a page cannot be opened (no internet, unknown site,
+timeout, insecure connection, an address on the blocking lists), the tab
+explains why and offers Try Again instead of staying blank.
+
 ## Tabs
 
 Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
@@ -149,6 +156,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
 | ⌘R | Reload |
+| ⌘. | Stop loading |
 | ⇧⌘R | Show or hide the reader view |
 | ⌘[ / ⌘] | Back / forward |
 | ⇧⌘W | Close window |
@@ -166,6 +174,8 @@ src/
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
+    page_overrides.rs        tabs showing a generated page (reader, error)
+    error_page.rs            explanation page for failed loads (tested)
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
