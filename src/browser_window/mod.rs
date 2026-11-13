@@ -27,7 +27,9 @@ mod find_bar;
 mod folder_actions;
 mod folder_views;
 mod live_folder_views;
+mod site_style_views;
 pub use live_folder_views::remove_live_folder;
+pub use site_style_views::styles_changed;
 mod glance;
 mod media_card;
 mod page_card;
@@ -174,6 +176,8 @@ pub struct BrowserWindowState {
     split_hint: RefCell<Option<Retained<NSView>>>,
     /// Tab folders of all of the window's workspaces (`folder_actions`).
     folders: RefCell<crate::tab_folders::Folders>,
+    /// The site the Boost editor is open for (`site_style_views`).
+    boost_site: RefCell<Option<String>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -410,6 +414,8 @@ define_class!(
             self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
+            // Boosts and Zaps as they are now (`site_style_views`).
+            site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
             self.schedule_refresh();
         }
 
@@ -466,6 +472,7 @@ define_class!(
             self.record_visit(web_view);
             self.check_insecure_password_field(web_view);
             self.load_site_icon(web_view);
+            site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
             self.report_tab_changed(web_view);
             self.schedule_refresh();
         }
@@ -1078,6 +1085,53 @@ define_class!(
             }
         }
 
+        /// View > Zap Elements….
+        #[unsafe(method(zapElements:))]
+        fn zap_elements_action(&self, _sender: Option<&AnyObject>) {
+            self.start_zapping();
+        }
+
+        /// View > Show Hidden Elements.
+        #[unsafe(method(showZappedElements:))]
+        fn show_zapped_elements_action(&self, _sender: Option<&AnyObject>) {
+            self.clear_zaps();
+        }
+
+        /// View > Boost Site….
+        #[unsafe(method(boostSite:))]
+        fn boost_site_action(&self, _sender: Option<&AnyObject>) {
+            self.show_boost_editor();
+        }
+
+        #[unsafe(method(boostFontChanged:))]
+        fn boost_font_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
+            self.boost_font_changed(sender.indexOfSelectedItem());
+        }
+
+        /// A Boost slider; its tag says which adjustment.
+        #[unsafe(method(boostSliderChanged:))]
+        fn boost_slider_changed_action(&self, sender: &objc2_app_kit::NSSlider) {
+            self.boost_slider_changed(sender.tag(), sender.doubleValue().round() as i32);
+        }
+
+        #[unsafe(method(boostInvertToggled:))]
+        fn boost_invert_toggled_action(&self, sender: &NSButton) {
+            self.boost_invert_toggled(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        #[unsafe(method(boostCssChanged:))]
+        fn boost_css_changed_action(&self, sender: &NSTextField) {
+            self.boost_css_changed(sender.stringValue().to_string());
+        }
+
+        /// The Boost editor's Reset; the editor is the button's superview.
+        #[unsafe(method(resetBoost:))]
+        fn reset_boost_action(&self, sender: &NSButton) {
+            if let Some(editor) = unsafe { sender.superview() } {
+                self.reset_boost(&editor);
+            }
+        }
+
         /// Window > New Live Folder….
         #[unsafe(method(newLiveFolder:))]
         fn new_live_folder_action(&self, _sender: Option<&AnyObject>) {
@@ -1683,6 +1737,7 @@ impl BrowserWindowController {
             multi_selection: RefCell::new(Vec::new()),
             split_hint: RefCell::new(None),
             folders: RefCell::new(crate::tab_folders::Folders::default()),
+            boost_site: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1978,6 +2033,7 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let configuration = web_view_configuration::make_configuration(store, mtm);
         tab_audio::install(&configuration, mtm);
+        site_style_views::install(&configuration, mtm);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
         }
@@ -2000,6 +2056,8 @@ impl BrowserWindowController {
                 // the configuration of the tab that opened them, which
                 // already has it.
                 tab_audio::install(&own_configuration, mtm);
+                // Boosts and Zaps (decision 39).
+                site_style_views::install(&own_configuration, mtm);
                 // Web extensions run in standard windows only.
                 if self.ivars().mode == BrowsingMode::Standard {
                     extensions::attach(&own_configuration);
@@ -3157,6 +3215,14 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(showZappedElements:) {
+            self.ivars().mode == BrowsingMode::Standard && self.has_zaps()
+        } else if action == sel!(boostSite:) || action == sel!(zapElements:) {
+            self.ivars().mode == BrowsingMode::Standard
+                && self
+                    .selected_web_view()
+                    .and_then(|web_view| site_of(&web_view))
+                    .is_some()
         } else if action == sel!(newWorkspace:)
             || action == sel!(newLiveFolder:)
             || action == sel!(editWorkspace:)

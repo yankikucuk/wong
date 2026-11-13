@@ -263,6 +263,31 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuZapElements => "Zap Elements…",
+        Text::MenuShowZappedElements => "Show Hidden Elements",
+        Text::ZapHint => "Click something to hide it on this site. Esc to finish.",
+        Text::MenuBoostSite => "Boost Site…",
+        Text::BoostTitle => "Boost {site}",
+        Text::BoostFont => "Font:",
+        Text::BoostFontPage => "Site's own",
+        Text::BoostFontSystem => "System",
+        Text::BoostFontSerif => "Serif",
+        Text::BoostFontMonospaced => "Monospaced",
+        Text::BoostBrightness => "Brightness:",
+        Text::BoostContrast => "Contrast:",
+        Text::BoostSaturation => "Saturation:",
+        Text::BoostInvert => "Invert colours",
+        Text::BoostCss => "Your own CSS:",
+        Text::BoostNote => {
+            "Applies to this site in every window and is saved. Your CSS applies when you leave the field."
+        }
+        Text::BoostReset => "Reset",
+        Text::SettingsSiteLooks => "Site looks:",
+        Text::SettingsBoosted => "Boost",
+        Text::SettingsZappedCount => "{count} hidden",
+        Text::SettingsSiteLooksNote => {
+            "Change a site's look with View > Boost Site…, or hide parts of it with View > Zap Elements…."
+        }
         Text::SettingsTabLayout => "Layout:",
         Text::SettingsCookieJars => "Cookie jars:",
         Text::SettingsInstalledExtensions => "Installed:",

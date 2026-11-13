@@ -237,6 +237,14 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    menu.addItem(&item(Text::MenuBoostSite, sel!(boostSite:), "", mtm));
+    menu.addItem(&item(Text::MenuZapElements, sel!(zapElements:), "", mtm));
+    menu.addItem(&item(
+        Text::MenuShowZappedElements,
+        sel!(showZappedElements:),
+        "",
+        mtm,
+    ));
     menu.addItem(&item(
         Text::MenuCloseSplitView,
         sel!(closeSplitView:),

@@ -130,6 +130,18 @@ define_class!(
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
+        /// "Remove" next to a boosted or zapped site; its identifier is the
+        /// site. Both its Boost and its Zaps go.
+        #[unsafe(method(removeSiteLook:))]
+        fn remove_site_look(&self, sender: &NSButton) {
+            let site = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let mut styles = settings::site_styles();
+            styles.sites.remove(&site);
+            settings::set_site_styles(&styles);
+            crate::browser_window::styles_changed(self.mtm());
+            self.rebuild();
+        }
+
         /// "Remove" next to a live folder; its identifier is the folder id.
         #[unsafe(method(removeLiveFolder:))]
         fn remove_live_folder(&self, sender: &NSButton) {
@@ -428,6 +440,7 @@ impl SettingsWindowController {
                     Text::SettingsSitePermissions,
                     self.site_permissions_list(mtm),
                 ),
+                (Text::SettingsSiteLooks, self.site_looks_list(mtm)),
             ],
             Pane::Privacy => vec![
                 (Text::SettingsProtection, self.protection_row(mtm)),
@@ -710,6 +723,53 @@ impl SettingsWindowController {
             mtm,
         );
         into_view(popup)
+    }
+
+    /// Boosted and zapped sites (decision 39): "site — Boost, 3 hidden"
+    /// with Remove, or a note on how to add one.
+    fn site_looks_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for (site, style) in settings::site_styles().sites {
+            let mut parts = Vec::new();
+            if !style.boost.is_empty() {
+                parts.push(text(Text::SettingsBoosted).to_string());
+            }
+            if !style.zaps.is_empty() {
+                parts.push(
+                    text(Text::SettingsZappedCount)
+                        .replace("{count}", &style.zaps.len().to_string()),
+                );
+            }
+            let label = NSTextField::labelWithString(
+                &NSString::from_str(&format!("{site} — {}", parts.join(", "))),
+                mtm,
+            );
+            let remove = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(Text::SettingsRemove)),
+                    Some(self),
+                    Some(sel!(removeSiteLook:)),
+                    mtm,
+                )
+            };
+            remove.setIdentifier(Some(&NSString::from_str(&site)));
+            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
+            name_row_button(&remove, Text::SettingsRemove, &site);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(6.0);
+            row.addArrangedSubview(&label);
+            row.addArrangedSubview(&remove);
+            rows.push(Retained::into_super(row));
+        }
+        if rows.is_empty() {
+            rows.push(into_view(NSTextField::labelWithString(
+                &NSString::from_str(text(Text::SettingsNoSites)),
+                mtm,
+            )));
+        }
+        rows.push(note(Text::SettingsSiteLooksNote, mtm));
+        stacked(rows, mtm)
     }
 
     /// One row per remembered camera/microphone answer, each with "Forget".

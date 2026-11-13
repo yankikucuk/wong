@@ -27,6 +27,7 @@ const CONTAINERS_KEY: &str = "Containers";
 const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
 const SITE_ROUTES_KEY: &str = "SiteRoutes";
 const LIVE_FOLDERS_KEY: &str = "LiveFolders";
+const SITE_STYLES_KEY: &str = "SiteStyles";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +222,15 @@ pub fn live_folders() -> crate::live_folders::LiveFolders {
 
 pub fn set_live_folders(folders: &crate::live_folders::LiveFolders) {
     write_string(LIVE_FOLDERS_KEY, Some(&folders.to_json()));
+}
+
+/// Boosts and Zaps per site (decision 39).
+pub fn site_styles() -> crate::site_styles::SiteStyles {
+    crate::site_styles::SiteStyles::from_json(read_string(SITE_STYLES_KEY).as_deref())
+}
+
+pub fn set_site_styles(styles: &crate::site_styles::SiteStyles) {
+    write_string(SITE_STYLES_KEY, Some(&styles.to_json()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

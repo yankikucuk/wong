@@ -27,6 +27,7 @@
 //! - `settings_window`: the Settings window (⌘,).
 //! - `site_permissions`: remembered camera/microphone answers (tested).
 //! - `tab_folders`: which tab is in which sidebar folder (pure, tested).
+//! - `site_styles`: per-site Boosts and Zaps as CSS (pure, tested).
 //! - `live_folders`, `live_folder_fetch`: live folders and wong's own
 //!   cookie-less requests for them (parsers tested).
 //! - `zoom`: page zoom steps (pure, tested).
@@ -64,6 +65,7 @@ mod share_text;
 mod site_icons;
 mod site_permissions;
 mod site_routes;
+mod site_styles;
 mod tab_folders;
 mod tab_list;
 mod tab_sleep;

@@ -268,6 +268,31 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuZapElements => "Öğeleri Gizle…",
+        Text::MenuShowZappedElements => "Gizlenen Öğeleri Göster",
+        Text::ZapHint => "Bu sitede gizlemek için bir şeye tıklayın. Bitirmek için Esc.",
+        Text::MenuBoostSite => "Siteyi Güçlendir…",
+        Text::BoostTitle => "{site} için Boost",
+        Text::BoostFont => "Yazı tipi:",
+        Text::BoostFontPage => "Sitenin kendi",
+        Text::BoostFontSystem => "Sistem",
+        Text::BoostFontSerif => "Serif",
+        Text::BoostFontMonospaced => "Eş aralıklı",
+        Text::BoostBrightness => "Parlaklık:",
+        Text::BoostContrast => "Kontrast:",
+        Text::BoostSaturation => "Doygunluk:",
+        Text::BoostInvert => "Renkleri ters çevir",
+        Text::BoostCss => "Kendi CSS'in:",
+        Text::BoostNote => {
+            "Bu sitede her pencerede geçerli olur ve kaydedilir. CSS, alandan çıkınca uygulanır."
+        }
+        Text::BoostReset => "Sıfırla",
+        Text::SettingsSiteLooks => "Site görünümleri:",
+        Text::SettingsBoosted => "Boost",
+        Text::SettingsZappedCount => "{count} gizli",
+        Text::SettingsSiteLooksNote => {
+            "Bir sitenin görünümünü Görünüm > Siteyi Güçlendir… ile değiştirin."
+        }
         Text::SettingsTabLayout => "Düzen:",
         Text::SettingsCookieJars => "Çerez kutuları:",
         Text::SettingsInstalledExtensions => "Yüklü:",

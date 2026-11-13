@@ -158,6 +158,15 @@ header to open or close it (a closed folder still shows the tab you are
 on); right-click it to rename it, remove it (its tabs stay) or close its
 tabs. Folders are kept with the session.
 
+**View > Boost Site…** changes how the shown site looks, in a popover at
+the top right of the page: font, brightness, contrast, saturation,
+inverted colours and your own CSS. Changes apply at once and are kept for
+that site. **View > Zap Elements…** hides parts of a site: the element
+under the pointer is outlined, a click hides it (now and on later visits),
+and Esc ends picking; **View > Show Hidden Elements** brings them back.
+Settings > Websites lists boosted and zapped sites. Private windows offer
+neither, so they never store which sites you visited.
+
 Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
 in its menu) to give it your own name; an empty name goes back to the page
 title, and names are kept with the session. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -372,6 +381,8 @@ src/
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
+    site_style_views.rs      Boosts and Zaps in pages; the Boost editor
+    assets/zap.js            picking an element to hide
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode
@@ -394,6 +405,7 @@ src/
   folder_dialogs.rs          folder name and New Live Folder dialogs
   live_folders.rs            live folder sources, feed and GitHub parsers (tested)
   live_folder_fetch.rs       wong's own cookie-less requests for live folders
+  site_styles.rs             per-site Boosts and Zaps as CSS (tested)
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
   site_routes.rs             which sites open in which workspace (tested)
@@ -460,6 +472,7 @@ docs/adr/                    architecture decisions
 - [0015: Containers](docs/adr/0015-containers.md)
 - [0016: Tab folders](docs/adr/0016-tab-folders.md)
 - [0017: Live folders](docs/adr/0017-live-folders.md)
+- [0018: Boosts and Zaps](docs/adr/0018-boosts-and-zaps.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
