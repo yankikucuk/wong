@@ -20,6 +20,7 @@
 //! controllers are held in `OPEN_WINDOWS` until their window closes, and every
 //! delegate and observer is detached before a web view or window goes away.
 
+mod address_palette;
 mod address_suggestions;
 mod error_page;
 mod find_bar;
@@ -133,6 +134,8 @@ pub struct BrowserWindowState {
     /// Site icons by host, loaded once per window and kept in memory only
     /// (`site_icons`). `None` marks a host that was tried without success.
     site_icons: RefCell<std::collections::HashMap<String, Option<Retained<NSImage>>>>,
+    /// The floating address bar (⌘L, ⌘T); see `address_palette`.
+    address_palette: OnceCell<address_palette::AddressPalette>,
     /// Background, sidebar and page card (the window's content view).
     window_layout: OnceCell<window_layout::WindowLayout>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -256,6 +259,18 @@ define_class!(
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
             if !self.is_find_field(notification) {
                 self.hide_suggestions();
+                // Decided on the next pass: focusing the field again (⌘L
+                // while already typing) ends and restarts editing, and the
+                // palette must stay open then.
+                let none: Option<&AnyObject> = None;
+                unsafe {
+                    let _: () = msg_send![
+                        self,
+                        performSelector: sel!(closeAddressPaletteIfIdle:),
+                        withObject: none,
+                        afterDelay: 0.0f64
+                    ];
+                }
                 // The floating sidebar stayed open for typing; now it may go.
                 self.conceal_floating_sidebar_when_idle();
             }
@@ -843,6 +858,20 @@ define_class!(
             }
         }
 
+        /// Closes the floating address bar unless the field is being edited
+        /// again (see `controlTextDidEndEditing:`).
+        #[unsafe(method(closeAddressPaletteIfIdle:))]
+        fn close_address_palette_if_idle(&self, _sender: Option<&AnyObject>) {
+            let editing = self
+                .ivars()
+                .address_field
+                .get()
+                .is_some_and(|field| field.currentEditor().is_some());
+            if !editing {
+                self.close_address_palette();
+            }
+        }
+
         /// Compact mode: the pointer reached the window's left edge.
         #[unsafe(method(revealCompactSidebar:))]
         fn reveal_compact_sidebar(&self, _sender: Option<&AnyObject>) {
@@ -1180,6 +1209,7 @@ impl BrowserWindowController {
             trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
             window_layout: OnceCell::new(),
+            address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
             sidebar: OnceCell::new(),
@@ -1327,6 +1357,9 @@ impl BrowserWindowController {
         }
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
+        // Added last, so it floats above the card and the sidebar.
+        let palette = address_palette::AddressPalette::new(&layout_views.root, &card.frame, mtm);
+        let _ = ivars.address_palette.set(palette);
         let _ = ivars.window_layout.set(layout_views);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.tab_strip.set(tab_views::make_tab_strip(mtm));
@@ -1402,6 +1435,20 @@ impl BrowserWindowController {
         window_layout.apply(layout, ivars.sidebar_shown.get(), window);
         // The address field moves between the toolbar and the sidebar, so
         // it leaves its current place before either is rebuilt.
+        // Layout changes (also from settings and protection becoming ready)
+        // must not interrupt typing in the floating address bar: note it,
+        // rebuild, then float the field again.
+        let was_floating = ivars
+            .address_palette
+            .get()
+            .is_some_and(|palette| palette.is_open());
+        let was_editing = ivars
+            .address_field
+            .get()
+            .is_some_and(|field| field.currentEditor().is_some());
+        if let Some(palette) = ivars.address_palette.get() {
+            palette.close();
+        }
         if let Some(container) = ivars.address_container.get() {
             container.removeFromSuperview();
         }
@@ -1435,6 +1482,13 @@ impl BrowserWindowController {
                 window.setTitlebarAppearsTransparent(true);
                 window.setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::None);
                 self.install_sidebar_controls();
+            }
+        }
+        if was_floating {
+            self.open_address_palette();
+            if was_editing && let Some(field) = ivars.address_field.get() {
+                window.makeFirstResponder(Some(field));
+                unsafe { field.selectText(None) };
             }
         }
         self.refresh_now();
@@ -2458,15 +2512,77 @@ impl BrowserWindowController {
 
     /// Moves keyboard focus to the address field and selects its text, so
     /// typing replaces the current address.
+    /// ⌘L, new tabs: edit the address in the floating address bar.
     fn focus_address(&self) {
-        // In compact mode the address field is in the hidden sidebar.
-        self.reveal_floating_sidebar();
+        self.open_address_palette();
         if let (Some(window), Some(field)) =
             (self.ivars().window.get(), self.ivars().address_field.get())
         {
             window.makeFirstResponder(Some(field));
             unsafe { field.selectText(None) };
         }
+    }
+
+    // MARK: Floating address bar
+
+    fn open_address_palette(&self) {
+        let ivars = self.ivars();
+        let (Some(palette), Some(container), Some(field)) = (
+            ivars.address_palette.get(),
+            ivars.address_container.get(),
+            ivars.address_field.get(),
+        ) else {
+            return;
+        };
+        if palette.is_open() {
+            return;
+        }
+        for constraint in ivars.address_width_constraints.get().into_iter().flatten() {
+            constraint.setActive(false);
+        }
+        palette.open(container);
+        field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(
+            address_palette::FLOATING_FONT_SIZE,
+        )));
+        field.setAlignment(objc2_app_kit::NSTextAlignment::Natural);
+    }
+
+    /// Puts the address field back in the toolbar or sidebar after it
+    /// floated. Called when editing ends.
+    fn close_address_palette(&self) {
+        let ivars = self.ivars();
+        let (Some(palette), Some(container), Some(field)) = (
+            ivars.address_palette.get(),
+            ivars.address_container.get(),
+            ivars.address_field.get(),
+        ) else {
+            return;
+        };
+        if !palette.is_open() {
+            return;
+        }
+        palette.close();
+        container.removeFromSuperview();
+        field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(
+            objc2_app_kit::NSFont::systemFontSize(),
+        )));
+        match ivars.layout.get() {
+            TabLayout::Sidebar => {
+                if let Some(sidebar) = ivars.sidebar.get() {
+                    sidebar
+                        .controls
+                        .address_row
+                        .insertArrangedSubview_atIndex(container, 0);
+                }
+            }
+            TabLayout::Top => {
+                // Handing the view back to the existing toolbar item leaves
+                // it blank; rebuilding the toolbar places it as at first.
+                container.setTranslatesAutoresizingMaskIntoConstraints(true);
+                self.apply_layout(TabLayout::Top);
+            }
+        }
+        self.refresh_address_field();
     }
 
     // MARK: Compact mode
@@ -2479,15 +2595,20 @@ impl BrowserWindowController {
         }
     }
 
-    /// Esc in the address field of the floating sidebar (compact mode, no
-    /// suggestions open) gives the page the focus, which ends editing and
-    /// lets the sidebar slide out.
+    /// Esc in the floating address bar, or in the address field of the
+    /// floating sidebar (compact mode), with no suggestions open: gives the
+    /// page the focus, which ends editing, puts the field back and lets the
+    /// sidebar slide out.
     fn leave_floating_address_field(&self, command: Sel) -> bool {
         let ivars = self.ivars();
         let floating = ivars
             .window_layout
             .get()
-            .is_some_and(|layout| layout.is_floating());
+            .is_some_and(|layout| layout.is_floating())
+            || ivars
+                .address_palette
+                .get()
+                .is_some_and(|palette| palette.is_open());
         if command != sel!(cancelOperation:) || !floating {
             return false;
         }
