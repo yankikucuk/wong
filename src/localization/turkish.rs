@@ -268,6 +268,28 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuImportShared => "İçe Aktar…",
+        Text::MenuExportWorkspace => "Çalışma Alanını Dışa Aktar…",
+        Text::MenuExportSplitView => "Bölünmüş Görünümü Dışa Aktar…",
+        Text::ShareExportFolder => "Klasörü Dışa Aktar…",
+        Text::ShareExportBoost => "Dışa Aktar…",
+        Text::ShareSplitViewName => "Bölünmüş Görünüm",
+        Text::ShareFailed => "Dosya kaydedilemedi.",
+        Text::ShareTooNew => "Bu dosya daha yeni bir wong'dan geliyor.",
+        Text::ShareUnreadable => "Bu bir wong paylaşım dosyası değil.",
+        Text::ShareNotInPrivate => {
+            "Çalışma alanları ve Boost'lar yalnızca normal bir pencerede içe aktarılabilir."
+        }
+        Text::ShareImportWorkspace => {
+            "“{name}” çalışma alanı {count} sekmesiyle içe aktarılsın mı?"
+        }
+        Text::ShareImportFolder => "“{name}” klasörü {count} sekmesiyle içe aktarılsın mı?",
+        Text::ShareImportSplit => "{count} sekmelik bölünmüş görünüm açılsın mı?",
+        Text::ShareImportBoost => "{name} için Boost uygulansın mı ({count} gizli öğe)?",
+        Text::ShareImportNote => {
+            "Yalnızca web adresleri, adlar ve görünümler aktarılır. Sayfalar yeni sekmelerde açılır."
+        }
+        Text::ShareImport => "İçe Aktar",
         Text::MenuSiteInformation => "Site Bilgisi…",
         Text::SiteSecure => "Güvenli bağlantı (HTTPS).",
         Text::SiteNotSecure => "Bu bağlantı güvenli değil.",

@@ -136,6 +136,7 @@ fn folder_menu(id: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<
         (Text::FolderRename, sel!(renameFolderFromMenu:)),
         (Text::FolderRemove, sel!(removeFolderFromMenu:)),
         (Text::FolderCloseTabs, sel!(closeFolderTabsFromMenu:)),
+        (Text::ShareExportFolder, sel!(exportFolderFromMenu:)),
     ] {
         menu.addItem(&menu_item(text(title), action, id, -1, target, mtm));
     }

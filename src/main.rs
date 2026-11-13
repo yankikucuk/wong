@@ -68,6 +68,7 @@ mod session;
 mod settings;
 mod settings_panes;
 mod settings_window;
+mod share_format;
 mod share_text;
 mod shortcuts;
 mod site_icons;

@@ -183,6 +183,13 @@ header to open or close it (a closed folder still shows the tab you are
 on); right-click it to rename it, remove it (its tabs stay) or close its
 tabs. Folders are kept with the session.
 
+**Sharing setups:** Window > Export Workspace…, a folder's Export
+Folder…, View > Export Split View… and the Boost editor's Export… save a
+small `.wong` file with just the addresses, names and looks. File >
+Import… reads one, says what it holds and asks before opening anything; a
+workspace arrives as a new workspace with its tabs and folders. Only web
+addresses are imported, never cookies or history.
+
 **View > Site Information…** (also in the shield's menu) shows what wong
 keeps for the shown site in one panel: whether the connection is secure,
 tracker and ad blocking for the site, remembered camera, microphone and
@@ -423,6 +430,7 @@ src/
     theme_panel.rs           the workspace theme panel
     library_panel.rs         downloads, history and bookmarks over the sidebar
     site_panel.rs            the site information panel (tested)
+    share_actions.rs         exporting and importing shared setups
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -453,6 +461,7 @@ src/
   own_requests.rs            wong's own requests: cookie-less, https only
   github_auth.rs             signing in to GitHub (device flow, Keychain; tested)
   site_styles.rs             per-site Boosts and Zaps as CSS (tested)
+  share_format.rs            the .wong share file format and its checks (tested)
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
   site_routes.rs             which sites open in which workspace (tested)
@@ -531,6 +540,7 @@ docs/adr/                    architecture decisions
 - [0023: Workspace themes](docs/adr/0023-workspace-themes.md)
 - [0024: Library panel](docs/adr/0024-library-panel.md)
 - [0025: Site information panel](docs/adr/0025-site-information-panel.md)
+- [0026: Sharing setups as files](docs/adr/0026-sharing-setups.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

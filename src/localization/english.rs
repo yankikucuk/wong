@@ -263,6 +263,26 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuImportShared => "Import…",
+        Text::MenuExportWorkspace => "Export Workspace…",
+        Text::MenuExportSplitView => "Export Split View…",
+        Text::ShareExportFolder => "Export Folder…",
+        Text::ShareExportBoost => "Export…",
+        Text::ShareSplitViewName => "Split View",
+        Text::ShareFailed => "The file could not be saved.",
+        Text::ShareTooNew => "This file comes from a newer wong.",
+        Text::ShareUnreadable => "This is not a wong share file.",
+        Text::ShareNotInPrivate => {
+            "Workspaces and Boosts can only be imported in a standard window."
+        }
+        Text::ShareImportWorkspace => "Import the workspace “{name}” with {count} tabs?",
+        Text::ShareImportFolder => "Import the folder “{name}” with {count} tabs?",
+        Text::ShareImportSplit => "Open a split view of {count} tabs?",
+        Text::ShareImportBoost => "Apply the Boost for {name} ({count} hidden elements)?",
+        Text::ShareImportNote => {
+            "Only web addresses, names and looks are imported. Pages open as new tabs."
+        }
+        Text::ShareImport => "Import",
         Text::MenuSiteInformation => "Site Information…",
         Text::SiteSecure => "Secure connection (HTTPS).",
         Text::SiteNotSecure => "This connection is not secure.",

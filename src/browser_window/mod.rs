@@ -29,6 +29,7 @@ mod folder_actions;
 mod folder_views;
 mod library_panel;
 mod live_folder_views;
+mod share_actions;
 mod site_panel;
 mod site_style_views;
 pub use live_folder_views::remove_live_folder;
@@ -1097,6 +1098,38 @@ define_class!(
             }
         }
 
+        /// Window > Export Workspace….
+        #[unsafe(method(exportWorkspace:))]
+        fn export_workspace_action(&self, _sender: Option<&AnyObject>) {
+            self.export_workspace();
+        }
+
+        /// A folder's Export Folder…; the identifier is the folder id.
+        #[unsafe(method(exportFolderFromMenu:))]
+        fn export_folder_action(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.export_folder(&id.to_string());
+            }
+        }
+
+        /// View > Export Split View….
+        #[unsafe(method(exportSplitView:))]
+        fn export_split_view_action(&self, _sender: Option<&AnyObject>) {
+            self.export_split_view();
+        }
+
+        /// The Boost editor's Export….
+        #[unsafe(method(exportBoost:))]
+        fn export_boost_action(&self, _sender: Option<&AnyObject>) {
+            self.export_boost();
+        }
+
+        /// File > Import….
+        #[unsafe(method(importShared:))]
+        fn import_shared_action(&self, _sender: Option<&AnyObject>) {
+            self.import_shared();
+        }
+
         /// View > Site Information… and the shield menu's Site Settings….
         #[unsafe(method(showSiteInformation:))]
         fn show_site_information(&self, _sender: Option<&AnyObject>) {
@@ -1232,10 +1265,12 @@ define_class!(
             self.boost_css_changed(sender.stringValue().to_string());
         }
 
-        /// The Boost editor's Reset; the editor is the button's superview.
+        /// The Boost editor's Reset; the button sits in the editor's row of
+        /// buttons, so the editor is two levels up.
         #[unsafe(method(resetBoost:))]
         fn reset_boost_action(&self, sender: &NSButton) {
-            if let Some(editor) = unsafe { sender.superview() } {
+            let editor = unsafe { sender.superview() }.and_then(|row| unsafe { row.superview() });
+            if let Some(editor) = editor {
                 self.reset_boost(&editor);
             }
         }
@@ -3390,6 +3425,11 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(exportWorkspace:) {
+            self.ivars().mode == BrowsingMode::Standard
+        } else if action == sel!(exportSplitView:) {
+            self.ivars().mode == BrowsingMode::Standard
+                && self.ivars().split_group.borrow().len() > 1
         } else if action == sel!(showSiteInformation:) {
             selected.is_some_and(|web_view| site_of(&web_view).is_some())
         } else if action == sel!(toggleLibrary:) {

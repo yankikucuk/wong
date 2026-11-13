@@ -403,7 +403,19 @@ fn boost_editor(
             mtm,
         )
     };
-    stack.addArrangedSubview(&reset);
+    let export = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str(text(Text::ShareExportBoost)),
+            Some(target),
+            Some(sel!(exportBoost:)),
+            mtm,
+        )
+    };
+    let buttons = NSStackView::new(mtm);
+    buttons.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    buttons.addArrangedSubview(&reset);
+    buttons.addArrangedSubview(&export);
+    stack.addArrangedSubview(&buttons);
     stack
         .widthAnchor()
         .constraintEqualToConstant(EDITOR_WIDTH)

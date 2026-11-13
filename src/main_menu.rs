@@ -157,6 +157,9 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // Sharing setups as files (decision 42).
+    menu.addItem(&item(Text::MenuImportShared, sel!(importShared:), "", mtm));
     menu
 }
 
@@ -259,6 +262,12 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&item(
         Text::MenuShowZappedElements,
         sel!(showZappedElements:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuExportSplitView,
+        sel!(exportSplitView:),
         "",
         mtm,
     ));
@@ -367,6 +376,12 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&item(
         Text::MenuWorkspaceTheme,
         sel!(editWorkspaceTheme:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuExportWorkspace,
+        sel!(exportWorkspace:),
         "",
         mtm,
     ));

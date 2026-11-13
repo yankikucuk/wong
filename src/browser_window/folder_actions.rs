@@ -162,20 +162,57 @@ impl BrowserWindowController {
         else {
             return;
         };
+        self.clear_multi_selection();
+        self.create_folder_with(&name, &keys);
+    }
+
+    /// Makes a folder named `name` holding the tabs `keys` (page keys, in
+    /// order), gathered where the first of them is. Returns its id.
+    pub(super) fn create_folder_with(&self, name: &str, keys: &[usize]) -> String {
         let id = crate::container_ui::new_container_id();
         self.ivars().folders.borrow_mut().insert(Folder {
             id: id.clone(),
-            name,
+            name: name.to_string(),
             collapsed: false,
         });
-        self.clear_multi_selection();
-        self.gather_after(&keys[1..], keys[0]);
+        if let Some((first, rest)) = keys.split_first() {
+            self.gather_after(rest, *first);
+        }
         let mut folders = self.ivars().folders.borrow_mut();
-        for key in &keys {
+        for key in keys {
             folders.add(*key, &id);
         }
         drop(folders);
         self.schedule_refresh();
+        id
+    }
+
+    /// The name of `web_view`'s folder, empty when it has none.
+    pub(super) fn folder_name_of(&self, web_view: &WKWebView) -> String {
+        self.ivars()
+            .folders
+            .borrow()
+            .folder_of(page_key(web_view))
+            .map(|folder| folder.name.clone())
+            .unwrap_or_default()
+    }
+
+    /// Page keys of folder `id`'s tabs in the shown tab list.
+    pub(super) fn folder_member_keys(&self, id: &str) -> Vec<usize> {
+        let order = self.tab_keys();
+        self.ivars().folders.borrow().members_in(id, &order)
+    }
+
+    /// Adds a folder for saved tabs of a workspace not opened yet; their
+    /// `folder` field names its id. Returns the id.
+    pub(super) fn register_folder(&self, name: &str) -> String {
+        let id = crate::container_ui::new_container_id();
+        self.ivars().folders.borrow_mut().insert(Folder {
+            id: id.clone(),
+            name: name.to_string(),
+            collapsed: false,
+        });
+        id
     }
 
     /// Tab menu > Add to Folder > (a folder): the tab moves after the
