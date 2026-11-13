@@ -1,10 +1,11 @@
 //! The welcome window (project decision 42), like Zen's first-run tour:
 //! shown once at the first launch, and again from wong > Welcome to wong….
 //!
-//! Four short pages: what wong is; where tabs go (the choice applies at
-//! once); bringing bookmarks over and making wong the default browser; and
-//! a few things worth knowing. Nothing is required: every page can be
-//! skipped, and closing the window ends the tour.
+//! Three short cards (decision 50): what wong is and where tabs go (the
+//! choice applies at once); bringing bookmarks over and making wong the
+//! default browser; and three shortcuts worth knowing. Nothing is
+//! required: every card but the last has Skip, and closing the window ends
+//! the tour.
 
 use std::cell::{Cell, OnceCell};
 
@@ -25,7 +26,7 @@ use crate::ui::design::{space, symbol_size, type_size};
 
 const WINDOW_WIDTH: f64 = 520.0;
 const WINDOW_HEIGHT: f64 = 420.0;
-const PAGES: usize = 4;
+const PAGES: usize = 3;
 
 /// The window and the page shown.
 pub struct WelcomeState {
@@ -55,6 +56,14 @@ define_class!(
             } else {
                 self.ivars().page.set(page + 1);
                 self.show_page();
+            }
+        }
+
+        /// Skip: ends the tour now (decision 50).
+        #[unsafe(method(welcomeSkip:))]
+        fn skip(&self, _sender: Option<&AnyObject>) {
+            if let Some(window) = self.ivars().window.get() {
+                window.close();
             }
         }
 
@@ -159,9 +168,8 @@ impl WelcomeController {
         let mtm = self.mtm();
         let page = self.ivars().page.get();
         let body = match page {
-            0 => intro_page(mtm),
-            1 => layout_page(self, mtm),
-            2 => bring_over_page(self, mtm),
+            0 => welcome_and_layout_page(self, mtm),
+            1 => bring_over_page(self, mtm),
             _ => tips_page(mtm),
         };
         let content = NSStackView::new(mtm);
@@ -186,7 +194,7 @@ impl WelcomeController {
         window.setContentSize(NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
     }
 
-    /// "2 of 4", Back and Next (Get Started on the last page).
+    /// "2 of 3", Skip, Back and Next (Get Started on the last page).
     fn navigation(&self, page: usize, mtm: MainThreadMarker) -> Retained<NSView> {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -207,6 +215,9 @@ impl WelcomeController {
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
         row.addArrangedSubview(&spacer);
+        if page + 1 < PAGES {
+            row.addArrangedSubview(&button(Text::WelcomeSkip, sel!(welcomeSkip:), self, mtm));
+        }
         if page > 0 {
             row.addArrangedSubview(&button(Text::WelcomeBack, sel!(welcomeBack:), self, mtm));
         }
@@ -228,17 +239,8 @@ impl WelcomeController {
     }
 }
 
-fn intro_page(mtm: MainThreadMarker) -> Retained<NSView> {
-    page(
-        Some(welcome_symbol("hand.wave", symbol_size::ILLUSTRATION)),
-        Text::WelcomeTitle,
-        Text::WelcomeIntro,
-        Vec::new(),
-        mtm,
-    )
-}
-
-fn layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
+/// The first card: what wong is, and the tab layout choice under it.
+fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
     let current = settings::tab_layout();
     let cards = NSStackView::new(mtm);
     cards.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -276,11 +278,22 @@ fn layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
             .setActive(true);
         cards.addArrangedSubview(&card);
     }
+    let question = controls::label(
+        text(Text::WelcomeLayoutTitle),
+        type_size::BODY,
+        Weight::Semibold,
+        mtm,
+    );
+    let note = controls::secondary_label(text(Text::WelcomeLayoutBody), type_size::CALLOUT, mtm);
     page(
-        None,
-        Text::WelcomeLayoutTitle,
-        Text::WelcomeLayoutBody,
-        vec![Retained::into_super(cards)],
+        Some(welcome_symbol("hand.wave", symbol_size::ILLUSTRATION)),
+        Text::WelcomeTitle,
+        Text::WelcomeIntro,
+        vec![
+            Retained::into_super(Retained::into_super(question)),
+            Retained::into_super(cards),
+            Retained::into_super(Retained::into_super(note)),
+        ],
         mtm,
     )
 }
@@ -333,11 +346,9 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
     tips.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
     tips.setSpacing(space::MEDIUM);
     for (symbol_name, tip) in [
-        ("square.stack.3d.up", Text::WelcomeTipWorkspaces),
-        ("star.square.on.square", Text::WelcomeTipEssentials),
         ("command", Text::WelcomeTipCommands),
-        ("rectangle.split.2x1", Text::WelcomeTipSplit),
-        ("books.vertical", Text::WelcomeTipLibrary),
+        ("arrow.uturn.backward.square", Text::WelcomeTipSwitch),
+        ("eye", Text::WelcomeTipGlance),
     ] {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);

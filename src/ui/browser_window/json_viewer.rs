@@ -59,17 +59,23 @@ thread_local! {
     static MESSAGES: std::cell::OnceCell<Retained<JsonViewerMessages>> = const { std::cell::OnceCell::new() };
 }
 
-/// `{ enabled, formatted, raw }` for the script.
+/// `{ enabled, formatted, raw, filter, copied, invalid }` for the script.
 fn viewer_settings() -> Retained<NSDictionary<NSString, AnyObject>> {
     let keys = [
         NSString::from_str("enabled"),
         NSString::from_str("formatted"),
         NSString::from_str("raw"),
+        NSString::from_str("filter"),
+        NSString::from_str("copied"),
+        NSString::from_str("invalid"),
     ];
-    let values: [Retained<AnyObject>; 3] = [
+    let values: [Retained<AnyObject>; 6] = [
         NSNumber::new_bool(settings::format_json()).into(),
         NSString::from_str(text(Text::JsonFormatted)).into(),
         NSString::from_str(text(Text::JsonRaw)).into(),
+        NSString::from_str(text(Text::JsonFilter)).into(),
+        NSString::from_str(text(Text::JsonCopiedPath)).into(),
+        NSString::from_str(text(Text::JsonInvalid)).into(),
     ];
     let key_references: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
     NSDictionary::from_retained_objects(&key_references, &values)

@@ -26,6 +26,8 @@ const COMPACT_DENSITY_KEY: &str = "CompactDensity";
 const SIDEBAR_RAIL_KEY: &str = "HideSidebarToRail";
 const START_FAVOURITES_KEY: &str = "StartShowsFavourites";
 const START_RECENT_KEY: &str = "StartShowsRecent";
+const SETTINGS_PANE_KEY: &str = "SettingsPane";
+const LIBRARY_SECTION_KEY: &str = "LibrarySection";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -356,6 +358,27 @@ pub fn set_start_sections(favourites: bool, recent: bool) {
         Some(if favourites { "on" } else { "off" }),
     );
     write_string(START_RECENT_KEY, Some(if recent { "on" } else { "off" }));
+}
+
+/// The Settings pane last shown (its toolbar identifier), so Settings
+/// reopens there (decision 50, as Apple's guidelines ask).
+pub fn last_settings_pane() -> Option<String> {
+    read_string(SETTINGS_PANE_KEY)
+}
+
+pub fn set_last_settings_pane(identifier: &str) {
+    write_string(SETTINGS_PANE_KEY, Some(identifier));
+}
+
+/// The library panel's section last shown (its position in the picker).
+pub fn last_library_section() -> usize {
+    read_string(LIBRARY_SECTION_KEY)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+pub fn set_last_library_section(index: usize) {
+    write_string(LIBRARY_SECTION_KEY, Some(&index.to_string()));
 }
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).

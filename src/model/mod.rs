@@ -7,6 +7,7 @@
 pub mod address_input;
 pub mod command_palette;
 pub mod containers;
+pub mod history_days;
 pub mod live_folders;
 pub mod search_engine;
 pub mod session;

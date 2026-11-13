@@ -77,6 +77,29 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
     } else {
         String::new()
     };
+    // A few things to check, for failures the user can do something about
+    // (decision 50).
+    let tips: &[Text] = match kind {
+        FailureKind::Offline => &[Text::ErrorTipConnection, Text::ErrorTipVpn],
+        // The explanation already says to check the address.
+        FailureKind::UnknownHost => &[Text::ErrorTipLater, Text::ErrorTipVpn],
+        FailureKind::TimedOut => &[Text::ErrorTipLater, Text::ErrorTipOtherSites],
+        _ => &[],
+    };
+    let tips = if tips.is_empty() {
+        String::new()
+    } else {
+        let items: String = tips
+            .iter()
+            .map(|tip| format!("<li>{}</li>", escape_html(text(*tip))))
+            .collect();
+        format!(r#"<ul class="tips">{items}</ul>"#)
+    };
+    let shown_address = if kind == FailureKind::UnsupportedFile {
+        String::new()
+    } else {
+        format!(r#"<p class="address">{}</p>"#, escape_html(address))
+    };
     let retry = if kind == FailureKind::BlockedByProtection {
         String::new()
     } else if kind == FailureKind::UnsupportedFile {
@@ -107,7 +130,9 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 <main>
 <h1>{title}</h1>
 <p>{explanation}</p>
+{shown_address}
 {system_detail}
+{tips}
 {retry}
 </main>
 </body>
@@ -135,6 +160,9 @@ h1 {{ margin: 0 0 {small}px; font-size: {title}px; font-weight: 600; letter-spac
 p {{ margin: 0 0 {small}px; color: #6e6e73; }}
 @media (prefers-color-scheme: dark) {{ p {{ color: #a1a1a6; }} }}
 .detail {{ font-size: {callout}px; }}
+.address {{ font: {callout}px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }}
+.tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: #6e6e73; }}
+@media (prefers-color-scheme: dark) {{ .tips {{ color: #a1a1a6; }} }}
 .retry {{
   display: inline-block; margin-top: {medium}px; padding: {small}px {large}px;
   border-radius: 999px;

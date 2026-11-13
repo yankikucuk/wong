@@ -420,7 +420,9 @@ define_class!(
                 .find_bar
                 .get()
                 .is_some_and(|bar| ptr::eq(&**bar.field as &NSControl, control));
-            if self.is_rename_field(control) {
+            if let Some(handled) = self.handle_library_field_command(control, command) {
+                handled
+            } else if self.is_rename_field(control) {
                 self.handle_rename_field_command(command)
             } else if in_find_field {
                 self.handle_find_field_command(command)
@@ -737,7 +739,6 @@ define_class!(
             }
         }
 
-        /// A row of the suggestion list was clicked; its tag is the index.
         /// A click on the page dimmed behind the floating address bar
         /// closes the bar, as Esc does (decision 50).
         #[unsafe(method(dismissAddressPalette:))]
@@ -746,6 +747,7 @@ define_class!(
             self.give_page_focus();
         }
 
+        /// A row of the suggestion list was clicked; its tag is the index.
         #[unsafe(method(pickSuggestion:))]
         fn pick_suggestion(&self, sender: &NSButton) {
             let item = usize::try_from(sender.tag()).ok().and_then(|index| {

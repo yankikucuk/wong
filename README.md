@@ -368,10 +368,10 @@ windows but never private ones, and never run in private windows.
 
 ## Welcome
 
-The first launch shows a short tour: what wong is, where tabs go (the
-choice applies at once), importing bookmarks and making wong the default
-browser, and a few things worth knowing. **wong > Welcome to wong…** shows
-it again.
+The first launch shows a short tour of three cards: what wong is and
+where tabs go (the choice applies at once), importing bookmarks and making
+wong the default browser, and three shortcuts worth knowing. Every card
+but the last can be skipped. **wong > Welcome to wong…** shows it again.
 
 ## Settings
 

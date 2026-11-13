@@ -163,8 +163,6 @@ impl BrowserWindowController {
         }
     }
 
-    /// Updates the progress bar and the Reload/Stop button for the selected
-    /// tab. Called often while a page loads, so it touches nothing else.
     /// A web view's progress or loading state changed. Background tabs are
     /// ignored (nothing shows their progress), and the toolbar buttons are
     /// redrawn only when the selected tab starts or stops loading; the

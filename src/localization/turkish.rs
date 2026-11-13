@@ -186,6 +186,10 @@ pub fn text(key: Text) -> &'static str {
         Text::SuggestHintOpen => "aç",
         Text::SuggestHintNewTab => "yeni sekmede",
         Text::SuggestHintClose => "kapat",
+        Text::ErrorTipConnection => "Wi-Fi'nin ya da kablonun bağlı olduğunu denetle.",
+        Text::ErrorTipVpn => "Açık bir VPN ya da proxy varsa kapatmayı dene.",
+        Text::ErrorTipLater => "Biraz sonra yeniden dene.",
+        Text::ErrorTipOtherSites => "Başka sitelerin açılıp açılmadığına bak.",
         Text::ErrorRetry => "Tekrar Dene",
         Text::MenuStop => "Durdur",
 
@@ -266,6 +270,9 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::JsonFormatted => "Biçimli",
         Text::JsonRaw => "Ham",
+        Text::JsonFilter => "Süz",
+        Text::JsonCopiedPath => "Yol kopyalandı",
+        Text::JsonInvalid => "Bu JSON'da bir hata var:",
 
         Text::MenuImportBookmarks => "Yer İmlerini İçe Aktar…",
         Text::MenuExportBookmarks => "Yer İmlerini Dışa Aktar…",
@@ -332,15 +339,12 @@ pub fn text(key: Text) -> &'static str {
         Text::WelcomeImportBookmarks => "Yer İşaretlerini İçe Aktar…",
         Text::WelcomeTipsTitle => "Bilmekte fayda var",
         Text::WelcomeTipsBody => "wong'u size ait kılan birkaç şey.",
-        Text::WelcomeTipWorkspaces => {
-            "Çalışma alanları sekmeleri ayrı tutar; geçmek için kenar çubuğunda yana kaydırın."
+        Text::WelcomeTipCommands => {
+            "⌘T ya da ⌘L adres çubuğunu açar: bir adres, arama ya da komut yazın."
         }
-        Text::WelcomeTipEssentials => "Essentials, her çalışma alanında görünen sabit sekmelerdir.",
-        Text::WelcomeTipCommands => "Bir komutu çalıştırmak için adını adres alanına yazın.",
-        Text::WelcomeTipSplit => {
-            "İki sayfayı yan yana görmek için bir sekmeyi sayfanın üstüne sürükleyin."
-        }
-        Text::WelcomeTipLibrary => "⌥⌘L indirmeleri, geçmişi ve yer işaretlerini gösterir.",
+        Text::WelcomeTipSwitch => "⌃Tab az önce bulunduğunuz sekmeye döner.",
+        Text::WelcomeTipGlance => "Bir bağlantıya ⌥ ile tıklayınca sayfadan ayrılmadan önizlenir.",
+        Text::WelcomeSkip => "Atla",
         Text::MenuImportShared => "İçe Aktar…",
         Text::MenuExportWorkspace => "Çalışma Alanını Dışa Aktar…",
         Text::MenuExportSplitView => "Bölünmüş Görünümü Dışa Aktar…",

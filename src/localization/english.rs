@@ -183,6 +183,10 @@ pub fn text(key: Text) -> &'static str {
         Text::SuggestHintOpen => "open",
         Text::SuggestHintNewTab => "in new tab",
         Text::SuggestHintClose => "close",
+        Text::ErrorTipConnection => "Check that Wi-Fi or the cable is connected.",
+        Text::ErrorTipVpn => "If a VPN or proxy is on, try turning it off.",
+        Text::ErrorTipLater => "Try again in a moment.",
+        Text::ErrorTipOtherSites => "See whether other sites open.",
         Text::ErrorRetry => "Try Again",
         Text::MenuStop => "Stop",
 
@@ -261,6 +265,9 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::JsonFormatted => "Formatted",
         Text::JsonRaw => "Raw",
+        Text::JsonFilter => "Filter",
+        Text::JsonCopiedPath => "Path copied",
+        Text::JsonInvalid => "This JSON has an error:",
 
         Text::MenuImportBookmarks => "Import Bookmarks…",
         Text::MenuExportBookmarks => "Export Bookmarks…",
@@ -325,13 +332,12 @@ pub fn text(key: Text) -> &'static str {
         Text::WelcomeImportBookmarks => "Import Bookmarks…",
         Text::WelcomeTipsTitle => "Good to know",
         Text::WelcomeTipsBody => "A few things that make wong yours.",
-        Text::WelcomeTipWorkspaces => {
-            "Workspaces keep tabs apart; swipe sideways over the sidebar to switch."
+        Text::WelcomeTipCommands => {
+            "⌘T or ⌘L opens the address bar: type an address, a search or a command."
         }
-        Text::WelcomeTipEssentials => "Essentials are pinned tabs every workspace shares.",
-        Text::WelcomeTipCommands => "Type a command's name in the address field to run it.",
-        Text::WelcomeTipSplit => "Drag a tab onto the page to see two side by side.",
-        Text::WelcomeTipLibrary => "⌥⌘L shows downloads, history and bookmarks.",
+        Text::WelcomeTipSwitch => "⌃Tab goes back to the tab you were just on.",
+        Text::WelcomeTipGlance => "⌥-click a link to preview it without leaving the page.",
+        Text::WelcomeSkip => "Skip",
         Text::MenuImportShared => "Import…",
         Text::MenuExportWorkspace => "Export Workspace…",
         Text::MenuExportSplitView => "Export Split View…",

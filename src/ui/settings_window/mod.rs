@@ -104,13 +104,14 @@ define_class!(
         /// A toolbar pane button; its identifier names the pane.
         #[unsafe(method(selectSettingsPane:))]
         fn select_settings_pane(&self, sender: &NSToolbarItem) {
-            if let Some(pane) = Pane::from_identifier(&sender.itemIdentifier().to_string()) {
+            let identifier = sender.itemIdentifier().to_string();
+            if let Some(pane) = Pane::from_identifier(&identifier) {
+                settings::set_last_settings_pane(&identifier);
                 self.ivars().pane.set(pane);
                 self.rebuild();
             }
         }
 
-        /// Tabs pop-up; the selected item's tag is the layout index.
         /// Settings > Tabs > Density (decision 50). Tab rows follow at
         /// once; controls built with the window follow in new windows.
         #[unsafe(method(densityChanged:))]
@@ -126,6 +127,7 @@ define_class!(
             settings::set_sidebar_hides_to_rail(sender.indexOfSelectedItem() == 1);
         }
 
+        /// Tabs pop-up; the selected item's tag is the layout index.
         #[unsafe(method(tabLayoutChanged:))]
         fn tab_layout_changed(&self, sender: &NSPopUpButton) {
             let layout = if sender.indexOfSelectedItem() == 1 { TabLayout::Sidebar } else { TabLayout::Top };
@@ -147,7 +149,6 @@ define_class!(
             self.rebuild();
         }
 
-        /// "Don't start videos with sound" checkbox.
         /// Settings > Websites > JSON (decision 48); applies from the next
         /// page load.
         #[unsafe(method(formatJsonToggled:))]
@@ -155,6 +156,7 @@ define_class!(
             settings::set_format_json(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
             settings::set_block_autoplay_with_sound(sender.state() == objc2_app_kit::NSControlStateValueOn);
@@ -443,7 +445,12 @@ impl SettingsWindowController {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),
-            pane: Cell::new(Pane::default()),
+            // Reopens on the pane last shown (decision 50).
+            pane: Cell::new(
+                settings::last_settings_pane()
+                    .and_then(|identifier| Pane::from_identifier(&identifier))
+                    .unwrap_or_default(),
+            ),
             recording: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -462,7 +469,9 @@ impl SettingsWindowController {
             &NSString::from_str("wong.settings"),
         );
         toolbar.setDelegate(Some(ProtocolObject::from_ref(&*this)));
-        toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(Pane::default().identifier())));
+        toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(
+            this.ivars().pane.get().identifier(),
+        )));
         window.setToolbar(Some(&toolbar));
         window.setToolbarStyle(NSWindowToolbarStyle::Preference);
         let _ = this.ivars().window.set(window);

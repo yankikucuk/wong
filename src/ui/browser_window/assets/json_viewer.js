@@ -10,8 +10,6 @@
   // Larger documents stay as they are: building the tree would take longer
   // than reading the raw text.
   const MAXIMUM_LENGTH = 5 * 1024 * 1024;
-  // Above this many values, only the first two levels start open.
-  const OPEN_EVERYTHING_BELOW = 2000;
 
   const type = (document.contentType || "").toLowerCase();
   const isJson = type === "application/json" || type === "text/json" || type.endsWith("+json");
@@ -22,13 +20,6 @@
   if (raw.length === 0 || raw.length > MAXIMUM_LENGTH) {
     return;
   }
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return; // Not valid JSON after all: leave the page alone.
-  }
-
   let settings;
   try {
     settings = await webkit.messageHandlers.wongJson.postMessage("settings");
@@ -38,19 +29,18 @@
   if (!settings || !settings.enabled) {
     return;
   }
+  let data;
+  let parseError = null;
+  try {
+    data = JSON.parse(raw);
+  } catch (error) {
+    // Shown above the raw text, which stays as it is.
+    parseError = String(error.message || error);
+  }
 
-  let valueCount = 0;
-  const countValues = (value) => {
-    valueCount += 1;
-    if (valueCount > OPEN_EVERYTHING_BELOW || value === null || typeof value !== "object") {
-      return;
-    }
-    for (const child of Object.values(value)) {
-      countValues(child);
-    }
-  };
-  countValues(data);
-  const openDepth = valueCount > OPEN_EVERYTHING_BELOW ? 2 : Infinity;
+  // Only the top level starts open (decision 50); the filter opens what
+  // matches.
+  const openDepth = 1;
 
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -75,10 +65,37 @@
 
   // One line: an optional key, then the value (a scalar, or a collapsible
   // block for objects and arrays).
-  const entry = (key, value, depth, isLast) => {
+  // Clicking a key copies its path (`nested.list[0].name`).
+  const pathOf = (parentPath, key) => {
+    if (key === undefined) return parentPath;
+    if (typeof key === "number") return `${parentPath}[${key}]`;
+    return /^[A-Za-z_$][\w$]*$/.test(key) ? (parentPath ? `${parentPath}.${key}` : key) : `${parentPath}[${JSON.stringify(key)}]`;
+  };
+  const copy = (textToCopy) => {
+    const holder = element("textarea", "", textToCopy);
+    document.body.append(holder);
+    holder.select();
+    document.execCommand("copy");
+    holder.remove();
+    toast.textContent = settings.copied;
+    toast.hidden = false;
+    setTimeout(() => { toast.hidden = true; }, 1200);
+  };
+  const entry = (key, value, depth, isLast, parentPath = "") => {
     const comma = isLast ? "" : ",";
     const isCollection = value !== null && typeof value === "object";
-    const keyNode = key === undefined ? null : element("span", "json-key", JSON.stringify(key));
+    const path = pathOf(parentPath, key);
+    let keyNode = null;
+    if (key !== undefined && typeof key === "string") {
+      keyNode = element("span", "json-key", JSON.stringify(key));
+      keyNode.title = path;
+      keyNode.addEventListener("click", (event) => {
+        event.preventDefault();
+        copy(path);
+      });
+    } else if (key !== undefined) {
+      keyNode = null;
+    }
     if (!isCollection) {
       const line = element("div", "json-line");
       if (keyNode) line.append(keyNode, ": ");
@@ -86,7 +103,7 @@
       return line;
     }
     const isArray = Array.isArray(value);
-    const entries = isArray ? value.map((item, index) => [undefined, item, index]) : Object.entries(value).map(([name, item], index) => [name, item, index]);
+    const entries = isArray ? value.map((item, index) => [index, item, index]) : Object.entries(value).map(([name, item], index) => [name, item, index]);
     const [open, close] = isArray ? ["[", "]"] : ["{", "}"];
     if (entries.length === 0) {
       const line = element("div", "json-line");
@@ -103,7 +120,7 @@
     summary.append(count);
     const children = element("div", "json-children");
     entries.forEach(([name, item, index]) => {
-      children.append(entry(name, item, depth + 1, index === entries.length - 1));
+      children.append(entry(name, item, depth + 1, index === entries.length - 1, path));
     });
     block.append(summary, children, element("div", "json-line json-close", close + comma));
     return block;
@@ -131,17 +148,64 @@
     .json-block[open] > summary > .json-count { display: none; }
     .json-block:not([open]) > .json-close { display: none; }
     .json-count { color: var(--json-muted); }
-    .json-key { color: var(--json-key); }
+    .json-key { color: var(--json-key); cursor: copy; }
+    .json-toolbar input { margin-left: auto; font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--json-line); background: transparent; color: inherit; min-width: 180px; }
+    .json-error { padding: 8px 16px; color: #b3261e; font: 12px -apple-system, sans-serif; border-bottom: 1px solid var(--json-line); }
+    @media (prefers-color-scheme: dark) { .json-error { color: #ff8a80; } }
+    .json-toast { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; border-radius: 8px; background: var(--json-bar); border: 1px solid var(--json-line); font: 12px -apple-system, sans-serif; }
+    [hidden] { display: none !important; }
     .json-string { color: var(--json-string); word-break: break-word; }
     .json-number { color: var(--json-number); }
     .json-boolean, .json-null { color: var(--json-literal); }
     `
   );
 
+  const toast = element("div", "json-toast");
+  toast.hidden = true;
+
+  if (parseError !== null) {
+    // Broken JSON: say so above the raw text, which stays untouched.
+    document.body.prepend(element("div", "json-error", `${settings.invalid} ${parseError}`));
+    (document.head || document.documentElement).append(style);
+    return;
+  }
+
   const tree = element("div", "json-tree");
   tree.append(entry(undefined, data, 0, true));
   const rawView = element("pre", "json-raw", raw);
   rawView.hidden = true;
+
+  // The filter keeps lines whose key or value contains the text, with the
+  // blocks around them open.
+  const filter = element("input", "");
+  filter.type = "search";
+  filter.placeholder = settings.filter;
+  const applyFilter = () => {
+    const needle = filter.value.trim().toLowerCase();
+    const visit = (node) => {
+      if (node.classList.contains("json-block")) {
+        const summary = node.querySelector(":scope > summary");
+        let any = needle === "" || summary.textContent.toLowerCase().includes(needle);
+        for (const child of node.querySelector(":scope > .json-children").children) {
+          any = visit(child) || any;
+        }
+        node.hidden = !any;
+        if (needle !== "") node.open = any;
+        return any;
+      }
+      const matches = needle === "" || node.textContent.toLowerCase().includes(needle);
+      node.hidden = !matches;
+      return matches;
+    };
+    for (const child of tree.children) visit(child);
+  };
+  filter.addEventListener("input", applyFilter);
+  document.addEventListener("keydown", (event) => {
+    if (event.metaKey && event.key.toLowerCase() === "f" && !tree.hidden) {
+      event.preventDefault();
+      filter.focus();
+    }
+  });
 
   const toolbar = element("div", "json-toolbar");
   const formattedButton = element("button", "", settings.formatted);
@@ -149,15 +213,16 @@
   const show = (formatted) => {
     tree.hidden = !formatted;
     rawView.hidden = formatted;
+    filter.hidden = !formatted;
     formattedButton.setAttribute("aria-pressed", String(formatted));
     rawButton.setAttribute("aria-pressed", String(!formatted));
   };
   formattedButton.addEventListener("click", () => show(true));
   rawButton.addEventListener("click", () => show(false));
-  toolbar.append(formattedButton, rawButton);
+  toolbar.append(formattedButton, rawButton, filter);
   show(true);
 
   (document.head || document.documentElement).append(style);
-  document.body.replaceChildren(toolbar, tree, rawView);
+  document.body.replaceChildren(toolbar, tree, rawView, toast);
   document.body.classList.add("wong-json");
 })();

@@ -121,3 +121,21 @@ common complaint about Zen and Firefox).
   survives restarts and updates; private windows have no Customise.
 - The floating bar's glass is tinted with the window colour (as the find
   bar's is), so the page's own field never shows through it.
+
+## 7. Secondary surfaces
+
+- **Settings** reopens on the pane last shown (Apple's guidelines).
+- **Library panel:** reopens on the section last shown; history is grouped
+  under day headings (Today, Yesterday, then dates in the interface
+  language; `model::history_days`, tested); Esc on an empty search closes
+  the panel (with text, Esc clears it first).
+- **Error pages:** the failed address in a monospaced line and two things
+  to check for failures the user can act on (connection, VPN or proxy,
+  trying again, other sites), above Try Again.
+- **JSON viewer:** only the top level starts open; a filter field (⌘F)
+  keeps matching lines with their blocks open; clicking a key copies its
+  path (`nested.list[0].name`); broken JSON keeps its raw text with the
+  parser's error above it.
+- **Welcome tour:** three cards (welcome and tab layout; bringing
+  bookmarks over and the default browser; three shortcuts: ⌘T/⌘L, ⌃Tab,
+  ⌥-click), with Skip on every card but the last.

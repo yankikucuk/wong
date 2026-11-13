@@ -14,7 +14,7 @@
 use std::cell::Cell;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSButton, NSColor, NSFont, NSImage, NSLineBreakMode, NSScrollView, NSSearchField,
@@ -23,11 +23,17 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
+use std::ptr;
+
+use objc2_app_kit::NSControl;
+
 use super::sidebar_metrics;
 use super::{BrowserWindowController, TabLayout};
 use crate::localization::{Text, text};
+use crate::model::history_days;
 use crate::services::downloads::{self, DownloadState};
 use crate::services::library::{self, BookmarkNode, NodeKind};
+use crate::services::settings;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{radius, space, symbol_size, type_size};
 
@@ -89,6 +95,12 @@ impl BrowserWindowController {
             return;
         };
         let panel = build_panel(self, self.mtm());
+        // Esc on an empty search closes the panel (`handle_library_field_command`).
+        unsafe {
+            panel
+                .search
+                .setDelegate(Some(ProtocolObject::from_ref(self)))
+        };
         sidebar.root.addSubview(&panel.root);
         for constraint in super::page_card::fill(&panel.root, &sidebar.root) {
             constraint.setActive(true);
@@ -109,11 +121,40 @@ impl BrowserWindowController {
                 .unwrap_or(Section::Downloads);
             open.section.set(section);
             open.search.setHidden(section != Section::History);
+            if let Ok(index) = usize::try_from(index) {
+                settings::set_last_library_section(index);
+            }
         }
         self.refresh_library();
     }
 
-    /// Redraws the list of the chosen section (also when downloads change).
+    /// Esc in the library's search field: clears the search, or closes the
+    /// panel when there is nothing to clear. `None` when `control` is not
+    /// that field.
+    pub(super) fn handle_library_field_command(
+        &self,
+        control: &NSControl,
+        command: Sel,
+    ) -> Option<bool> {
+        let is_search = self
+            .ivars()
+            .library_panel
+            .borrow()
+            .as_ref()
+            .is_some_and(|open| ptr::eq(&**open.search as &NSControl, control));
+        if !is_search {
+            return None;
+        }
+        if command != sel!(cancelOperation:) {
+            return Some(false);
+        }
+        if control.stringValue().length() > 0 {
+            return Some(false);
+        }
+        self.toggle_library();
+        Some(true)
+    }
+
     /// Whether the library panel is open on its Downloads section.
     pub(super) fn library_shows_downloads(&self) -> bool {
         self.ivars()
@@ -123,6 +164,7 @@ impl BrowserWindowController {
             .is_some_and(|open| open.section.get() == Section::Downloads)
     }
 
+    /// Redraws the list of the chosen section (also when downloads change).
     pub(super) fn refresh_library(&self) {
         let panel = self.ivars().library_panel.borrow();
         let Some(open) = panel.as_ref() else {
@@ -170,7 +212,9 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
             mtm,
         )
     };
-    picker.setSelectedSegment(0);
+    // Reopens on the section last shown (decision 50).
+    let section_index = settings::last_library_section().min(Section::ALL.len() - 1);
+    picker.setSelectedSegment(section_index as isize);
     picker.setControlSize(objc2_app_kit::NSControlSize::Small);
     let close = unsafe {
         NSButton::buttonWithImage_target_action(
@@ -196,7 +240,7 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
         search.setTarget(Some(target));
         search.setAction(Some(sel!(librarySearchChanged:)));
     }
-    search.setHidden(true);
+    search.setHidden(Section::ALL[section_index] != Section::History);
 
     let list = NSStackView::new(mtm);
     list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -254,7 +298,7 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     glass.setTranslatesAutoresizingMaskIntoConstraints(false);
     LibraryPanel {
         root: Retained::into_super(glass),
-        section: Cell::new(Section::Downloads),
+        section: Cell::new(Section::ALL[section_index]),
         search,
         list,
     }
@@ -338,21 +382,51 @@ fn history_rows(query: &str, target: &AnyObject, mtm: MainThreadMarker) -> Vec<R
     if entries.is_empty() {
         return vec![empty_line(Text::LibraryNoHistory, mtm)];
     }
-    entries
-        .iter()
-        .map(|entry| {
-            let host = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&entry.url))
-                .and_then(|url| url.host())
-                .map(|host| host.to_string())
-                .unwrap_or_default();
-            let title = if entry.title.trim().is_empty() {
-                &entry.url
-            } else {
-                &entry.title
-            };
-            page_row(title, &host, &entry.url, "clock", target, mtm)
-        })
-        .collect()
+    // Under day headings: Today, Yesterday, then dates (decision 50).
+    let now = library::now();
+    let offset = objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i64;
+    let mut rows = Vec::new();
+    let mut shown_day: Option<i64> = None;
+    for entry in &entries {
+        let day = history_days::days_ago(entry.visited_at, now, offset);
+        if shown_day != Some(day) {
+            rows.push(day_heading(day, entry.visited_at, mtm));
+            shown_day = Some(day);
+        }
+        let host = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&entry.url))
+            .and_then(|url| url.host())
+            .map(|host| host.to_string())
+            .unwrap_or_default();
+        let title = if entry.title.trim().is_empty() {
+            &entry.url
+        } else {
+            &entry.title
+        };
+        rows.push(page_row(title, &host, &entry.url, "clock", target, mtm));
+    }
+    rows
+}
+
+/// A day's heading in the history list.
+fn day_heading(days_ago: i64, visited_at: i64, mtm: MainThreadMarker) -> Retained<NSView> {
+    let title = match days_ago {
+        0 => text(Text::HistoryPageToday).to_string(),
+        1 => text(Text::HistoryPageYesterday).to_string(),
+        _ => {
+            let formatter = objc2_foundation::NSDateFormatter::new();
+            formatter.setLocale(Some(
+                &objc2_foundation::NSLocale::localeWithLocaleIdentifier(&NSString::from_str(
+                    crate::localization::active_language().code(),
+                )),
+            ));
+            formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str("EEEEdMMMM"));
+            let date = objc2_foundation::NSDate::dateWithTimeIntervalSince1970(visited_at as f64);
+            formatter.stringFromDate(&date).to_string()
+        }
+    };
+    let label = controls::secondary_label(&title, type_size::CAPTION, mtm);
+    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
+    Retained::into_super(Retained::into_super(label))
 }
 
 fn bookmark_rows(target: &AnyObject, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
