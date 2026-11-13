@@ -1,0 +1,35 @@
+# 0007: App bundle, distribution and the Settings window
+
+Date: 2026-11-13
+Status: accepted
+
+## App bundle
+
+- `scripts/bundle.sh` builds `dist/wong.app` and `dist/wong-<version>.dmg`:
+  release binary, `packaging/Info.plist` (version from `Cargo.toml`, build
+  number = commit count), `AppIcon.icns` generated from
+  `assets/app-icon.png`, hardened runtime.
+- Bundle identifier `com.playerberry.wong` (project decision 21). Settings
+  live in that defaults domain and WebKit data under
+  `~/Library/WebKit/com.playerberry.wong`; `cargo run` keeps using the
+  `wong` domain, so development never touches the installed app's data.
+- Info.plist declares http/https and HTML documents, so macOS can offer
+  wong as the default browser; `application:openURLs:` opens them as tabs.
+- No entitlements: wong is not sandboxed (Developer ID distribution does not
+  require it) and WebKit's JIT runs in Apple's web content processes.
+
+## Distribution (project decision 22)
+
+wong is meant for other people, so releases are signed with a
+**Developer ID Application** certificate, notarized and stapled. The script
+picks the identity from `WONG_SIGNING_IDENTITY` or the keychain and
+notarizes when `WONG_NOTARY_PROFILE` names a `notarytool` keychain profile.
+Without a Developer ID certificate it signs with Apple Development and
+prints that the result runs on this Mac only.
+
+## Settings window (project decision 23)
+
+wong > Settings… (⌘,): General (tab layout, language) and Privacy (history
+retention, sites with protection off, remove all website data). Changes
+apply immediately to every window. History retention replaces the fixed
+30 days of decision 16 (30 days stays the default).

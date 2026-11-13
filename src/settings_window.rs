@@ -1,0 +1,421 @@
+//! The Settings window (wong > Settings…, ⌘,), project decision 23.
+//!
+//! Two sections in one window, laid out as label/control rows:
+//!
+//! - General: tab layout, interface language.
+//! - Privacy: history retention, sites with protection turned off, removing
+//!   all website data.
+//!
+//! Every change is saved immediately and applied to open windows; there is
+//! no Apply button, as in macOS's own settings windows. The contents are
+//! rebuilt each time the window is shown or a setting changes, so labels
+//! follow the current language and the site list is always current.
+
+use std::cell::OnceCell;
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSBox, NSBoxType,
+    NSButton, NSColor, NSFont, NSFontWeightSemibold, NSGridCellPlacement, NSGridView,
+    NSPopUpButton, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSWindowStyleMask,
+};
+use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
+use objc2_web_kit::WKWebsiteDataStore;
+
+use crate::browser_window::BrowserWindowController;
+use crate::localization::{Language, Text, text};
+use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
+
+const WINDOW_WIDTH: f64 = 560.0;
+const CONTROL_WIDTH: f64 = 240.0;
+const CONTENT_INSET: f64 = 28.0;
+/// Shared by every section so labels line up across the whole window.
+const LABEL_COLUMN_WIDTH: f64 = 150.0;
+
+define_class!(
+    /// Owns the settings window and receives its controls' actions.
+    // SAFETY: NSObject has no subclassing requirements; no Drop impl.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongSettingsWindowController"]
+    #[ivars = SettingsWindowState]
+    pub struct SettingsWindowController;
+
+    unsafe impl NSObjectProtocol for SettingsWindowController {}
+
+    impl SettingsWindowController {
+        /// Tabs pop-up; the selected item's tag is the layout index.
+        #[unsafe(method(tabLayoutChanged:))]
+        fn tab_layout_changed(&self, sender: &NSPopUpButton) {
+            let layout = if sender.indexOfSelectedItem() == 1 { TabLayout::Sidebar } else { TabLayout::Top };
+            settings::set_tab_layout(layout);
+            BrowserWindowController::apply_settings_to_all_windows();
+        }
+
+        /// Language pop-up; index 0 is "system", then `Language::ALL`.
+        #[unsafe(method(languageChanged:))]
+        fn language_changed(&self, sender: &NSPopUpButton) {
+            let index = sender.indexOfSelectedItem();
+            let preference = usize::try_from(index - 1)
+                .ok()
+                .and_then(|index| Language::ALL.get(index).copied())
+                .map_or(LanguagePreference::System, LanguagePreference::Fixed);
+            settings::set_language_preference(preference);
+            crate::app_delegate::reapply_language(self.mtm());
+            BrowserWindowController::apply_settings_to_all_windows();
+            self.rebuild();
+        }
+
+        /// History pop-up; index into `HistoryRetention::CHOICES`.
+        #[unsafe(method(historyRetentionChanged:))]
+        fn history_retention_changed(&self, sender: &NSPopUpButton) {
+            let index = usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0);
+            if let Some(retention) = HistoryRetention::CHOICES.get(index) {
+                settings::set_history_retention(*retention);
+                crate::library::prune_history();
+            }
+        }
+
+        /// "Turn On" next to a site; the tag indexes the current list.
+        #[unsafe(method(enableProtectionForSite:))]
+        fn enable_protection_for_site(&self, sender: &NSButton) {
+            let sites = settings::protection_disabled_sites();
+            if let Some(site) = usize::try_from(sender.tag()).ok().and_then(|index| sites.get(index)) {
+                settings::set_protection_disabled_for(site, false);
+                BrowserWindowController::apply_settings_to_all_windows();
+            }
+            self.rebuild();
+        }
+
+        /// "Remove All Website Data…": confirms, then clears cookies, caches
+        /// and storage of the standard (non-private) data store.
+        #[unsafe(method(clearWebsiteData:))]
+        fn clear_website_data(&self, _sender: Option<&AnyObject>) {
+            self.confirm_and_clear_website_data();
+        }
+    }
+);
+
+/// Instance variables of [`SettingsWindowController`].
+pub struct SettingsWindowState {
+    window: OnceCell<Retained<NSWindow>>,
+}
+
+thread_local! {
+    static CONTROLLER: OnceCell<Retained<SettingsWindowController>> = const { OnceCell::new() };
+}
+
+/// Shows the settings window, creating it on first use.
+pub fn show(mtm: MainThreadMarker) {
+    let controller = CONTROLLER.with(|cell| {
+        cell.get_or_init(|| SettingsWindowController::new(mtm))
+            .clone()
+    });
+    controller.rebuild();
+    if let Some(window) = controller.ivars().window.get() {
+        window.center();
+        window.makeKeyAndOrderFront(None);
+    }
+}
+
+/// Rebuilds the window if it exists (after the language changed elsewhere).
+pub fn refresh_if_created() {
+    CONTROLLER.with(|cell| {
+        if let Some(controller) = cell.get() {
+            controller.rebuild();
+        }
+    });
+}
+
+impl SettingsWindowController {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
+            window: OnceCell::new(),
+        });
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WINDOW_WIDTH, 400.0)),
+                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        unsafe { window.setReleasedWhenClosed(false) };
+        let _ = this.ivars().window.set(window);
+        this
+    }
+
+    /// Recreates all controls from the current settings.
+    fn rebuild(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let mtm = self.mtm();
+        window.setTitle(&NSString::from_str(text(Text::SettingsTitle)));
+
+        let content = NSStackView::new(mtm);
+        content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        content.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+        content.setSpacing(14.0);
+        content.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+            top: CONTENT_INSET,
+            left: CONTENT_INSET,
+            bottom: CONTENT_INSET,
+            right: CONTENT_INSET,
+        });
+
+        content.addArrangedSubview(&section_title(Text::SettingsGeneral, mtm));
+        content.addArrangedSubview(&self.general_rows(mtm));
+        content.addArrangedSubview(&separator(mtm));
+        content.addArrangedSubview(&section_title(Text::SettingsPrivacy, mtm));
+        content.addArrangedSubview(&self.privacy_rows(mtm));
+
+        window.setContentView(Some(&content));
+        let size = content.fittingSize();
+        window.setContentSize(NSSize::new(WINDOW_WIDTH, size.height));
+    }
+
+    fn general_rows(&self, mtm: MainThreadMarker) -> Retained<NSGridView> {
+        let tabs = self.popup(
+            &[text(Text::SettingsTabsTop), text(Text::SettingsTabsSidebar)],
+            match settings::tab_layout() {
+                TabLayout::Top => 0,
+                TabLayout::Sidebar => 1,
+            },
+            sel!(tabLayoutChanged:),
+            mtm,
+        );
+
+        let mut languages = vec![text(Text::MenuLanguageSystem)];
+        languages.extend(Language::ALL.iter().map(|language| language.native_name()));
+        let selected_language = match settings::language_preference() {
+            LanguagePreference::System => 0,
+            LanguagePreference::Fixed(language) => {
+                Language::ALL
+                    .iter()
+                    .position(|candidate| *candidate == language)
+                    .unwrap_or(0)
+                    + 1
+            }
+        };
+        let language = self.popup(&languages, selected_language, sel!(languageChanged:), mtm);
+
+        form(
+            vec![
+                (Text::SettingsTabs, into_view(tabs)),
+                (Text::SettingsLanguage, into_view(language)),
+            ],
+            mtm,
+        )
+    }
+
+    fn privacy_rows(&self, mtm: MainThreadMarker) -> Retained<NSGridView> {
+        let retention_labels: Vec<&str> = HistoryRetention::CHOICES
+            .iter()
+            .map(|choice| {
+                text(match choice {
+                    HistoryRetention::Days(1) => Text::RetentionOneDay,
+                    HistoryRetention::Days(7) => Text::RetentionOneWeek,
+                    HistoryRetention::Days(365) => Text::RetentionOneYear,
+                    HistoryRetention::Days(_) => Text::RetentionThirtyDays,
+                    HistoryRetention::Forever => Text::RetentionForever,
+                })
+            })
+            .collect();
+        let current = HistoryRetention::CHOICES
+            .iter()
+            .position(|choice| *choice == settings::history_retention())
+            .unwrap_or(2);
+        let retention = self.popup(
+            &retention_labels,
+            current,
+            sel!(historyRetentionChanged:),
+            mtm,
+        );
+        let history = stacked(
+            vec![into_view(retention), note(Text::SettingsHistoryNote, mtm)],
+            mtm,
+        );
+
+        let clear_button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsClearWebsiteData)),
+                Some(self),
+                Some(sel!(clearWebsiteData:)),
+                mtm,
+            )
+        };
+        let website_data = stacked(
+            vec![
+                into_view(clear_button),
+                note(Text::SettingsClearWebsiteDataNote, mtm),
+            ],
+            mtm,
+        );
+
+        form(
+            vec![
+                (Text::SettingsHistory, history),
+                (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
+                (Text::SettingsWebsiteData, website_data),
+            ],
+            mtm,
+        )
+    }
+
+    /// One row per site with protection off, each with a "Turn On" button.
+    fn disabled_sites_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let sites = settings::protection_disabled_sites();
+        if sites.is_empty() {
+            let empty =
+                NSTextField::labelWithString(&NSString::from_str(text(Text::SettingsNoSites)), mtm);
+            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            return into_view(empty);
+        }
+        let rows: Vec<Retained<NSView>> = sites
+            .iter()
+            .enumerate()
+            .map(|(index, site)| {
+                let name = NSTextField::labelWithString(&NSString::from_str(site), mtm);
+                let turn_on = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &NSString::from_str(text(Text::SettingsTurnProtectionOn)),
+                        Some(self),
+                        Some(sel!(enableProtectionForSite:)),
+                        mtm,
+                    )
+                };
+                turn_on.setTag(index as isize);
+                turn_on.setControlSize(objc2_app_kit::NSControlSize::Small);
+                let row = NSStackView::new(mtm);
+                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+                row.setSpacing(10.0);
+                row.addArrangedSubview(&name);
+                row.addArrangedSubview(&turn_on);
+                Retained::into_super(row)
+            })
+            .collect();
+        stacked(rows, mtm)
+    }
+
+    fn popup(
+        &self,
+        titles: &[&str],
+        selected: usize,
+        action: objc2::runtime::Sel,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSPopUpButton> {
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(CONTROL_WIDTH, 26.0));
+        let popup: Retained<NSPopUpButton> =
+            unsafe { msg_send![NSPopUpButton::alloc(mtm), initWithFrame: frame, pullsDown: false] };
+        for title in titles {
+            popup.addItemWithTitle(&NSString::from_str(title));
+        }
+        popup.selectItemAtIndex(selected as isize);
+        // Same width for every pop-up, whatever its longest title.
+        popup
+            .widthAnchor()
+            .constraintEqualToConstant(CONTROL_WIDTH)
+            .setActive(true);
+        unsafe {
+            popup.setTarget(Some(self));
+            popup.setAction(Some(action));
+        }
+        popup
+    }
+
+    fn confirm_and_clear_website_data(&self) {
+        let mtm = self.mtm();
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(text(Text::ClearWebsiteDataTitle)));
+        alert.setInformativeText(&NSString::from_str(text(
+            Text::SettingsClearWebsiteDataNote,
+        )));
+        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogRemove)));
+        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        if alert.runModal() != NSAlertFirstButtonReturn {
+            return;
+        }
+        let store = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
+        let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
+        let done = RcBlock::new(|| {});
+        unsafe {
+            store.removeDataOfTypes_modifiedSince_completionHandler(
+                &types,
+                &NSDate::distantPast(),
+                &done,
+            )
+        };
+    }
+}
+
+/// Label/control rows: labels right-aligned in the first column, controls
+/// left-aligned in the second, like macOS settings panes.
+fn form(rows: Vec<(Text, Retained<NSView>)>, mtm: MainThreadMarker) -> Retained<NSGridView> {
+    let grid_rows: Vec<Retained<NSArray<NSView>>> = rows
+        .into_iter()
+        .map(|(label, control)| {
+            let label = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
+            NSArray::from_retained_slice(&[into_view(label), control])
+        })
+        .collect();
+    let grid = NSGridView::gridViewWithViews(&NSArray::from_retained_slice(&grid_rows), mtm);
+    grid.setRowSpacing(12.0);
+    grid.setColumnSpacing(12.0);
+    let label_column = grid.columnAtIndex(0);
+    label_column.setXPlacement(NSGridCellPlacement::Trailing);
+    label_column.setWidth(LABEL_COLUMN_WIDTH);
+    grid.setRowAlignment(objc2_app_kit::NSGridRowAlignment::FirstBaseline);
+    grid
+}
+
+fn stacked(views: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Retained<NSView> {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+    stack.setSpacing(6.0);
+    for view in &views {
+        stack.addArrangedSubview(view);
+    }
+    Retained::into_super(stack)
+}
+
+fn section_title(title: Text, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let label = NSTextField::labelWithString(&NSString::from_str(text(title)), mtm);
+    label.setFont(Some(&NSFont::systemFontOfSize_weight(15.0, unsafe {
+        NSFontWeightSemibold
+    })));
+    label
+}
+
+fn note(content: Text, mtm: MainThreadMarker) -> Retained<NSView> {
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text(content)), mtm);
+    label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
+    into_view(label)
+}
+
+fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Separator);
+    line.widthAnchor()
+        .constraintEqualToConstant(WINDOW_WIDTH - 2.0 * CONTENT_INSET)
+        .setActive(true);
+    line
+}
+
+/// Upcasts any AppKit control to `NSView`.
+fn into_view<T>(view: Retained<T>) -> Retained<NSView>
+where
+    T: objc2::Message + AsRef<NSView>,
+{
+    view.as_ref().retain()
+}

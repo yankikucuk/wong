@@ -110,6 +110,32 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadsShowFolder => "İndirilenler Klasörünü Göster",
         Text::DownloadsClear => "Listeyi Temizle",
 
+        Text::MenuSettings => "Ayarlar…",
+        Text::SettingsTitle => "Ayarlar",
+        Text::SettingsGeneral => "Genel",
+        Text::SettingsPrivacy => "Gizlilik",
+        Text::SettingsTabs => "Sekmeler:",
+        Text::SettingsTabsTop => "Üstte",
+        Text::SettingsTabsSidebar => "Kenar çubuğunda",
+        Text::SettingsLanguage => "Dil:",
+        Text::SettingsHistory => "Geçmişi sakla:",
+        Text::RetentionOneDay => "Bir gün",
+        Text::RetentionOneWeek => "Bir hafta",
+        Text::RetentionThirtyDays => "30 gün",
+        Text::RetentionOneYear => "Bir yıl",
+        Text::RetentionForever => "Süresiz",
+        Text::SettingsHistoryNote => "Gizli pencereler asla kaydedilmez.",
+        Text::SettingsProtectionOff => "Koruma kapalı:",
+        Text::SettingsNoSites => "Site yok",
+        Text::SettingsTurnProtectionOn => "Aç",
+        Text::SettingsWebsiteData => "Web sitesi verileri:",
+        Text::SettingsClearWebsiteData => "Tüm Web Sitesi Verilerini Sil…",
+        Text::SettingsClearWebsiteDataNote => {
+            "Çerezler, önbellek ve site depolaması. Web sitelerindeki oturumların kapanır."
+        }
+        Text::ClearWebsiteDataTitle => "Tüm web sitesi verileri silinsin mi?",
+        Text::DialogRemove => "Sil",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

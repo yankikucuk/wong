@@ -23,10 +23,6 @@ pub use bookmarks::{BookmarkNode, NodeId, NodeKind};
 pub use history::{ClearRange, HistoryEntry};
 pub use suggestions::Suggestion;
 
-/// History older than this is removed at launch (Friday default, decision 16
-/// in the project rules; open to change).
-pub const HISTORY_RETENTION_DAYS: i64 = 30;
-
 /// Schema migrations, applied in order. `PRAGMA user_version` records how
 /// many have run. Never edit a shipped migration; append a new one.
 const MIGRATIONS: [&str; 1] = [r#"
@@ -122,13 +118,18 @@ thread_local! {
 pub fn open_shared() {
     match Library::open(&default_path()) {
         Ok(library) => {
-            let cutoff = now() - HISTORY_RETENTION_DAYS * 24 * 60 * 60;
-            if let Err(error) = library.delete_visits_before(cutoff) {
-                eprintln!("wong: could not prune history: {error}");
-            }
             SHARED.set(Some(library));
+            prune_history();
         }
         Err(error) => eprintln!("wong: history and bookmarks unavailable: {error}"),
+    }
+}
+
+/// Removes visits older than the retention the user chose (settings).
+pub fn prune_history() {
+    if let crate::settings::HistoryRetention::Days(days) = crate::settings::history_retention() {
+        let cutoff = now() - days * 24 * 60 * 60;
+        with_library(|library| library.delete_visits_before(cutoff));
     }
 }
 

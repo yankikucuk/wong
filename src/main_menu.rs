@@ -65,6 +65,7 @@ fn application_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(Text::MenuSettings, sel!(showSettings:), ",", mtm));
     let language = NSMenuItem::new(mtm);
     language.setTitle(&NSString::from_str(text(Text::MenuLanguage)));
     language.setSubmenu(Some(&language_menu(mtm)));

@@ -111,6 +111,32 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadsShowFolder => "Show Downloads Folder",
         Text::DownloadsClear => "Clear List",
 
+        Text::MenuSettings => "Settings…",
+        Text::SettingsTitle => "Settings",
+        Text::SettingsGeneral => "General",
+        Text::SettingsPrivacy => "Privacy",
+        Text::SettingsTabs => "Tabs:",
+        Text::SettingsTabsTop => "On top",
+        Text::SettingsTabsSidebar => "In the sidebar",
+        Text::SettingsLanguage => "Language:",
+        Text::SettingsHistory => "Keep history:",
+        Text::RetentionOneDay => "One day",
+        Text::RetentionOneWeek => "One week",
+        Text::RetentionThirtyDays => "30 days",
+        Text::RetentionOneYear => "One year",
+        Text::RetentionForever => "Forever",
+        Text::SettingsHistoryNote => "Private windows are never recorded.",
+        Text::SettingsProtectionOff => "Protection off:",
+        Text::SettingsNoSites => "No sites",
+        Text::SettingsTurnProtectionOn => "Turn On",
+        Text::SettingsWebsiteData => "Website data:",
+        Text::SettingsClearWebsiteData => "Remove All Website Data…",
+        Text::SettingsClearWebsiteDataNote => {
+            "Cookies, caches and site storage. You will be signed out of websites."
+        }
+        Text::ClearWebsiteDataTitle => "Remove all website data?",
+        Text::DialogRemove => "Remove",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

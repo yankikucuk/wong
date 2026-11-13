@@ -86,7 +86,8 @@ struct Preparation {
 }
 
 /// Loads (or compiles on first use) the rule lists, then calls `on_ready`
-/// on the main thread. `on_ready` runs even if compiling fails.
+/// on the main thread. `on_ready` runs even if compiling fails. Until then
+/// `state()` is `Starting` and the window controller holds page loads back.
 pub fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
         STATE.set(ProtectionState::Failed);

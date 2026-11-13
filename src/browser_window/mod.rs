@@ -80,6 +80,10 @@ const OBSERVED_KEY_PATHS: [&str; 2] = ["title", "URL"];
 const MIDDLE_MOUSE_BUTTON: isize = 2;
 
 thread_local! {
+    /// Page loads requested while the blocking rules were still compiling,
+    /// replayed by `protection_ready`.
+    static HELD_LOADS: RefCell<Vec<(Retained<WKWebView>, Retained<NSURLRequest>)>> = const { RefCell::new(Vec::new()) };
+
     /// Strong references to every open window controller. AppKit is
     /// main-thread only, so a thread-local is the natural owner.
     static OPEN_WINDOWS: RefCell<Vec<Retained<BrowserWindowController>>> = const { RefCell::new(Vec::new()) };
@@ -521,6 +525,58 @@ impl BrowserWindowController {
         }
     }
 
+    /// Opens `addresses` as new tabs in the frontmost browser window, or in
+    /// a new window when none is open.
+    pub fn open_in_front_window(addresses: &[String], mtm: MainThreadMarker) {
+        let front = OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|controller| {
+                    controller
+                        .ivars()
+                        .window
+                        .get()
+                        .is_some_and(|window| window.isKeyWindow())
+                })
+                .or_else(|| windows.last())
+                .cloned()
+        });
+        match front {
+            Some(controller) => {
+                for address in addresses {
+                    if let Some(url) = address_input::resolve(address) {
+                        controller.open_new_tab(Some(&url));
+                    }
+                }
+                if let Some(window) = controller.ivars().window.get() {
+                    window.makeKeyAndOrderFront(None);
+                }
+            }
+            None => Self::open(BrowsingMode::Standard, addresses, mtm),
+        }
+    }
+
+    /// Called once the blocking rules are ready (or failed): loads the pages
+    /// held back meanwhile and refreshes every shield.
+    pub fn protection_ready() {
+        let held = HELD_LOADS.with_borrow_mut(std::mem::take);
+        for (web_view, request) in held {
+            unsafe { web_view.loadRequest(&request) };
+        }
+        Self::library_did_change();
+    }
+
+    /// The address a tab is waiting to load while protection starts.
+    fn held_address(web_view: &WKWebView) -> Option<String> {
+        HELD_LOADS.with_borrow(|held| {
+            held.iter()
+                .find(|(tab, _)| ptr::eq(&**tab, web_view))
+                .and_then(|(_, request)| request.URL())
+                .and_then(|url| url.absoluteString())
+                .map(|address| address.to_string())
+        })
+    }
+
     /// Re-applies the tab layout and language to every open window. Called
     /// after the user changes either setting.
     pub fn apply_settings_to_all_windows() {
@@ -821,6 +877,7 @@ impl BrowserWindowController {
     /// Detaches everything that points back at this controller before the
     /// web view is released.
     fn release_web_view(&self, web_view: &WKWebView) {
+        HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }
@@ -1071,6 +1128,29 @@ impl BrowserWindowController {
             .is_some_and(internal_pages::is_internal_url)
             && !self.may_open_internal_page(action)
         {
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        let is_web_page = destination
+            .as_ref()
+            .and_then(|url| url.scheme())
+            .is_some_and(|scheme| {
+                matches!(
+                    scheme.to_string().to_ascii_lowercase().as_str(),
+                    "http" | "https"
+                )
+            });
+        if is_web_page
+            && is_main_frame_navigation(action)
+            && content_blocking::state() == content_blocking::ProtectionState::Starting
+        {
+            // Hold the page until blocking is ready instead of loading it
+            // unprotected.
+            HELD_LOADS.with_borrow_mut(|held| {
+                held.retain(|(tab, _)| !ptr::eq(&**tab, web_view));
+                held.push((web_view.retain(), request.clone()));
+            });
+            self.schedule_refresh();
             return WKNavigationActionPolicy::Cancel;
         }
 
@@ -1360,11 +1440,13 @@ impl BrowserWindowController {
         if field.currentEditor().is_some() {
             return;
         }
-        let address = self
-            .selected_web_view()
+        let selected = self.selected_web_view();
+        let address = selected
+            .as_ref()
             .and_then(|web_view| unsafe { web_view.URL() })
             .and_then(|url| url.absoluteString())
             .map(|address| address.to_string())
+            .or_else(|| selected.as_deref().and_then(Self::held_address))
             .unwrap_or_default();
         field.setStringValue(&NSString::from_str(&address));
     }

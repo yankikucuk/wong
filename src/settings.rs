@@ -11,6 +11,43 @@ use crate::localization::Language;
 const TAB_LAYOUT_KEY: &str = "TabLayout";
 const LANGUAGE_KEY: &str = "Language";
 const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
+const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
+
+/// How long visits stay in the history (project decisions 16 and 23).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryRetention {
+    Days(i64),
+    Forever,
+}
+
+impl HistoryRetention {
+    /// The choices the settings window offers, shortest first.
+    pub const CHOICES: [HistoryRetention; 5] = [
+        HistoryRetention::Days(1),
+        HistoryRetention::Days(7),
+        HistoryRetention::Days(30),
+        HistoryRetention::Days(365),
+        HistoryRetention::Forever,
+    ];
+
+    fn code(self) -> String {
+        match self {
+            HistoryRetention::Days(days) => days.to_string(),
+            HistoryRetention::Forever => "forever".to_string(),
+        }
+    }
+
+    fn from_code(code: &str) -> Option<HistoryRetention> {
+        match code {
+            "forever" => Some(HistoryRetention::Forever),
+            days => days
+                .parse()
+                .ok()
+                .filter(|days| *days > 0)
+                .map(HistoryRetention::Days),
+        }
+    }
+}
 
 /// Where a window shows its tabs (decision 6 in the project rules).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +122,17 @@ pub fn resolved_language() -> Language {
     }
 }
 
+/// The saved history retention; 30 days until the user picks otherwise.
+pub fn history_retention() -> HistoryRetention {
+    read_string(HISTORY_RETENTION_KEY)
+        .and_then(|code| HistoryRetention::from_code(&code))
+        .unwrap_or(HistoryRetention::Days(30))
+}
+
+pub fn set_history_retention(retention: HistoryRetention) {
+    write_string(HISTORY_RETENTION_KEY, Some(&retention.code()));
+}
+
 /// Whether the user turned tracker and ad blocking off for `site` (a key
 /// from `content_blocking::site_key`).
 pub fn is_protection_disabled_for(site: &str) -> bool {
@@ -111,7 +159,8 @@ pub fn set_protection_disabled_for(site: &str, disabled: bool) {
     }
 }
 
-fn protection_disabled_sites() -> Vec<String> {
+/// Sites with tracker and ad blocking turned off, sorted.
+pub fn protection_disabled_sites() -> Vec<String> {
     NSUserDefaults::standardUserDefaults()
         .stringArrayForKey(&NSString::from_str(PROTECTION_DISABLED_SITES_KEY))
         .map(|sites| sites.iter().map(|site| site.to_string()).collect())
@@ -131,5 +180,19 @@ fn write_string(key: &str, value: Option<&str>) {
     match value {
         Some(value) => unsafe { defaults.setObject_forKey(Some(&NSString::from_str(value)), &key) },
         None => defaults.removeObjectForKey(&key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_retention_codes_round_trip() {
+        for choice in HistoryRetention::CHOICES {
+            assert_eq!(HistoryRetention::from_code(&choice.code()), Some(choice));
+        }
+        assert_eq!(HistoryRetention::from_code("0"), None);
+        assert_eq!(HistoryRetention::from_code("soon"), None);
     }
 }

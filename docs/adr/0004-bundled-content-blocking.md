@@ -28,8 +28,13 @@ never load unprotected.
   (`$document`) are copied into both.
 - **Exact or skip.** Filters WebKit cannot express exactly are skipped
   rather than approximated; a missed ad is better than a broken site.
-- **First window waits** for the lists to be ready. Cached lists are ready
-  in milliseconds; a fresh compile takes about 10 seconds once.
+- **No unprotected loads.** The window opens at once, but page loads wait
+  until the lists are ready (`HELD_LOADS` in the window controller) and the
+  shield says "starting". Cached lists are ready in milliseconds; a fresh
+  compile of the ~114 000 rules takes up to about 40 seconds once after the
+  lists change (measured 2026-11-13, release build). Updated 2026-11-13:
+  the first version kept the window closed during the compile, which left
+  people looking at nothing.
 - **Per-site switch.** The shield in the toolbar turns protection off for a
   site (stored in `ProtectionDisabledSites`). Before every main-frame
   navigation the tab's content controller gets the lists attached or

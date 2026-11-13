@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn, NSMenu,
     NSMenuDelegate, NSMenuItem,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification};
+use objc2_foundation::{MainThreadMarker, NSArray, NSNotification, NSURL};
 
 use crate::browser_window::BrowserWindowController;
 use crate::content_blocking;
@@ -44,26 +44,40 @@ define_class!(
             let mtm = self.mtm();
             // `wong apple.com example.org` opens each address in its own
             // tab, which also makes the app scriptable from a terminal.
-            let initial_inputs: Vec<String> = std::env::args().skip(1).collect();
-            // The first window waits for the blocking rules, so no page ever
-            // loads unprotected. Cached rules are ready within milliseconds;
-            // only the first launch after an update compiles for a few
-            // seconds.
+            let initial_inputs: Vec<String> = std::env::args()
+                .skip(1)
+                // Finder passes "-psn_..." to apps started by double-click
+                // on older systems; it is not an address.
+                .filter(|argument| !argument.starts_with("-psn_"))
+                .collect();
             downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
-            content_blocking::prepare(mtm, move || {
-                BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
-                NSApplication::sharedApplication(mtm).activate();
-            });
+            // The window opens at once. Until the blocking rules are ready,
+            // page loads are held back (see `decide_navigation`), so no page
+            // loads unprotected. Cached rules are ready within milliseconds;
+            // the first launch after the lists change compiles for up to a
+            // minute while the shield says "starting".
+            content_blocking::prepare(mtm, BrowserWindowController::protection_ready);
+            BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+            NSApplication::sharedApplication(mtm).activate();
+        }
+
+        /// Links opened from other apps or Finder when wong is the default
+        /// browser, and HTML files dropped on the Dock icon. They open as
+        /// tabs in the frontmost window, or a new window.
+        #[unsafe(method(application:openURLs:))]
+        fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
+            let addresses: Vec<String> = urls
+                .iter()
+                .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
+                .collect();
+            BrowserWindowController::open_in_front_window(&addresses, self.mtm());
         }
 
         /// Clicking the Dock icon with every window closed opens a new one,
         /// like Safari.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn application_should_handle_reopen(&self, _application: &NSApplication, has_visible_windows: bool) -> bool {
-            // While the blocking rules are still being prepared the first
-            // window is on its way; opening another would show an empty one.
-            let starting = content_blocking::state() == content_blocking::ProtectionState::Starting;
-            if !has_visible_windows && !starting {
+            if !has_visible_windows {
                 BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
             }
             true
@@ -119,6 +133,12 @@ define_class!(
             BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
         }
 
+        /// wong > Settings… (⌘,).
+        #[unsafe(method(showSettings:))]
+        fn show_settings(&self, _sender: Option<&AnyObject>) {
+            crate::settings_window::show(self.mtm());
+        }
+
         /// History > Clear History….
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {
@@ -147,6 +167,7 @@ define_class!(
                 .map_or(LanguagePreference::System, LanguagePreference::Fixed);
             settings::set_language_preference(preference);
             apply_language(self, self.mtm());
+            crate::settings_window::refresh_if_created();
             BrowserWindowController::apply_settings_to_all_windows();
         }
 
@@ -163,7 +184,25 @@ define_class!(
 impl AppDelegate {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
-        unsafe { msg_send![super(this), init] }
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        SHARED_DELEGATE.with(|cell| {
+            let _ = cell.set(this.clone());
+        });
+        this
+    }
+}
+
+thread_local! {
+    /// The application delegate, kept so code outside it can rebuild the
+    /// menu bar (it fills the History and Bookmarks menus).
+    static SHARED_DELEGATE: std::cell::OnceCell<Retained<AppDelegate>> = const { std::cell::OnceCell::new() };
+}
+
+/// Re-activates the language from the settings and rebuilds the menu bar;
+/// used by the settings window.
+pub fn reapply_language(mtm: MainThreadMarker) {
+    if let Some(delegate) = SHARED_DELEGATE.with(|cell| cell.get().cloned()) {
+        apply_language(&delegate, mtm);
     }
 }
 

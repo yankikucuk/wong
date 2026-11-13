@@ -21,6 +21,7 @@
 //! - `reader`: reader view built on Mozilla Readability.
 //! - `localization`: interface strings per language (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
+//! - `settings_window`: the Settings window (⌘,).
 
 mod address_input;
 mod app_delegate;
@@ -35,6 +36,7 @@ mod localization;
 mod main_menu;
 mod reader;
 mod settings;
+mod settings_window;
 mod tab_list;
 mod web_view_configuration;
 

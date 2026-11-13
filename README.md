@@ -30,7 +30,8 @@ page's own scripts cannot reach it; the reader page itself runs no scripts.
 
 Everything stays on this Mac, in
 `~/Library/Application Support/wong/library.sqlite3`. Private windows are
-never recorded, and history older than 30 days is removed at launch.
+never recorded, and history older than the chosen period (30 days by
+default) is removed at launch.
 
 - **History** menu: recent pages, Show All History (⌘Y), Clear History….
 - **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B) and the
@@ -83,8 +84,17 @@ that still needs translating.
 The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs)
 and [`src/content_blocking/`](src/content_blocking/).
 
-The first launch after the lists change takes about ten seconds while
-WebKit compiles them; after that, launches are instant.
+The first launch after the lists change takes up to about 40 seconds while
+WebKit compiles them: the window opens at once, the shield shows "starting"
+and pages load as soon as protection is ready, never before. After that,
+launches are instant.
+
+## Settings
+
+**wong > Settings…** (⌘,) holds the tab layout and language, how long
+history is kept (one day to forever, 30 days by default), the sites where
+protection is off, and a button that removes all website data (cookies,
+caches, site storage).
 
 ## Requirements
 
@@ -102,6 +112,24 @@ cargo clippy -- -D warnings  # lint
 cargo fmt                    # format
 ```
 
+## Packaging and distribution
+
+```sh
+scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg
+WONG_NOTARY_PROFILE=wong-notary scripts/bundle.sh  # also notarize and staple
+```
+
+Releases for other people need a **Developer ID Application** certificate in
+the keychain and a notarization profile, created once with:
+
+```sh
+xcrun notarytool store-credentials wong-notary --apple-id <apple id> --team-id <team id>
+```
+
+Without a Developer ID certificate the script signs with Apple Development
+and says the app runs on this Mac only. Bundle identifier:
+`com.playerberry.wong`.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -113,6 +141,7 @@ cargo fmt                    # format
 | ⌘D | Add bookmark |
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
+| ⌘, | Settings |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
@@ -151,9 +180,12 @@ src/
     vendor/                  Mozilla Readability 0.6.0 and its licence
   localization/              interface strings, one file per language (tested)
   settings.rs                preferences in NSUserDefaults
+  settings_window.rs         the Settings window
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
+packaging/Info.plist         app bundle metadata (template)
 scripts/
+  bundle.sh                  build, sign, notarize, make the DMG
   update-filter-lists.sh     refresh the bundled lists before a release
   make-app-icon.swift        logo -> app icon on Apple's icon grid
 docs/adr/                    architecture decisions
@@ -167,6 +199,7 @@ docs/adr/                    architecture decisions
 - [0004: Bundled tracker and ad blocking](docs/adr/0004-bundled-content-blocking.md)
 - [0005: History, bookmarks and wong:// pages](docs/adr/0005-library-and-internal-pages.md)
 - [0006: Downloads and reader view](docs/adr/0006-downloads-and-reader.md)
+- [0007: App bundle, distribution and the Settings window](docs/adr/0007-app-bundle-and-settings.md)
 
 ## Third-party components
 
