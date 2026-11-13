@@ -284,6 +284,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar (hidden: compact mode) |
 | ⌃⌘] / ⌃⌘[ | Next / previous workspace |
+| ⌃Tab / ⌃⇧Tab | Recently used tabs (hold ⌃, press Tab, let go to switch) |
 | ⇧⌘C / ⌥⇧⌘C | Copy the page address / as a Markdown link |
 | ⇧⌘S | Save a screenshot of the visible page (File menu: whole page too) |
 | ⌘D | Add bookmark |

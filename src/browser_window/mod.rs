@@ -33,6 +33,7 @@ mod sidebar_controls;
 mod split_view;
 mod tab_audio;
 mod tab_rename;
+mod tab_switcher;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
@@ -155,6 +156,10 @@ pub struct BrowserWindowState {
     /// Names users gave tabs, and the open rename field (`tab_rename`).
     custom_titles: RefCell<tab_rename::CustomTitles>,
     renaming: RefCell<Option<tab_rename::Renaming>>,
+    /// Page keys, most recently shown first, and the open ⌃Tab list
+    /// (`tab_switcher`).
+    recent_tabs: RefCell<Vec<usize>>,
+    tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
     /// A link previewed over the page (⌥-click); see `glance`.
     glance: RefCell<Option<glance::Glance>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -1440,6 +1445,8 @@ impl BrowserWindowController {
             glance: RefCell::new(None),
             custom_titles: RefCell::new(std::collections::HashMap::new()),
             renaming: RefCell::new(None),
+            recent_tabs: RefCell::new(Vec::new()),
+            tab_switcher: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1495,6 +1502,7 @@ impl BrowserWindowController {
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
 
+        tab_switcher::install_monitor();
         let card = page_card::PageCard::new(mtm);
         let page_container = card.content.clone();
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
@@ -1857,6 +1865,7 @@ impl BrowserWindowController {
                 extensions::tab_activated(&selected, self);
             }
         }
+        self.note_tab_shown(&selected);
         // The selected tab alone, or its split group; the waiting note
         // stays on top. The page fills the card; `window_layout` keeps the
         // card below the toolbar and tab strip.
@@ -1889,6 +1898,10 @@ impl BrowserWindowController {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         self.forget_in_split(web_view);
         self.forget_custom_title(web_view);
+        self.ivars()
+            .recent_tabs
+            .borrow_mut()
+            .retain(|key| *key != page_key(web_view));
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_closed(web_view, false);
         }
