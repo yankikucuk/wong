@@ -1,0 +1,193 @@
+/**
+ * wong://bookmarks: the bookmark tree with folders.
+ *
+ * - Click a bookmark to open it; click a folder to open or close it.
+ * - Rename and delete from the buttons that appear on hover.
+ * - Drag a row onto a folder to move it inside, or onto another row to
+ *   place it before that row.
+ */
+
+"use strict";
+
+const titleElement = document.getElementById("title");
+const newFolderButton = document.getElementById("new-folder");
+const content = document.getElementById("content");
+
+/** Folder ids the user opened, kept while the tab lives. */
+const openFolders = new Set(JSON.parse(sessionStorage.getItem("openFolders") || "[]"));
+
+/** Strings of the active language, set by refresh(). */
+let strings = {};
+
+/** Id of the row being dragged. */
+let draggedId = 0;
+
+async function refresh() {
+  const data = await loadPageData();
+  strings = data.strings;
+  document.documentElement.lang = data.language;
+  document.title = strings.title;
+  titleElement.textContent = strings.title;
+  newFolderButton.textContent = strings.newFolder;
+
+  content.replaceChildren();
+  if (data.tree.length === 0) {
+    content.append(element("div", { className: "empty", textContent: strings.empty }));
+    return;
+  }
+  const list = element("div", { className: "list" });
+  appendNodes(list, data.tree, null, 0);
+  content.append(list);
+}
+
+/**
+ * Adds rows for `nodes` (and the contents of open folders) to `list`.
+ * @param {HTMLElement} list
+ * @param {any[]} nodes
+ * @param {number | null} parentId
+ * @param {number} depth
+ */
+function appendNodes(list, nodes, parentId, depth) {
+  nodes.forEach((node, position) => {
+    list.append(bookmarkRow(node, parentId, position, depth));
+    if (node.kind === "folder" && openFolders.has(node.id)) {
+      appendNodes(list, node.children, node.id, depth + 1);
+    }
+  });
+}
+
+/**
+ * One bookmark or folder row.
+ */
+function bookmarkRow(node, parentId, position, depth) {
+  const isFolder = node.kind === "folder";
+  const label = node.title || (isFolder ? strings.untitledFolder : displayHost(node.url));
+  const icon = isFolder
+    ? element("span", { className: "badge folder-badge", textContent: openFolders.has(node.id) ? "▾" : "▸" })
+    : letterBadge(label);
+
+  const row = element(
+    isFolder ? "div" : "a",
+    { className: "row", draggable: true, "data-id": node.id },
+    icon,
+    element(
+      "div",
+      { className: "row-text" },
+      element("div", { className: "row-title", textContent: label }),
+      isFolder ? "" : element("div", { className: "row-detail", textContent: displayHost(node.url) }),
+    ),
+    rowButton("✎", strings.rename, () => startRename(row, node)),
+    rowButton("✕", strings.delete, () => remove(node)),
+  );
+  row.style.paddingLeft = `${14 + depth * 24}px`;
+  if (isFolder) {
+    row.onclick = () => toggleFolder(node.id);
+  } else {
+    row.href = node.url;
+    row.title = node.url;
+  }
+  enableDragAndDrop(row, node, parentId, position);
+  return row;
+}
+
+function rowButton(symbol, title, action) {
+  return element("button", {
+    className: "row-action",
+    textContent: symbol,
+    title,
+    onclick: (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      action();
+    },
+  });
+}
+
+function toggleFolder(id) {
+  if (openFolders.has(id)) {
+    openFolders.delete(id);
+  } else {
+    openFolders.add(id);
+  }
+  sessionStorage.setItem("openFolders", JSON.stringify([...openFolders]));
+  refresh();
+}
+
+/**
+ * Swaps the row title for a text field; Enter saves, Escape cancels.
+ */
+function startRename(row, node) {
+  const titleNode = row.querySelector(".row-title");
+  const field = element("input", { type: "text", value: node.title });
+  field.style.width = "100%";
+  const finish = async (save) => {
+    field.onblur = null;
+    if (save && field.value.trim() && field.value !== node.title) {
+      await performAction({ op: "rename", id: node.id, title: field.value });
+    }
+    refresh();
+  };
+  field.onkeydown = (event) => {
+    if (event.key === "Enter") finish(true);
+    if (event.key === "Escape") finish(false);
+  };
+  field.onclick = (event) => event.preventDefault();
+  field.onblur = () => finish(true);
+  row.draggable = false;
+  titleNode.replaceWith(field);
+  field.focus();
+  field.select();
+}
+
+async function remove(node) {
+  const needsConfirmation = node.kind === "folder" && node.children.length > 0;
+  if (needsConfirmation && !confirm(strings.deleteFolderConfirm)) {
+    return;
+  }
+  if (await performAction({ op: "delete", id: node.id })) {
+    refresh();
+  }
+}
+
+/**
+ * Dropping on a folder moves inside it (at the end); dropping on any other
+ * row moves before that row.
+ */
+function enableDragAndDrop(row, node, parentId, position) {
+  row.addEventListener("dragstart", (event) => {
+    draggedId = node.id;
+    event.dataTransfer.effectAllowed = "move";
+  });
+  row.addEventListener("dragover", (event) => {
+    if (draggedId && draggedId !== node.id) {
+      event.preventDefault();
+      row.style.background = "var(--surface-hover)";
+    }
+  });
+  row.addEventListener("dragleave", () => {
+    row.style.background = "";
+  });
+  row.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    row.style.background = "";
+    const target = node.kind === "folder"
+      ? { parent: node.id, position: node.children.length }
+      : { parent: parentId ?? 0, position };
+    const moved = await performAction({ op: "move", id: draggedId, ...target });
+    draggedId = 0;
+    if (moved && node.kind === "folder") openFolders.add(node.id);
+    refresh();
+  });
+}
+
+newFolderButton.onclick = async () => {
+  if (await performAction({ op: "add-folder", parent: 0, title: strings.untitledFolder })) {
+    refresh();
+  }
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refresh();
+});
+
+refresh();

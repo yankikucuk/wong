@@ -10,9 +10,10 @@
 //! by `validateMenuItem:` in the application delegate.
 
 use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
 use objc2::runtime::Sel;
 use objc2::{MainThreadOnly, sel};
-use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Language, Text, text};
@@ -31,7 +32,9 @@ pub fn language_tag(language: Language) -> isize {
 }
 
 /// Builds the menu bar in the active language and installs it.
-pub fn install(mtm: MainThreadMarker) {
+/// `library_delegate` fills the History and Bookmarks menus when they open
+/// (see `library_menus`).
+pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainThreadMarker) {
     let application = NSApplication::sharedApplication(mtm);
     let menu_bar = NSMenu::new(mtm);
     let window_menu = window_menu(mtm);
@@ -40,7 +43,8 @@ pub fn install(mtm: MainThreadMarker) {
         file_menu(mtm),
         edit_menu(mtm),
         view_menu(mtm),
-        history_menu(mtm),
+        history_menu(library_delegate, mtm),
+        bookmarks_menu(library_delegate, mtm),
         window_menu.clone(),
     ] {
         let holder = NSMenuItem::new(mtm);
@@ -177,10 +181,40 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
-fn history_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
+fn history_menu(
+    library_delegate: &ProtocolObject<dyn NSMenuDelegate>,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuHistory), mtm);
     menu.addItem(&item(Text::MenuBack, sel!(goBack:), "[", mtm));
     menu.addItem(&item(Text::MenuForward, sel!(goForward:), "]", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(
+        Text::MenuShowAllHistory,
+        sel!(showHistory:),
+        "y",
+        mtm,
+    ));
+    menu.addItem(&item(Text::MenuClearHistory, sel!(clearHistory:), "", mtm));
+    menu.setDelegate(Some(library_delegate));
+    menu
+}
+
+fn bookmarks_menu(
+    library_delegate: &ProtocolObject<dyn NSMenuDelegate>,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenu> {
+    let menu = titled_menu(text(Text::MenuBookmarks), mtm);
+    menu.addItem(&item(Text::MenuAddBookmark, sel!(addBookmark:), "d", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuShowBookmarks,
+        sel!(showBookmarks:),
+        "b",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.setDelegate(Some(library_delegate));
     menu
 }
 

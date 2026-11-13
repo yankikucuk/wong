@@ -10,19 +10,22 @@
 //! browser window adds a tab, and with no window open a new window is created.
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn, NSMenuItem,
+    NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn, NSMenu,
+    NSMenuDelegate, NSMenuItem,
 };
 use objc2_foundation::{MainThreadMarker, NSNotification};
 
 use crate::browser_window::BrowserWindowController;
 use crate::content_blocking;
+use crate::internal_pages;
 use crate::localization::{self, Language};
 use crate::main_menu;
 use crate::settings::{self, LanguagePreference, TabLayout};
 use crate::web_view_configuration::BrowsingMode;
+use crate::{library_dialogs, library_menus};
 
 define_class!(
     // SAFETY: NSObject has no subclassing requirements and AppDelegate does
@@ -65,6 +68,14 @@ define_class!(
         }
     }
 
+    unsafe impl NSMenuDelegate for AppDelegate {
+        /// Fills the History and Bookmarks menus right before they open.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            library_menus::update(menu, self.mtm());
+        }
+    }
+
     impl AppDelegate {
         /// File > New Window (⌘N).
         #[unsafe(method(newWindow:))]
@@ -82,6 +93,34 @@ define_class!(
         #[unsafe(method(newTab:))]
         fn new_tab(&self, _sender: Option<&AnyObject>) {
             BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
+        }
+
+        /// A History or Bookmarks menu item chosen with no window open.
+        #[unsafe(method(openURLFromMenu:))]
+        fn open_url_from_menu(&self, sender: &NSMenuItem) {
+            if let Some(url) = represented_url(sender) {
+                BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
+            }
+        }
+
+        /// History > Show All History (⌘Y) with no window open.
+        #[unsafe(method(showHistory:))]
+        fn show_history(&self, _sender: Option<&AnyObject>) {
+            let url = internal_pages::HISTORY_URL.to_string();
+            BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
+        }
+
+        /// Bookmarks > Show All Bookmarks (⌥⌘B) with no window open.
+        #[unsafe(method(showBookmarks:))]
+        fn show_bookmarks(&self, _sender: Option<&AnyObject>) {
+            let url = internal_pages::BOOKMARKS_URL.to_string();
+            BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
+        }
+
+        /// History > Clear History….
+        #[unsafe(method(clearHistory:))]
+        fn clear_history(&self, _sender: Option<&AnyObject>) {
+            library_dialogs::run_clear_history_alert(self.mtm());
         }
 
         /// View > Tabs on Top.
@@ -105,7 +144,7 @@ define_class!(
             let preference = language_for_tag(sender.tag())
                 .map_or(LanguagePreference::System, LanguagePreference::Fixed);
             settings::set_language_preference(preference);
-            apply_language(self.mtm());
+            apply_language(self, self.mtm());
             BrowserWindowController::apply_settings_to_all_windows();
         }
 
@@ -113,7 +152,8 @@ define_class!(
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             update_check_mark(item);
-            true
+            // Adding a bookmark needs a page; windows enable it themselves.
+            item.action() != Some(sel!(addBookmark:))
         }
     }
 );
@@ -126,9 +166,17 @@ impl AppDelegate {
 }
 
 /// Activates the language from the settings and rebuilds the menu bar in it.
-pub fn apply_language(mtm: MainThreadMarker) {
+/// The delegate fills the History and Bookmarks menus.
+pub fn apply_language(delegate: &AppDelegate, mtm: MainThreadMarker) {
     localization::set_active_language(settings::resolved_language());
-    main_menu::install(mtm);
+    main_menu::install(ProtocolObject::from_ref(delegate), mtm);
+}
+
+/// The URL a generated History or Bookmarks menu item carries.
+pub fn represented_url(item: &NSMenuItem) -> Option<String> {
+    let object = item.representedObject()?;
+    let url = object.downcast_ref::<objc2_foundation::NSString>()?;
+    Some(url.to_string())
 }
 
 /// Sets the check mark of tab layout and language items; other items are

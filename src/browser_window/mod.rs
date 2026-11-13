@@ -50,6 +50,9 @@ use objc2_web_kit::{
 
 use crate::address_input;
 use crate::content_blocking;
+use crate::internal_pages;
+use crate::library;
+use crate::library_dialogs;
 use crate::localization::{Text, text};
 use crate::settings::{self, TabLayout};
 use crate::tab_list::{AfterClose, TabList};
@@ -89,6 +92,10 @@ pub struct BrowserWindowState {
     /// Set while a deferred refresh is queued, so bursts of changes cause
     /// one rebuild.
     refresh_scheduled: Cell<bool>,
+    /// Set right before wong itself loads a `wong://` page (address field,
+    /// menu), so `decide_navigation` can tell it from a website trying to
+    /// open one.
+    trusted_internal_load: Cell<bool>,
     window: OnceCell<Retained<NSWindow>>,
     split_view_controller: OnceCell<Retained<NSSplitViewController>>,
     sidebar_item: OnceCell<Retained<NSSplitViewItem>>,
@@ -150,23 +157,8 @@ define_class!(
             action: &WKNavigationAction,
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            if is_main_frame_navigation(action) {
-                // Attach or drop the blocking rules for the destination site
-                // before the page starts loading.
-                let host = unsafe { action.request().URL() }.and_then(|url| url.host()).map(|host| host.to_string());
-                let controller = unsafe { web_view.configuration().userContentController() };
-                content_blocking::configure_for_host(&controller, host.as_deref());
-            }
-            if opens_in_background_tab(action) {
-                let request = unsafe { action.request() };
-                let tab = self.make_tab(None);
-                unsafe { tab.loadRequest(&request) };
-                self.ivars().tabs.borrow_mut().insert_after_selected(tab, false);
-                self.schedule_refresh();
-                decision_handler.call((WKNavigationActionPolicy::Cancel,));
-            } else {
-                decision_handler.call((WKNavigationActionPolicy::Allow,));
-            }
+            let policy = self.decide_navigation(web_view, action);
+            decision_handler.call((policy,));
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -175,7 +167,8 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
-        fn web_view_did_finish_navigation(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+        fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.record_visit(web_view);
             self.schedule_refresh();
         }
     }
@@ -213,11 +206,15 @@ define_class!(
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn observe_value(
             &self,
-            _key_path: Option<&NSString>,
-            _object: Option<&AnyObject>,
+            key_path: Option<&NSString>,
+            object: Option<&AnyObject>,
             _change: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
             _context: *mut c_void,
         ) {
+            let title_changed = key_path.is_some_and(|key_path| key_path.to_string() == "title");
+            if let (true, Some(web_view)) = (title_changed, object.and_then(|object| object.downcast_ref::<WKWebView>())) {
+                self.record_title(web_view);
+            }
             self.schedule_refresh();
         }
 
@@ -329,6 +326,34 @@ define_class!(
             Self::apply_settings_to_all_windows();
         }
 
+        /// A History or Bookmarks menu item: opens its URL in the current tab.
+        #[unsafe(method(openURLFromMenu:))]
+        fn open_url_from_menu(&self, sender: &NSMenuItem) {
+            if let Some(url) = crate::app_delegate::represented_url(sender) {
+                self.load_in_selected_tab(&url);
+            }
+        }
+
+        /// History > Show All History (⌘Y).
+        #[unsafe(method(showHistory:))]
+        fn show_history(&self, _sender: Option<&AnyObject>) {
+            self.show_internal_page(internal_pages::HISTORY_URL);
+        }
+
+        /// Bookmarks > Show All Bookmarks (⌥⌘B).
+        #[unsafe(method(showBookmarks:))]
+        fn show_bookmarks(&self, _sender: Option<&AnyObject>) {
+            self.show_internal_page(internal_pages::BOOKMARKS_URL);
+        }
+
+        /// Bookmarks > Add Bookmark… (⌘D) for the selected tab's page.
+        #[unsafe(method(addBookmark:))]
+        fn add_bookmark(&self, _sender: Option<&AnyObject>) {
+            let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) else { return };
+            let Some(url) = web_page_url(&web_view) else { return };
+            library_dialogs::show_add_bookmark_sheet(window, &tab_title(&web_view), &url, self.mtm());
+        }
+
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
@@ -389,6 +414,7 @@ impl BrowserWindowController {
             tabs: RefCell::new(TabList::new()),
             layout: Cell::new(settings::tab_layout()),
             refresh_scheduled: Cell::new(false),
+            trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
             split_view_controller: OnceCell::new(),
             sidebar_item: OnceCell::new(),
@@ -690,7 +716,124 @@ impl BrowserWindowController {
         let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
             return;
         };
+        // Loads started here come from the user (address field, menus,
+        // launch arguments), so internal pages may open.
+        self.ivars()
+            .trusted_internal_load
+            .set(internal_pages::is_internal_url(&url));
         unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    }
+
+    /// Switches to the tab already showing the internal page at `url`, or
+    /// opens it in a new tab.
+    fn show_internal_page(&self, url: &str) {
+        let page_host = NSURL::URLWithString(&NSString::from_str(url)).and_then(|url| url.host());
+        let existing = self.ivars().tabs.borrow().position(|web_view| {
+            unsafe { web_view.URL() }.is_some_and(|shown| {
+                internal_pages::is_internal_url(&shown) && shown.host() == page_host
+            })
+        });
+        match existing {
+            Some(index) => {
+                self.ivars().tabs.borrow_mut().select(index);
+                self.show_selected_tab();
+                if let Some(web_view) = self.selected_web_view() {
+                    unsafe { web_view.reload() };
+                }
+            }
+            None => self.open_new_tab(Some(url)),
+        }
+    }
+
+    /// Navigation policy for every request a tab makes:
+    /// - attaches or drops the blocking rules for the destination site;
+    /// - keeps websites from opening `wong://` pages;
+    /// - sends ⌘-click and middle-click to a background tab.
+    fn decide_navigation(
+        &self,
+        web_view: &WKWebView,
+        action: &WKNavigationAction,
+    ) -> WKNavigationActionPolicy {
+        let request = unsafe { action.request() };
+        let destination = request.URL();
+
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_internal_url)
+            && !self.may_open_internal_page(action)
+        {
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        if is_main_frame_navigation(action) {
+            // Before the page starts loading.
+            let host = destination
+                .as_ref()
+                .and_then(|url| url.host())
+                .map(|host| host.to_string());
+            let controller = unsafe { web_view.configuration().userContentController() };
+            content_blocking::configure_for_host(&controller, host.as_deref());
+        }
+
+        if opens_in_background_tab(action) {
+            let tab = self.make_tab(None);
+            unsafe { tab.loadRequest(&request) };
+            self.ivars()
+                .tabs
+                .borrow_mut()
+                .insert_after_selected(tab, false);
+            self.schedule_refresh();
+            return WKNavigationActionPolicy::Cancel;
+        }
+        WKNavigationActionPolicy::Allow
+    }
+
+    /// Internal pages open when wong asked for them, when moving through
+    /// history, or from another internal page; never from a website.
+    fn may_open_internal_page(&self, action: &WKNavigationAction) -> bool {
+        if self.ivars().trusted_internal_load.replace(false) {
+            return true;
+        }
+        let navigation_type = unsafe { action.navigationType() };
+        if navigation_type == WKNavigationType::BackForward
+            || navigation_type == WKNavigationType::Reload
+        {
+            return true;
+        }
+        unsafe { action.sourceFrame() }
+            .and_then(|frame| unsafe { frame.request() }.URL())
+            .is_some_and(|source| internal_pages::is_internal_url(&source))
+    }
+
+    // MARK: History
+
+    /// Adds a finished page load to the history. Private windows and wong's
+    /// own pages are never recorded.
+    fn record_visit(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Private {
+            return;
+        }
+        let Some(url) = web_page_url(web_view) else {
+            return;
+        };
+        let title = unsafe { web_view.title() }
+            .map(|title| title.to_string())
+            .unwrap_or_default();
+        library::with_library(|library| library.record_visit(&url, &title, library::now()));
+    }
+
+    /// Keeps the latest visit's title current when a page changes it.
+    fn record_title(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Private {
+            return;
+        }
+        let (Some(url), Some(title)) = (web_page_url(web_view), unsafe { web_view.title() }) else {
+            return;
+        };
+        let title = title.to_string();
+        if !title.trim().is_empty() {
+            library::with_library(|library| library.update_latest_title(&url, &title));
+        }
     }
 
     /// Moves keyboard focus to the address field and selects its text, so
@@ -711,6 +854,8 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
         } else if action == sel!(goForward:) {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(addBookmark:) {
+            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
             self.ivars().tabs.borrow().len() > 1
         } else {
@@ -897,6 +1042,15 @@ fn tab_title(web_view: &WKWebView) -> String {
     title
         .or_else(address)
         .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
+}
+
+/// The page's address when it is a website (http or https); `None` for
+/// empty tabs and internal pages.
+fn web_page_url(web_view: &WKWebView) -> Option<String> {
+    let url = unsafe { web_view.URL() }?;
+    let scheme = url.scheme()?.to_string().to_ascii_lowercase();
+    matches!(scheme.as_str(), "http" | "https")
+        .then(|| url.absoluteString().map(|url| url.to_string()))?
 }
 
 /// The protection settings key of the page a tab shows.

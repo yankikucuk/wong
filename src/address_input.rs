@@ -10,10 +10,10 @@
 /// track searches, which keeps the default in line with the privacy baseline.
 const SEARCH_URL_PREFIX: &str = "https://duckduckgo.com/?q=";
 
-/// Schemes the address field opens as-is. Other schemes (`javascript:`,
+/// Schemes the address field opens as-is (`wong://` is wong's own pages). Other schemes (`javascript:`,
 /// `file:`, custom app schemes) are deliberately treated as search text so a
 /// pasted string can never run script or reach local files by accident.
-const ALLOWED_SCHEMES: [&str; 3] = ["https://", "http://", "about:"];
+const ALLOWED_SCHEMES: [&str; 4] = ["https://", "http://", "about:", "wong://"];
 
 /// Resolves address field input into the URL string the web view should load.
 ///
@@ -146,6 +146,7 @@ mod tests {
             Some("HTTP://example.org".into())
         );
         assert_eq!(resolve("about:blank"), Some("about:blank".into()));
+        assert_eq!(resolve("wong://history"), Some("wong://history".into()));
     }
 
     #[test]

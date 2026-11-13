@@ -9,8 +9,21 @@ shortcuts.
 
 Status: early. Tabs (on top or in a sidebar, your choice), address field,
 back / forward / reload, private windows, English and Turkish interface.
-built-in tracker and ad blocking. Bookmarks, history, downloads and reader
+built-in tracker and ad blocking, history and bookmarks. Downloads and reader
 mode are planned for v1.
+
+## History and bookmarks
+
+Everything stays on this Mac, in
+`~/Library/Application Support/wong/library.sqlite3`. Private windows are
+never recorded, and history older than 30 days is removed at launch.
+
+- **History** menu: recent pages, Show All History (⌘Y), Clear History….
+- **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B) and the
+  bookmark tree.
+- `wong://history` and `wong://bookmarks` are wong's own pages for searching
+  history and organising bookmarks (rename, delete, folders, drag to move).
+  Websites cannot open them or read their data.
 
 ## Tabs
 
@@ -77,6 +90,9 @@ cargo fmt                    # format
 | ⌘W | Close tab (the window closes with its last tab) |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⇧⌘L | Show or hide the sidebar |
+| ⌘D | Add bookmark |
+| ⌥⌘B | Show all bookmarks |
+| ⌘Y | Show all history |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
@@ -100,6 +116,12 @@ src/
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   content_blocking/          tracker and ad blocking: list loading, per-site switch
     filter_converter.rs      Adblock Plus -> WebKit rules (tested)
+  library/                   history and bookmarks in SQLite (tested)
+  library_menus.rs           live History and Bookmarks menus
+  library_dialogs.rs         Add Bookmark and Clear History dialogs
+  internal_pages/            wong://history and wong://bookmarks
+    routes.rs                request routing and api/ (tested)
+    assets/                  the pages' HTML, CSS and JavaScript
   localization/              interface strings, one file per language (tested)
   settings.rs                preferences in NSUserDefaults
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
@@ -116,3 +138,4 @@ docs/adr/                    architecture decisions
 - [0002: Tabs in two layouts](docs/adr/0002-tabs-in-two-layouts.md)
 - [0003: Localization in Rust](docs/adr/0003-localization-in-rust.md)
 - [0004: Bundled tracker and ad blocking](docs/adr/0004-bundled-content-blocking.md)
+- [0005: History, bookmarks and wong:// pages](docs/adr/0005-library-and-internal-pages.md)

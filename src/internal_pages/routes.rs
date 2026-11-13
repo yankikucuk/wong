@@ -1,0 +1,361 @@
+//! Request routing for `wong://` pages, free of WebKit types so it can be
+//! unit tested.
+//!
+//! URL layout (the host is the page, so each page is its own origin):
+//!
+//! ```text
+//! wong://history/              page HTML
+//! wong://history/style.css     shared stylesheet
+//! wong://history/common.js     shared helpers
+//! wong://history/page.js       the page's script
+//! wong://history/api/data      GET  JSON for the page (q=search text)
+//! wong://history/api/action    POST change something (op=..., arguments)
+//! ```
+//!
+//! `api/` routes only answer requests made by a `wong://` page; a website
+//! that tries to fetch them gets 403.
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use crate::library::{BookmarkNode, HistoryEntry, Library, LibraryResult, NodeKind, with_library};
+use crate::localization::{Text, active_language, text};
+
+const COMMON_CSS: &str = include_str!("assets/style.css");
+const COMMON_JS: &str = include_str!("assets/common.js");
+const HISTORY_HTML: &str = include_str!("assets/history.html");
+const HISTORY_JS: &str = include_str!("assets/history.js");
+const BOOKMARKS_HTML: &str = include_str!("assets/bookmarks.html");
+const BOOKMARKS_JS: &str = include_str!("assets/bookmarks.js");
+
+/// Most visits the history page lists at once.
+const HISTORY_PAGE_LIMIT: usize = 1_000;
+
+/// Internal pages run only their own script and styles.
+pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:";
+
+/// A parsed `wong://` request.
+pub struct Request<'a> {
+    pub method: &'a str,
+    pub page: &'a str,
+    pub path: &'a str,
+    pub query: HashMap<String, String>,
+    /// The request came from a `wong://` page (or is the page itself).
+    pub from_internal_page: bool,
+}
+
+/// What to send back.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Response {
+    pub status: isize,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    fn text(content_type: &'static str, body: &str) -> Response {
+        Response {
+            status: 200,
+            content_type,
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    fn json(value: &Value) -> Response {
+        Response {
+            status: 200,
+            content_type: "application/json; charset=utf-8",
+            body: value.to_string().into_bytes(),
+        }
+    }
+
+    fn error(status: isize) -> Response {
+        Response {
+            status,
+            content_type: "text/plain; charset=utf-8",
+            body: Vec::new(),
+        }
+    }
+}
+
+/// The pages wong serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    History,
+    Bookmarks,
+}
+
+impl Page {
+    fn from_host(host: &str) -> Option<Page> {
+        match host {
+            "history" => Some(Page::History),
+            "bookmarks" => Some(Page::Bookmarks),
+            _ => None,
+        }
+    }
+}
+
+/// Answers one request.
+pub fn respond(request: &Request) -> Response {
+    let Some(page) = Page::from_host(request.page) else {
+        return Response::error(404);
+    };
+
+    match (request.method, request.path) {
+        ("GET", "/" | "") => Response::text(
+            "text/html; charset=utf-8",
+            match page {
+                Page::History => HISTORY_HTML,
+                Page::Bookmarks => BOOKMARKS_HTML,
+            },
+        ),
+        ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
+        ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
+        ("GET", "/page.js") => Response::text(
+            "text/javascript; charset=utf-8",
+            match page {
+                Page::History => HISTORY_JS,
+                Page::Bookmarks => BOOKMARKS_JS,
+            },
+        ),
+        (_, path) if path.starts_with("/api/") && !request.from_internal_page => {
+            Response::error(403)
+        }
+        ("GET", "/api/data") => Response::json(&page_data(page, request)),
+        ("POST", "/api/action") => match perform_action(page, &request.query) {
+            Some(()) => Response::json(&json!({ "ok": true })),
+            None => Response::error(400),
+        },
+        _ => Response::error(404),
+    }
+}
+
+/// JSON the page script renders: its strings in the active language plus
+/// the data.
+fn page_data(page: Page, request: &Request) -> Value {
+    let language = active_language().code();
+    match page {
+        Page::History => {
+            let query = request.query.get("q").map(String::as_str).unwrap_or("");
+            let entries = with_library(|library| library.search_visits(query, HISTORY_PAGE_LIMIT))
+                .unwrap_or_default();
+            json!({
+                "language": language,
+                "strings": strings(&[
+                    ("title", Text::HistoryPageTitle),
+                    ("search", Text::HistoryPageSearch),
+                    ("empty", Text::HistoryPageEmpty),
+                    ("noResults", Text::HistoryPageNoResults),
+                    ("delete", Text::PageDelete),
+                    ("today", Text::HistoryPageToday),
+                    ("yesterday", Text::HistoryPageYesterday),
+                ]),
+                "entries": entries.iter().map(history_entry_json).collect::<Vec<_>>(),
+            })
+        }
+        Page::Bookmarks => {
+            let tree = with_library(Library::bookmark_tree).unwrap_or_default();
+            json!({
+                "language": language,
+                "strings": strings(&[
+                    ("title", Text::BookmarksPageTitle),
+                    ("empty", Text::BookmarksPageEmpty),
+                    ("newFolder", Text::BookmarksPageNewFolder),
+                    ("untitledFolder", Text::BookmarksPageUntitledFolder),
+                    ("rename", Text::BookmarksPageRename),
+                    ("delete", Text::PageDelete),
+                    ("deleteFolderConfirm", Text::BookmarksPageDeleteFolderConfirm),
+                ]),
+                "tree": tree.iter().map(bookmark_node_json).collect::<Vec<_>>(),
+            })
+        }
+    }
+}
+
+fn strings(entries: &[(&str, Text)]) -> Value {
+    Value::Object(
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), Value::String(text(*value).to_string())))
+            .collect(),
+    )
+}
+
+fn history_entry_json(entry: &HistoryEntry) -> Value {
+    json!({ "id": entry.id, "url": entry.url, "title": entry.title, "visitedAt": entry.visited_at })
+}
+
+fn bookmark_node_json(node: &BookmarkNode) -> Value {
+    json!({
+        "id": node.id,
+        "kind": match node.kind { NodeKind::Folder => "folder", NodeKind::Bookmark => "bookmark" },
+        "title": node.title,
+        "url": node.url,
+        "children": node.children.iter().map(bookmark_node_json).collect::<Vec<_>>(),
+    })
+}
+
+/// A change to the library, run once the arguments are validated.
+type LibraryAction = Box<dyn FnOnce(&Library) -> LibraryResult<()>>;
+
+/// Runs `op` from the query string. Returns `None` for unknown operations or
+/// missing arguments.
+fn perform_action(page: Page, query: &HashMap<String, String>) -> Option<()> {
+    let number = |key: &str| query.get(key).and_then(|value| value.parse::<i64>().ok());
+    let optional_parent = || number("parent").filter(|parent| *parent > 0);
+    let title = || query.get("title").map(|title| title.trim().to_string());
+
+    let action: LibraryAction = match (page, query.get("op")?.as_str()) {
+        (Page::History, "delete") => {
+            let id = number("id")?;
+            Box::new(move |library| library.delete_visit(id))
+        }
+        (Page::Bookmarks, "rename") => {
+            let (id, title) = (number("id")?, title()?);
+            Box::new(move |library| library.rename_node(id, &title))
+        }
+        (Page::Bookmarks, "delete") => {
+            let id = number("id")?;
+            Box::new(move |library| library.delete_node(id))
+        }
+        (Page::Bookmarks, "add-folder") => {
+            let (parent, title) = (optional_parent(), title()?);
+            Box::new(move |library| library.add_folder(parent, &title).map(|_| ()))
+        }
+        (Page::Bookmarks, "move") => {
+            let (id, parent, position) = (
+                number("id")?,
+                optional_parent(),
+                number("position")?.max(0) as usize,
+            );
+            Box::new(move |library| library.move_node(id, parent, position))
+        }
+        _ => return None,
+    };
+    with_library(action)
+}
+
+/// Parses `a=1&b=two%20words` (with `+` as space, as browsers send forms).
+pub fn parse_query(query: &str) -> HashMap<String, String> {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (percent_decode(key), percent_decode(value))
+        })
+        .collect()
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escaped = (bytes[index] == b'%')
+            .then(|| {
+                Some((
+                    hex_value(*bytes.get(index + 1)?)?,
+                    hex_value(*bytes.get(index + 2)?)?,
+                ))
+            })
+            .flatten();
+        match (bytes[index], escaped) {
+            (_, Some((high, low))) => {
+                decoded.push(high << 4 | low);
+                index += 3;
+            }
+            (b'+', None) => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            (byte, None) => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex_value(digit: u8) -> Option<u8> {
+    (digit as char).to_digit(16).map(|value| value as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request<'a>(
+        method: &'a str,
+        page: &'a str,
+        path: &'a str,
+        from_internal_page: bool,
+    ) -> Request<'a> {
+        Request {
+            method,
+            page,
+            path,
+            query: HashMap::new(),
+            from_internal_page,
+        }
+    }
+
+    #[test]
+    fn pages_and_assets_are_served() {
+        let page = respond(&request("GET", "history", "/", true));
+        assert_eq!(page.status, 200);
+        assert!(page.content_type.starts_with("text/html"));
+        assert_eq!(
+            respond(&request("GET", "bookmarks", "/style.css", true)).status,
+            200
+        );
+        assert_eq!(
+            respond(&request("GET", "bookmarks", "/page.js", true)).body,
+            BOOKMARKS_JS.as_bytes()
+        );
+    }
+
+    #[test]
+    fn unknown_pages_and_paths_are_not_found() {
+        assert_eq!(respond(&request("GET", "settings", "/", true)).status, 404);
+        assert_eq!(
+            respond(&request("GET", "history", "/secret", true)).status,
+            404
+        );
+    }
+
+    #[test]
+    fn websites_cannot_reach_the_api() {
+        assert_eq!(
+            respond(&request("GET", "history", "/api/data", false)).status,
+            403
+        );
+        assert_eq!(
+            respond(&request("POST", "history", "/api/action", false)).status,
+            403
+        );
+    }
+
+    #[test]
+    fn actions_need_post_and_known_operations() {
+        assert_eq!(
+            respond(&request("GET", "history", "/api/action", true)).status,
+            404
+        );
+        assert_eq!(
+            respond(&request("POST", "history", "/api/action", true)).status,
+            400
+        );
+    }
+
+    #[test]
+    fn query_strings_are_decoded() {
+        let query = parse_query("op=rename&title=Haber%20Siteleri+%C3%A7ok&id=5&broken=%zz&end=%4");
+        assert_eq!(query["title"], "Haber Siteleri çok");
+        assert_eq!(query["id"], "5");
+        assert_eq!(query["broken"], "%zz");
+        assert_eq!(query["end"], "%4");
+    }
+}

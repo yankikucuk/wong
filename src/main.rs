@@ -14,6 +14,9 @@
 //! - `web_view_configuration`: the privacy baseline applied to every web view.
 //! - `content_blocking`: bundled tracker and ad blocking lists (converter tested).
 //! - `address_input`: turns typed text into a URL or a search (pure, tested).
+//! - `library`: history and bookmarks in a local SQLite database (tested).
+//! - `library_menus`, `library_dialogs`: History/Bookmarks menus and dialogs.
+//! - `internal_pages`: the `wong://history` and `wong://bookmarks` pages.
 //! - `localization`: interface strings per language (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 
@@ -21,6 +24,10 @@ mod address_input;
 mod app_delegate;
 mod browser_window;
 mod content_blocking;
+mod internal_pages;
+mod library;
+mod library_dialogs;
+mod library_menus;
 mod localization;
 mod main_menu;
 mod settings;
@@ -43,10 +50,11 @@ fn main() {
     application.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
     install_application_icon(&application);
+    library::open_shared();
 
     let delegate = AppDelegate::new(mtm);
     application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    app_delegate::apply_language(mtm);
+    app_delegate::apply_language(&delegate, mtm);
 
     application.run();
 }

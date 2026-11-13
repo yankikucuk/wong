@@ -1,0 +1,172 @@
+//! Native dialogs for the library: "Add Bookmark…" (a sheet on the window)
+//! and "Clear History…" (an app-wide alert).
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::{MainThreadOnly, msg_send};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSPopUpButton, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+};
+use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
+
+use crate::library::{ClearRange, Library, NodeId, now, with_library};
+use crate::localization::{Text, text};
+
+const DIALOG_CONTROL_WIDTH: f64 = 260.0;
+const DIALOG_LABEL_WIDTH: f64 = 70.0;
+
+/// Shows the "Add Bookmark" sheet on `window`, prefilled with the page title,
+/// and saves the bookmark when the user confirms.
+pub fn show_add_bookmark_sheet(
+    window: &NSWindow,
+    page_title: &str,
+    url: &str,
+    mtm: MainThreadMarker,
+) {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(text(Text::AddBookmarkTitle)));
+    alert.setInformativeText(&NSString::from_str(url));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+
+    let name_field = NSTextField::textFieldWithString(&NSString::from_str(page_title), mtm);
+    let folder_popup = folder_picker(mtm);
+    let form = form(
+        &[
+            (
+                Text::AddBookmarkName,
+                Retained::into_super(Retained::into_super(name_field.clone())),
+            ),
+            (
+                Text::AddBookmarkFolder,
+                Retained::into_super(Retained::into_super(Retained::into_super(
+                    folder_popup.clone(),
+                ))),
+            ),
+        ],
+        mtm,
+    );
+    alert.setAccessoryView(Some(&form));
+    alert.window().setInitialFirstResponder(Some(&name_field));
+
+    let url = url.to_string();
+    let fallback_title = page_title.to_string();
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        if response != NSAlertFirstButtonReturn {
+            return;
+        }
+        let typed = name_field.stringValue().to_string();
+        let title = if typed.trim().is_empty() {
+            fallback_title.clone()
+        } else {
+            typed
+        };
+        let tag = folder_popup
+            .selectedItem()
+            .map(|item| item.tag())
+            .unwrap_or(0);
+        let parent: Option<NodeId> = (tag > 0).then_some(tag as NodeId);
+        with_library(|library| library.add_bookmark(parent, &title, &url));
+    });
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}
+
+/// Asks which part of the history to remove, then removes it.
+pub fn run_clear_history_alert(mtm: MainThreadMarker) {
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(text(Text::ClearHistoryTitle)));
+    alert.setInformativeText(&NSString::from_str(text(Text::ClearHistoryMessage)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogClear)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+
+    let ranges = [
+        (Text::ClearHistoryLastHour, ClearRange::LastHour),
+        (Text::ClearHistoryToday, ClearRange::Today),
+        (
+            Text::ClearHistoryTodayAndYesterday,
+            ClearRange::TodayAndYesterday,
+        ),
+        (Text::ClearHistoryAll, ClearRange::All),
+    ];
+    let popup = popup_button(mtm);
+    for (label, _) in ranges {
+        popup.addItemWithTitle(&NSString::from_str(text(label)));
+    }
+    alert.setAccessoryView(Some(&popup));
+
+    if alert.runModal() != NSAlertFirstButtonReturn {
+        return;
+    }
+    let selected = usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
+    let range = ranges
+        .get(selected)
+        .map_or(ClearRange::LastHour, |(_, range)| *range);
+    let cutoff = range.cutoff(now(), start_of_today());
+    with_library(|library| library.delete_visits_since(cutoff));
+}
+
+/// Local midnight today, in seconds since 1970.
+fn start_of_today() -> i64 {
+    let calendar = NSCalendar::currentCalendar();
+    calendar
+        .startOfDayForDate(&NSDate::now())
+        .timeIntervalSince1970() as i64
+}
+
+/// A pop-up of "Bookmarks" (top level) followed by every folder, indented
+/// by depth. Each item's tag is the folder id (0 for the top level).
+fn folder_picker(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
+    let popup = popup_button(mtm);
+    popup.addItemWithTitle(&NSString::from_str(text(Text::AddBookmarkTopLevel)));
+    for (id, depth, title) in with_library(Library::folders).unwrap_or_default() {
+        popup.addItemWithTitle(&NSString::from_str(&format!(
+            "{}{title}",
+            "    ".repeat(depth + 1)
+        )));
+        if let Some(item) = popup.lastItem() {
+            item.setTag(id as isize);
+        }
+    }
+    popup
+}
+
+fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
+    let frame = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(DIALOG_CONTROL_WIDTH, 26.0),
+    );
+    unsafe { msg_send![NSPopUpButton::alloc(mtm), initWithFrame: frame, pullsDown: false] }
+}
+
+/// Label/control rows stacked vertically, sized for an alert accessory.
+fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setSpacing(8.0);
+    for (label, control) in rows {
+        let label = NSTextField::labelWithString(&NSString::from_str(text(*label)), mtm);
+        label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+        label
+            .widthAnchor()
+            .constraintEqualToConstant(DIALOG_LABEL_WIDTH)
+            .setActive(true);
+        control
+            .widthAnchor()
+            .constraintEqualToConstant(DIALOG_CONTROL_WIDTH)
+            .setActive(true);
+        let row = NSStackView::new(mtm);
+        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        row.setSpacing(8.0);
+        row.addArrangedSubview(&label);
+        row.addArrangedSubview(control);
+        stack.addArrangedSubview(&row);
+    }
+    let height = rows.len() as f64 * 30.0;
+    stack.setFrameSize(NSSize::new(
+        DIALOG_LABEL_WIDTH + DIALOG_CONTROL_WIDTH + 8.0,
+        height,
+    ));
+    Retained::into_super(stack)
+}

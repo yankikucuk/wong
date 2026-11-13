@@ -1,0 +1,202 @@
+/*
+ * Shared styles for wong:// pages. Follows the macOS look: system font,
+ * system colours, light and dark appearance from the OS.
+ */
+
+:root {
+  color-scheme: light dark;
+  --page-background: #f6f6f8;
+  --surface: #ffffff;
+  --surface-hover: rgba(0, 0, 0, 0.04);
+  --text-primary: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #a1a1a6;
+  --separator: rgba(0, 0, 0, 0.08);
+  --accent: AccentColor;
+  --danger: #d70015;
+  --radius-large: 14px;
+  --radius-small: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-background: #1c1c1e;
+    --surface: #242426;
+    --surface-hover: rgba(255, 255, 255, 0.06);
+    --text-primary: #f5f5f7;
+    --text-secondary: #a1a1a6;
+    --text-tertiary: #6e6e73;
+    --separator: rgba(255, 255, 255, 0.08);
+    --danger: #ff6961;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page-background);
+  color: var(--text-primary);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 24px 64px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 28px 4px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+input[type="search"],
+input[type="text"] {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-small);
+  padding: 6px 10px;
+  outline: none;
+}
+
+input[type="search"]:focus,
+input[type="text"]:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+header input[type="search"] {
+  width: 260px;
+}
+
+button {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-small);
+  padding: 5px 12px;
+  cursor: default;
+}
+
+button:hover {
+  background: var(--surface-hover);
+}
+
+/* A rounded card holding rows; the whole surface is one tint. */
+.list {
+  background: var(--surface);
+  border-radius: var(--radius-large);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px 6px 14px;
+  border-top: 1px solid var(--separator);
+  color: inherit;
+  text-decoration: none;
+}
+
+.row:first-child {
+  border-top: none;
+}
+
+.row:hover {
+  background: var(--surface-hover);
+}
+
+/* Letter badge in place of a favicon (favicons would mean extra requests). */
+.badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title,
+.row-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-detail {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.row-meta {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-action {
+  flex: none;
+  visibility: hidden;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  padding: 4px 6px;
+}
+
+.row:hover .row-action {
+  visibility: visible;
+}
+
+.row-action:hover {
+  color: var(--danger);
+  background: none;
+}
+
+.empty {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.folder-badge {
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+}

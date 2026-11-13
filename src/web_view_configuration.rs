@@ -64,6 +64,9 @@ pub fn make_configuration(
 
     // Tracker and ad blocking rules; adjusted per site before each page
     // load by the window controller.
+    // wong://history and wong://bookmarks.
+    crate::internal_pages::register(&configuration, mtm);
+
     let content_controller = unsafe { configuration.userContentController() };
     crate::content_blocking::configure_for_host(&content_controller, None);
 

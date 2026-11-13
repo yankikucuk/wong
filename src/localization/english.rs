@@ -63,6 +63,44 @@ pub fn text(key: Text) -> &'static str {
         Text::ProtectionTurnOnForSite => "Turn On for {site}",
         Text::ProtectionNoSite => "Open a page to manage protection",
 
+        Text::MenuShowAllHistory => "Show All History",
+        Text::MenuClearHistory => "Clear History…",
+        Text::MenuRecentlyVisited => "Recently Visited",
+        Text::MenuBookmarks => "Bookmarks",
+        Text::MenuAddBookmark => "Add Bookmark…",
+        Text::MenuShowBookmarks => "Show All Bookmarks",
+        Text::MenuBookmarksEmpty => "No Bookmarks",
+        Text::AddBookmarkTitle => "Add Bookmark",
+        Text::AddBookmarkName => "Name",
+        Text::AddBookmarkFolder => "Folder",
+        Text::AddBookmarkTopLevel => "Bookmarks",
+        Text::DialogAdd => "Add",
+        Text::DialogCancel => "Cancel",
+        Text::DialogClear => "Clear",
+        Text::ClearHistoryTitle => "Clear History",
+        Text::ClearHistoryMessage => {
+            "Removes the selected history from this Mac. Bookmarks are kept."
+        }
+        Text::ClearHistoryLastHour => "The Last Hour",
+        Text::ClearHistoryToday => "Today",
+        Text::ClearHistoryTodayAndYesterday => "Today and Yesterday",
+        Text::ClearHistoryAll => "All History",
+        Text::HistoryPageTitle => "History",
+        Text::HistoryPageSearch => "Search history",
+        Text::HistoryPageEmpty => {
+            "Pages you visit appear here. Private windows are never recorded."
+        }
+        Text::HistoryPageNoResults => "No matching pages",
+        Text::HistoryPageToday => "Today",
+        Text::HistoryPageYesterday => "Yesterday",
+        Text::BookmarksPageTitle => "Bookmarks",
+        Text::BookmarksPageEmpty => "Add a bookmark with ⌘D.",
+        Text::BookmarksPageNewFolder => "New Folder",
+        Text::BookmarksPageUntitledFolder => "Untitled Folder",
+        Text::BookmarksPageRename => "Rename",
+        Text::BookmarksPageDeleteFolderConfirm => "Delete this folder and everything in it?",
+        Text::PageDelete => "Delete",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }
