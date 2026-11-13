@@ -266,6 +266,11 @@ pub enum Text {
     AuthUser,
     AuthPassword,
     AuthLogIn,
+    // Insecure page indicator
+    SecurityNotSecure,
+    SecurityTitle,
+    SecurityDetail,
+    SecurityPasswordDetail,
     // Tabs
     NewTabTitle,
     CloseTab,

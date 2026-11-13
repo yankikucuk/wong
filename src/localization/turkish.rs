@@ -222,6 +222,13 @@ pub fn text(key: Text) -> &'static str {
         Text::AuthPassword => "Parola",
         Text::AuthLogIn => "Giriş Yap",
 
+        Text::SecurityNotSecure => "Güvenli Değil",
+        Text::SecurityTitle => "{site} ile bağlantın güvenli değil",
+        Text::SecurityDetail => {
+            "Bu sayfaya gönderdiğin her şey, örneğin parolalar ya da kart bilgileri, ağdaki başkaları tarafından okunabilir."
+        }
+        Text::SecurityPasswordDetail => "Bu sayfada parola alanı var. Buraya parola girme.",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

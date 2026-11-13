@@ -118,6 +118,13 @@ answers. Location requests are refused by default; Settings > Privacy >
 Location: Ask turns on the same kind of question for location. Remembered
 answers are listed in Settings and can be forgotten.
 
+## Insecure pages
+
+Pages loaded over plain `http://` show a "Not Secure" badge before the
+address; it turns red when the page has a password field, and clicking it
+explains the risk. The check runs where the page's own scripts cannot see
+it.
+
 ## Site logins
 
 Sites that ask for a user name and password with HTTP authentication (router

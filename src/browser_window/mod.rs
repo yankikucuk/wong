@@ -142,6 +142,11 @@ pub struct BrowserWindowState {
     reader_pages: RefCell<page_overrides::PageOverrides>,
     /// Tabs showing an error page, with the address that failed.
     error_pages: RefCell<page_overrides::PageOverrides>,
+    /// The address field with the "Not Secure" badge in front of it.
+    address_container: OnceCell<Retained<objc2_app_kit::NSStackView>>,
+    security_badge: OnceCell<Retained<NSButton>>,
+    /// Insecure (http) pages found to contain a password field.
+    password_pages: RefCell<std::collections::HashSet<usize>>,
     /// Find in page (⌘F).
     find_bar: OnceCell<find_bar::FindBar>,
     /// The thin progress bar over the top of the page and its width.
@@ -317,6 +322,7 @@ define_class!(
         #[unsafe(method(webView:didFinishNavigation:))]
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.record_visit(web_view);
+            self.check_insecure_password_field(web_view);
             self.schedule_refresh();
         }
     }
@@ -698,6 +704,12 @@ define_class!(
             }
         }
 
+        /// The "Not Secure" badge: explains what it means.
+        #[unsafe(method(showSecurityInfo:))]
+        fn show_security_info(&self, _sender: Option<&AnyObject>) {
+            self.explain_insecure_page();
+        }
+
         /// View > Zoom In (⌘+).
         #[unsafe(method(zoomIn:))]
         fn zoom_in_action(&self, _sender: Option<&AnyObject>) {
@@ -957,6 +969,9 @@ impl BrowserWindowController {
             error_pages: RefCell::new(page_overrides::PageOverrides::default()),
             loading_bar: OnceCell::new(),
             find_bar: OnceCell::new(),
+            address_container: OnceCell::new(),
+            security_badge: OnceCell::new(),
+            password_pages: RefCell::new(std::collections::HashSet::new()),
             reload_item: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
@@ -1010,7 +1025,32 @@ impl BrowserWindowController {
         window.setMinSize(MINIMUM_WINDOW_SIZE);
         window.center();
 
-        let _ = ivars.address_field.set(self.make_address_field(mtm));
+        let address_field = self.make_address_field(mtm);
+        let badge = unsafe {
+            NSButton::buttonWithTitle_image_target_action(
+                &NSString::from_str(text(Text::SecurityNotSecure)),
+                &NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str("exclamationmark.triangle.fill"),
+                    None,
+                )
+                .expect("SF Symbols ship with macOS"),
+                Some(self),
+                Some(sel!(showSecurityInfo:)),
+                mtm,
+            )
+        };
+        badge.setBordered(false);
+        badge.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+        badge.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(11.0)));
+        badge.setHidden(true);
+        let container = objc2_app_kit::NSStackView::new(mtm);
+        container.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        container.setSpacing(6.0);
+        container.addArrangedSubview(&badge);
+        container.addArrangedSubview(&address_field);
+        let _ = ivars.address_field.set(address_field);
+        let _ = ivars.security_badge.set(badge);
+        let _ = ivars.address_container.set(container);
         *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
         let waiting = waiting_view::WaitingView::new(mtm);
         let waiting_root = waiting.view();
@@ -1320,6 +1360,10 @@ impl BrowserWindowController {
     fn release_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         self.ivars().reader_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .password_pages
+            .borrow_mut()
+            .remove(&page_key(web_view));
         self.ivars().error_pages.borrow_mut().forget(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
@@ -2170,6 +2214,111 @@ impl BrowserWindowController {
         self.refresh_reader_item();
         self.refresh_waiting_view();
         self.refresh_loading_state();
+        self.refresh_security_badge();
+    }
+
+    // MARK: Insecure pages
+
+    /// Whether the selected tab shows a page over plain http.
+    fn selected_page_is_insecure(&self) -> Option<Retained<WKWebView>> {
+        let web_view = self.selected_web_view()?;
+        let url = unsafe { web_view.URL() }?;
+        let insecure = url
+            .scheme()
+            .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case("http"));
+        insecure.then_some(web_view)
+    }
+
+    /// Shows the badge on http pages; red when the page has a password field.
+    fn refresh_security_badge(&self) {
+        let Some(badge) = self.ivars().security_badge.get() else {
+            return;
+        };
+        match self.selected_page_is_insecure() {
+            Some(web_view) => {
+                let has_password = self
+                    .ivars()
+                    .password_pages
+                    .borrow()
+                    .contains(&page_key(&web_view));
+                let color = if has_password {
+                    objc2_app_kit::NSColor::systemRedColor()
+                } else {
+                    objc2_app_kit::NSColor::secondaryLabelColor()
+                };
+                badge.setContentTintColor(Some(&color));
+                badge.setTitle(&NSString::from_str(text(Text::SecurityNotSecure)));
+                badge.setHidden(false);
+            }
+            None => badge.setHidden(true),
+        }
+    }
+
+    /// After an http page loads, checks (in WebKit's client content world,
+    /// out of the page's reach) whether it has a password field.
+    fn check_insecure_password_field(&self, web_view: &WKWebView) {
+        let key = page_key(web_view);
+        self.ivars().password_pages.borrow_mut().remove(&key);
+        let is_http = unsafe { web_view.URL() }
+            .and_then(|url| url.scheme())
+            .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case("http"));
+        if !is_http {
+            return;
+        }
+        let controller = self.retain();
+        let completion =
+            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit passes a valid object or null.
+                let found = unsafe { result.as_ref() }
+                    .and_then(|object| object.downcast_ref::<objc2_foundation::NSNumber>())
+                    .is_some_and(|number| number.boolValue());
+                if found {
+                    controller.ivars().password_pages.borrow_mut().insert(key);
+                    controller.refresh_security_badge();
+                }
+            });
+        let world = unsafe { objc2_web_kit::WKContentWorld::defaultClientWorld(self.mtm()) };
+        unsafe {
+            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(
+                    "return document.querySelector('input[type=password]') !== null;",
+                ),
+                None,
+                None,
+                &world,
+                Some(&completion),
+            );
+        }
+    }
+
+    /// The sheet behind the badge.
+    fn explain_insecure_page(&self) {
+        let (Some(window), Some(web_view)) =
+            (self.ivars().window.get(), self.selected_page_is_insecure())
+        else {
+            return;
+        };
+        let site = unsafe { web_view.URL() }
+            .and_then(|url| url.host())
+            .map(|host| host.to_string())
+            .unwrap_or_default();
+        let alert = objc2_app_kit::NSAlert::new(self.mtm());
+        alert.setAlertStyle(objc2_app_kit::NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(
+            &text(Text::SecurityTitle).replace("{site}", &site),
+        ));
+        let mut detail = text(Text::SecurityDetail).to_string();
+        if self
+            .ivars()
+            .password_pages
+            .borrow()
+            .contains(&page_key(&web_view))
+        {
+            detail = format!("{detail}\n\n{}", text(Text::SecurityPasswordDetail));
+        }
+        alert.setInformativeText(&NSString::from_str(&detail));
+        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
+        alert.beginSheetModalForWindow_completionHandler(window, None);
     }
 
     /// Shows the "getting protection ready" note while the selected tab's
@@ -2265,8 +2414,12 @@ impl BrowserWindowController {
             self.refresh_protection_item();
             return Some(Retained::into_super(item));
         }
-        let address_field = self.ivars().address_field.get().map(|field| &**field);
-        toolbar::make_item(identifier, self, address_field, self.mtm())
+        let address_view = self
+            .ivars()
+            .address_container
+            .get()
+            .map(|container| &***container);
+        toolbar::make_item(identifier, self, address_view, self.mtm())
     }
 
     fn refresh_protection_item(&self) {
@@ -2409,6 +2562,11 @@ fn should_download(response: &WKNavigationResponse) -> bool {
                 .to_ascii_lowercase()
                 .starts_with("attachment")
         })
+}
+
+/// Identifies a tab's web view in per-tab sets; valid while the tab is open.
+fn page_key(web_view: &WKWebView) -> usize {
+    web_view as *const WKWebView as usize
 }
 
 /// WebKit passes `WKNSURLAuthenticationChallenge`, an `NSProxy`-based

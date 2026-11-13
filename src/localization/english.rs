@@ -219,6 +219,15 @@ pub fn text(key: Text) -> &'static str {
         Text::AuthPassword => "Password",
         Text::AuthLogIn => "Log In",
 
+        Text::SecurityNotSecure => "Not Secure",
+        Text::SecurityTitle => "Your connection to {site} is not secure",
+        Text::SecurityDetail => {
+            "Anything you send to this page, such as passwords or card numbers, can be read by others on the network."
+        }
+        Text::SecurityPasswordDetail => {
+            "This page has a password field. Don't enter a password here."
+        }
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

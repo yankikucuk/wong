@@ -10,9 +10,9 @@ use objc2::runtime::ProtocolObject;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSTextField, NSToolbar, NSToolbarDelegate,
+    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarToggleSidebarItemIdentifier,
+    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarToggleSidebarItemIdentifier, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
 
@@ -262,7 +262,7 @@ pub fn update_downloads_item(
 pub fn make_item(
     identifier: &NSString,
     target: &AnyObject,
-    address_field: Option<&NSTextField>,
+    address_view: Option<&NSView>,
     mtm: MainThreadMarker,
 ) -> Option<Retained<NSToolbarItem>> {
     let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), identifier);
@@ -298,7 +298,7 @@ pub fn make_item(
         ),
         ADDRESS => {
             item.setLabel(&NSString::from_str(text(Text::ToolbarAddress)));
-            item.setView(address_field.map(|field| &***field));
+            item.setView(address_view);
         }
         _ => return None,
     }
