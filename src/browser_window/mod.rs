@@ -2212,6 +2212,7 @@ impl BrowserWindowController {
             _ => {}
         }
         window_layout.apply(layout, ivars.sidebar_shown.get(), window);
+        self.align_navigation_row();
         // The address field moves between the toolbar and the sidebar, so
         // it leaves its current place before either is rebuilt.
         // Layout changes (also from settings and protection becoming ready)
@@ -3463,6 +3464,38 @@ impl BrowserWindowController {
             (self.ivars().window_layout.get(), self.ivars().window.get())
         {
             window_layout.reveal_floating(window);
+        }
+        self.align_navigation_row();
+    }
+
+    /// Puts the sidebar's navigation row on the window buttons' centre
+    /// line, a fixed gap right of the zoom button (decision 43), measured
+    /// from the real buttons so it holds whatever size macOS gives them.
+    fn align_navigation_row(&self) {
+        const GAP_AFTER_WINDOW_BUTTONS: f64 = 12.0;
+        let ivars = self.ivars();
+        let (Some(window), Some(sidebar)) = (ivars.window.get(), ivars.sidebar.get()) else {
+            return;
+        };
+        let Some(zoom) = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton)
+        else {
+            return;
+        };
+        sidebar.root.layoutSubtreeIfNeeded();
+        let in_window = zoom.convertRect_toView(zoom.bounds(), None);
+        let in_sidebar = sidebar.root.convertRect_fromView(in_window, None);
+        let centre_from_top = if sidebar.root.isFlipped() {
+            in_sidebar.origin.y + in_sidebar.size.height / 2.0
+        } else {
+            sidebar.root.bounds().size.height - (in_sidebar.origin.y + in_sidebar.size.height / 2.0)
+        };
+        let leading = in_sidebar.origin.x + in_sidebar.size.width + GAP_AFTER_WINDOW_BUTTONS;
+        // Sensible bounds, in case the buttons are hidden or not laid out.
+        if (4.0..40.0).contains(&centre_from_top) && (40.0..140.0).contains(&leading) {
+            sidebar
+                .navigation_centre
+                .setConstant(centre_from_top.round());
+            sidebar.navigation_leading.setConstant(leading.round());
         }
     }
 

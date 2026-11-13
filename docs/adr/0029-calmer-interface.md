@@ -135,3 +135,19 @@ comes only after the pointer rests at the edge for 0.6 seconds (moving
 away cancels it), or with ⇧⌘L, which brings it over the page. ⇧⌘F again
 restores the previous state. Compact mode outside focus mode keeps its
 immediate reveal.
+
+## Follow-ups (owner's review, same day)
+
+- **Navigation row on the window buttons' line.** The row was placed with
+  fixed numbers and sat a point or two high, touching the top edge. It is
+  now centred on the zoom button's centre line and starts a fixed 12
+  points right of it, both measured from the real buttons
+  (`align_navigation_row`) whenever the layout is applied or the floating
+  sidebar comes in.
+- **Reader threshold.** example.com passed Mozilla's score of 20 and
+  offered an empty reader view; wong asks for 30. Wikipedia and blog posts
+  still pass.
+- **Inner scrolling.** The scroll edge also follows a large inner element
+  that scrolls (web apps), seen through a capturing scroll listener.
+- **Window corner radius** stays a measured constant: AppKit offers no
+  public way to read it.

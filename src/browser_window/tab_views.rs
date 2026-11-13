@@ -432,10 +432,11 @@ pub struct TabStrip {
 const NEW_TAB_INSET: f64 = 8.0;
 /// Space between the sidebar edges and its rows.
 const SIDEBAR_PADDING: f64 = 10.0;
-/// Room for the close, minimise and zoom buttons at the top left.
+/// Room for the close, minimise and zoom buttons at the top left, until
+/// the window controller measures the real buttons (`align_navigation_row`).
 const WINDOW_BUTTONS_WIDTH: f64 = 78.0;
-/// Puts the navigation row's buttons on the window buttons' centre line.
-const NAVIGATION_ROW_TOP: f64 = 0.0;
+/// The window buttons' centre line below the top, until measured.
+const NAVIGATION_ROW_CENTRE: f64 = 16.0;
 
 pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     let stack = NSStackView::new(mtm);
@@ -482,6 +483,9 @@ pub struct TabSidebar {
     /// The tab list's scroll view (up-down swipes are handed to it by
     /// `workspace_swipe`).
     pub scroll: Retained<NSScrollView>,
+    /// Where the navigation row sits beside the window buttons.
+    pub navigation_centre: Retained<objc2_app_kit::NSLayoutConstraint>,
+    pub navigation_leading: Retained<objc2_app_kit::NSLayoutConstraint>,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -618,19 +622,21 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     root.addSubview(&controls.accessory_row);
     root.addSubview(&scroll);
 
+    // The window has no toolbar in this layout: the navigation row shares
+    // the title bar with the window buttons, on their centre line and right
+    // of them (decision 43; adjusted to the measured buttons).
+    let navigation_centre = controls
+        .navigation_row
+        .centerYAnchor()
+        .constraintEqualToAnchor_constant(&root.topAnchor(), NAVIGATION_ROW_CENTRE);
+    let navigation_leading = controls
+        .navigation_row
+        .leadingAnchor()
+        .constraintEqualToAnchor_constant(&root.leadingAnchor(), WINDOW_BUTTONS_WIDTH);
     let clip = scroll.contentView();
     activate(&[
-        // The window has no toolbar in this layout: the navigation row
-        // shares the title bar's height with the window buttons, right of
-        // them.
-        controls
-            .navigation_row
-            .topAnchor()
-            .constraintEqualToAnchor_constant(&root.topAnchor(), NAVIGATION_ROW_TOP),
-        controls
-            .navigation_row
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), WINDOW_BUTTONS_WIDTH),
+        navigation_centre.clone(),
+        navigation_leading.clone(),
         controls
             .navigation_row
             .trailingAnchor()
@@ -721,6 +727,8 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         workspace_switcher,
         media_slot,
         scroll,
+        navigation_centre,
+        navigation_leading,
     }
 }
 

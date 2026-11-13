@@ -5,8 +5,8 @@
 //! WKWebView on macOS does not expose its scroll view, so a tiny script in
 //! wong's own content world (out of the page's reach) reports only the
 //! change between "at the top" and "scrolled", through a message handler.
-//! Pages that scroll an inner element instead of the document report
-//! nothing and keep a plain edge.
+//! Pages that scroll a large inner element instead of the document (web
+//! apps) are covered by listening in the capture phase.
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -27,13 +27,20 @@ pub const EDGE_HEIGHT: f64 = 12.0;
 
 const SCRIPT: &str = r#"(() => {
   let scrolled = false;
-  const report = () => {
-    const now = window.scrollY > 0;
+  // Pages that scroll a large inner element (web apps) count too: scroll
+  // events do not bubble, but a capturing listener on the document sees
+  // every element's. Small boxes (code blocks, menus) are left out.
+  const isMainScroller = (element) =>
+    element instanceof Element && element.clientHeight > window.innerHeight * 0.5;
+  const report = (event) => {
+    const target = event && event.target;
+    const inner = isMainScroller(target) && target.scrollTop > 0;
+    const now = window.scrollY > 0 || inner;
     if (now === scrolled) return;
     scrolled = now;
     window.webkit.messageHandlers.wongScroll.postMessage(now);
   };
-  window.addEventListener("scroll", report, { passive: true });
+  document.addEventListener("scroll", report, { passive: true, capture: true });
   window.addEventListener("pageshow", report);
 })();"#;
 

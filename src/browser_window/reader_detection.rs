@@ -6,8 +6,10 @@
 //! (out of the page's reach) scores the page the way Mozilla's
 //! `isProbablyReaderable` does: visible paragraphs, `<pre>` blocks and
 //! article bodies longer than 140 characters add the square root of their
-//! extra length, and a page reaching 20 counts as readable. The answer is
-//! kept per tab until the next page commits.
+//! extra length. Mozilla counts a page reaching 20 as readable; wong asks
+//! for 30, since short notice pages such as example.com (five paragraphs
+//! just over 140 characters) passed 20 and offered an empty reader view.
+//! The answer is kept per tab until the next page commits.
 
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
@@ -16,10 +18,10 @@ use objc2_web_kit::{WKContentWorld, WKWebView};
 
 use super::{BrowserWindowController, page_key};
 
-/// Mozilla's thresholds: shortest counted block and score to reach.
+/// Shortest counted block (Mozilla's) and the score to reach (stricter).
 const SCRIPT: &str = r#"(() => {
   const minimumLength = 140;
-  const minimumScore = 20;
+  const minimumScore = 30;
   const nodes = document.querySelectorAll("p, pre, article");
   let score = 0;
   for (const node of nodes) {
