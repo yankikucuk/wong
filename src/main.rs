@@ -47,8 +47,21 @@ use objc2_foundation::{MainThreadMarker, NSData};
 
 use crate::app_delegate::AppDelegate;
 
+/// Packaging flag: `wong --compile-content-rules <folder>` compiles the
+/// blocking rules into `folder` and exits (used by `scripts/bundle.sh`).
+const COMPILE_CONTENT_RULES_FLAG: &str = "--compile-content-rules";
+
 fn main() {
     let mtm = MainThreadMarker::new().expect("wong must start on the main thread");
+
+    let arguments: Vec<String> = std::env::args().collect();
+    if arguments.get(1).map(String::as_str) == Some(COMPILE_CONTENT_RULES_FLAG) {
+        let Some(folder) = arguments.get(2) else {
+            eprintln!("usage: wong {COMPILE_CONTENT_RULES_FLAG} <folder>");
+            std::process::exit(64);
+        };
+        compile_content_rules_and_exit(std::path::Path::new(folder), mtm);
+    }
 
     let application = NSApplication::sharedApplication(mtm);
     // Needed when running the bare binary with `cargo run`; inside an .app
@@ -76,4 +89,17 @@ fn install_application_icon(application: &NSApplication) {
     if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
         unsafe { application.setApplicationIconImage(Some(&icon)) };
     }
+}
+
+/// Runs the packaging step without any window, then exits with 0 on
+/// success and 1 on failure. WebKit reports completion through the run
+/// loop, so the application loop runs until the callback exits.
+fn compile_content_rules_and_exit(folder: &std::path::Path, mtm: MainThreadMarker) -> ! {
+    let application = NSApplication::sharedApplication(mtm);
+    application.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    content_blocking::compile_into_directory(folder, mtm, |succeeded| {
+        std::process::exit(if succeeded { 0 } else { 1 });
+    });
+    application.run();
+    std::process::exit(1);
 }

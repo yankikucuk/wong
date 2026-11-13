@@ -42,6 +42,26 @@ never load unprotected.
   navigation the tab's content controller gets the lists attached or
   removed for the destination site.
 
+## Precompiled lists in the app (2026-11-13)
+
+Compiling ~114 000 rules takes about 40 seconds, and every new user and
+every list update would pay it on first launch. `scripts/bundle.sh` now
+runs `wong --compile-content-rules` while packaging and places the result
+in `wong.app/Contents/Resources/ContentRuleLists` before signing, so the
+signature covers it. At launch wong looks there first (read only), then in
+its own store, and compiles into its own store only when neither has a
+usable copy.
+
+Compiled lists depend on the WebKit version. After a macOS update that
+makes them unreadable, WebKit reports the lookup as failed and wong
+compiles that list once into its own store (verified by corrupting a copy
+of the bundled list: the page opened after the one-time compile, the
+undamaged list still came from the bundle).
+
+Cost: the app grows by about 70 MB (the DMG compresses it). `cargo run`
+builds have no bundle, so development still compiles once into the `wong`
+store.
+
 ## Consequences
 
 - WebKit does not report what a rule list blocked, so the shield shows the

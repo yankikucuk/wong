@@ -84,10 +84,12 @@ that still needs translating.
 The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs)
 and [`src/content_blocking/`](src/content_blocking/).
 
-The first launch after the lists change takes up to about 40 seconds while
-WebKit compiles them: the window opens at once, the shield shows "starting"
-and pages load as soon as protection is ready, never before. After that,
-launches are instant.
+The packaged app carries the lists already compiled, so it opens pages
+immediately, even on its first launch. Compiling them takes about 40
+seconds, which happens only when the app's copy cannot be used (after a
+macOS update changes WebKit) or in development builds (`cargo run`); the
+window still opens at once, a "Getting protection ready" note covers the
+tab, and pages load as soon as protection is ready, never before.
 
 ## Settings
 
@@ -115,7 +117,7 @@ cargo fmt                    # format
 ## Packaging and distribution
 
 ```sh
-scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg
+scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg (rules precompiled)
 WONG_NOTARY_PROFILE=wong-notary scripts/bundle.sh  # also notarize and staple
 ```
 

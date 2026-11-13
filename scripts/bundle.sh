@@ -36,6 +36,15 @@ cp target/release/wong "$APP/Contents/MacOS/wong"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" packaging/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
 
+step "Precompiling the blocking rules into the app"
+# Users' first launch then needs no 40-second compile (ADR 0004). Done
+# before signing so the compiled lists are covered by the signature.
+RULES="$APP/Contents/Resources/ContentRuleLists"
+"$APP/Contents/MacOS/wong" --compile-content-rules "$RULES"
+# WebKit may leave temporary files next to the finished lists.
+find "$RULES" -type f ! -name 'ContentRuleList-wong.*' -delete
+ls -lh "$RULES" | sed -n '2,$p'
+
 step "Making AppIcon.icns from assets/app-icon.png"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
