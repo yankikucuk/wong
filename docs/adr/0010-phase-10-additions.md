@@ -52,3 +52,26 @@ needs the owner's own decision. Notes on how each item is built and why:
   restored at launch. A plain tab is still written as a bare address, so
   session files from before this change load unchanged. Private windows
   are never saved, so their pins and mutes leave nothing behind.
+
+## Clearing browsing data for a period (10d)
+
+- **One entry point.** History > Clear History… was extended rather than
+  adding a second dialog: it already asked for a period. It now also
+  offers the last week, calls the longest period "All Time", and lists
+  what to remove: history, cookies and website data, cached files, and the
+  downloads list. Settings > Privacy keeps its one-click "Remove All
+  Website Data…" button for the everything-forever case.
+- **Defaults keep sign-ins.** History, cache and the downloads list are
+  ticked; cookies and website data are not. Clearing history is a common,
+  casual action, and signing the user out of every site as a side effect
+  would be a nasty surprise. Removing them takes one deliberate tick.
+- **WebKit does the site data.** `removeDataOfTypes:modifiedSince:` on the
+  standard data store removes data changed since the start of the period.
+  The cache types (disk, memory, fetch, offline application cache) are
+  split from everything else by name; any type a future WebKit adds counts
+  as site data, so ticking both boxes always removes everything.
+  Private windows are not touched: their data never reaches the disk and
+  disappears with the window.
+- **Downloads list.** Finished and failed downloads started in the period
+  are forgotten; the files stay. Running downloads always stay in the list,
+  so a transfer is never hidden while it still writes a file.

@@ -1,15 +1,17 @@
 //! Native dialogs for the library: "Add Bookmark…" (a sheet on the window)
-//! and "Clear History…" (an app-wide alert).
+//! and "Clear History…" (an app-wide alert that also clears cookies, cache
+//! and the downloads list when asked; see `browsing_data`).
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, msg_send};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSPopUpButton, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSModalResponse,
+    NSPopUpButton, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
 
+use crate::browsing_data::{self, ClearChoices};
 use crate::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
 use crate::localization::{Text, text};
 
@@ -73,7 +75,9 @@ pub fn show_add_bookmark_sheet(
     alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
 }
 
-/// Asks which part of the history to remove, then removes it.
+/// History > Clear History…: asks for a period and what to remove
+/// (history, cookies and site data, cache, the downloads list), then
+/// removes it (project decision 35, 10d).
 pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
@@ -89,15 +93,44 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
             Text::ClearHistoryTodayAndYesterday,
             ClearRange::TodayAndYesterday,
         ),
+        (Text::ClearHistoryLastWeek, ClearRange::LastWeek),
         (Text::ClearHistoryAll, ClearRange::All),
     ];
     let popup = popup_button(mtm);
     for (label, _) in ranges {
         popup.addItemWithTitle(&NSString::from_str(text(label)));
     }
-    alert.setAccessoryView(Some(&popup));
+    popup.setAccessibilityLabel(Some(&NSString::from_str(text(Text::ClearHistoryTitle))));
+
+    let defaults = ClearChoices::DEFAULT;
+    let history = checkbox(Text::ClearDataHistory, defaults.history, mtm);
+    let cookies = checkbox(Text::ClearDataCookies, defaults.cookies_and_site_data, mtm);
+    let cache = checkbox(Text::ClearDataCache, defaults.cache, mtm);
+    let downloads = checkbox(Text::ClearDataDownloads, defaults.downloads, mtm);
+
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+    stack.setSpacing(6.0);
+    stack.addArrangedSubview(&popup);
+    stack.setCustomSpacing_afterView(12.0, &popup);
+    for box_view in [&history, &cookies, &cache, &downloads] {
+        stack.addArrangedSubview(box_view);
+    }
+    stack.setFrameSize(stack.fittingSize());
+    alert.setAccessoryView(Some(&stack));
 
     if alert.runModal() != NSAlertFirstButtonReturn {
+        return;
+    }
+    let is_on = |button: &NSButton| button.state() == objc2_app_kit::NSControlStateValueOn;
+    let choices = ClearChoices {
+        history: is_on(&history),
+        cookies_and_site_data: is_on(&cookies),
+        cache: is_on(&cache),
+        downloads: is_on(&downloads),
+    };
+    if choices.is_empty() {
         return;
     }
     let selected = usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
@@ -105,7 +138,19 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
         .get(selected)
         .map_or(ClearRange::LastHour, |(_, range)| *range);
     let cutoff = range.cutoff(now(), start_of_today());
-    with_library(|library| library.delete_visits_since(cutoff));
+    browsing_data::clear(choices, cutoff, mtm);
+}
+
+fn checkbox(title: Text, on: bool, mtm: MainThreadMarker) -> Retained<NSButton> {
+    let button = unsafe {
+        NSButton::checkboxWithTitle_target_action(&NSString::from_str(text(title)), None, None, mtm)
+    };
+    button.setState(if on {
+        objc2_app_kit::NSControlStateValueOn
+    } else {
+        objc2_app_kit::NSControlStateValueOff
+    });
+    button
 }
 
 /// Local midnight today, in seconds since 1970.

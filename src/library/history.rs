@@ -23,6 +23,8 @@ pub enum ClearRange {
     LastHour,
     Today,
     TodayAndYesterday,
+    /// The last seven days, counted back from now.
+    LastWeek,
     All,
 }
 
@@ -34,6 +36,7 @@ impl ClearRange {
             ClearRange::LastHour => now - 60 * 60,
             ClearRange::Today => start_of_today,
             ClearRange::TodayAndYesterday => start_of_today - 24 * 60 * 60,
+            ClearRange::LastWeek => now - 7 * 24 * 60 * 60,
             ClearRange::All => i64::MIN,
         }
     }
@@ -254,6 +257,7 @@ mod tests {
             ClearRange::TodayAndYesterday.cutoff(now, midnight),
             midnight - 86_400
         );
+        assert_eq!(ClearRange::LastWeek.cutoff(now, midnight), now - 604_800);
         assert_eq!(ClearRange::All.cutoff(now, midnight), i64::MIN);
     }
 }

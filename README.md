@@ -35,6 +35,10 @@ never recorded, and history older than the chosen period (30 days by
 default) is removed at launch.
 
 - **History** menu: recent pages, Show All History (⌘Y), Clear History….
+  Clear History… removes, for the last hour, today, today and yesterday,
+  the last week or all time, any of: history, cookies and website data,
+  cached files and the downloads list. Cookies are not ticked by default,
+  so clearing history does not sign you out of sites.
 - **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B),
   Import Bookmarks… and Export Bookmarks…, and the bookmark tree. Import and
   export use the HTML bookmark file every browser reads and writes; imports
@@ -268,6 +272,7 @@ src/
     bookmarks_html.rs        bookmark file import/export format (tested)
   library_menus.rs           live History and Bookmarks menus
   library_dialogs.rs         Add Bookmark and Clear History dialogs
+  browsing_data.rs           clearing history, site data, cache, downloads (tested)
   internal_pages/            wong://history, wong://bookmarks, wong://start
     routes.rs                request routing and api/ (tested)
     assets/                  the pages' HTML, CSS and JavaScript

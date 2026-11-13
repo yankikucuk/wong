@@ -79,12 +79,12 @@ pub fn text(key: Text) -> &'static str {
         Text::DialogClear => "Clear",
         Text::ClearHistoryTitle => "Clear History",
         Text::ClearHistoryMessage => {
-            "Removes the selected history from this Mac. Bookmarks are kept."
+            "Removes what you tick, for the chosen period, from this Mac. Bookmarks are kept."
         }
         Text::ClearHistoryLastHour => "The Last Hour",
         Text::ClearHistoryToday => "Today",
         Text::ClearHistoryTodayAndYesterday => "Today and Yesterday",
-        Text::ClearHistoryAll => "All History",
+        Text::ClearHistoryAll => "All Time",
         Text::HistoryPageTitle => "History",
         Text::HistoryPageSearch => "Search history",
         Text::HistoryPageEmpty => {
@@ -269,5 +269,10 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuUnmuteTab => "Unmute Tab",
         Text::TabPlayingSound => "This tab is playing sound",
         Text::TabMuted => "This tab is muted",
+        Text::ClearHistoryLastWeek => "The Last Week",
+        Text::ClearDataHistory => "History",
+        Text::ClearDataCookies => "Cookies and website data (signs you out of sites)",
+        Text::ClearDataCache => "Cached files",
+        Text::ClearDataDownloads => "Downloads list (the files stay)",
     }
 }

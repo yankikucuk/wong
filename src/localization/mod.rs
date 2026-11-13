@@ -300,6 +300,11 @@ pub enum Text {
     // Tabs
     NewTabTitle,
     CloseTab,
+    ClearHistoryLastWeek,
+    ClearDataHistory,
+    ClearDataCookies,
+    ClearDataCache,
+    ClearDataDownloads,
     MenuPinTab,
     MenuUnpinTab,
     MenuMuteTab,

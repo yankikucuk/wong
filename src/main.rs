@@ -31,6 +31,7 @@
 mod address_input;
 mod app_delegate;
 mod browser_window;
+mod browsing_data;
 mod content_blocking;
 mod downloads;
 mod extensions;

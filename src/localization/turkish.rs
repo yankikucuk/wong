@@ -79,11 +79,13 @@ pub fn text(key: Text) -> &'static str {
         Text::DialogCancel => "Vazgeç",
         Text::DialogClear => "Temizle",
         Text::ClearHistoryTitle => "Geçmişi Temizle",
-        Text::ClearHistoryMessage => "Seçilen geçmiş bu Mac'ten silinir. Yer imleri korunur.",
+        Text::ClearHistoryMessage => {
+            "İşaretlediklerin, seçilen süre için bu Mac'ten silinir. Yer imleri korunur."
+        }
         Text::ClearHistoryLastHour => "Son Bir Saat",
         Text::ClearHistoryToday => "Bugün",
         Text::ClearHistoryTodayAndYesterday => "Bugün ve Dün",
-        Text::ClearHistoryAll => "Tüm Geçmiş",
+        Text::ClearHistoryAll => "Tüm Zamanlar",
         Text::HistoryPageTitle => "Geçmiş",
         Text::HistoryPageSearch => "Geçmişte ara",
         Text::HistoryPageEmpty => {
@@ -272,5 +274,10 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuUnmuteTab => "Sekmenin Sesini Aç",
         Text::TabPlayingSound => "Bu sekmede ses çalıyor",
         Text::TabMuted => "Bu sekmenin sesi kapalı",
+        Text::ClearHistoryLastWeek => "Son Bir Hafta",
+        Text::ClearDataHistory => "Geçmiş",
+        Text::ClearDataCookies => "Çerezler ve site verileri (sitelerden çıkış yapılır)",
+        Text::ClearDataCache => "Önbellekteki dosyalar",
+        Text::ClearDataDownloads => "İndirilenler listesi (dosyalar kalır)",
     }
 }

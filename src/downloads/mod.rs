@@ -58,6 +58,9 @@ struct DownloadRecord {
     destination: Option<PathBuf>,
     file_name: String,
     state: DownloadState,
+    /// When the download started, in seconds since 1970, so "clear
+    /// browsing data" can forget only the chosen period.
+    started_at: i64,
 }
 
 define_class!(
@@ -170,6 +173,7 @@ pub fn attach(download: &WKDownload, page_url: Option<Retained<NSURL>>, mtm: Mai
         destination: None,
         file_name,
         state: DownloadState::InProgress { fraction: None },
+        started_at: crate::library::now(),
     });
     manager.start_progress_timer();
     manager.downloads_changed();
@@ -233,13 +237,27 @@ pub fn show_downloads_folder() {
 
 /// Forgets finished and failed downloads (the files stay).
 pub fn clear_finished(mtm: MainThreadMarker) {
+    forget_finished_since(i64::MIN, mtm);
+}
+
+/// Forgets finished and failed downloads that started at or after
+/// `cutoff` (seconds since 1970), for History > Clear History…. The files
+/// stay on disk.
+pub fn forget_finished_since(cutoff: i64, mtm: MainThreadMarker) {
     let manager = manager(mtm);
     manager
         .ivars()
         .records
         .borrow_mut()
-        .retain(|record| matches!(record.state, DownloadState::InProgress { .. }));
+        .retain(|record| !is_forgotten(record.state, record.started_at, cutoff));
     manager.downloads_changed();
+}
+
+/// Whether clearing from `cutoff` on removes a download from the list.
+/// Running downloads always stay: removing one would hide a transfer that
+/// is still writing a file, with no way left to cancel it.
+fn is_forgotten(state: DownloadState, started_at: i64, cutoff: i64) -> bool {
+    !matches!(state, DownloadState::InProgress { .. }) && started_at >= cutoff
 }
 
 impl DownloadManager {
@@ -336,5 +354,26 @@ fn mark_as_quarantined(
             destination.display(),
             error.localizedDescription()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_forgets_finished_downloads_in_the_period_only() {
+        let cutoff = 1_000;
+        assert!(is_forgotten(DownloadState::Finished, 1_000, cutoff));
+        assert!(is_forgotten(DownloadState::Failed, 2_000, cutoff));
+        assert!(!is_forgotten(DownloadState::Finished, 999, cutoff));
+        assert!(!is_forgotten(
+            DownloadState::InProgress {
+                fraction: Some(0.5)
+            },
+            2_000,
+            cutoff
+        ));
+        assert!(is_forgotten(DownloadState::Finished, 0, i64::MIN));
     }
 }
