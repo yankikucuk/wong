@@ -143,6 +143,9 @@ the selection.
 
 ## Tabs
 
+When a download starts, its symbol flies from the page to the downloads
+button (not with Reduce Motion on).
+
 **View > Show Library** (⌥⌘L) slides a glass panel over the sidebar with
 this session's downloads (pictures show a small preview; click a finished
 one to see it in Finder), history with a search field, and bookmarks.
@@ -431,6 +434,7 @@ src/
     library_panel.rs         downloads, history and bookmarks over the sidebar
     site_panel.rs            the site information panel (tested)
     share_actions.rs         exporting and importing shared setups
+    download_animation.rs    the download symbol's flight to the button (tested)
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -541,6 +545,7 @@ docs/adr/                    architecture decisions
 - [0024: Library panel](docs/adr/0024-library-panel.md)
 - [0025: Site information panel](docs/adr/0025-site-information-panel.md)
 - [0026: Sharing setups as files](docs/adr/0026-sharing-setups.md)
+- [0027: Download animation](docs/adr/0027-download-animation.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

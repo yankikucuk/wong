@@ -22,6 +22,7 @@
 
 mod address_palette;
 mod address_suggestions;
+mod download_animation;
 mod error_page;
 mod essentials;
 mod find_bar;
@@ -452,11 +453,13 @@ define_class!(
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
             downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+            self.animate_download_start();
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
             downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+            self.animate_download_start();
         }
 
         /// A site asks for a user name and password (HTTP authentication).
