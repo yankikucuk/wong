@@ -326,6 +326,11 @@ pub fn set_enabled(id: &str, enabled: bool, mtm: MainThreadMarker) {
 
 /// Uninstalls an extension and deletes its files.
 pub fn remove(id: &str) {
+    // The id becomes a folder that is deleted recursively; see
+    // `registry::ExtensionEntry::is_safe`.
+    if !registry::is_safe_id(id) {
+        return;
+    }
     unload_context(id);
     let path = registry::registry_path();
     let mut installed = registry::load(&path);

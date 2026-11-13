@@ -26,6 +26,25 @@ impl ExtensionEntry {
     pub fn resource_path(&self, extensions_folder: &Path) -> PathBuf {
         extensions_folder.join(&self.id).join(&self.file_name)
     }
+
+    /// Whether both names stay inside the entry's own folder.
+    ///
+    /// `extensions.json` is a plain file anyone can edit or damage, and
+    /// removing an extension deletes `Extensions/<id>` recursively, so an
+    /// id such as `..` must never reach the file system.
+    pub fn is_safe(&self) -> bool {
+        is_safe_id(&self.id) && is_single_path_component(&self.file_name)
+    }
+}
+
+/// Ids are what [`new_id`] makes: ASCII letters, digits and dashes.
+pub fn is_safe_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// A plain file or folder name: no separators, not `.` or `..`.
+fn is_single_path_component(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\0')
 }
 
 /// All installed extensions, in install order.
@@ -66,12 +85,15 @@ pub fn registry_path() -> PathBuf {
     crate::library::default_path().with_file_name("extensions.json")
 }
 
-/// Reads the registry; a missing or damaged file gives an empty one.
+/// Reads the registry; a missing or damaged file gives an empty one, and
+/// entries whose names would leave their folder are dropped.
 pub fn load(path: &Path) -> Registry {
-    std::fs::read_to_string(path)
+    let mut registry: Registry = std::fs::read_to_string(path)
         .ok()
         .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    registry.entries.retain(ExtensionEntry::is_safe);
+    registry
 }
 
 pub fn save(path: &Path, registry: &Registry) -> std::io::Result<()> {
@@ -159,6 +181,38 @@ mod tests {
         save(&path, &registry).unwrap();
         assert_eq!(load(&path), registry);
         let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn entries_that_leave_their_folder_are_dropped_on_load() {
+        let folder =
+            std::env::temp_dir().join(format!("wong-extensions-unsafe-{}", std::process::id()));
+        let path = folder.join("extensions.json");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"entries":[
+                {"id":"..","file_name":"a","enabled":true},
+                {"id":"extension-1","file_name":"../../x","enabled":true},
+                {"id":"","file_name":"a","enabled":true},
+                {"id":"extension-2","file_name":"ublock.zip","enabled":true}
+            ]}"#,
+        )
+        .unwrap();
+        let ids: Vec<String> = load(&path)
+            .entries
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(ids, vec!["extension-2".to_string()]);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn new_ids_are_safe() {
+        assert!(is_safe_id(&new_id()));
+        assert!(!is_safe_id("../x"));
+        assert!(!is_safe_id("a/b"));
     }
 
     #[test]
