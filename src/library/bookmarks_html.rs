@@ -32,6 +32,12 @@ impl ImportedNode {
     }
 }
 
+/// Deepest folder nesting kept on import. Folders below it are merged into
+/// the folder at this depth, so their bookmarks survive but a hostile or
+/// damaged file cannot make the recursive import, rendering and dropping
+/// of the tree exhaust the main thread's stack.
+pub const MAXIMUM_FOLDER_DEPTH: usize = 64;
+
 /// Reads a bookmark file. Unknown markup is skipped, never an error.
 pub fn parse(html: &str) -> Vec<ImportedNode> {
     let mut root: Vec<ImportedNode> = Vec::new();
@@ -39,6 +45,8 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
     let mut open_folders: Vec<ImportedNode> = Vec::new();
     // A folder whose `<H3>` was read and whose `<DL>` has not started yet.
     let mut pending_folder: Option<ImportedNode> = None;
+    // `<DL>` lists opened below MAXIMUM_FOLDER_DEPTH and not yet closed.
+    let mut flattened_lists = 0usize;
     let lower = html.to_ascii_lowercase();
     let mut position = 0;
 
@@ -73,8 +81,19 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
             "dl" => {
                 // The root list has no folder of its own.
                 if let Some(folder) = pending_folder.take() {
-                    open_folders.push(folder);
+                    if open_folders.len() < MAXIMUM_FOLDER_DEPTH {
+                        open_folders.push(folder);
+                    } else {
+                        // Too deep: its contents join the current folder.
+                        flattened_lists += 1;
+                    }
                 }
+            }
+            "/dl" if flattened_lists > 0 => {
+                if let Some(folder) = pending_folder.take() {
+                    current_list(&mut root, &mut open_folders).push(folder);
+                }
+                flattened_lists -= 1;
             }
             "/dl" => {
                 if let Some(folder) = pending_folder.take() {
@@ -340,6 +359,31 @@ mod tests {
         let nodes = parse("<DL><p><DT><H3>A</H3><DL><p><DT><A HREF=\"https://a.com/\">a</A>");
         assert_eq!(nodes[0].title, "A");
         assert_eq!(nodes[0].children.len(), 1);
+    }
+
+    #[test]
+    fn very_deep_nesting_is_flattened_and_keeps_bookmarks() {
+        let depth = 10_000;
+        let mut html = String::from("<DL><p>");
+        for level in 0..depth {
+            html.push_str(&format!("<DT><H3>F{level}</H3><DL><p>"));
+        }
+        html.push_str("<DT><A HREF=\"https://deep.example/\">deep</A>");
+        for _ in 0..depth {
+            html.push_str("</DL><p>");
+        }
+        html.push_str("<DT><A HREF=\"https://after.example/\">after</A></DL>");
+
+        let nodes = parse(&html);
+        let mut node = &nodes[0];
+        let mut levels = 1;
+        while let Some(child) = node.children.iter().find(|child| child.url.is_none()) {
+            node = child;
+            levels += 1;
+        }
+        assert_eq!(levels, MAXIMUM_FOLDER_DEPTH);
+        assert_eq!(nodes[0].bookmark_count(), 1);
+        assert_eq!(nodes[1].url.as_deref(), Some("https://after.example/"));
     }
 
     #[test]
