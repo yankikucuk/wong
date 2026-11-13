@@ -1,0 +1,24 @@
+//! Model layer: pure Rust rules and data with no AppKit or WebKit types.
+//!
+//! Everything here is unit tested and can be reasoned about without running
+//! the app. The UI and service layers depend on these modules, never the
+//! other way round.
+
+pub mod address_input;
+pub mod command_palette;
+pub mod containers;
+pub mod live_folders;
+pub mod search_engine;
+pub mod session;
+pub mod share_format;
+pub mod share_text;
+pub mod shortcuts;
+pub mod site_permissions;
+pub mod site_routes;
+pub mod site_styles;
+pub mod tab_folders;
+pub mod tab_list;
+pub mod tab_sleep;
+pub mod workspace_themes;
+pub mod workspaces;
+pub mod zoom;

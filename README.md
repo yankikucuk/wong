@@ -24,7 +24,7 @@ session's downloads; the list is not kept after quitting.
 
 **View > Show Reader** (⇧⌘R) or the page button next to the address field
 shows the article alone, in the system serif, light or dark like macOS. It
-uses Mozilla's Readability (Apache-2.0, `src/reader/vendor/`), run where the
+uses Mozilla's Readability (Apache-2.0, `src/services/reader/vendor/`), run where the
 page's own scripts cannot reach it; the reader page itself runs no scripts.
 
 ## History and bookmarks
@@ -283,8 +283,8 @@ that still needs translating.
 - The user agent matches Safari, so wong users blend into the largest crowd
   instead of carrying a unique token.
 
-The settings live in [`src/web_view_configuration.rs`](src/web_view_configuration.rs)
-and [`src/content_blocking/`](src/content_blocking/).
+The settings live in [`src/services/web_view_configuration.rs`](src/services/web_view_configuration.rs)
+and [`src/services/content_blocking/`](src/services/content_blocking/).
 
 The first launch after the lists change takes up to about 40 seconds while
 WebKit compiles them: the window opens at once, a "Getting protection
@@ -442,100 +442,108 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 ```
 src/
   main.rs                    entry point; creates NSApplication
-  app_delegate.rs            app lifecycle, new window / private window
-  main_menu.rs               menu bar and shortcuts
-  browser_window/
-    mod.rs                   one window: tabs, address field, web views
-    toolbar.rs               toolbar items per tab layout
-    tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
-    tab_sleeping.rs          putting tabs to sleep and waking them
-    media_card.rs            the sidebar card for sound in another tab
-    tab_switcher.rs          the Control-Tab list of recently used tabs
-    tab_rename.rs            renaming tabs in place
-    tab_selection.rs         selecting several tabs; dragging a tab to split
-    essentials.rs            Essentials and pinned tabs' home pages
-    theme_panel.rs           the workspace theme panel
-    library_panel.rs         downloads, history and bookmarks over the sidebar
-    site_panel.rs            the site information panel (tested)
-    share_actions.rs         exporting and importing shared setups
-    download_animation.rs    the download symbol's flight to the button (tested)
-    folder_actions.rs        tab folders: adding, removing, renaming
-    folder_views.rs          the folder blocks in the sidebar's tab list
-    live_folder_views.rs     live folders in the sidebar and their actions
-    site_style_views.rs      Boosts and Zaps in pages; the Boost editor
-    assets/zap.js            picking an element to hide
-    tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
-    assets/tab_audio.js      the script behind it, in wong's own content world
-    window_layout.rs         background, sidebar, page card; compact mode
-    page_card.rs             the rounded card pages are shown on
-    page_scroll.rs           the soft top edge while a page is scrolled
-    sidebar_controls.rs      the sidebar layout's single toolbar
-    sidebar_metrics.rs       the sidebar's sizes on a 4/8 point grid
-    motion.rs                gentle motion; honours Reduce Motion
-    focus_mode.rs            focus mode: only the page
-    address_palette.rs       the floating address bar (⌘L, ⌘T)
-    address_field.rs         the address field: site only until focused
-    reader_detection.rs      whether a page reads like an article
-    workspace_tabs.rs        a window's workspaces: switching, waiting tabs
-    workspace_swipe.rs       two-finger swipes over the sidebar
-    split_view.rs            up to four tabs side by side
-    glance.rs                link previews over the page (⌥-click)
-    address_suggestions.rs   glass suggestion list under the address field
-    page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
-    page_overrides.rs        tabs showing a generated page (reader, error)
-    error_page.rs            explanation page for failed loads (tested)
-    find_bar.rs              find in page
-    printing.rs              print and Export as PDF
-    waiting_view.rs          note shown while a page waits for protection
-  tab_list.rs                tab order, pinned tabs and selection rules (tested)
-  tab_folders.rs             which tab is in which folder (tested)
-  folder_dialogs.rs          folder name and New Live Folder dialogs
-  live_folders.rs            live folder sources, feed and GitHub parsers (tested)
-  live_folder_fetch.rs       fetching live folders' entries
-  own_requests.rs            wong's own requests: cookie-less, https only
-  github_auth.rs             signing in to GitHub (device flow, Keychain; tested)
-  site_styles.rs             per-site Boosts and Zaps as CSS (tested)
-  share_format.rs            the .wong share file format and its checks (tested)
-  tab_sleep.rs               when idle tabs go to sleep (tested)
-  site_icons.rs              choosing and decoding site icons (tested)
-  site_routes.rs             which sites open in which workspace (tested)
-  workspaces.rs              the workspace list and its rules (tested)
-  workspace_themes.rs        workspace gradients and ready-made themes (tested)
-  workspace_dialogs.rs       new / edit / delete workspace dialogs
-  containers.rs              containers (separate cookie jars) and their rules (tested)
-  container_ui.rs            container colours, picker and dialogs
-  web_view_configuration.rs  privacy settings for every web view
-  address_input.rs           typed text -> URL or DuckDuckGo search (tested)
-  default_browser.rs         the default browser state and button (tested)
-  content_blocking/          tracker and ad blocking: list loading, per-site switch
-    filter_converter.rs      Adblock Plus -> WebKit rules (tested)
-  library/                   history, bookmarks, suggestions in SQLite (tested)
-    bookmarks_html.rs        bookmark file import/export format (tested)
-  library_menus.rs           live History and Bookmarks menus
-  library_dialogs.rs         Add Bookmark and Clear History dialogs
-  browsing_data.rs           clearing history, site data, cache, downloads (tested)
-  internal_pages/            wong://history, wong://bookmarks, wong://start
-    routes.rs                request routing and api/ (tested)
-    assets/                  the pages' HTML, CSS and JavaScript
-  extensions/                web extensions on WebKit's WKWebExtension API
-    registry.rs              installed extensions list and copying (tested)
-  downloads/                 saving files, quarantine, the downloads list
-    file_names.rs            safe, unique destination names (tested)
-  reader/                    reader view
-    page.rs                  reader page HTML (tested)
-    vendor/                  Mozilla Readability 0.6.0 and its licence
+  app/                       application delegate and menu bar
+    app_delegate.rs          app lifecycle, new window / private window
+    main_menu.rs             menu bar and shortcuts
+    library_menus.rs         live History and Bookmarks menus
+    menu_shortcuts.rs        puts the user's shortcuts on the menu bar
+  model/                     pure rules and data, no AppKit (tested)
+    tab_list.rs              tab order, pinned tabs and selection rules (tested)
+    tab_folders.rs           which tab is in which folder (tested)
+    live_folders.rs          live folder sources, feed and GitHub parsers (tested)
+    site_styles.rs           per-site Boosts and Zaps as CSS (tested)
+    share_format.rs          the .wong share file format and its checks (tested)
+    tab_sleep.rs             when idle tabs go to sleep (tested)
+    site_routes.rs           which sites open in which workspace (tested)
+    workspaces.rs            the workspace list and its rules (tested)
+    workspace_themes.rs      workspace gradients and ready-made themes (tested)
+    containers.rs            containers (separate cookie jars) and their rules (tested)
+    address_input.rs         typed text -> URL or DuckDuckGo search (tested)
+    search_engine.rs         address field search engines (tested)
+    session.rs               windows, tabs, pins and mutes saved at quit (tested)
+    shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
+    command_palette.rs       which menu commands match typed text (tested)
+    site_permissions.rs      remembered camera/microphone answers (tested)
+    zoom.rs                  page zoom steps (tested)
+  services/                  storage, networking, blocking, WebKit setup
+    live_folder_fetch.rs     fetching live folders' entries
+    own_requests.rs          wong's own requests: cookie-less, https only
+    github_auth.rs           signing in to GitHub (device flow, Keychain; tested)
+    site_icons.rs            choosing and decoding site icons (tested)
+    web_view_configuration.rs  privacy settings for every web view
+    default_browser.rs       the default browser state and button (tested)
+    content_blocking/        tracker and ad blocking: list loading, per-site switch
+      filter_converter.rs    Adblock Plus -> WebKit rules (tested)
+    library/                 history, bookmarks, suggestions in SQLite (tested)
+      bookmarks_html.rs      bookmark file import/export format (tested)
+    browsing_data.rs         clearing history, site data, cache, downloads (tested)
+    internal_pages/          wong://history, wong://bookmarks, wong://start
+      routes.rs              request routing and api/ (tested)
+      assets/                the pages' HTML, CSS and JavaScript
+    downloads/               saving files, quarantine, the downloads list
+      file_names.rs          safe, unique destination names (tested)
+    reader/                  reader view
+      page.rs                reader page HTML (tested)
+      vendor/                Mozilla Readability 0.6.0 and its licence
+    session_store.rs         reading and writing the session file (tested)
+    change_notices.rs        tells the windows that a service's data changed
+    settings.rs              preferences in NSUserDefaults
+  ui/                        windows, views and dialogs
+    browser_window/
+      mod.rs                 one window: tabs, address field, web views
+      toolbar.rs             toolbar items per tab layout
+      tab_views.rs           tab strip (top), tab list and bookmarks (sidebar)
+      tab_sleeping.rs        putting tabs to sleep and waking them
+      media_card.rs          the sidebar card for sound in another tab
+      tab_switcher.rs        the Control-Tab list of recently used tabs
+      tab_rename.rs          renaming tabs in place
+      tab_selection.rs       selecting several tabs; dragging a tab to split
+      essentials.rs          Essentials and pinned tabs' home pages
+      theme_panel.rs         the workspace theme panel
+      library_panel.rs       downloads, history and bookmarks over the sidebar
+      site_panel.rs          the site information panel (tested)
+      share_actions.rs       exporting and importing shared setups
+      download_animation.rs  the download symbol's flight to the button (tested)
+      folder_actions.rs      tab folders: adding, removing, renaming
+      folder_views.rs        the folder blocks in the sidebar's tab list
+      live_folder_views.rs   live folders in the sidebar and their actions
+      site_style_views.rs    Boosts and Zaps in pages; the Boost editor
+      assets/zap.js          picking an element to hide
+      tab_audio.rs           per-tab mute and the playing-sound speaker (tested)
+      assets/tab_audio.js    the script behind it, in wong's own content world
+      window_layout.rs       background, sidebar, page card; compact mode
+      page_card.rs           the rounded card pages are shown on
+      page_scroll.rs         the soft top edge while a page is scrolled
+      sidebar_controls.rs    the sidebar layout's single toolbar
+      sidebar_metrics.rs     the sidebar's sizes on a 4/8 point grid
+      motion.rs              gentle motion; honours Reduce Motion
+      focus_mode.rs          focus mode: only the page
+      address_palette.rs     the floating address bar (⌘L, ⌘T)
+      address_field.rs       the address field: site only until focused
+      reader_detection.rs    whether a page reads like an article
+      workspace_tabs.rs      a window's workspaces: switching, waiting tabs
+      workspace_swipe.rs     two-finger swipes over the sidebar
+      split_view.rs          up to four tabs side by side
+      glance.rs              link previews over the page (⌥-click)
+      address_suggestions.rs glass suggestion list under the address field
+      page_dialogs.rs        JavaScript alert, confirm and prompt as sheets
+      page_overrides.rs      tabs showing a generated page (reader, error)
+      error_page.rs          explanation page for failed loads (tested)
+      find_bar.rs            find in page
+      printing.rs            print and Export as PDF
+      waiting_view.rs        note shown while a page waits for protection
+    settings_window/         the Settings window
+      mod.rs                 the window and its panes' rows
+      panes.rs               the panes and their toolbar items (tested)
+    welcome_window.rs        the first-launch tour
+    extensions/              web extensions on WebKit's WKWebExtension API
+      registry.rs            installed extensions list and copying (tested)
+    dialogs/                 sheets shared by several windows
+      folder_dialogs.rs      folder name and New Live Folder dialogs
+      workspace_dialogs.rs   new / edit / delete workspace dialogs
+      container_ui.rs        container colours, picker and dialogs
+      library_dialogs.rs     Add Bookmark and Clear History dialogs
   localization/              interface strings, one file per language (tested)
-  search_engine.rs           address field search engines (tested)
-  session.rs                 windows, tabs, pins and mutes saved at quit (tested)
-  settings.rs                preferences in NSUserDefaults
-  settings_window.rs         the Settings window and its panes' rows
-  settings_panes.rs          the Settings panes and their toolbar items (tested)
-  welcome_window.rs          the first-launch tour
-  shortcuts.rs               the user's keyboard shortcuts: model and rules (tested)
-  command_palette.rs         which menu commands match typed text (tested)
-  menu_shortcuts.rs          puts them on the menu bar; lists menu commands
-  site_permissions.rs        remembered camera/microphone answers (tested)
-  zoom.rs                    page zoom steps (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)
@@ -579,10 +587,11 @@ docs/adr/                    architecture decisions
 - [0027: Download animation](docs/adr/0027-download-animation.md)
 - [0028: Welcome tour](docs/adr/0028-welcome-tour.md)
 - [0029: Calmer interface](docs/adr/0029-calmer-interface.md)
+- [0030: Architecture layers and design system](docs/adr/0030-architecture-and-design-system.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
 ## Third-party components
 
 - EasyList and EasyPrivacy, CC BY-SA 3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
-- Mozilla Readability 0.6.0, Apache-2.0 — see [`src/reader/vendor/LICENSE.md`](src/reader/vendor/LICENSE.md).
+- Mozilla Readability 0.6.0, Apache-2.0 — see [`src/services/reader/vendor/LICENSE.md`](src/services/reader/vendor/LICENSE.md).

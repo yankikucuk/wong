@@ -1,0 +1,35 @@
+//! Tells the interface that data a service owns has changed.
+//!
+//! Services sit below the interface (ADR 0030) and must not call window
+//! code directly. Instead they `post` a [`Change`]; the application layer
+//! installs one handler at launch that forwards it to the windows. Until a
+//! handler is installed (in unit tests, for example) notices are dropped.
+
+use std::sync::OnceLock;
+
+/// What changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// History or bookmarks in the library database.
+    Library,
+    /// The fetched entries of a live folder.
+    LiveFolders,
+    /// The GitHub sign-in state shown in Settings.
+    Account,
+}
+
+static HANDLER: OnceLock<fn(Change)> = OnceLock::new();
+
+/// Installs the function that receives every notice. Called once at launch;
+/// later calls are ignored.
+pub fn set_handler(handler: fn(Change)) {
+    let _ = HANDLER.set(handler);
+}
+
+/// Reports `change` to the interface. Must be called on the main thread,
+/// like the window code the handler reaches.
+pub fn post(change: Change) {
+    if let Some(handler) = HANDLER.get() {
+        handler(change);
+    }
+}

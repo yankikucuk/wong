@@ -1,0 +1,6 @@
+//! Modal dialogs and sheets that more than one window uses.
+
+pub mod container_ui;
+pub mod folder_dialogs;
+pub mod library_dialogs;
+pub mod workspace_dialogs;

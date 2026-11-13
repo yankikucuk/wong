@@ -1,0 +1,456 @@
+//! User preferences, stored in `NSUserDefaults` (the standard macOS
+//! preferences store, kept on this Mac only).
+//!
+//! Values are stored as short strings so they stay readable with
+//! `defaults read` and survive enum reordering.
+
+use objc2::rc::Retained;
+use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
+
+use crate::localization::Language;
+use crate::model::search_engine::SearchEngine;
+use crate::model::site_permissions::{self, Capability, Decision};
+
+const TAB_LAYOUT_KEY: &str = "TabLayout";
+const LANGUAGE_KEY: &str = "Language";
+const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
+const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
+const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
+const PAGE_ZOOM_KEY: &str = "PageZoom";
+const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
+const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
+const SEARCH_ENGINE_KEY: &str = "SearchEngine";
+const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
+const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
+const WORKSPACES_KEY: &str = "Workspaces";
+const CONTAINERS_KEY: &str = "Containers";
+const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
+const SITE_ROUTES_KEY: &str = "SiteRoutes";
+const LIVE_FOLDERS_KEY: &str = "LiveFolders";
+const SITE_STYLES_KEY: &str = "SiteStyles";
+const SHORTCUTS_KEY: &str = "Shortcuts";
+const GITHUB_LOGIN_KEY: &str = "GitHubLogin";
+const WELCOME_SHOWN_KEY: &str = "WelcomeShown";
+
+/// How long visits stay in the history (project decisions 16 and 23).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryRetention {
+    Days(i64),
+    Forever,
+}
+
+impl HistoryRetention {
+    /// The choices the settings window offers, shortest first.
+    pub const CHOICES: [HistoryRetention; 5] = [
+        HistoryRetention::Days(1),
+        HistoryRetention::Days(7),
+        HistoryRetention::Days(30),
+        HistoryRetention::Days(365),
+        HistoryRetention::Forever,
+    ];
+
+    fn code(self) -> String {
+        match self {
+            HistoryRetention::Days(days) => days.to_string(),
+            HistoryRetention::Forever => "forever".to_string(),
+        }
+    }
+
+    fn from_code(code: &str) -> Option<HistoryRetention> {
+        match code {
+            "forever" => Some(HistoryRetention::Forever),
+            days => days
+                .parse()
+                .ok()
+                .filter(|days| *days > 0)
+                .map(HistoryRetention::Days),
+        }
+    }
+}
+
+/// Where a window shows its tabs (decision 6 in the project rules).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabLayout {
+    /// A horizontal tab strip under the toolbar, like Safari and Chrome.
+    Top,
+    /// A vertical list in a collapsible sidebar.
+    Sidebar,
+}
+
+impl TabLayout {
+    fn code(self) -> &'static str {
+        match self {
+            TabLayout::Top => "top",
+            TabLayout::Sidebar => "sidebar",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<TabLayout> {
+        match code {
+            "top" => Some(TabLayout::Top),
+            "sidebar" => Some(TabLayout::Sidebar),
+            _ => None,
+        }
+    }
+}
+
+/// Which language the interface uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguagePreference {
+    /// Follow the macOS language list (the default).
+    System,
+    Fixed(Language),
+}
+
+/// The saved tab layout. Classic top tabs until the user picks otherwise.
+pub fn tab_layout() -> TabLayout {
+    read_string(TAB_LAYOUT_KEY)
+        .and_then(|code| TabLayout::from_code(&code))
+        // The sidebar is the default since the design round (decision 36).
+        .unwrap_or(TabLayout::Sidebar)
+}
+
+pub fn set_tab_layout(layout: TabLayout) {
+    write_string(TAB_LAYOUT_KEY, Some(layout.code()));
+}
+
+pub fn language_preference() -> LanguagePreference {
+    read_string(LANGUAGE_KEY)
+        .and_then(|code| Language::from_code(&code))
+        .map_or(LanguagePreference::System, LanguagePreference::Fixed)
+}
+
+pub fn set_language_preference(preference: LanguagePreference) {
+    match preference {
+        LanguagePreference::System => write_string(LANGUAGE_KEY, None),
+        LanguagePreference::Fixed(language) => write_string(LANGUAGE_KEY, Some(language.code())),
+    }
+}
+
+/// The language the interface should use right now: the fixed choice, or
+/// the first supported one from the macOS language list.
+pub fn resolved_language() -> Language {
+    match language_preference() {
+        LanguagePreference::Fixed(language) => language,
+        LanguagePreference::System => {
+            let preferred: Vec<String> = NSLocale::preferredLanguages()
+                .iter()
+                .map(|tag| tag.to_string())
+                .collect();
+            Language::from_system_preferences(preferred.iter().map(String::as_str))
+        }
+    }
+}
+
+/// The saved history retention; 30 days until the user picks otherwise.
+pub fn history_retention() -> HistoryRetention {
+    read_string(HISTORY_RETENTION_KEY)
+        .and_then(|code| HistoryRetention::from_code(&code))
+        .unwrap_or(HistoryRetention::Days(30))
+}
+
+pub fn set_history_retention(retention: HistoryRetention) {
+    write_string(HISTORY_RETENTION_KEY, Some(&retention.code()));
+}
+
+/// Whether tracker and ad blocking is on (decision 28). On unless the user
+/// turned it off in Settings: privacy first.
+pub fn protection_enabled() -> bool {
+    read_string(PROTECTION_ENABLED_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_protection_enabled(enabled: bool) {
+    write_string(
+        PROTECTION_ENABLED_KEY,
+        Some(if enabled { "on" } else { "off" }),
+    );
+}
+
+/// The workspaces shared by every window (decision 37). A fresh install
+/// has one, named in the interface language.
+pub fn workspaces() -> crate::model::workspaces::Workspaces {
+    crate::model::workspaces::Workspaces::from_json(
+        read_string(WORKSPACES_KEY).as_deref(),
+        crate::localization::text(crate::localization::Text::WorkspaceDefaultName),
+    )
+}
+
+pub fn set_workspaces(workspaces: &crate::model::workspaces::Workspaces) {
+    write_string(WORKSPACES_KEY, Some(&workspaces.to_json()));
+}
+
+/// The containers (decision 38). A fresh install has four, named in the
+/// interface language.
+pub fn containers() -> crate::model::containers::Containers {
+    use crate::localization::{Text, text};
+    crate::model::containers::Containers::from_json(
+        read_string(CONTAINERS_KEY).as_deref(),
+        [
+            text(Text::ContainerPersonal),
+            text(Text::ContainerWork),
+            text(Text::ContainerBanking),
+            text(Text::ContainerShopping),
+        ],
+    )
+}
+
+pub fn set_containers(containers: &crate::model::containers::Containers) {
+    write_string(CONTAINERS_KEY, Some(&containers.to_json()));
+}
+
+/// How long a tab may stay unseen before it sleeps (decision 39).
+pub fn sleep_tabs_after() -> crate::model::tab_sleep::SleepAfter {
+    read_string(SLEEP_TABS_AFTER_KEY)
+        .and_then(|code| crate::model::tab_sleep::SleepAfter::from_code(&code))
+        .unwrap_or(crate::model::tab_sleep::SleepAfter::DEFAULT)
+}
+
+pub fn set_sleep_tabs_after(choice: crate::model::tab_sleep::SleepAfter) {
+    write_string(SLEEP_TABS_AFTER_KEY, Some(&choice.code()));
+}
+
+/// Sites that always open in a chosen workspace (decision 39).
+pub fn site_routes() -> crate::model::site_routes::Routes {
+    crate::model::site_routes::Routes::from_json(read_string(SITE_ROUTES_KEY).as_deref())
+}
+
+pub fn set_site_routes(routes: &crate::model::site_routes::Routes) {
+    write_string(SITE_ROUTES_KEY, Some(&routes.to_json()));
+}
+
+/// The live folders (decision 39), shared by all windows.
+pub fn live_folders() -> crate::model::live_folders::LiveFolders {
+    crate::model::live_folders::LiveFolders::from_json(read_string(LIVE_FOLDERS_KEY).as_deref())
+}
+
+pub fn set_live_folders(folders: &crate::model::live_folders::LiveFolders) {
+    write_string(LIVE_FOLDERS_KEY, Some(&folders.to_json()));
+}
+
+/// Boosts and Zaps per site (decision 39).
+pub fn site_styles() -> crate::model::site_styles::SiteStyles {
+    crate::model::site_styles::SiteStyles::from_json(read_string(SITE_STYLES_KEY).as_deref())
+}
+
+pub fn set_site_styles(styles: &crate::model::site_styles::SiteStyles) {
+    write_string(SITE_STYLES_KEY, Some(&styles.to_json()));
+}
+
+/// The keyboard shortcuts the user changed (decision 39).
+pub fn shortcut_overrides() -> crate::model::shortcuts::Overrides {
+    crate::model::shortcuts::Overrides::from_json(read_string(SHORTCUTS_KEY).as_deref())
+}
+
+pub fn set_shortcut_overrides(overrides: &crate::model::shortcuts::Overrides) {
+    write_string(SHORTCUTS_KEY, Some(&overrides.to_json()));
+}
+
+/// The GitHub user name wong is signed in as (decision 42); the token
+/// itself is in the Keychain, never here.
+pub fn github_login() -> Option<String> {
+    read_string(GITHUB_LOGIN_KEY).filter(|login| !login.is_empty())
+}
+
+pub fn set_github_login(login: Option<&str>) {
+    write_string(GITHUB_LOGIN_KEY, login);
+}
+
+/// Whether the welcome window was shown once (decision 42).
+pub fn welcome_shown() -> bool {
+    read_string(WELCOME_SHOWN_KEY).is_some()
+}
+
+pub fn set_welcome_shown() {
+    write_string(WELCOME_SHOWN_KEY, Some("yes"));
+}
+
+/// The sidebar width the user last dragged to, in points, if any. Callers
+/// clamp it to the allowed range.
+pub fn sidebar_width() -> Option<f64> {
+    read_string(SIDEBAR_WIDTH_KEY).and_then(|value| value.parse().ok())
+}
+
+pub fn set_sidebar_width(width: f64) {
+    write_string(SIDEBAR_WIDTH_KEY, Some(&format!("{width:.0}")));
+}
+
+/// The zoom level saved for `site`, if the user changed it there.
+pub fn page_zoom(site: &str) -> Option<f64> {
+    read_string_map(PAGE_ZOOM_KEY)
+        .into_iter()
+        .find(|(name, _)| name == site)
+        .and_then(|(_, value)| value.parse().ok())
+}
+
+/// The remembered camera/microphone answer for `site`.
+pub fn media_permission(site: &str, capability: Capability) -> Option<Decision> {
+    let wanted = site_permissions::key(site, capability);
+    read_string_map(MEDIA_PERMISSIONS_KEY)
+        .into_iter()
+        .find(|(name, _)| *name == wanted)
+        .and_then(|(_, value)| Decision::from_code(&value))
+}
+
+/// Remembers an answer, or forgets it with `None`.
+pub fn set_media_permission(site: &str, capability: Capability, decision: Option<Decision>) {
+    let wanted = site_permissions::key(site, capability);
+    let mut entries = read_string_map(MEDIA_PERMISSIONS_KEY);
+    entries.retain(|(name, _)| *name != wanted);
+    if let Some(decision) = decision {
+        entries.push((wanted, decision.code().to_string()));
+    }
+    write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// Whether pages must wait for a click before playing sound (on by default).
+pub fn block_autoplay_with_sound() -> bool {
+    read_string(BLOCK_AUTOPLAY_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_block_autoplay_with_sound(block: bool) {
+    write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
+}
+
+/// The engine the address field searches with (DuckDuckGo by default).
+pub fn search_engine() -> SearchEngine {
+    read_string(SEARCH_ENGINE_KEY)
+        .and_then(|code| SearchEngine::from_code(&code))
+        .unwrap_or(SearchEngine::DEFAULT)
+}
+
+pub fn set_search_engine(engine: SearchEngine) {
+    write_string(SEARCH_ENGINE_KEY, Some(engine.code()));
+}
+
+/// Whether sites may ask for the location (decision 31). Off by default:
+/// every location request is refused without asking.
+pub fn location_requests_allowed() -> bool {
+    read_string(LOCATION_REQUESTS_KEY).is_some_and(|value| value == "ask")
+}
+
+pub fn set_location_requests_allowed(allowed: bool) {
+    write_string(
+        LOCATION_REQUESTS_KEY,
+        Some(if allowed { "ask" } else { "deny" }),
+    );
+}
+
+/// Every remembered camera/microphone answer, sorted by site.
+pub fn media_permissions() -> Vec<site_permissions::Entry> {
+    let mut entries: Vec<_> = read_string_map(MEDIA_PERMISSIONS_KEY)
+        .iter()
+        .filter_map(|(name, value)| site_permissions::parse_entry(name, value))
+        .collect();
+    entries.sort_by(|left, right| left.site.cmp(&right.site));
+    entries
+}
+
+/// Saves `level` for `site`; actual size removes the entry.
+pub fn set_page_zoom(site: &str, level: f64) {
+    let mut entries = read_string_map(PAGE_ZOOM_KEY);
+    entries.retain(|(name, _)| name != site);
+    if (level - crate::model::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
+        entries.push((site.to_string(), format!("{level}")));
+    }
+    write_string_map(PAGE_ZOOM_KEY, &entries);
+}
+
+/// Reads a dictionary of strings stored under `key`.
+fn read_string_map(key: &str) -> Vec<(String, String)> {
+    let Some(saved) =
+        NSUserDefaults::standardUserDefaults().dictionaryForKey(&NSString::from_str(key))
+    else {
+        return Vec::new();
+    };
+    saved
+        .allKeys()
+        .iter()
+        .filter_map(|name| {
+            let value = saved.objectForKey(&name)?;
+            let value = value.downcast_ref::<NSString>()?.to_string();
+            Some((name.to_string(), value))
+        })
+        .collect()
+}
+
+/// Replaces the dictionary of strings stored under `key`.
+fn write_string_map(key: &str, entries: &[(String, String)]) {
+    let names: Vec<Retained<NSString>> = entries
+        .iter()
+        .map(|(name, _)| NSString::from_str(name))
+        .collect();
+    let values: Vec<Retained<NSString>> = entries
+        .iter()
+        .map(|(_, value)| NSString::from_str(value))
+        .collect();
+    let name_references: Vec<&NSString> = names.iter().map(|name| &**name).collect();
+    let dictionary = NSDictionary::from_retained_objects(&name_references, &values);
+    unsafe {
+        NSUserDefaults::standardUserDefaults()
+            .setObject_forKey(Some(&dictionary), &NSString::from_str(key));
+    }
+}
+
+/// Whether the user turned tracker and ad blocking off for `site` (a key
+/// from `content_blocking::site_key`).
+pub fn is_protection_disabled_for(site: &str) -> bool {
+    protection_disabled_sites()
+        .iter()
+        .any(|entry| entry == site)
+}
+
+/// Turns blocking off (`disabled = true`) or back on for `site`.
+pub fn set_protection_disabled_for(site: &str, disabled: bool) {
+    let mut sites = protection_disabled_sites();
+    sites.retain(|entry| entry != site);
+    if disabled {
+        sites.push(site.to_string());
+        sites.sort();
+    }
+    let values: Vec<_> = sites.iter().map(|site| NSString::from_str(site)).collect();
+    let array = NSArray::from_retained_slice(&values);
+    unsafe {
+        NSUserDefaults::standardUserDefaults().setObject_forKey(
+            Some(&array),
+            &NSString::from_str(PROTECTION_DISABLED_SITES_KEY),
+        );
+    }
+}
+
+/// Sites with tracker and ad blocking turned off, sorted.
+pub fn protection_disabled_sites() -> Vec<String> {
+    NSUserDefaults::standardUserDefaults()
+        .stringArrayForKey(&NSString::from_str(PROTECTION_DISABLED_SITES_KEY))
+        .map(|sites| sites.iter().map(|site| site.to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn read_string(key: &str) -> Option<String> {
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(key))
+        .map(|value| value.to_string())
+}
+
+/// Writes `value`, or removes the key when `value` is `None`.
+fn write_string(key: &str, value: Option<&str>) {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(key);
+    match value {
+        Some(value) => unsafe { defaults.setObject_forKey(Some(&NSString::from_str(value)), &key) },
+        None => defaults.removeObjectForKey(&key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_retention_codes_round_trip() {
+        for choice in HistoryRetention::CHOICES {
+            assert_eq!(HistoryRetention::from_code(&choice.code()), Some(choice));
+        }
+        assert_eq!(HistoryRetention::from_code("0"), None);
+        assert_eq!(HistoryRetention::from_code("soon"), None);
+    }
+}

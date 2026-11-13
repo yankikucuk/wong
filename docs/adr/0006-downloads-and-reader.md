@@ -10,7 +10,7 @@ Status: accepted
   attachment`, or the tab cannot display the content type.
 - Files go to `~/Downloads` under a sanitised name (no folders, no hidden
   files, no control characters) and never overwrite an existing file:
-  `name (2).ext`, like Safari (`src/downloads/file_names.rs`, tested).
+  `name (2).ext`, like Safari (`src/services/downloads/file_names.rs`, tested).
 - Finished files get the macOS quarantine attribute with the source
   addresses, so Gatekeeper checks downloaded apps and scripts on first
   open.
@@ -22,11 +22,11 @@ Status: accepted
 ## Reader view
 
 - Extraction uses Mozilla Readability 0.6.0 (Apache-2.0, vendored unmodified
-  in `src/reader/vendor/` with its licence), the library behind Firefox's
+  in `src/services/reader/vendor/` with its licence), the library behind Firefox's
   reader view.
 - It runs through `callAsyncJavaScript` in WebKit's client content world,
   so the page's scripts can neither see nor alter it.
-- The article is rendered by `src/reader/page.rs` (tested) into a page with
+- The article is rendered by `src/services/reader/page.rs` (tested) into a page with
   `script-src 'none'` and loaded with the article address as base URL, so
   images resolve. Leaving the reader reloads the original page.
 - Reader pages are not added to history (the original visit already is).

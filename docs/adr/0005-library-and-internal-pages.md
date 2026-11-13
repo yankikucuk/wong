@@ -14,14 +14,14 @@ never write to them, and websites must not be able to read or change them.
 - **Storage:** one SQLite database,
   `~/Library/Application Support/wong/library.sqlite3`, through `rusqlite`
   and the system SQLite. Schema changes are numbered migrations tracked with
-  `PRAGMA user_version` (`src/library/mod.rs`).
+  `PRAGMA user_version` (`src/services/library/mod.rs`).
 - **History:** a row per finished page load in standard windows (http and
   https only). Reloads within a minute update the last row instead of
   adding one. History older than 30 days is removed at launch (project
   decision 16). Private windows and `wong://` pages are never recorded.
 - **Bookmarks:** a tree of folders and bookmarks with dense positions.
 - **Menus:** History and Bookmarks menus list recent pages and the bookmark
-  tree, rebuilt each time they open (`src/library_menus.rs`).
+  tree, rebuilt each time they open (`src/app/library_menus.rs`).
 - **Suggestions:** typing in the address field lists matching bookmarks
   and history in a glass panel under the field (`library/suggestions.rs`
   ranks them: address prefix, then bookmark, then visit count and

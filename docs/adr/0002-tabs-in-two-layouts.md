@@ -11,7 +11,7 @@ and can switch at any time (project decision 6).
 ## Decision
 
 - **One model, two presentations.** A window owns a `TabList` of web views
-  (`src/tab_list.rs`, pure and unit tested). The top strip and the sidebar
+  (`src/model/tab_list.rs`, pure and unit tested). The top strip and the sidebar
   list are both drawn from it with the same tab "pill" view.
 - **One view structure.** Every window uses an `NSSplitViewController`. In
   the sidebar layout it has a sidebar item with the tab list; in the top

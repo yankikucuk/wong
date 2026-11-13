@@ -38,4 +38,4 @@ running application.
 - Calls into AppKit and WebKit are `unsafe` in the bindings; each use is kept
   small and close to the code that needs it.
 - Delegates are weak references in AppKit, so the app keeps its own strong
-  references (see `OPEN_WINDOWS` in `src/browser_window.rs`).
+  references (see `OPEN_WINDOWS` in `src/ui/browser_window/mod.rs`).
