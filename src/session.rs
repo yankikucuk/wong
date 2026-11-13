@@ -1,5 +1,7 @@
 //! The open windows and tabs, saved when wong quits and restored when it
-//! starts again (project decision 30, 7f).
+//! starts again (project decision 30, 7f). While wong runs, the session is
+//! also saved every 30 seconds when it changed (decision 32, 8c), so a
+//! crash or power loss loses at most that much.
 //!
 //! Only standard windows are saved: private windows leave nothing behind.
 //! The file is `~/Library/Application Support/wong/session.json` and holds
@@ -61,6 +63,26 @@ fn is_restorable(address: &str) -> bool {
     ["https://", "http://", "wong://"]
         .iter()
         .any(|scheme| lower.starts_with(scheme))
+}
+
+/// How often a running wong saves a changed session.
+pub const AUTOSAVE_INTERVAL_SECONDS: f64 = 30.0;
+
+thread_local! {
+    /// The last session written, to skip writes when nothing changed.
+    static LAST_SAVED: std::cell::RefCell<Option<Session>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Saves `session` unless it equals the last one saved. Returns whether a
+/// write happened.
+pub fn save_if_changed(path: &Path, session: Session) -> std::io::Result<bool> {
+    let unchanged = LAST_SAVED.with_borrow(|last| last.as_ref() == Some(&session));
+    if unchanged {
+        return Ok(false);
+    }
+    save(path, &session)?;
+    LAST_SAVED.set(Some(session));
+    Ok(true)
 }
 
 /// Where the session is kept.
@@ -144,6 +166,23 @@ mod tests {
         save(&path, &Session::default()).unwrap();
         assert!(!path.exists());
         assert!(load(&path).is_empty());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn unchanged_sessions_are_not_written_again() {
+        let folder =
+            std::env::temp_dir().join(format!("wong-session-autosave-{}", std::process::id()));
+        let path = folder.join("session.json");
+        let session = || Session {
+            windows: vec![window(&["https://a.com/"], 0)],
+        };
+        assert!(save_if_changed(&path, session()).unwrap());
+        assert!(!save_if_changed(&path, session()).unwrap());
+        let changed = Session {
+            windows: vec![window(&["https://b.com/"], 0)],
+        };
+        assert!(save_if_changed(&path, changed).unwrap());
         let _ = std::fs::remove_dir_all(folder);
     }
 

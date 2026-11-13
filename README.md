@@ -62,9 +62,11 @@ explains why and offers Try Again instead of staying blank.
 ## Tabs
 
 Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
-only). When wong quits it saves the open windows and their tab addresses to
-`~/Library/Application Support/wong/session.json` and opens them again at
-the next launch; private windows are never saved. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
+only). wong saves the open windows and their tab addresses to
+`~/Library/Application Support/wong/session.json` when it quits, and every
+30 seconds while it runs if something changed, so a crash loses at most
+half a minute. They open again at the next launch; private windows are
+never saved. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
 open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
 one; links that ask for a new window open as a new tab.

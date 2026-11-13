@@ -60,6 +60,7 @@ define_class!(
             content_blocking::start(mtm, BrowserWindowController::protection_ready);
             // Addresses given at launch win; otherwise the windows open at
             // the last quit come back.
+            start_session_autosave();
             let saved = session::load(&session::default_path());
             if initial_inputs.is_empty() && !saved.is_empty() {
                 BrowserWindowController::restore_session(&saved, mtm);
@@ -72,10 +73,7 @@ define_class!(
         /// Saves the open standard windows for the next launch.
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
-            let current = BrowserWindowController::current_session();
-            if let Err(error) = session::save(&session::default_path(), &current) {
-                eprintln!("wong: could not save the session: {error}");
-            }
+            save_session();
         }
 
         /// Links opened from other apps or Finder when wong is the default
@@ -242,6 +240,30 @@ pub fn represented_url(item: &NSMenuItem) -> Option<String> {
     let object = item.representedObject()?;
     let url = object.downcast_ref::<objc2_foundation::NSString>()?;
     Some(url.to_string())
+}
+
+/// Saves the open standard windows if they changed since the last save.
+fn save_session() {
+    let current = BrowserWindowController::current_session();
+    if let Err(error) = session::save_if_changed(&session::default_path(), current) {
+        eprintln!("wong: could not save the session: {error}");
+    }
+}
+
+/// Saves the session every `AUTOSAVE_INTERVAL_SECONDS` while wong runs.
+fn start_session_autosave() {
+    let tick =
+        block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| save_session());
+    let timer = unsafe {
+        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
+            session::AUTOSAVE_INTERVAL_SECONDS,
+            true,
+            &tick,
+        )
+    };
+    // A scheduled timer is retained by the run loop and repeats until wong
+    // quits; this handle is not needed.
+    drop(timer);
 }
 
 /// Whether a menu item works with no browser window focused: adding a
