@@ -140,6 +140,11 @@ pub fn text(key: Text) -> &'static str {
         Text::DialogOK => "OK",
         Text::PageDialogFrom => "From {site}",
 
+        Text::ProtectionStartingTitle => "Getting protection ready",
+        Text::ProtectionStartingDetail => {
+            "The page opens as soon as tracker and ad blocking is ready. This happens once after an update."
+        }
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

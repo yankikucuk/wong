@@ -139,6 +139,11 @@ pub fn text(key: Text) -> &'static str {
         Text::DialogOK => "Tamam",
         Text::PageDialogFrom => "{site} sayfasından",
 
+        Text::ProtectionStartingTitle => "Koruma hazırlanıyor",
+        Text::ProtectionStartingDetail => {
+            "Sayfa, izleyici ve reklam engelleme hazır olur olmaz açılacak. Bu yalnızca güncellemeden sonra bir kez olur."
+        }
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

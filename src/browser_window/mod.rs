@@ -24,6 +24,7 @@ mod address_suggestions;
 mod page_dialogs;
 mod tab_views;
 mod toolbar;
+mod waiting_view;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -112,6 +113,8 @@ pub struct BrowserWindowState {
     sidebar: OnceCell<TabSidebar>,
     tab_strip: OnceCell<TabStrip>,
     page_container: OnceCell<Retained<NSView>>,
+    /// Covers the page while it waits for the blocking rules.
+    waiting_view: OnceCell<waiting_view::WaitingView>,
     address_field: OnceCell<Retained<NSTextField>>,
     /// Recreated with the toolbar; shows whether the tab is in reader view.
     reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
@@ -637,6 +640,7 @@ impl BrowserWindowController {
             sidebar: OnceCell::new(),
             tab_strip: OnceCell::new(),
             page_container: OnceCell::new(),
+            waiting_view: OnceCell::new(),
             address_field: OnceCell::new(),
             protection_item: RefCell::new(None),
             suggestions: RefCell::new(None),
@@ -699,6 +703,27 @@ impl BrowserWindowController {
 
         let _ = ivars.address_field.set(self.make_address_field(mtm));
         *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
+        let waiting = waiting_view::WaitingView::new(mtm);
+        let waiting_root = waiting.view();
+        page_container.addSubview(&waiting_root);
+        let safe_area = page_container.safeAreaLayoutGuide();
+        for constraint in [
+            waiting_root
+                .topAnchor()
+                .constraintEqualToAnchor(&safe_area.topAnchor()),
+            waiting_root
+                .leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            waiting_root
+                .trailingAnchor()
+                .constraintEqualToAnchor(&page_container.trailingAnchor()),
+            waiting_root
+                .bottomAnchor()
+                .constraintEqualToAnchor(&page_container.bottomAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.waiting_view.set(waiting);
         let _ = ivars.page_container.set(page_container);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.sidebar_item.set(sidebar_item);
@@ -875,10 +900,20 @@ impl BrowserWindowController {
         let already_shown =
             unsafe { selected.superview() }.is_some_and(|parent| ptr::eq(&*parent, &**container));
         if !already_shown {
+            // Swap web views only; the waiting note stays on top.
             for subview in container.subviews().iter() {
-                subview.removeFromSuperview();
+                if subview.downcast_ref::<WKWebView>().is_some() {
+                    subview.removeFromSuperview();
+                }
             }
-            container.addSubview(&selected);
+            match ivars.waiting_view.get() {
+                Some(waiting) => container.addSubview_positioned_relativeTo(
+                    &selected,
+                    objc2_app_kit::NSWindowOrderingMode::Below,
+                    Some(&waiting.root),
+                ),
+                None => container.addSubview(&selected),
+            }
             // The page starts below the toolbar (and the tab strip); the
             // safe area accounts for both.
             let safe_area = container.safeAreaLayoutGuide();
@@ -1366,6 +1401,20 @@ impl BrowserWindowController {
         self.refresh_protection_item();
         self.refresh_downloads_item();
         self.refresh_reader_item();
+        self.refresh_waiting_view();
+    }
+
+    /// Shows the "getting protection ready" note while the selected tab's
+    /// page is held back.
+    fn refresh_waiting_view(&self) {
+        let Some(waiting) = self.ivars().waiting_view.get() else {
+            return;
+        };
+        let waiting_for_protection = self
+            .selected_web_view()
+            .is_some_and(|web_view| Self::held_address(&web_view).is_some());
+        waiting.update_texts();
+        waiting.set_visible(waiting_for_protection);
     }
 
     /// Filled page symbol and "Hide Reader" while the selected tab shows
@@ -1545,8 +1594,16 @@ fn tab_title(web_view: &WKWebView) -> String {
             .and_then(|url| url.host())
             .map(|host| host.to_string())
     };
+    // A tab waiting for protection is named after the site it will open.
+    let waiting_for = || {
+        BrowserWindowController::held_address(web_view)
+            .and_then(|address| NSURL::URLWithString(&NSString::from_str(&address)))
+            .and_then(|url| url.host())
+            .map(|host| host.to_string())
+    };
     title
         .or_else(address)
+        .or_else(waiting_for)
         .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
 }
 

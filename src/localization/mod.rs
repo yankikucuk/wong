@@ -126,6 +126,8 @@ pub enum Text {
     /// Contains `{site}`.
     ProtectionTurnOnForSite,
     ProtectionNoSite,
+    ProtectionStartingTitle,
+    ProtectionStartingDetail,
     // History and bookmarks menus and dialogs
     MenuShowAllHistory,
     MenuClearHistory,

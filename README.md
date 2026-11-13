@@ -163,6 +163,7 @@ src/
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
+    waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)

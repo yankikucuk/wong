@@ -34,7 +34,9 @@ never load unprotected.
   compile of the ~114 000 rules takes up to about 40 seconds once after the
   lists change (measured 2026-11-13, release build). Updated 2026-11-13:
   the first version kept the window closed during the compile, which left
-  people looking at nothing.
+  people looking at nothing. While a tab waits, a native note ("Getting
+  protection ready") covers it and the tab is named after the waiting site;
+  it is a view, not a page, so it never enters the tab's history.
 - **Per-site switch.** The shield in the toolbar turns protection off for a
   site (stored in `ProtectionDisabledSites`). Before every main-frame
   navigation the tab's content controller gets the lists attached or
