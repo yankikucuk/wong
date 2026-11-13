@@ -33,6 +33,9 @@ pub enum WaitingTabs {
 pub struct WaitingWorkspace {
     pub id: String,
     pub tabs: WaitingTabs,
+    /// The workspace's split view, for open tabs (decision 38); saved tabs
+    /// carry it in their `split` flags.
+    pub split: Vec<Retained<WKWebView>>,
 }
 
 impl BrowserWindowController {
@@ -69,6 +72,7 @@ impl BrowserWindowController {
                     tabs: other.tabs.clone(),
                     selected: other.selected,
                 },
+                split: Vec::new(),
             });
         }
     }
@@ -85,8 +89,8 @@ impl BrowserWindowController {
         if let Some(bar) = ivars.find_bar.get() {
             bar.hide();
         }
-        // A split view belongs to the tabs on screen; it ends here.
-        self.forget_split_view();
+        // Each workspace keeps its own split view (as in Zen).
+        let current_split = std::mem::take(&mut *ivars.split_group.borrow_mut());
 
         let current_tabs = std::mem::take(&mut *ivars.tabs.borrow_mut());
         let current_id = ivars.workspace.replace(id.to_string());
@@ -96,6 +100,7 @@ impl BrowserWindowController {
                 waiting.push(WaitingWorkspace {
                     id: current_id,
                     tabs: WaitingTabs::Open(current_tabs),
+                    split: current_split,
                 });
             }
             waiting
@@ -103,9 +108,14 @@ impl BrowserWindowController {
                 .position(|workspace| workspace.id == id)
                 .map(|index| waiting.remove(index))
         };
-        match target.map(|workspace| workspace.tabs) {
-            Some(WaitingTabs::Open(tabs)) => *ivars.tabs.borrow_mut() = tabs,
-            Some(WaitingTabs::Saved { tabs, selected }) => self.open_saved_tabs(&tabs, selected),
+        match target.map(|workspace| (workspace.tabs, workspace.split)) {
+            Some((WaitingTabs::Open(tabs), split)) => {
+                *ivars.tabs.borrow_mut() = tabs;
+                *ivars.split_group.borrow_mut() = split;
+            }
+            Some((WaitingTabs::Saved { tabs, selected }, _)) => {
+                self.open_saved_tabs(&tabs, selected)
+            }
             None => self.open_new_tab(None),
         }
         self.show_selected_tab();
@@ -143,6 +153,9 @@ impl BrowserWindowController {
         if ivars.tabs.borrow().len() == 1 {
             self.open_new_tab(None);
         }
+        if let Some(tab) = ivars.tabs.borrow().get(index) {
+            self.forget_in_split(tab);
+        }
         let closed = ivars.tabs.borrow_mut().close(index);
         let web_view = match closed {
             Some(AfterClose::Closed(web_view) | AfterClose::ClosedLast(web_view)) => web_view,
@@ -178,6 +191,7 @@ impl BrowserWindowController {
                 waiting.push(WaitingWorkspace {
                     id: id.to_string(),
                     tabs: WaitingTabs::Open(tabs),
+                    split: Vec::new(),
                 });
             }
         }
@@ -186,8 +200,13 @@ impl BrowserWindowController {
         self.schedule_refresh();
     }
 
-    /// The tabs of `tabs` as the session stores them, and the selection.
-    pub(super) fn saved_tabs(&self, tabs: &TabList<Retained<WKWebView>>) -> (Vec<SavedTab>, usize) {
+    /// The tabs of `tabs` as the session stores them, and the selection;
+    /// members of `split` are marked as the split view.
+    pub(super) fn saved_tabs(
+        &self,
+        tabs: &TabList<Retained<WKWebView>>,
+        split: &[Retained<WKWebView>],
+    ) -> (Vec<SavedTab>, usize) {
         let audio = self.ivars().tab_audio.borrow();
         let saved: Vec<SavedTab> = tabs
             .iter()
@@ -197,6 +216,8 @@ impl BrowserWindowController {
                     address,
                     pinned: tabs.is_pinned(index),
                     muted: audio.is_muted(page_key(tab)),
+                    split: split.len() > 1
+                        && split.iter().any(|member| std::ptr::eq(&**member, &**tab)),
                 })
             })
             .collect();
@@ -215,7 +236,7 @@ impl BrowserWindowController {
             .iter()
             .filter_map(|workspace| {
                 let (tabs, selected) = match &workspace.tabs {
-                    WaitingTabs::Open(tabs) => self.saved_tabs(tabs),
+                    WaitingTabs::Open(tabs) => self.saved_tabs(tabs, &workspace.split),
                     WaitingTabs::Saved { tabs, selected } => (tabs.clone(), *selected),
                 };
                 (!tabs.is_empty()).then(|| WorkspaceTabs {

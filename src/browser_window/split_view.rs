@@ -9,8 +9,9 @@
 //! it. Clicking in a pane selects its tab. Selecting a tab outside the
 //! group shows that tab alone; selecting a member brings the group back.
 //!
-//! The group is not saved with the session and ends when the workspace
-//! changes, when only one member is left, or with View > Close Split View.
+//! Each workspace keeps its own group while another is shown, and the
+//! group is saved with the session (decision 38, as Zen does). It ends
+//! when only one member is left or with View > Close Split View.
 
 use std::cell::Cell;
 use std::ptr;
@@ -110,11 +111,6 @@ impl BrowserWindowController {
         self.show_selected_tab();
     }
 
-    /// Ends the group without redrawing (workspace switch).
-    pub(super) fn forget_split_view(&self) {
-        self.ivars().split_group.borrow_mut().clear();
-    }
-
     /// Drops a closed tab from the group.
     pub(super) fn forget_in_split(&self, web_view: &WKWebView) {
         self.ivars()
@@ -158,6 +154,10 @@ impl BrowserWindowController {
             for constraint in pane_constraints(container, shown) {
                 constraint.setActive(true);
             }
+        }
+        if shown.len() > 1 {
+            // Restored split views appear without "Open in Split View".
+            install_click_monitor();
         }
         self.outline_focused_pane(shown);
         !unchanged

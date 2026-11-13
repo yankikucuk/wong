@@ -61,6 +61,9 @@ pub struct SavedTab {
     pub address: String,
     pub pinned: bool,
     pub muted: bool,
+    /// Part of its workspace's split view (decision 38); the group is the
+    /// marked tabs in tab order.
+    pub split: bool,
 }
 
 impl SavedTab {
@@ -85,6 +88,8 @@ enum SavedTabFormat {
         pinned: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         muted: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        split: bool,
     },
 }
 
@@ -96,10 +101,12 @@ impl From<SavedTabFormat> for SavedTab {
                 address,
                 pinned,
                 muted,
+                split,
             } => SavedTab {
                 address,
                 pinned,
                 muted,
+                split,
             },
         }
     }
@@ -107,11 +114,12 @@ impl From<SavedTabFormat> for SavedTab {
 
 impl From<SavedTab> for SavedTabFormat {
     fn from(tab: SavedTab) -> SavedTabFormat {
-        if tab.pinned || tab.muted {
+        if tab.pinned || tab.muted || tab.split {
             SavedTabFormat::Detailed {
                 address: tab.address,
                 pinned: tab.pinned,
                 muted: tab.muted,
+                split: tab.split,
             }
         } else {
             SavedTabFormat::Address(tab.address)
@@ -313,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_and_muted_tabs_round_trip() {
+    fn pinned_muted_and_split_tabs_round_trip() {
         let session = Session {
             windows: vec![WindowSession {
                 tabs: vec![
@@ -321,11 +329,13 @@ mod tests {
                         address: "https://mail.example/".into(),
                         pinned: true,
                         muted: false,
+                        split: true,
                     },
                     SavedTab {
                         address: "https://radio.example/".into(),
                         pinned: false,
                         muted: true,
+                        split: true,
                     },
                 ],
                 selected: 1,
@@ -333,8 +343,8 @@ mod tests {
             }],
         };
         let json = serde_json::to_string(&session).unwrap();
-        assert!(json.contains(r#"{"address":"https://mail.example/","pinned":true}"#));
-        assert!(json.contains(r#"{"address":"https://radio.example/","muted":true}"#));
+        assert!(json.contains(r#"{"address":"https://mail.example/","pinned":true,"split":true}"#));
+        assert!(json.contains(r#"{"address":"https://radio.example/","muted":true,"split":true}"#));
         assert_eq!(serde_json::from_str::<Session>(&json).unwrap(), session);
     }
 

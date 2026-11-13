@@ -107,7 +107,8 @@ Split View**. Click the dimmed page or press Esc to close it. (In Safari
 Right-click a tab and choose **Open in Split View** to show it next to the
 current tab; up to four tabs fit (four as a 2×2 grid). Click a pane to work
 in it; it is outlined, and the address field follows it. **View > Close
-Split View** shows one tab again.
+Split View** shows one tab again. Each workspace keeps its split view, and
+it comes back with the session.
 
 ## Tabs
 

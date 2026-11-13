@@ -1120,7 +1120,7 @@ impl BrowserWindowController {
         }
     }
 
-    /// Pins and mutes restored tabs. The saved tabs are already in tab
+    /// Pins, mutes and splits restored tabs. The saved tabs are already in tab
     /// order (pinned first), so tab `index` belongs to `saved[index]`; if
     /// an address could not be opened the counts differ and nothing is
     /// applied rather than marking the wrong tabs.
@@ -1129,6 +1129,18 @@ impl BrowserWindowController {
             self.ivars().tabs.borrow().iter().cloned().collect();
         if web_views.len() != saved.len() {
             return;
+        }
+        // The marked tabs form the split view again (decision 38).
+        let split: Vec<Retained<WKWebView>> = web_views
+            .iter()
+            .zip(saved)
+            .filter(|(_, tab)| tab.split)
+            .map(|(web_view, _)| web_view.clone())
+            .take(split_view::MAXIMUM_PANES)
+            .collect();
+        if split.len() > 1 {
+            *self.ivars().split_group.borrow_mut() = split;
+            self.show_selected_tab();
         }
         for (index, (web_view, tab)) in web_views.iter().zip(saved).enumerate() {
             if tab.pinned {
@@ -1152,7 +1164,10 @@ impl BrowserWindowController {
             .iter()
             .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
             .filter_map(|controller| {
-                let (saved, selected) = controller.saved_tabs(&controller.ivars().tabs.borrow());
+                let (saved, selected) = controller.saved_tabs(
+                    &controller.ivars().tabs.borrow(),
+                    &controller.ivars().split_group.borrow(),
+                );
                 (!saved.is_empty()).then(|| session::WindowSession {
                     tabs: saved,
                     selected,

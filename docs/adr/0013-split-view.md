@@ -19,10 +19,13 @@ Friday's defaults, reported to the owner.
   web view took the focus.
 - **Showing.** Selecting any member shows the whole group; selecting a tab
   outside it shows that tab alone. Members look selected in the tab list.
-- **Ending.** View > Close Split View, closing members until one is left,
-  or switching workspace. The group is not saved with the session: a
-  restored window opens its tabs one at a time, which is the safer guess
-  after a restart.
+- **Ending.** View > Close Split View, or closing members until one is
+  left.
+- **Kept and saved (decision 38, added the same day).** Each workspace
+  keeps its own group while another is shown, and the group is saved with
+  the session as a `split` mark on its tabs, as Zen saves its split views
+  (checked in Zen's session code). The first version ended the group on a
+  workspace switch and did not save it.
 - **Placement.** `show_selected_tab` hands the shown web views to
   `place_web_views`, which re-lays them out only when the set changes, so
   selecting another pane does not reload or move anything.
