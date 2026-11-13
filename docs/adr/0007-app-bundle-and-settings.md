@@ -33,3 +33,8 @@ wong > Settings… (⌘,): General (tab layout, language) and Privacy (history
 retention, sites with protection off, remove all website data). Changes
 apply immediately to every window. History retention replaces the fixed
 30 days of decision 16 (30 days stays the default).
+
+Later additions (2026-11-13): General also holds the search engine and
+autoplay; Privacy gained the protection switch, location requests and
+remembered site permissions; an Extensions section lists installed web
+extensions (ADR 0008, ADR 0009).

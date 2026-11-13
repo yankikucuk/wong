@@ -7,10 +7,11 @@ system WebKit engine (`WKWebView`). The interface is native AppKit, so it looks
 and behaves like a Mac app: Liquid Glass toolbar, system font, standard
 shortcuts.
 
-Status: early. Tabs (on top or in a sidebar, your choice), address field,
-back / forward / reload, private windows, English and Turkish interface.
-built-in tracker and ad blocking, history and bookmarks, downloads and a
-reader view.
+Status: feature complete for daily use, not yet distributed. Tabs (on top
+or in a sidebar, your choice), address field, back / forward / reload,
+private windows, English and Turkish interface, built-in tracker and ad
+blocking, history and bookmarks, downloads, a reader view and web
+extensions.
 
 ## Downloads
 
@@ -84,7 +85,8 @@ that still needs translating.
 ## Privacy
 
 - No telemetry, crash reporting or update checks. The browser makes no network
-  requests of its own; only the pages you open do.
+  requests of its own; only the pages you open do, and extensions you
+  install yourself.
 - Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
   lists, applied by WebKit before a request leaves the page. The shield in
   the toolbar shows the state and turns protection off for one site when a
@@ -111,6 +113,12 @@ WebKit compiles them: the window opens at once, a "Getting protection
 ready" note covers the tab, and pages load as soon as protection is ready,
 never before. After that, launches are instant. With protection turned off
 nothing is compiled.
+
+## Video and sound
+
+Videos that would start with sound wait for a click (muted previews still
+play); Settings > General can allow them. The setting applies to tabs
+opened after the change. Videos and pages can go full screen.
 
 ## Camera, microphone and location
 
@@ -154,8 +162,9 @@ never run in private windows.
 engine, whether videos may start with sound by themselves (blocked by
 default; muted previews still play), tracker and ad blocking on or off, how long
 history is kept (one day to forever, 30 days by default), the sites where
-protection is off, and a button that removes all website data (cookies,
-caches, site storage).
+protection is off, whether sites may ask for your location, remembered
+camera, microphone and location answers, the installed extensions, and a
+button that removes all website data (cookies, caches, site storage).
 
 ## Requirements
 
@@ -217,6 +226,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⇧⌘R | Show or hide the reader view |
 | ⌘[ / ⌘] | Back / forward |
 | ⇧⌘W | Close window |
+| ⌃⌘F | Enter or leave full screen |
 
 ## Project layout
 
@@ -265,8 +275,8 @@ src/
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)
-packaging/wong.entitlements  hardened runtime: camera and microphone
-packaging/*.lproj/           camera/microphone prompt texts (en, tr)
+packaging/wong.entitlements  hardened runtime: camera, microphone, location
+packaging/*.lproj/           camera, microphone, location prompt texts (en, tr)
 scripts/
   bundle.sh                  build, sign, notarize, make the DMG
   update-filter-lists.sh     refresh the bundled lists before a release
