@@ -85,6 +85,35 @@ impl<T> TabList<T> {
         }
     }
 
+    /// Moves the tab at `from` to position `to` (dragging a tab). The
+    /// selection stays on the same tab. Out-of-range indices do nothing.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if from >= self.items.len() || to >= self.items.len() || from == to {
+            return;
+        }
+        let item = self.items.remove(from);
+        self.items.insert(to, item);
+        self.selected = if self.selected == from {
+            to
+        } else if from < self.selected && to >= self.selected {
+            self.selected - 1
+        } else if from > self.selected && to <= self.selected {
+            self.selected + 1
+        } else {
+            self.selected
+        };
+    }
+
+    /// The tab ⌘1…⌘8 selects (`number` 1-8), or the last tab for ⌘9, as in
+    /// Safari. `None` when there is no such tab.
+    pub fn index_for_shortcut(&self, number: usize) -> Option<usize> {
+        match number {
+            9 => self.items.len().checked_sub(1),
+            1..=8 if number <= self.items.len() => Some(number - 1),
+            _ => None,
+        }
+    }
+
     /// Selects the next tab, wrapping around at the end.
     pub fn select_next(&mut self) {
         if !self.items.is_empty() {
@@ -198,6 +227,52 @@ mod tests {
         assert_eq!(list.close(0), Some(AfterClose::ClosedLast("a")));
         assert!(list.is_empty());
         assert_eq!(list.close(0), None);
+    }
+
+    #[test]
+    fn moving_keeps_the_selected_tab_selected() {
+        let mut list = list_of(&["a", "b", "c", "d"], 1);
+        list.move_tab(1, 3);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["a", "c", "d", "b"]
+        );
+        assert_eq!(list.selected(), Some(&"b"));
+
+        list.move_tab(0, 2);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["c", "d", "a", "b"]
+        );
+        assert_eq!(list.selected(), Some(&"b"));
+
+        list.move_tab(3, 0);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["b", "c", "d", "a"]
+        );
+        assert_eq!(list.selected(), Some(&"b"));
+    }
+
+    #[test]
+    fn moving_other_tabs_across_the_selection_shifts_it() {
+        let mut list = list_of(&["a", "b", "c"], 1);
+        list.move_tab(0, 2);
+        assert_eq!(list.selected(), Some(&"b"));
+        list.move_tab(2, 0);
+        assert_eq!(list.selected(), Some(&"b"));
+        list.move_tab(5, 0);
+        assert_eq!(list.len(), 3);
+    }
+
+    #[test]
+    fn number_shortcuts_follow_safari() {
+        let list = list_of(&["a", "b", "c"], 0);
+        assert_eq!(list.index_for_shortcut(1), Some(0));
+        assert_eq!(list.index_for_shortcut(3), Some(2));
+        assert_eq!(list.index_for_shortcut(4), None);
+        assert_eq!(list.index_for_shortcut(9), Some(2));
+        assert_eq!(TabList::<u8>::new().index_for_shortcut(9), None);
     }
 
     #[test]

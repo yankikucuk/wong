@@ -277,6 +277,15 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // ⌘1…⌘8 select a tab, ⌘9 the last one (Safari's shortcuts). Hidden so
+    // the menu stays short; the shortcuts still work.
+    for number in 1..=9 {
+        let shortcut = plain_item("", sel!(selectTabByNumber:), &number.to_string(), mtm);
+        shortcut.setTag(number);
+        shortcut.setHidden(true);
+        shortcut.setAllowsKeyEquivalentWhenHidden(true);
+        menu.addItem(&shortcut);
+    }
     menu
 }
 

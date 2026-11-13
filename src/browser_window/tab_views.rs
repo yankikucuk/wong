@@ -10,13 +10,13 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadOnly, define_class, msg_send, sel};
+use objc2::{MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSFontWeightMedium,
-    NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
-    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView,
-    NSStackViewDistribution, NSTextAlignment, NSTextField, NSTitlebarAccessoryViewController,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize, NSCursor, NSEvent, NSEventMask,
+    NSEventType, NSFont, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSImage,
+    NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
+    NSScrollView, NSStackView, NSStackViewDistribution, NSTextAlignment, NSTextField,
+    NSTitlebarAccessoryViewController, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
@@ -56,6 +56,123 @@ impl FlippedView {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
+}
+
+/// How far (in points) the mouse must move before a press becomes a drag.
+const DRAG_THRESHOLD: f64 = 4.0;
+
+define_class!(
+    /// A tab's title. A click selects the tab (through the normal button
+    /// action, so keyboard and VoiceOver "press" keep working); dragging it
+    /// along the strip or the sidebar list moves the tab, and the controller
+    /// receives `moveTabFrom:to:` when the mouse is released.
+    // SAFETY: NSButton allows subclassing; the class adds no state.
+    #[unsafe(super(NSButton, NSControl, NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongTabTitleButton"]
+    pub struct TabTitleButton;
+
+    impl TabTitleButton {
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            self.track_click_or_drag(event);
+        }
+    }
+);
+
+impl TabTitleButton {
+    fn new(title: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<Self> {
+        let button: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
+        button.setTitle(&NSString::from_str(title));
+        unsafe {
+            button.setTarget(Some(target));
+            button.setAction(Some(sel!(selectTabFromButton:)));
+        }
+        button
+    }
+
+    /// Runs the mouse loop: a release without moving is a click; moving
+    /// past the threshold drags the tab.
+    fn track_click_or_drag(&self, down: &NSEvent) {
+        let Some(window) = self.window() else { return };
+        let start = down.locationInWindow();
+        let pill = self.enclosing_pill();
+        let mut dragging = false;
+        let mut last = start;
+        loop {
+            let Some(event) = window
+                .nextEventMatchingMask(NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp)
+            else {
+                break;
+            };
+            last = event.locationInWindow();
+            if event.r#type() == NSEventType::LeftMouseUp {
+                break;
+            }
+            let moved = (last.x - start.x).hypot(last.y - start.y);
+            if !dragging && moved > DRAG_THRESHOLD {
+                dragging = true;
+                NSCursor::closedHandCursor().set();
+                if let Some((pill, _)) = &pill {
+                    pill.setAlphaValue(0.55);
+                }
+            }
+        }
+        NSCursor::arrowCursor().set();
+        if !dragging {
+            unsafe { self.performClick(None) };
+            return;
+        }
+        let Some((pill, stack)) = pill else { return };
+        pill.setAlphaValue(1.0);
+        let from = self.tag();
+        let to = drop_index(&stack, &pill, stack.convertPoint_fromView(last, None)) as isize;
+        if let Some(target) = self.target() {
+            unsafe {
+                let _: () = msg_send![&*target, moveTabFrom: from, to: to];
+            }
+        }
+    }
+
+    /// The tab pill containing this title and the stack of tabs it sits in.
+    fn enclosing_pill(&self) -> Option<(Retained<NSView>, Retained<NSStackView>)> {
+        let this: &NSView = self;
+        let mut current: Retained<NSView> = this.retain();
+        while let Some(parent) = unsafe { current.superview() } {
+            if let Ok(stack) = parent.clone().downcast::<NSStackView>()
+                && stack
+                    .arrangedSubviews()
+                    .iter()
+                    .any(|view| std::ptr::eq(&*view, &*current))
+                && current.downcast_ref::<NSBox>().is_some()
+            {
+                return Some((current, stack));
+            }
+            current = parent;
+        }
+        None
+    }
+}
+
+/// Where a dragged pill lands: the number of other pills before the drop
+/// point along the stack's direction.
+fn drop_index(stack: &NSStackView, dragged: &NSView, point: objc2_foundation::NSPoint) -> usize {
+    let horizontal = stack.orientation() == NSUserInterfaceLayoutOrientation::Horizontal;
+    stack
+        .arrangedSubviews()
+        .iter()
+        .filter(|view| !std::ptr::eq(&**view, dragged))
+        .filter(|view| {
+            let frame = view.frame();
+            if horizontal {
+                frame.origin.x + frame.size.width / 2.0 < point.x
+            } else if stack.isFlipped() {
+                frame.origin.y + frame.size.height / 2.0 < point.y
+            } else {
+                frame.origin.y + frame.size.height / 2.0 > point.y
+            }
+        })
+        .count()
 }
 
 /// The top layout's tab strip, hosted as a titlebar accessory so it sits
@@ -340,14 +457,7 @@ fn make_pill(
         .constraintEqualToConstant(height)
         .setActive(true);
 
-    let title = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(&tab.title),
-            Some(target),
-            Some(sel!(selectTabFromButton:)),
-            mtm,
-        )
-    };
+    let title = TabTitleButton::new(&tab.title, target, mtm);
     title.setBordered(false);
     title.setTag(index as isize);
     title.setAlignment(match orientation {

@@ -446,6 +446,27 @@ define_class!(
             }
         }
 
+        /// A tab title was dragged from position `from` to `to`.
+        #[unsafe(method(moveTabFrom:to:))]
+        fn move_tab_from_to(&self, from: isize, to: isize) {
+            if let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) {
+                self.ivars().tabs.borrow_mut().move_tab(from, to);
+                self.schedule_refresh();
+            }
+        }
+
+        /// Window > Tab 1…8 (⌘1…⌘8) and last tab (⌘9); the tag is the number.
+        #[unsafe(method(selectTabByNumber:))]
+        fn select_tab_by_number(&self, sender: &NSMenuItem) {
+            let index = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|number| self.ivars().tabs.borrow().index_for_shortcut(number));
+            if let Some(index) = index {
+                self.ivars().tabs.borrow_mut().select(index);
+                self.show_selected_tab();
+            }
+        }
+
         /// A tab pill's close button was clicked; its tag is the tab index.
         #[unsafe(method(closeTabFromButton:))]
         fn close_tab_from_button(&self, sender: &NSButton) {

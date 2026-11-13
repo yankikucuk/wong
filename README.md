@@ -55,7 +55,7 @@ explains why and offers Try Again instead of staying blank.
 
 ## Tabs
 
-Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
+Drag a tab to reorder it. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
 open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
 one; links that ask for a new window open as a new tab.
@@ -147,6 +147,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⌘T | New tab |
 | ⌘W | Close tab (the window closes with its last tab) |
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
+| ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar |
 | ⌘D | Add bookmark |
 | ⌥⌘B | Show all bookmarks |
