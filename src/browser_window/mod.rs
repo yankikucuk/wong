@@ -34,11 +34,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate, NSMenuItem,
-    NSSplitViewController, NSSplitViewItem, NSTextField, NSTextFieldDelegate, NSTextView,
-    NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
-    NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
-    NSWindowToolbarStyle,
+    NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate, NSImage,
+    NSMenuItem, NSSplitViewController, NSSplitViewItem, NSTextField, NSTextFieldDelegate,
+    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation,
+    NSView, NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions,
@@ -108,6 +108,8 @@ pub struct BrowserWindowState {
     tab_strip: OnceCell<TabStrip>,
     page_container: OnceCell<Retained<NSView>>,
     address_field: OnceCell<Retained<NSTextField>>,
+    /// Recreated with the toolbar; shows whether the tab is in reader view.
+    reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Recreated with the toolbar; present while downloads exist.
     downloads_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
     /// Tabs showing the reader view, keyed by web view address, with the
@@ -547,6 +549,7 @@ impl BrowserWindowController {
             suggestions: RefCell::new(None),
             sidebar_bookmarks: RefCell::new(Vec::new()),
             downloads_item: RefCell::new(None),
+            reader_item: RefCell::new(None),
             reader_pending: RefCell::new(HashMap::new()),
             reader_active: RefCell::new(HashMap::new()),
         });
@@ -1245,6 +1248,32 @@ impl BrowserWindowController {
         self.refresh_window_title();
         self.refresh_protection_item();
         self.refresh_downloads_item();
+        self.refresh_reader_item();
+    }
+
+    /// Filled page symbol and "Hide Reader" while the selected tab shows
+    /// the reader view; outline and "Show Reader" otherwise.
+    fn refresh_reader_item(&self) {
+        let Some(item) = self.ivars().reader_item.borrow().clone() else {
+            return;
+        };
+        let active = self
+            .selected_web_view()
+            .is_some_and(|web_view| self.shows_reader(&web_view));
+        let (symbol, tip) = if active {
+            ("doc.plaintext.fill", Text::MenuHideReader)
+        } else {
+            ("doc.plaintext", Text::MenuShowReader)
+        };
+        let tip = NSString::from_str(text(tip));
+        item.setToolTip(Some(&tip));
+        item.setImage(
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(symbol),
+                Some(&tip),
+            )
+            .as_deref(),
+        );
     }
 
     fn refresh_downloads_item(&self) {
@@ -1279,6 +1308,12 @@ impl BrowserWindowController {
     /// Creates toolbar items for the toolbar delegate. The protection item is
     /// kept so `refresh_now` can update its symbol and menu.
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if identifier.to_string() == toolbar::READER {
+            let item = toolbar::make_item(identifier, self, None, self.mtm())?;
+            *self.ivars().reader_item.borrow_mut() = Some(item.clone());
+            self.refresh_reader_item();
+            return Some(item);
+        }
         if identifier.to_string() == toolbar::DOWNLOADS {
             let item = toolbar::make_downloads_item(identifier, self.mtm());
             *self.ivars().downloads_item.borrow_mut() = Some(item.clone());
