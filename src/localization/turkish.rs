@@ -237,6 +237,17 @@ pub fn text(key: Text) -> &'static str {
             "Yeni sekmelerde geçerli olur. Sessiz önizlemeler oynamaya devam eder."
         }
 
+        Text::MenuImportBookmarks => "Yer İmlerini İçe Aktar…",
+        Text::MenuExportBookmarks => "Yer İmlerini Dışa Aktar…",
+        Text::ImportedFolderName => "İçe Aktarılan Yer İmleri",
+        Text::ImportDoneTitle => "{count} yer imi içe aktarıldı",
+        Text::ImportDoneDetail => "“{folder}” klasöründeler.",
+        Text::ImportNothingTitle => "Yer imi bulunamadı",
+        Text::ImportNothingDetail => {
+            "Safari, Chrome ya da Firefox'tan dışa aktarılmış bir yer imi dosyası (HTML) seç."
+        }
+        Text::ExportFileName => "wong Yer İmleri.html",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

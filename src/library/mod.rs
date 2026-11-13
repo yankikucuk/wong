@@ -10,6 +10,7 @@
 //! through [`with_library`] on the main thread.
 
 mod bookmarks;
+pub mod bookmarks_html;
 mod history;
 mod suggestions;
 

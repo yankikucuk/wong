@@ -253,6 +253,19 @@ fn bookmarks_menu(
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(
+        Text::MenuImportBookmarks,
+        sel!(importBookmarks:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuExportBookmarks,
+        sel!(exportBookmarks:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.setDelegate(Some(library_delegate));
     menu
 }

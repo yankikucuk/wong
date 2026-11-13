@@ -121,6 +121,48 @@ impl Library {
         Ok(output)
     }
 
+    /// Adds imported bookmarks into a new folder named `folder_title` at
+    /// the end of the top level, in one transaction. Returns how many
+    /// bookmarks were added.
+    pub fn import_into_new_folder(
+        &self,
+        folder_title: &str,
+        nodes: &[super::bookmarks_html::ImportedNode],
+    ) -> LibraryResult<usize> {
+        self.connection
+            .execute_batch("BEGIN")
+            .map_err(|error| error.to_string())?;
+        let result = self
+            .add_folder(None, folder_title)
+            .and_then(|folder| self.import_nodes(folder, nodes));
+        let finish = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.connection
+            .execute_batch(finish)
+            .map_err(|error| error.to_string())?;
+        result
+    }
+
+    fn import_nodes(
+        &self,
+        parent: NodeId,
+        nodes: &[super::bookmarks_html::ImportedNode],
+    ) -> LibraryResult<usize> {
+        let mut added = 0;
+        for node in nodes {
+            match &node.url {
+                Some(url) => {
+                    self.add_bookmark(Some(parent), &node.title, url)?;
+                    added += 1;
+                }
+                None => {
+                    let folder = self.add_folder(Some(parent), &node.title)?;
+                    added += self.import_nodes(folder, &node.children)?;
+                }
+            }
+        }
+        Ok(added)
+    }
+
     // MARK: Helpers
 
     fn insert_node(
@@ -354,6 +396,23 @@ mod tests {
             folders,
             [(0, "Work".into()), (1, "Docs".into()), (0, "Fun".into())]
         );
+    }
+
+    #[test]
+    fn imports_go_into_their_own_folder() {
+        let library = Library::open_in_memory();
+        library
+            .add_bookmark(None, "Existing", "https://a.com/")
+            .unwrap();
+        let nodes = super::super::bookmarks_html::parse(
+            "<DL><p><DT><H3>Work</H3><DL><p><DT><A HREF=\"https://b.com/\">B</A></DL><p><DT><A HREF=\"https://c.com/\">C</A></DL>",
+        );
+        let added = library.import_into_new_folder("Imported", &nodes).unwrap();
+        assert_eq!(added, 2);
+        let tree = library.bookmark_tree().unwrap();
+        assert_eq!(titles(&tree), ["Existing", "Imported"]);
+        assert_eq!(titles(&tree[1].children), ["Work", "C"]);
+        assert_eq!(titles(&tree[1].children[0].children), ["B"]);
     }
 
     #[test]

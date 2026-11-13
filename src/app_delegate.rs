@@ -162,6 +162,18 @@ define_class!(
             }
         }
 
+        /// Bookmarks > Import Bookmarks….
+        #[unsafe(method(importBookmarks:))]
+        fn import_bookmarks(&self, _sender: Option<&AnyObject>) {
+            library_dialogs::run_import_bookmarks(self.mtm());
+        }
+
+        /// Bookmarks > Export Bookmarks….
+        #[unsafe(method(exportBookmarks:))]
+        fn export_bookmarks(&self, _sender: Option<&AnyObject>) {
+            library_dialogs::run_export_bookmarks(self.mtm());
+        }
+
         /// History > Clear History….
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {

@@ -234,6 +234,17 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
         Text::SettingsAutoplayNote => "Applies to new tabs. Muted previews still play.",
 
+        Text::MenuImportBookmarks => "Import Bookmarks…",
+        Text::MenuExportBookmarks => "Export Bookmarks…",
+        Text::ImportedFolderName => "Imported Bookmarks",
+        Text::ImportDoneTitle => "{count} bookmarks imported",
+        Text::ImportDoneDetail => "They are in the “{folder}” folder.",
+        Text::ImportNothingTitle => "No bookmarks found",
+        Text::ImportNothingDetail => {
+            "Choose a bookmarks file (HTML) exported from Safari, Chrome or Firefox."
+        }
+        Text::ExportFileName => "wong Bookmarks.html",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

@@ -34,8 +34,10 @@ never recorded, and history older than the chosen period (30 days by
 default) is removed at launch.
 
 - **History** menu: recent pages, Show All History (⌘Y), Clear History….
-- **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B) and the
-  bookmark tree.
+- **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B),
+  Import Bookmarks… and Export Bookmarks…, and the bookmark tree. Import and
+  export use the HTML bookmark file every browser reads and writes; imports
+  go into their own folder, and `javascript:` bookmarklets are skipped.
 - **Address field suggestions:** typing shows matching bookmarks and
   history under the field; ↑ ↓ pick one, Enter opens it, Esc closes the
   list. Addresses that start with what you typed come first, then
@@ -231,6 +233,7 @@ src/
   content_blocking/          tracker and ad blocking: list loading, per-site switch
     filter_converter.rs      Adblock Plus -> WebKit rules (tested)
   library/                   history, bookmarks, suggestions in SQLite (tested)
+    bookmarks_html.rs        bookmark file import/export format (tested)
   library_menus.rs           live History and Bookmarks menus
   library_dialogs.rs         Add Bookmark and Clear History dialogs
   internal_pages/            wong://history, wong://bookmarks, wong://start

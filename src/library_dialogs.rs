@@ -10,7 +10,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
 
-use crate::library::{ClearRange, Library, NodeId, now, with_library};
+use crate::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
 use crate::localization::{Text, text};
 
 const DIALOG_CONTROL_WIDTH: f64 = 260.0;
@@ -170,4 +170,66 @@ fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NS
         height,
     ));
     Retained::into_super(stack)
+}
+
+/// Bookmarks > Import Bookmarks…: reads a bookmark file exported by another
+/// browser into a new "Imported Bookmarks" folder and says how many came in.
+pub fn run_import_bookmarks(mtm: MainThreadMarker) {
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(false);
+    panel.setAllowsMultipleSelection(false);
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return;
+    }
+    let Some(path) = panel.URL().and_then(|url| url.path()) else {
+        return;
+    };
+    let contents = std::fs::read(path.to_string()).unwrap_or_default();
+    let nodes = bookmarks_html::parse(&String::from_utf8_lossy(&contents));
+    let folder = text(Text::ImportedFolderName);
+    let added = if nodes
+        .iter()
+        .map(bookmarks_html::ImportedNode::bookmark_count)
+        .sum::<usize>()
+        > 0
+    {
+        with_library(|library| library.import_into_new_folder(folder, &nodes)).unwrap_or(0)
+    } else {
+        0
+    };
+
+    let alert = NSAlert::new(mtm);
+    if added > 0 {
+        alert.setMessageText(&NSString::from_str(
+            &text(Text::ImportDoneTitle).replace("{count}", &added.to_string()),
+        ));
+        alert.setInformativeText(&NSString::from_str(
+            &text(Text::ImportDoneDetail).replace("{folder}", folder),
+        ));
+        crate::browser_window::BrowserWindowController::library_did_change();
+    } else {
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(text(Text::ImportNothingTitle)));
+        alert.setInformativeText(&NSString::from_str(text(Text::ImportNothingDetail)));
+    }
+    alert.runModal();
+}
+
+/// Bookmarks > Export Bookmarks…: saves every bookmark as an HTML file that
+/// other browsers can import.
+pub fn run_export_bookmarks(mtm: MainThreadMarker) {
+    let tree = with_library(Library::bookmark_tree).unwrap_or_default();
+    let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+    panel.setNameFieldStringValue(&NSString::from_str(text(Text::ExportFileName)));
+    panel.setCanCreateDirectories(true);
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return;
+    }
+    let Some(path) = panel.URL().and_then(|url| url.path()) else {
+        return;
+    };
+    if let Err(error) = std::fs::write(path.to_string(), bookmarks_html::render(&tree)) {
+        eprintln!("wong: could not export bookmarks: {error}");
+    }
 }
