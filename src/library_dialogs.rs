@@ -187,7 +187,7 @@ fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
 }
 
 /// Label/control rows stacked vertically, sized for an alert accessory.
-fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
+pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setSpacing(8.0);

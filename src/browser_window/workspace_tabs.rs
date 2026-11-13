@@ -1,0 +1,277 @@
+//! A window's workspaces (project decision 37).
+//!
+//! A standard window shows the tabs of one workspace in its tab list
+//! (`ivars.tabs`, which every other part of the controller uses). The tabs
+//! of its other workspaces wait here: either open (web views that were
+//! shown before and keep their state) or saved (addresses from the last
+//! session, opened only when the user switches to that workspace, so a
+//! launch does not load every workspace's pages).
+//!
+//! Switching swaps the shown tab list with a waiting one. The workspace
+//! list itself (names, icons) is shared by all windows; see `workspaces`.
+
+use objc2::DefinedClass;
+use objc2::rc::Retained;
+use objc2_web_kit::WKWebView;
+
+use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, page_key};
+use crate::session::{SavedTab, WorkspaceTabs};
+use crate::settings;
+use crate::tab_list::{AfterClose, TabList};
+
+/// Tabs of a workspace the window does not show right now.
+pub enum WaitingTabs {
+    /// Shown before in this run; the web views keep their pages.
+    Open(TabList<Retained<WKWebView>>),
+    /// From the saved session; opened on the first switch.
+    Saved {
+        tabs: Vec<SavedTab>,
+        selected: usize,
+    },
+}
+
+pub struct WaitingWorkspace {
+    pub id: String,
+    pub tabs: WaitingTabs,
+}
+
+impl BrowserWindowController {
+    /// The workspace this window shows (empty for private windows).
+    pub fn workspace_id(&self) -> String {
+        self.ivars().workspace.borrow().clone()
+    }
+
+    /// Sets the workspace a new or restored window shows, falling back to
+    /// the first workspace for ids that no longer exist.
+    pub(super) fn start_in_workspace(&self, id: &str) {
+        if self.ivars().mode == BrowsingMode::Private {
+            return;
+        }
+        let workspaces = settings::workspaces();
+        let id = workspaces
+            .get(id)
+            .map(|workspace| workspace.id.clone())
+            .unwrap_or_else(|| workspaces.first_id().to_string());
+        *self.ivars().workspace.borrow_mut() = id;
+    }
+
+    /// Keeps the saved tabs of the window's other workspaces for later.
+    pub(super) fn keep_saved_workspaces(&self, others: &[WorkspaceTabs]) {
+        let workspaces = settings::workspaces();
+        let mut waiting = self.ivars().waiting_workspaces.borrow_mut();
+        for other in others {
+            if workspaces.get(&other.workspace).is_none() {
+                continue;
+            }
+            waiting.push(WaitingWorkspace {
+                id: other.workspace.clone(),
+                tabs: WaitingTabs::Saved {
+                    tabs: other.tabs.clone(),
+                    selected: other.selected,
+                },
+            });
+        }
+    }
+
+    /// Shows workspace `id` in this window: the current tabs wait, the
+    /// target's tabs come back (or open, or a new tab when it has none).
+    pub fn switch_workspace(&self, id: &str) {
+        let ivars = self.ivars();
+        if ivars.mode == BrowsingMode::Private || *ivars.workspace.borrow() == id {
+            return;
+        }
+        self.hide_suggestions();
+        self.close_address_palette();
+        if let Some(bar) = ivars.find_bar.get() {
+            bar.hide();
+        }
+
+        let current_tabs = std::mem::take(&mut *ivars.tabs.borrow_mut());
+        let current_id = ivars.workspace.replace(id.to_string());
+        let target = {
+            let mut waiting = ivars.waiting_workspaces.borrow_mut();
+            if !current_tabs.is_empty() {
+                waiting.push(WaitingWorkspace {
+                    id: current_id,
+                    tabs: WaitingTabs::Open(current_tabs),
+                });
+            }
+            waiting
+                .iter()
+                .position(|workspace| workspace.id == id)
+                .map(|index| waiting.remove(index))
+        };
+        match target.map(|workspace| workspace.tabs) {
+            Some(WaitingTabs::Open(tabs)) => *ivars.tabs.borrow_mut() = tabs,
+            Some(WaitingTabs::Saved { tabs, selected }) => self.open_saved_tabs(&tabs, selected),
+            None => self.open_new_tab(None),
+        }
+        self.show_selected_tab();
+        self.schedule_refresh();
+    }
+
+    /// Next (`step` 1) or previous (`step` -1) workspace, wrapping around.
+    pub fn switch_to_neighbour_workspace(&self, step: isize) {
+        let next = settings::workspaces()
+            .neighbour(&self.workspace_id(), step)
+            .to_string();
+        self.switch_workspace(&next);
+    }
+
+    /// Opens saved tabs as the shown tab list, with their pins and mutes.
+    fn open_saved_tabs(&self, saved: &[SavedTab], selected: usize) {
+        for tab in saved {
+            self.open_new_tab(Some(&tab.address));
+        }
+        if saved.is_empty() {
+            self.open_new_tab(None);
+            return;
+        }
+        self.ivars().tabs.borrow_mut().select(selected);
+        self.restore_tab_states(saved);
+    }
+
+    /// Moves the tab at `index` into workspace `id`. When it is the last tab
+    /// shown, a new tab takes its place so the window stays open.
+    pub fn move_tab_to_workspace(&self, index: usize, id: &str) {
+        let ivars = self.ivars();
+        if *ivars.workspace.borrow() == id || settings::workspaces().get(id).is_none() {
+            return;
+        }
+        if ivars.tabs.borrow().len() == 1 {
+            self.open_new_tab(None);
+        }
+        let closed = ivars.tabs.borrow_mut().close(index);
+        let web_view = match closed {
+            Some(AfterClose::Closed(web_view) | AfterClose::ClosedLast(web_view)) => web_view,
+            None => return,
+        };
+        // Leaves the screen; the next shown tab takes its place.
+        web_view.removeFromSuperview();
+        let mut waiting = ivars.waiting_workspaces.borrow_mut();
+        match waiting.iter_mut().find(|workspace| workspace.id == id) {
+            Some(WaitingWorkspace {
+                tabs: WaitingTabs::Open(tabs),
+                ..
+            }) => {
+                tabs.insert_after_selected(web_view, false);
+            }
+            Some(WaitingWorkspace {
+                tabs: WaitingTabs::Saved { tabs, .. },
+                ..
+            }) => {
+                // The workspace was never opened: keep the address only.
+                if let Some(address) = self.address_to_keep(&web_view) {
+                    tabs.push(SavedTab::plain(address));
+                }
+                drop(waiting);
+                self.release_web_view(&web_view);
+                self.show_selected_tab();
+                self.schedule_refresh();
+                return;
+            }
+            None => {
+                let mut tabs = TabList::new();
+                tabs.push_and_select(web_view);
+                waiting.push(WaitingWorkspace {
+                    id: id.to_string(),
+                    tabs: WaitingTabs::Open(tabs),
+                });
+            }
+        }
+        drop(waiting);
+        self.show_selected_tab();
+        self.schedule_refresh();
+    }
+
+    /// The tabs of `tabs` as the session stores them, and the selection.
+    pub(super) fn saved_tabs(&self, tabs: &TabList<Retained<WKWebView>>) -> (Vec<SavedTab>, usize) {
+        let audio = self.ivars().tab_audio.borrow();
+        let saved: Vec<SavedTab> = tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| {
+                self.address_to_keep(tab).map(|address| SavedTab {
+                    address,
+                    pinned: tabs.is_pinned(index),
+                    muted: audio.is_muted(page_key(tab)),
+                })
+            })
+            .collect();
+        let selected = tabs
+            .selected_index()
+            .unwrap_or(0)
+            .min(saved.len().saturating_sub(1));
+        (saved, selected)
+    }
+
+    /// The waiting workspaces as the session stores them.
+    pub(super) fn saved_waiting_workspaces(&self) -> Vec<WorkspaceTabs> {
+        self.ivars()
+            .waiting_workspaces
+            .borrow()
+            .iter()
+            .filter_map(|workspace| {
+                let (tabs, selected) = match &workspace.tabs {
+                    WaitingTabs::Open(tabs) => self.saved_tabs(tabs),
+                    WaitingTabs::Saved { tabs, selected } => (tabs.clone(), *selected),
+                };
+                (!tabs.is_empty()).then(|| WorkspaceTabs {
+                    workspace: workspace.id.clone(),
+                    tabs,
+                    selected,
+                })
+            })
+            .collect()
+    }
+
+    /// Releases the web views of every waiting workspace (window closing).
+    pub(super) fn release_waiting_workspaces(&self) {
+        let waiting = std::mem::take(&mut *self.ivars().waiting_workspaces.borrow_mut());
+        for workspace in waiting {
+            if let WaitingTabs::Open(tabs) = workspace.tabs {
+                for web_view in tabs.iter() {
+                    self.release_web_view(web_view);
+                }
+            }
+        }
+    }
+
+    /// After workspace `id` was deleted: windows showing it switch to
+    /// `replacement`, and every window drops its waiting tabs for it.
+    pub fn workspace_deleted(id: &str, replacement: &str) {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            if controller.ivars().mode == BrowsingMode::Private {
+                continue;
+            }
+            if controller.workspace_id() == id {
+                controller.switch_workspace(replacement);
+            }
+            let removed: Vec<WaitingWorkspace> = {
+                let mut waiting = controller.ivars().waiting_workspaces.borrow_mut();
+                let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *waiting)
+                    .into_iter()
+                    .partition(|w| w.id == id);
+                *waiting = kept;
+                gone
+            };
+            for workspace in removed {
+                if let WaitingTabs::Open(tabs) = workspace.tabs {
+                    for web_view in tabs.iter() {
+                        controller.release_web_view(web_view);
+                    }
+                }
+            }
+            controller.schedule_refresh();
+        }
+    }
+
+    /// Redraws every window after the workspace list changed (new, edit).
+    pub fn workspaces_changed() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            controller.schedule_refresh();
+        }
+    }
+}

@@ -34,6 +34,7 @@ mod tab_views;
 mod toolbar;
 mod waiting_view;
 mod window_layout;
+mod workspace_tabs;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -80,6 +81,7 @@ use crate::site_icons;
 use crate::site_permissions::{self, Capability, Decision};
 use crate::tab_list::{AfterClose, CloseShortcut, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
+use crate::workspace_dialogs;
 use crate::zoom;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
@@ -138,6 +140,11 @@ pub struct BrowserWindowState {
     address_palette: OnceCell<address_palette::AddressPalette>,
     /// Background, sidebar and page card (the window's content view).
     window_layout: OnceCell<window_layout::WindowLayout>,
+    /// The workspace whose tabs `tabs` holds (decision 37); empty in
+    /// private windows, which have no workspaces.
+    workspace: RefCell<String>,
+    /// The tabs of this window's other workspaces; see `workspace_tabs`.
+    waiting_workspaces: RefCell<Vec<workspace_tabs::WaitingWorkspace>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
     /// Hide Sidebar).
     sidebar_shown: Cell<bool>,
@@ -872,6 +879,75 @@ define_class!(
             }
         }
 
+        /// Window > New Workspace… and the sidebar's "+": names it, then
+        /// shows it in this window.
+        #[unsafe(method(newWorkspace:))]
+        fn new_workspace(&self, _sender: Option<&AnyObject>) {
+            let Some(details) = workspace_dialogs::ask_details(None, self.mtm()) else { return };
+            let mut workspaces = settings::workspaces();
+            let id = workspaces.add(&details.name, &details.symbol);
+            settings::set_workspaces(&workspaces);
+            Self::workspaces_changed();
+            self.switch_workspace(&id);
+        }
+
+        /// Window > Edit Workspace… (name and icon of the shown one).
+        #[unsafe(method(editWorkspace:))]
+        fn edit_workspace(&self, _sender: Option<&AnyObject>) {
+            let mut workspaces = settings::workspaces();
+            let id = self.workspace_id();
+            let Some(current) = workspaces.get(&id).cloned() else { return };
+            let Some(details) = workspace_dialogs::ask_details(Some(&current), self.mtm()) else { return };
+            workspaces.edit(&id, &details.name, &details.symbol);
+            settings::set_workspaces(&workspaces);
+            Self::workspaces_changed();
+        }
+
+        /// Window > Delete Workspace…: the shown one, after asking; its
+        /// tabs close in every window. The last workspace cannot go.
+        #[unsafe(method(deleteWorkspace:))]
+        fn delete_workspace(&self, _sender: Option<&AnyObject>) {
+            let mut workspaces = settings::workspaces();
+            let id = self.workspace_id();
+            let Some(current) = workspaces.get(&id).cloned() else { return };
+            if workspaces.list.len() <= 1 || !workspace_dialogs::confirm_delete(&current, self.mtm()) {
+                return;
+            }
+            let replacement = workspaces.neighbour(&id, -1).to_string();
+            workspaces.remove(&id);
+            settings::set_workspaces(&workspaces);
+            Self::workspace_deleted(&id, &replacement);
+        }
+
+        /// Window > Next Workspace (⌃⌘]).
+        #[unsafe(method(nextWorkspace:))]
+        fn next_workspace(&self, _sender: Option<&AnyObject>) {
+            self.switch_to_neighbour_workspace(1);
+        }
+
+        /// Window > Previous Workspace (⌃⌘[).
+        #[unsafe(method(previousWorkspace:))]
+        fn previous_workspace(&self, _sender: Option<&AnyObject>) {
+            self.switch_to_neighbour_workspace(-1);
+        }
+
+        /// A workspace button at the bottom of the sidebar; its identifier
+        /// is the workspace id.
+        #[unsafe(method(switchWorkspaceFromButton:))]
+        fn switch_workspace_from_button(&self, sender: &NSButton) {
+            if let Some(id) = sender.identifier() {
+                self.switch_workspace(&id.to_string());
+            }
+        }
+
+        /// Tab menu > Move to Workspace > …: the tag is the tab index, the
+        /// identifier the workspace id.
+        #[unsafe(method(moveTabToWorkspace:))]
+        fn move_tab_to_workspace_from_menu(&self, sender: &NSMenuItem) {
+            let (Ok(index), Some(id)) = (usize::try_from(sender.tag()), sender.identifier()) else { return };
+            self.move_tab_to_workspace(index, &id.to_string());
+        }
+
         /// Compact mode: the pointer reached the window's left edge.
         #[unsafe(method(revealCompactSidebar:))]
         fn reveal_compact_sidebar(&self, _sender: Option<&AnyObject>) {
@@ -1000,6 +1076,8 @@ impl BrowserWindowController {
                 window.tabs.iter().map(|tab| tab.address.clone()).collect();
             let controller =
                 Self::open_selecting(BrowsingMode::Standard, &addresses, window.selected, mtm);
+            controller.start_in_workspace(&window.workspace);
+            controller.keep_saved_workspaces(&window.other_workspaces);
             controller.restore_tab_states(&window.tabs);
         }
     }
@@ -1036,28 +1114,12 @@ impl BrowserWindowController {
             .iter()
             .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
             .filter_map(|controller| {
-                let tabs = controller.ivars().tabs.borrow();
-                let audio = controller.ivars().tab_audio.borrow();
-                let saved: Vec<session::SavedTab> = tabs
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, tab)| {
-                        controller
-                            .address_to_keep(tab)
-                            .map(|address| session::SavedTab {
-                                address,
-                                pinned: tabs.is_pinned(index),
-                                muted: audio.is_muted(page_key(tab)),
-                            })
-                    })
-                    .collect();
-                let selected = tabs
-                    .selected_index()
-                    .unwrap_or(0)
-                    .min(saved.len().saturating_sub(1));
-                (!saved.is_empty()).then_some(session::WindowSession {
+                let (saved, selected) = controller.saved_tabs(&controller.ivars().tabs.borrow());
+                (!saved.is_empty()).then(|| session::WindowSession {
                     tabs: saved,
                     selected,
+                    workspace: controller.workspace_id(),
+                    other_workspaces: controller.saved_waiting_workspaces(),
                 })
             })
             .collect();
@@ -1081,7 +1143,12 @@ impl BrowserWindowController {
         selected: usize,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
+        // New windows open in the workspace of the front window.
+        let workspace = Self::front_standard_window()
+            .map(|window| window.workspace_id())
+            .unwrap_or_default();
         let controller = Self::new(mode, mtm);
+        controller.start_in_workspace(&workspace);
         controller.build_window(mtm);
         OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));
         if mode == BrowsingMode::Standard {
@@ -1209,6 +1276,8 @@ impl BrowserWindowController {
             trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
             window_layout: OnceCell::new(),
+            workspace: RefCell::new(String::new()),
+            waiting_workspaces: RefCell::new(Vec::new()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -2658,6 +2727,14 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(newWorkspace:)
+            || action == sel!(editWorkspace:)
+            || action == sel!(nextWorkspace:)
+            || action == sel!(previousWorkspace:)
+        {
+            self.ivars().mode == BrowsingMode::Standard
+        } else if action == sel!(deleteWorkspace:) {
+            self.ivars().mode == BrowsingMode::Standard && settings::workspaces().list.len() > 1
         } else if action == sel!(toggleCompactSidebar:) {
             self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
@@ -2691,6 +2768,17 @@ impl BrowserWindowController {
     /// tab list.
     fn refresh_now(&self) {
         let ivars = self.ivars();
+        let workspaces = settings::workspaces();
+        let shown_workspace = (ivars.mode == BrowsingMode::Standard).then(|| self.workspace_id());
+        let move_targets: std::rc::Rc<Vec<(String, String)>> = std::rc::Rc::new(
+            workspaces
+                .list
+                .iter()
+                .filter(|workspace| Some(&workspace.id) != shown_workspace.as_ref())
+                .filter(|_| shown_workspace.is_some())
+                .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+                .collect(),
+        );
         let summaries: Vec<TabSummary> = {
             let tabs = ivars.tabs.borrow();
             let audio = ivars.tab_audio.borrow();
@@ -2709,6 +2797,7 @@ impl BrowserWindowController {
                         is_pinned: tabs.is_pinned(index),
                         audio: audio.indicator(page_key(web_view)),
                         icon: host.as_deref().and_then(|host| self.site_icon(host)),
+                        move_targets: std::rc::Rc::clone(&move_targets),
                     }
                 })
                 .collect()
@@ -2734,6 +2823,13 @@ impl BrowserWindowController {
                     let pinned_count = ivars.tabs.borrow().pinned_count().min(summaries.len());
                     let (pinned, unpinned) = summaries.split_at(pinned_count);
                     tab_views::rebuild_pinned_grid(&sidebar.pinned_grid, pinned, self, mtm);
+                    tab_views::rebuild_workspaces(
+                        sidebar,
+                        &workspaces.list,
+                        shown_workspace.as_deref(),
+                        self,
+                        mtm,
+                    );
                     tab_views::rebuild(
                         &sidebar.stack,
                         unpinned,
@@ -3456,6 +3552,7 @@ impl BrowserWindowController {
         for web_view in tabs.iter() {
             self.release_web_view(web_view);
         }
+        self.release_waiting_workspaces();
         if let Some(window) = self.ivars().window.get() {
             if let Some(toolbar) = window.toolbar() {
                 toolbar.setDelegate(None);

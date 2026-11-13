@@ -152,6 +152,9 @@ pub struct TabSummary {
     pub audio: AudioIndicator,
     /// The site's icon, once loaded.
     pub icon: Option<Retained<NSImage>>,
+    /// Workspaces this tab can move to (id, name), shared by all tabs of a
+    /// window; empty in private windows and with one workspace.
+    pub move_targets: std::rc::Rc<Vec<(String, String)>>,
 }
 
 /// The letter a pinned tab shows while it has no site icon: the first
@@ -380,6 +383,10 @@ pub struct TabSidebar {
     pub bookmarks_stack: Retained<NSStackView>,
     /// Navigation, address and accessory rows (the single toolbar).
     pub controls: super::sidebar_controls::SidebarControls,
+    /// The shown workspace's name, above the tabs (decision 37).
+    pub workspace_title: Retained<NSTextField>,
+    /// One button per workspace and "+", above New Tab.
+    pub workspace_switcher: Retained<NSStackView>,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -417,12 +424,21 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     pinned_grid.setSpacing(6.0);
     pinned_grid.setHidden(true);
 
-    // Pinned tiles, tabs, then the bookmarks section, top to bottom.
+    let workspace_title = NSTextField::labelWithString(&NSString::new(), mtm);
+    workspace_title.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
+        NSFontWeightSemibold
+    })));
+    workspace_title.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    workspace_title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+
+    // Workspace name, pinned tiles, tabs, then the bookmarks section.
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     content.setAlignment(NSLayoutAttribute::Leading);
     content.setSpacing(6.0);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
+    content.addArrangedSubview(&workspace_title);
+    content.setCustomSpacing_afterView(8.0, &workspace_title);
     content.addArrangedSubview(&pinned_grid);
     content.addArrangedSubview(&stack);
     content.addArrangedSubview(&bookmarks_stack);
@@ -469,6 +485,11 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
 
     let controls = super::sidebar_controls::SidebarControls::new(target, mtm);
+    let workspace_switcher = NSStackView::new(mtm);
+    workspace_switcher.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    workspace_switcher.setSpacing(4.0);
+    workspace_switcher.setTranslatesAutoresizingMaskIntoConstraints(false);
+    root.addSubview(&workspace_switcher);
     root.addSubview(&controls.navigation_row);
     root.addSubview(&controls.address_row);
     root.addSubview(&controls.accessory_row);
@@ -523,7 +544,13 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&root.trailingAnchor()),
         scroll
             .bottomAnchor()
+            .constraintEqualToAnchor_constant(&workspace_switcher.topAnchor(), -6.0),
+        workspace_switcher
+            .bottomAnchor()
             .constraintEqualToAnchor_constant(&new_tab_button.topAnchor(), -8.0),
+        workspace_switcher
+            .centerXAnchor()
+            .constraintEqualToAnchor(&root.centerXAnchor()),
         new_tab_button
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&root.leadingAnchor(), 18.0),
@@ -563,7 +590,134 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         bookmarks_heading,
         bookmarks_stack,
         controls,
+        workspace_title,
+        workspace_switcher,
     }
+}
+
+/// Refills the sidebar's workspace parts: the shown workspace's name above
+/// the tabs, and at the bottom one button per workspace (the shown one
+/// highlighted; right-click to edit or delete) plus "+". Private windows,
+/// which have no workspaces, get neither.
+pub fn rebuild_workspaces(
+    sidebar: &TabSidebar,
+    workspaces: &[crate::workspaces::Workspace],
+    shown: Option<&str>,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    let switcher = &sidebar.workspace_switcher;
+    for old in switcher.arrangedSubviews().iter() {
+        switcher.removeArrangedSubview(&old);
+        old.removeFromSuperview();
+    }
+    let Some(shown) = shown else {
+        sidebar.workspace_title.setHidden(true);
+        return;
+    };
+    let title = workspaces
+        .iter()
+        .find(|workspace| workspace.id == shown)
+        .map(|workspace| workspace.name.as_str())
+        .unwrap_or_default();
+    sidebar
+        .workspace_title
+        .setStringValue(&NSString::from_str(title));
+    // One workspace needs no heading; the name appears once there are more.
+    sidebar.workspace_title.setHidden(workspaces.len() < 2);
+
+    for workspace in workspaces {
+        let is_shown = workspace.id == shown;
+        let button = unsafe {
+            NSButton::buttonWithImage_target_action(
+                &symbol_image(&workspace.symbol, 12.0, mtm),
+                Some(target),
+                Some(sel!(switchWorkspaceFromButton:)),
+                mtm,
+            )
+        };
+        button.setBordered(is_shown);
+        button.setBezelStyle(objc2_app_kit::NSBezelStyle::Glass);
+        objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
+            &*button,
+            Some(&NSString::from_str(&workspace.id)),
+        );
+        button.setToolTip(Some(&NSString::from_str(&workspace.name)));
+        button.setAccessibilityLabel(Some(&NSString::from_str(&workspace.name)));
+        let tint = if is_shown {
+            NSColor::labelColor()
+        } else {
+            NSColor::tertiaryLabelColor()
+        };
+        button.setContentTintColor(Some(&tint));
+        if is_shown {
+            unsafe { button.setMenu(Some(&workspace_menu(target, mtm))) };
+        }
+        switcher.addArrangedSubview(&button);
+    }
+    let add = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &symbol_image("plus", 11.0, mtm),
+            Some(target),
+            Some(sel!(newWorkspace:)),
+            mtm,
+        )
+    };
+    add.setBordered(false);
+    add.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+    add.setToolTip(Some(&NSString::from_str(text(Text::MenuNewWorkspace))));
+    add.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MenuNewWorkspace))));
+    switcher.addArrangedSubview(&add);
+}
+
+/// The "Move to Workspace" submenu: one item per other workspace; the tag
+/// is the tab index and the identifier the workspace id.
+fn move_to_workspace_menu(
+    targets: &[(String, String)],
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    for (id, name) in targets {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(name),
+                Some(sel!(moveTabToWorkspace:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
+            &*item,
+            Some(&NSString::from_str(id)),
+        );
+        menu.addItem(&item);
+    }
+    menu
+}
+
+/// Right-click menu of the shown workspace's button: edit, delete.
+fn workspace_menu(target: &AnyObject, mtm: MainThreadMarker) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    for (title, action) in [
+        (Text::MenuEditWorkspace, sel!(editWorkspace:)),
+        (Text::MenuDeleteWorkspace, sel!(deleteWorkspace:)),
+    ] {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(title)),
+                Some(action),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        menu.addItem(&item);
+    }
+    menu
 }
 
 /// Replaces the sidebar's bookmark rows with one per top-level bookmark or
@@ -955,6 +1109,8 @@ fn tab_menu(
     } else {
         Text::MenuMuteTab
     };
+    let move_menu = (!tab.move_targets.is_empty())
+        .then(|| move_to_workspace_menu(&tab.move_targets, index, target, mtm));
     for entry in [
         Some((pin, sel!(togglePinFromTab:))),
         Some((mute, sel!(toggleMuteFromTab:))),
@@ -976,6 +1132,13 @@ fn tab_menu(
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
         menu.addItem(&item);
+    }
+    if let Some(move_menu) = move_menu {
+        // Above the separator, after Pin and Mute.
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::MenuMoveToWorkspace)));
+        item.setSubmenu(Some(&move_menu));
+        menu.insertItem_atIndex(&item, 2);
     }
     menu
 }

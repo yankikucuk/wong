@@ -12,6 +12,11 @@
 //! A plain tab is still written as a bare address string, the format used
 //! before pinning existed, so older files load unchanged; only pinned or
 //! muted tabs are written as small objects.
+//!
+//! With workspaces (decision 37) a window also records which workspace its
+//! tabs belong to and keeps the tabs of its other workspaces; both fields
+//! are left out when empty, so files from before workspaces load as one
+//! workspace.
 
 use std::path::{Path, PathBuf};
 
@@ -27,9 +32,24 @@ pub struct Session {
     pub windows: Vec<WindowSession>,
 }
 
-/// One window: its tabs in order and the selected tab.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// One window: the tabs of the workspace it shows, in order, the selected
+/// tab, and the tabs of its other workspaces.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSession {
+    pub tabs: Vec<SavedTab>,
+    pub selected: usize,
+    /// The workspace `tabs` belong to; empty in files from before
+    /// workspaces (the first workspace then).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub workspace: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_workspaces: Vec<WorkspaceTabs>,
+}
+
+/// The tabs a window keeps for a workspace it does not show.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceTabs {
+    pub workspace: String,
     pub tabs: Vec<SavedTab>,
     pub selected: usize,
 }
@@ -109,30 +129,26 @@ impl Session {
             .windows
             .into_iter()
             .filter_map(|window| {
-                let kept: Vec<(usize, SavedTab)> = window
-                    .tabs
+                let (tabs, selected) = sanitized_tabs(window.tabs, window.selected)?;
+                let other_workspaces = window
+                    .other_workspaces
                     .into_iter()
-                    .enumerate()
-                    .filter(|(_, tab)| is_restorable(&tab.address))
-                    .take(MAXIMUM_TABS_PER_WINDOW)
+                    .filter(|other| other.workspace != window.workspace)
+                    .filter_map(|other| {
+                        let (tabs, selected) = sanitized_tabs(other.tabs, other.selected)?;
+                        Some(WorkspaceTabs {
+                            workspace: other.workspace,
+                            tabs,
+                            selected,
+                        })
+                    })
                     .collect();
-                if kept.is_empty() {
-                    return None;
-                }
-                let selected_original = kept
-                    .iter()
-                    .position(|(original, _)| *original == window.selected)
-                    .unwrap_or_else(|| window.selected.min(kept.len() - 1));
-                let selected_original = kept[selected_original].0;
-                let (pinned, unpinned): (Vec<_>, Vec<_>) =
-                    kept.into_iter().partition(|(_, tab)| tab.pinned);
-                let ordered: Vec<(usize, SavedTab)> = pinned.into_iter().chain(unpinned).collect();
-                let selected = ordered
-                    .iter()
-                    .position(|(original, _)| *original == selected_original)
-                    .unwrap_or(0);
-                let tabs = ordered.into_iter().map(|(_, tab)| tab).collect();
-                Some(WindowSession { tabs, selected })
+                Some(WindowSession {
+                    tabs,
+                    selected,
+                    workspace: window.workspace,
+                    other_workspaces,
+                })
             })
             .collect();
         Session { windows }
@@ -141,6 +157,34 @@ impl Session {
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }
+}
+
+/// Keeps only addresses wong can open again (at most
+/// [`MAXIMUM_TABS_PER_WINDOW`]), fixes an out-of-range selection and moves
+/// pinned tabs to the front (where the tab list keeps them) without losing
+/// which tab was selected. `None` when no tab is left.
+fn sanitized_tabs(tabs: Vec<SavedTab>, selected: usize) -> Option<(Vec<SavedTab>, usize)> {
+    let kept: Vec<(usize, SavedTab)> = tabs
+        .into_iter()
+        .enumerate()
+        .filter(|(_, tab)| is_restorable(&tab.address))
+        .take(MAXIMUM_TABS_PER_WINDOW)
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    let selected_position = kept
+        .iter()
+        .position(|(original, _)| *original == selected)
+        .unwrap_or_else(|| selected.min(kept.len() - 1));
+    let selected_original = kept[selected_position].0;
+    let (pinned, unpinned): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, tab)| tab.pinned);
+    let ordered: Vec<(usize, SavedTab)> = pinned.into_iter().chain(unpinned).collect();
+    let selected = ordered
+        .iter()
+        .position(|(original, _)| *original == selected_original)
+        .unwrap_or(0);
+    Some((ordered.into_iter().map(|(_, tab)| tab).collect(), selected))
 }
 
 fn is_restorable(address: &str) -> bool {
@@ -212,7 +256,47 @@ mod tests {
         WindowSession {
             tabs: tabs.iter().map(|tab| SavedTab::plain(*tab)).collect(),
             selected,
+            ..WindowSession::default()
         }
+    }
+
+    #[test]
+    fn other_workspaces_round_trip_and_are_cleaned() {
+        let session = Session {
+            windows: vec![WindowSession {
+                workspace: "workspace-1".into(),
+                other_workspaces: vec![
+                    WorkspaceTabs {
+                        workspace: "main".into(),
+                        tabs: vec![
+                            SavedTab::plain("https://a.com/"),
+                            SavedTab::plain("file:///x"),
+                        ],
+                        selected: 7,
+                    },
+                    WorkspaceTabs {
+                        workspace: "workspace-2".into(),
+                        tabs: vec![SavedTab::plain("javascript:alert(1)")],
+                        selected: 0,
+                    },
+                    WorkspaceTabs {
+                        workspace: "workspace-1".into(),
+                        tabs: vec![SavedTab::plain("https://dup.com/")],
+                        selected: 0,
+                    },
+                ],
+                ..window(&["https://b.com/"], 0)
+            }],
+        };
+        let json = serde_json::to_string(&session).unwrap();
+        let loaded: Session = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded, session);
+        let cleaned = loaded.sanitized();
+        let others = &cleaned.windows[0].other_workspaces;
+        assert_eq!(others.len(), 1, "empty and duplicate workspaces dropped");
+        assert_eq!(others[0].workspace, "main");
+        assert_eq!(others[0].tabs, vec![SavedTab::plain("https://a.com/")]);
+        assert_eq!(others[0].selected, 0);
     }
 
     #[test]
@@ -245,6 +329,7 @@ mod tests {
                     },
                 ],
                 selected: 1,
+                ..WindowSession::default()
             }],
         };
         let json = serde_json::to_string(&session).unwrap();

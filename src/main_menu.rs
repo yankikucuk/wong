@@ -297,6 +297,36 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // Workspaces (decision 37). ⌃⌘] and ⌃⌘[ mirror the tab shortcuts.
+    menu.addItem(&item(Text::MenuNewWorkspace, sel!(newWorkspace:), "", mtm));
+    menu.addItem(&item(
+        Text::MenuEditWorkspace,
+        sel!(editWorkspace:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuDeleteWorkspace,
+        sel!(deleteWorkspace:),
+        "",
+        mtm,
+    ));
+    let control_command = NSEventModifierFlags::Command | NSEventModifierFlags::Control;
+    menu.addItem(&item_with_modifiers(
+        Text::MenuNextWorkspace,
+        sel!(nextWorkspace:),
+        "]",
+        control_command,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuPreviousWorkspace,
+        sel!(previousWorkspace:),
+        "[",
+        control_command,
+        mtm,
+    ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
     // Titles switch to Unpin / Unmute for the selected tab in
     // validateMenuItem: (browser_window).
     menu.addItem(&item(

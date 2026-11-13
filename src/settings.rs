@@ -22,6 +22,7 @@ const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
+const WORKSPACES_KEY: &str = "Workspaces";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +156,19 @@ pub fn set_protection_enabled(enabled: bool) {
         PROTECTION_ENABLED_KEY,
         Some(if enabled { "on" } else { "off" }),
     );
+}
+
+/// The workspaces shared by every window (decision 37). A fresh install
+/// has one, named in the interface language.
+pub fn workspaces() -> crate::workspaces::Workspaces {
+    crate::workspaces::Workspaces::from_json(
+        read_string(WORKSPACES_KEY).as_deref(),
+        crate::localization::text(crate::localization::Text::WorkspaceDefaultName),
+    )
+}
+
+pub fn set_workspaces(workspaces: &crate::workspaces::Workspaces) {
+    write_string(WORKSPACES_KEY, Some(&workspaces.to_json()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

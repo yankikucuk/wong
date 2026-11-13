@@ -40,3 +40,6 @@ Things found but not fixed yet. Each entry says how it was found.
   was never pressed during development because it would change the
   owner's default browser. To try it, open the packaged wong.app, press it
   in Settings > General and confirm macOS's question. Added 2026-11-13.
+- **Extensions only see the shown workspace's tabs.** Tabs waiting in other
+  workspaces are not reported to web extensions until their workspace is
+  shown. Found 2026-11-13 while building workspaces (ADR 0012).

@@ -51,6 +51,8 @@ mod site_icons;
 mod site_permissions;
 mod tab_list;
 mod web_view_configuration;
+mod workspace_dialogs;
+mod workspaces;
 mod zoom;
 
 use objc2::AllocAnyThread;

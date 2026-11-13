@@ -85,6 +85,16 @@ bottom. Drag the sidebar's right edge to resize it.
   and window from the site that is open (no icon services, no cookies) and
   keeps it in memory only.
 
+## Workspaces
+
+Workspaces keep tabs apart by purpose. The buttons at the bottom of the
+sidebar switch between them and **+** adds one (name and icon); right-click
+the current one to edit or delete it. The Window menu has the same commands
+and ⌃⌘] / ⌃⌘[ for the next and previous workspace. A tab's menu moves it to
+another workspace. Each window shows one workspace at a time; the others'
+tabs wait and are saved with the session. Private windows have no
+workspaces.
+
 ## Tabs
 
 Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -249,6 +259,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⇧⌘] / ⇧⌘[ | Next / previous tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar (hidden: compact mode) |
+| ⌃⌘] / ⌃⌘[ | Next / previous workspace |
 | ⌘D | Add bookmark |
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
@@ -284,6 +295,7 @@ src/
     page_card.rs             the rounded card pages are shown on
     sidebar_controls.rs      the sidebar layout's single toolbar
     address_palette.rs       the floating address bar (⌘L, ⌘T)
+    workspace_tabs.rs        a window's workspaces: switching, waiting tabs
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
@@ -293,6 +305,8 @@ src/
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
   site_icons.rs              choosing and decoding site icons (tested)
+  workspaces.rs              the workspace list and its rules (tested)
+  workspace_dialogs.rs       new / edit / delete workspace dialogs
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   default_browser.rs         the default browser state and button (tested)
@@ -345,6 +359,7 @@ docs/adr/                    architecture decisions
 - [0009: Phase 8 additions and web extensions](docs/adr/0009-phase-8-additions.md)
 - [0010: Phase 10 additions](docs/adr/0010-phase-10-additions.md)
 - [0011: Design round inspired by Zen Browser](docs/adr/0011-design-round.md)
+- [0012: Workspaces](docs/adr/0012-workspaces.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
