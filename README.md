@@ -76,7 +76,9 @@ explains why and offers Try Again instead of staying blank.
 
 ## Window and layout
 
-Pages sit on a rounded card a few points in from the window edges. Tabs
+Pages sit on a rounded card a few points in from the window edges, its
+corners following the window's; a faint shade along its top shows when
+the page is scrolled. Tabs
 are in the sidebar by default; **View > Tabs on Top** switches to a tab
 strip under a toolbar. In the sidebar layout there is no toolbar: back,
 forward and reload share one capsule next to the window buttons, the
@@ -456,6 +458,7 @@ src/
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode
     page_card.rs             the rounded card pages are shown on
+    page_scroll.rs           the soft top edge while a page is scrolled
     sidebar_controls.rs      the sidebar layout's single toolbar
     sidebar_metrics.rs       the sidebar's sizes on a 4/8 point grid
     address_palette.rs       the floating address bar (⌘L, ⌘T)

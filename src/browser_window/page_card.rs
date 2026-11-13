@@ -14,7 +14,15 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSLayoutConstraint, NSView};
 use objc2_foundation::{MainThreadMarker, NSSize};
 
-const CORNER_RADIUS: f64 = 10.0;
+/// The window's own corner radius on macOS 26 and 27, measured from
+/// captures (35 pixels at 2x, the continuous curve reaching a little past
+/// the radius). AppKit does not publish it.
+const WINDOW_CORNER_RADIUS: f64 = 16.0;
+/// How far the card sits in from the window edges (`window_layout`).
+const CARD_INSET: f64 = 8.0;
+/// Concentric with the window's corner (decision 43): the card's curve is
+/// the window's, moved in by the inset, as Apple's guidelines ask.
+pub const CORNER_RADIUS: f64 = WINDOW_CORNER_RADIUS - CARD_INSET;
 
 pub struct PageCard {
     /// The card as placed in the window; draws the shadow.
@@ -40,10 +48,12 @@ fn make_shadow(mtm: MainThreadMarker) -> Retained<NSView> {
     shadow.setWantsLayer(true);
     shadow.setTranslatesAutoresizingMaskIntoConstraints(false);
     if let Some(layer) = shadow.layer() {
-        layer.setShadowOpacity(0.22);
-        layer.setShadowRadius(6.0);
+        // A faint, wide shadow: the card lifts off without a dark edge.
+        layer.setShadowOpacity(0.12);
+        layer.setShadowRadius(10.0);
         layer.setShadowOffset(NSSize::new(0.0, -1.0));
         layer.setCornerRadius(CORNER_RADIUS);
+        layer.setCornerCurve(unsafe { objc2_quartz_core::kCACornerCurveContinuous });
     }
     shadow
 }

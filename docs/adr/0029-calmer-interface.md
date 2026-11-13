@@ -80,3 +80,18 @@ workspace in the footer.
   field sits where the floating address bar opens (120 points above the
   window's middle), so a click seems to wake it in place.
 - The shield badge shows only on web pages; the new tab page has none.
+
+## 6. Page card polish
+
+- Concentric corners: the card's radius is the window's corner radius
+  (16 points on macOS 26 and 27, measured from captures, since AppKit does
+  not publish it) minus the card's 8 point inset, with continuous curves;
+  the floating sidebar panel uses the same radius.
+- A fainter, wider shadow (opacity 0.12, radius 10) lifts the card without
+  a dark edge.
+- Scroll edge: once the page leaves its top, a 12 point shade fades down
+  from the card's top edge, as Apple's scroll edge effect does. WKWebView
+  on macOS does not expose its scroll view, so a script in wong's own
+  content world posts only the change between "at the top" and
+  "scrolled" (`page_scroll.rs`); a new page starts at the top. Pages that
+  scroll an inner element instead of the document keep a plain edge.

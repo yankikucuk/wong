@@ -55,7 +55,7 @@ const HANDLE_WIDTH: f64 = 6.0;
 /// in compact mode.
 const REVEAL_EDGE_WIDTH: f64 = 8.0;
 /// Corner radius of the floating sidebar panel, matching the card.
-const PANEL_CORNER_RADIUS: f64 = 10.0;
+const PANEL_CORNER_RADIUS: f64 = super::page_card::CORNER_RADIUS;
 /// Duration of the slide in and out, in seconds.
 const SLIDE_DURATION: f64 = 0.2;
 

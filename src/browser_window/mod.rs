@@ -42,6 +42,7 @@ mod media_card;
 mod page_card;
 mod page_dialogs;
 mod page_overrides;
+mod page_scroll;
 mod printing;
 mod sidebar_controls;
 mod sidebar_metrics;
@@ -199,6 +200,10 @@ pub struct BrowserWindowState {
     readable_pages: RefCell<std::collections::HashSet<usize>>,
     /// The shield badge inside the address field (decision 43).
     address_shield: OnceCell<Retained<NSButton>>,
+    /// Tabs whose page is scrolled away from its top, and the shade along
+    /// the card's top edge that shows it (`page_scroll`).
+    scrolled_pages: RefCell<std::collections::HashSet<usize>>,
+    scroll_edge: OnceCell<Retained<NSView>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -435,6 +440,9 @@ define_class!(
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
             self.forget_readable(web_view);
+            // A new page starts at its top.
+            self.ivars().scrolled_pages.borrow_mut().remove(&page_key(web_view));
+            self.refresh_scroll_edge();
             // Boosts and Zaps as they are now (`site_style_views`).
             site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
             self.schedule_refresh();
@@ -1907,6 +1915,8 @@ impl BrowserWindowController {
             site_panel: RefCell::new(None),
             readable_pages: RefCell::new(std::collections::HashSet::new()),
             address_shield: OnceCell::new(),
+            scrolled_pages: RefCell::new(std::collections::HashSet::new()),
+            scroll_edge: OnceCell::new(),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1965,6 +1975,26 @@ impl BrowserWindowController {
         workspace_swipe::install_monitor();
         let card = page_card::PageCard::new(mtm);
         let page_container = card.content.clone();
+        // The soft top edge shown while a page is scrolled (decision 43).
+        let scroll_edge = page_scroll::ScrollEdge::new(mtm);
+        page_container.addSubview(&scroll_edge);
+        for constraint in [
+            scroll_edge
+                .topAnchor()
+                .constraintEqualToAnchor(&page_container.topAnchor()),
+            scroll_edge
+                .leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            scroll_edge
+                .trailingAnchor()
+                .constraintEqualToAnchor(&page_container.trailingAnchor()),
+            scroll_edge
+                .heightAnchor()
+                .constraintEqualToConstant(page_scroll::EDGE_HEIGHT),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.scroll_edge.set(Retained::into_super(scroll_edge));
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
         let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, self, mtm);
         window.setContentView(Some(&layout_views.root));
@@ -2215,6 +2245,7 @@ impl BrowserWindowController {
         let configuration = web_view_configuration::make_configuration(store, mtm);
         tab_audio::install(&configuration, mtm);
         site_style_views::install(&configuration, mtm);
+        page_scroll::install(&configuration, mtm);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
         }
@@ -2239,6 +2270,7 @@ impl BrowserWindowController {
                 tab_audio::install(&own_configuration, mtm);
                 // Boosts and Zaps (decision 39).
                 site_style_views::install(&own_configuration, mtm);
+                page_scroll::install(&own_configuration, mtm);
                 // Web extensions run in standard windows only.
                 if self.ivars().mode == BrowsingMode::Standard {
                     extensions::attach(&own_configuration);
@@ -2327,6 +2359,7 @@ impl BrowserWindowController {
     fn show_selected_tab(&self) {
         // A preview belongs to the tab it was opened from.
         self.close_glance_if_tab_changed();
+        self.refresh_scroll_edge();
         let ivars = self.ivars();
         let (Some(container), Some(selected)) =
             (ivars.page_container.get(), self.selected_web_view())
@@ -2383,6 +2416,10 @@ impl BrowserWindowController {
         self.forget_folder_membership(web_view);
         self.forget_pinned_state(web_view);
         self.forget_readable(web_view);
+        self.ivars()
+            .scrolled_pages
+            .borrow_mut()
+            .remove(&page_key(web_view));
         self.ivars()
             .recent_tabs
             .borrow_mut()
