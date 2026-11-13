@@ -96,7 +96,8 @@ pub enum LanguagePreference {
 pub fn tab_layout() -> TabLayout {
     read_string(TAB_LAYOUT_KEY)
         .and_then(|code| TabLayout::from_code(&code))
-        .unwrap_or(TabLayout::Top)
+        // The sidebar is the default since the design round (decision 36).
+        .unwrap_or(TabLayout::Sidebar)
 }
 
 pub fn set_tab_layout(layout: TabLayout) {

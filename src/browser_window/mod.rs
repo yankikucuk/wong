@@ -23,6 +23,7 @@
 mod address_suggestions;
 mod error_page;
 mod find_bar;
+mod page_card;
 mod page_dialogs;
 mod page_overrides;
 mod printing;
@@ -133,7 +134,10 @@ pub struct BrowserWindowState {
     sidebar_item: OnceCell<Retained<NSSplitViewItem>>,
     sidebar: OnceCell<TabSidebar>,
     tab_strip: OnceCell<TabStrip>,
+    /// Inside of the page card: web views, waiting note, loading line,
+    /// find bar.
     page_container: OnceCell<Retained<NSView>>,
+    page_card: OnceCell<page_card::PageCard>,
     /// Covers the page while it waits for the blocking rules.
     waiting_view: OnceCell<waiting_view::WaitingView>,
     address_field: OnceCell<Retained<NSTextField>>,
@@ -1121,6 +1125,7 @@ impl BrowserWindowController {
             sidebar: OnceCell::new(),
             tab_strip: OnceCell::new(),
             page_container: OnceCell::new(),
+            page_card: OnceCell::new(),
             waiting_view: OnceCell::new(),
             address_field: OnceCell::new(),
             protection_item: RefCell::new(None),
@@ -1168,9 +1173,10 @@ impl BrowserWindowController {
         window.setToolbarStyle(NSWindowToolbarStyle::Unified);
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
 
-        let page_container = NSView::new(mtm);
+        let card = page_card::PageCard::new(mtm);
+        let page_container = card.content.clone();
         let content_controller = NSViewController::new(mtm);
-        content_controller.setView(&page_container);
+        content_controller.setView(&card.root);
         let content_item = NSSplitViewItem::splitViewItemWithViewController(&content_controller);
 
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
@@ -1276,6 +1282,7 @@ impl BrowserWindowController {
         }
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
+        let _ = ivars.page_card.set(card);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.sidebar_item.set(sidebar_item);
         let _ = ivars.tab_strip.set(tab_views::make_tab_strip(mtm));
@@ -1363,6 +1370,9 @@ impl BrowserWindowController {
             }
         }
 
+        if let Some(card) = ivars.page_card.get() {
+            card.apply_layout(layout);
+        }
         let toolbar = toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
         window.setToolbar(Some(&toolbar));
         self.refresh_now();
