@@ -295,6 +295,11 @@ toolbar:
   (cookies, caches, site storage).
 - **Containers:** the separate cookie jars workspaces can use.
 - **Extensions:** the installed web extensions.
+- **Shortcuts:** every menu command, grouped by menu, with its shortcut.
+  Click a shortcut and press the new keys (with ⌘ or ⌃, or an F-key);
+  Delete removes it and Esc cancels. A shortcut another command uses is
+  moved only after you confirm. Changed commands are bold, with ↺ to go
+  back; Reset All Shortcuts restores every built-in one.
 
 ## Requirements
 
@@ -331,6 +336,8 @@ and says the app runs on this Mac only. Bundle identifier:
 `com.playerberry.wong`.
 
 ## Keyboard shortcuts
+
+The built-in shortcuts; Settings > Shortcuts changes any of them.
 
 | Shortcut | Action |
 |----------|--------|
@@ -439,6 +446,8 @@ src/
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window and its panes' rows
   settings_panes.rs          the Settings panes and their toolbar items (tested)
+  shortcuts.rs               the user's keyboard shortcuts: model and rules (tested)
+  menu_shortcuts.rs          puts them on the menu bar; lists menu commands
   site_permissions.rs        remembered camera/microphone answers (tested)
   zoom.rs                    page zoom steps (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
@@ -473,6 +482,7 @@ docs/adr/                    architecture decisions
 - [0016: Tab folders](docs/adr/0016-tab-folders.md)
 - [0017: Live folders](docs/adr/0017-live-folders.md)
 - [0018: Boosts and Zaps](docs/adr/0018-boosts-and-zaps.md)
+- [0019: Shortcut editor](docs/adr/0019-shortcut-editor.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

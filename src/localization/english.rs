@@ -263,6 +263,17 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::SettingsPaneShortcuts => "Shortcuts",
+        Text::SettingsMenuCommands => "Menu commands:",
+        Text::SettingsShortcutRecording => "Type shortcut…",
+        Text::SettingsShortcutChange => "Change shortcut",
+        Text::SettingsShortcutReset => "Back to built-in shortcut",
+        Text::SettingsShortcutResetAll => "Reset All Shortcuts",
+        Text::SettingsShortcutsNote => {
+            "Click a shortcut, then press the new keys (with ⌘ or ⌃, or an F-key). Delete removes it, Esc cancels. Changed commands are bold."
+        }
+        Text::SettingsShortcutTaken => "{shortcut} is used by {command}.",
+        Text::SettingsShortcutUseHere => "Use It Here",
         Text::MenuZapElements => "Zap Elements…",
         Text::MenuShowZappedElements => "Show Hidden Elements",
         Text::ZapHint => "Click something to hide it on this site. Esc to finish.",

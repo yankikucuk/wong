@@ -6,7 +6,8 @@
 //! are answered by AppKit itself.
 //!
 //! Titles come from `localization`; when the language changes the whole menu
-//! bar is rebuilt with [`install`]. Check marks (tab layout, language) are set
+//! bar is rebuilt with [`install`]. The shortcuts set here are the built-in
+//! ones; `menu_shortcuts` applies the user's changes on top. Check marks (tab layout, language) are set
 //! by `validateMenuItem:` in the application delegate.
 
 use objc2::rc::Retained;
@@ -51,6 +52,8 @@ pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainT
         holder.setSubmenu(Some(&submenu));
         menu_bar.addItem(&holder);
     }
+    // The user's own shortcuts (decision 39) replace the built-in ones.
+    crate::menu_shortcuts::apply(&menu_bar);
     application.setMainMenu(Some(&menu_bar));
     // Registering the Window menu lets AppKit list open windows in it.
     application.setWindowsMenu(Some(&window_menu));

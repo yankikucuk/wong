@@ -268,6 +268,17 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::SettingsPaneShortcuts => "Kısayollar",
+        Text::SettingsMenuCommands => "Menü komutları:",
+        Text::SettingsShortcutRecording => "Kısayola basın…",
+        Text::SettingsShortcutChange => "Kısayolu değiştir",
+        Text::SettingsShortcutReset => "Varsayılan kısayola dön",
+        Text::SettingsShortcutResetAll => "Tüm Kısayolları Sıfırla",
+        Text::SettingsShortcutsNote => {
+            "Bir kısayola tıklayıp yeni tuşlara basın (⌘ ya da ⌃ ile, veya bir F tuşu). Sil tuşu kısayolu kaldırır, Esc vazgeçer. Değişen komutlar kalın yazılır."
+        }
+        Text::SettingsShortcutTaken => "{shortcut} şu komutta kullanılıyor: {command}.",
+        Text::SettingsShortcutUseHere => "Burada Kullan",
         Text::MenuZapElements => "Öğeleri Gizle…",
         Text::MenuShowZappedElements => "Gizlenen Öğeleri Göster",
         Text::ZapHint => "Bu sitede gizlemek için bir şeye tıklayın. Bitirmek için Esc.",

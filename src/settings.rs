@@ -28,6 +28,7 @@ const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
 const SITE_ROUTES_KEY: &str = "SiteRoutes";
 const LIVE_FOLDERS_KEY: &str = "LiveFolders";
 const SITE_STYLES_KEY: &str = "SiteStyles";
+const SHORTCUTS_KEY: &str = "Shortcuts";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +232,15 @@ pub fn site_styles() -> crate::site_styles::SiteStyles {
 
 pub fn set_site_styles(styles: &crate::site_styles::SiteStyles) {
     write_string(SITE_STYLES_KEY, Some(&styles.to_json()));
+}
+
+/// The keyboard shortcuts the user changed (decision 39).
+pub fn shortcut_overrides() -> crate::shortcuts::Overrides {
+    crate::shortcuts::Overrides::from_json(read_string(SHORTCUTS_KEY).as_deref())
+}
+
+pub fn set_shortcut_overrides(overrides: &crate::shortcuts::Overrides) {
+    write_string(SHORTCUTS_KEY, Some(&overrides.to_json()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

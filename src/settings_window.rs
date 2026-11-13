@@ -10,7 +10,7 @@
 //! rebuilt each time the window is shown or a setting changes, so labels
 //! follow the current language and the site list is always current.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -37,6 +37,10 @@ use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 /// Widest a live folder's row label gets in Settings, in points.
 const LIVE_FOLDER_LABEL_WIDTH: f64 = 240.0;
+/// The shortcut list: command names, shortcut buttons, visible height.
+const SHORTCUT_TITLE_WIDTH: f64 = 230.0;
+const SHORTCUT_BUTTON_WIDTH: f64 = 96.0;
+const SHORTCUT_LIST_HEIGHT: f64 = 380.0;
 
 const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
@@ -130,6 +134,30 @@ define_class!(
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
+        /// A shortcut button: records the next key press for its command
+        /// (its identifier).
+        #[unsafe(method(recordShortcut:))]
+        fn record_shortcut(&self, sender: &NSButton) {
+            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            install_shortcut_recorder();
+            *self.ivars().recording.borrow_mut() = Some((command, sender.retain()));
+            sender.setTitle(&NSString::from_str(text(Text::SettingsShortcutRecording)));
+        }
+
+        /// ↺ next to a changed shortcut.
+        #[unsafe(method(resetShortcut:))]
+        fn reset_shortcut(&self, sender: &NSButton) {
+            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            crate::menu_shortcuts::set_built_in(&command, self.mtm());
+            self.rebuild();
+        }
+
+        #[unsafe(method(resetAllShortcuts:))]
+        fn reset_all_shortcuts(&self, _sender: Option<&AnyObject>) {
+            crate::menu_shortcuts::reset_all(self.mtm());
+            self.rebuild();
+        }
+
         /// "Remove" next to a boosted or zapped site; its identifier is the
         /// site. Both its Boost and its Zaps go.
         #[unsafe(method(removeSiteLook:))]
@@ -296,6 +324,8 @@ pub struct SettingsWindowState {
     window: OnceCell<Retained<NSWindow>>,
     /// The pane shown; kept while wong runs.
     pane: Cell<Pane>,
+    /// The command whose new shortcut is being recorded, and its button.
+    recording: RefCell<Option<(String, Retained<NSButton>)>>,
 }
 
 thread_local! {
@@ -329,6 +359,7 @@ impl SettingsWindowController {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),
             pane: Cell::new(Pane::default()),
+            recording: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -453,7 +484,199 @@ impl SettingsWindowController {
             Pane::Extensions => {
                 vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
             }
+            Pane::Shortcuts => vec![(Text::SettingsMenuCommands, self.shortcuts_list(mtm))],
         }
+    }
+
+    /// Keyboard shortcuts (decision 39): every menu command with its
+    /// shortcut. Clicking a shortcut records a new one; ↺ goes back to the
+    /// built-in one.
+    fn shortcuts_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let list = NSStackView::new(mtm);
+        list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+        list.setSpacing(2.0);
+        let recording = self
+            .ivars()
+            .recording
+            .borrow()
+            .as_ref()
+            .map(|(command, _)| command.clone());
+        let mut current_menu = String::new();
+        for entry in crate::menu_shortcuts::entries(mtm) {
+            if entry.menu != current_menu {
+                // A heading per menu, like the menu bar.
+                let heading = NSTextField::labelWithString(&NSString::from_str(&entry.menu), mtm);
+                heading.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
+                heading.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                if !current_menu.is_empty() {
+                    list.setCustomSpacing_afterView(
+                        10.0,
+                        &list.arrangedSubviews().lastObject().unwrap(),
+                    );
+                }
+                list.addArrangedSubview(&heading);
+                current_menu = entry.menu.clone();
+            }
+            let title = NSTextField::labelWithString(&NSString::from_str(&entry.title), mtm);
+            title.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingHead);
+            title
+                .widthAnchor()
+                .constraintEqualToConstant(SHORTCUT_TITLE_WIDTH)
+                .setActive(true);
+            if entry.changed {
+                title.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
+            }
+            let shown = if recording.as_deref() == Some(entry.command.as_str()) {
+                text(Text::SettingsShortcutRecording).to_string()
+            } else {
+                entry
+                    .current
+                    .as_ref()
+                    .map_or_else(|| "—".to_string(), |shortcut| shortcut.display())
+            };
+            let button = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(&shown),
+                    Some(self),
+                    Some(sel!(recordShortcut:)),
+                    mtm,
+                )
+            };
+            button.setIdentifier(Some(&NSString::from_str(&entry.command)));
+            button.setControlSize(objc2_app_kit::NSControlSize::Small);
+            button
+                .widthAnchor()
+                .constraintEqualToConstant(SHORTCUT_BUTTON_WIDTH)
+                .setActive(true);
+            name_row_button(&button, Text::SettingsShortcutChange, &entry.title);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(6.0);
+            row.addArrangedSubview(&title);
+            row.addArrangedSubview(&button);
+            if entry.changed {
+                let reset = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &NSString::from_str("↺"),
+                        Some(self),
+                        Some(sel!(resetShortcut:)),
+                        mtm,
+                    )
+                };
+                reset.setIdentifier(Some(&NSString::from_str(&entry.command)));
+                reset.setBordered(false);
+                reset.setToolTip(Some(&NSString::from_str(text(Text::SettingsShortcutReset))));
+                name_row_button(&reset, Text::SettingsShortcutReset, &entry.title);
+                row.addArrangedSubview(&reset);
+            }
+            list.addArrangedSubview(&row);
+        }
+        let scroll = objc2_app_kit::NSScrollView::new(mtm);
+        scroll.setHasVerticalScroller(true);
+        scroll.setDrawsBackground(false);
+        scroll.setDocumentView(Some(&list));
+        list.layoutSubtreeIfNeeded();
+        let list_size = list.fittingSize();
+        list.setFrameSize(list_size);
+        scroll
+            .widthAnchor()
+            .constraintEqualToConstant(list_size.width + 20.0)
+            .setActive(true);
+        scroll
+            .heightAnchor()
+            .constraintEqualToConstant(SHORTCUT_LIST_HEIGHT)
+            .setActive(true);
+        // A stack view is not flipped: start the list at its top.
+        let top = (list_size.height - SHORTCUT_LIST_HEIGHT).max(0.0);
+        scroll.contentView().scrollToPoint(NSPoint::new(0.0, top));
+        scroll.reflectScrolledClipView(&scroll.contentView());
+
+        let reset_all = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsShortcutResetAll)),
+                Some(self),
+                Some(sel!(resetAllShortcuts:)),
+                mtm,
+            )
+        };
+        stacked(
+            vec![
+                Retained::into_super(scroll),
+                into_view(reset_all),
+                note(Text::SettingsShortcutsNote, mtm),
+            ],
+            mtm,
+        )
+    }
+
+    /// A key press while a shortcut is being recorded. Returns whether it
+    /// was used (and must not reach the window).
+    fn record_key(&self, event: &objc2_app_kit::NSEvent) -> bool {
+        let Some(command) = self
+            .ivars()
+            .recording
+            .borrow()
+            .as_ref()
+            .map(|(command, _)| command.clone())
+        else {
+            return false;
+        };
+        let mtm = self.mtm();
+        let no_modifiers = (event.modifierFlags()
+            & (objc2_app_kit::NSEventModifierFlags::Command
+                | objc2_app_kit::NSEventModifierFlags::Option
+                | objc2_app_kit::NSEventModifierFlags::Control
+                | objc2_app_kit::NSEventModifierFlags::Shift))
+            .is_empty();
+        match event.keyCode() {
+            ESCAPE_KEY_CODE => {}
+            DELETE_KEY_CODE | FORWARD_DELETE_KEY_CODE if no_modifiers => {
+                crate::menu_shortcuts::set(&command, None, mtm);
+            }
+            _ => {
+                let Some(shortcut) = crate::menu_shortcuts::shortcut_from_event(event)
+                    .filter(crate::shortcuts::Shortcut::is_usable)
+                else {
+                    // Needs ⌘ or ⌃ (or an F-key): keep listening.
+                    objc2_app_kit::NSBeep();
+                    return true;
+                };
+                if !self.take_shortcut_from_owner(&shortcut, &command) {
+                    return true;
+                }
+                crate::menu_shortcuts::set(&command, Some(shortcut), mtm);
+            }
+        }
+        *self.ivars().recording.borrow_mut() = None;
+        self.rebuild();
+        true
+    }
+
+    /// When another command has `shortcut`, asks whether to move it here;
+    /// on yes the other command loses it. Returns whether to go on.
+    fn take_shortcut_from_owner(
+        &self,
+        shortcut: &crate::shortcuts::Shortcut,
+        command: &str,
+    ) -> bool {
+        let mtm = self.mtm();
+        let Some(owner) = crate::menu_shortcuts::owner(shortcut, command, mtm) else {
+            return true;
+        };
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(
+            &text(Text::SettingsShortcutTaken)
+                .replace("{shortcut}", &shortcut.display())
+                .replace("{command}", &owner.title),
+        ));
+        alert.addButtonWithTitle(&NSString::from_str(text(Text::SettingsShortcutUseHere)));
+        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        if alert.runModal() != NSAlertFirstButtonReturn {
+            return false;
+        }
+        crate::menu_shortcuts::set(&owner.command, None, mtm);
+        true
     }
 
     /// Resizes the window to `content` size with its top edge in place, so
@@ -1065,6 +1288,41 @@ impl SettingsWindowController {
             };
         }
     }
+}
+
+/// Key codes the recorder treats specially.
+const ESCAPE_KEY_CODE: u16 = 53;
+const DELETE_KEY_CODE: u16 = 51;
+const FORWARD_DELETE_KEY_CODE: u16 = 117;
+
+thread_local! {
+    static RECORDER_INSTALLED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Installs, once, the key watcher that feeds a shortcut being recorded:
+/// while a command waits for its new shortcut, the next key press goes to
+/// it instead of the menu bar (so ⌘W can be recorded without closing the
+/// window). Esc cancels; Delete removes the shortcut.
+fn install_shortcut_recorder() {
+    if RECORDER_INSTALLED.get() {
+        return;
+    }
+    RECORDER_INSTALLED.set(true);
+    let handler = RcBlock::new(|event: std::ptr::NonNull<objc2_app_kit::NSEvent>| {
+        // SAFETY: AppKit passes a valid event for the duration of the call.
+        let event_ref = unsafe { event.as_ref() };
+        let controller = CONTROLLER.with(|cell| cell.get().cloned());
+        match controller {
+            Some(controller) if controller.record_key(event_ref) => std::ptr::null_mut(),
+            _ => event.as_ptr(),
+        }
+    });
+    let _token = unsafe {
+        objc2_app_kit::NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            objc2_app_kit::NSEventMask::KeyDown,
+            &handler,
+        )
+    };
 }
 
 /// The toolbar's items: one per pane, in order.

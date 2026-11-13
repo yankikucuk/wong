@@ -28,6 +28,8 @@
 //! - `site_permissions`: remembered camera/microphone answers (tested).
 //! - `tab_folders`: which tab is in which sidebar folder (pure, tested).
 //! - `site_styles`: per-site Boosts and Zaps as CSS (pure, tested).
+//! - `shortcuts`, `menu_shortcuts`: the user's keyboard shortcuts and
+//!   applying them to the menu bar (model tested).
 //! - `live_folders`, `live_folder_fetch`: live folders and wong's own
 //!   cookie-less requests for them (parsers tested).
 //! - `zoom`: page zoom steps (pure, tested).
@@ -55,6 +57,7 @@ mod live_folder_fetch;
 mod live_folders;
 mod localization;
 mod main_menu;
+mod menu_shortcuts;
 mod reader;
 mod search_engine;
 mod session;
@@ -62,6 +65,7 @@ mod settings;
 mod settings_panes;
 mod settings_window;
 mod share_text;
+mod shortcuts;
 mod site_icons;
 mod site_permissions;
 mod site_routes;

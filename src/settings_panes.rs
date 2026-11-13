@@ -20,16 +20,19 @@ pub enum Pane {
     Containers,
     /// Web extensions.
     Extensions,
+    /// Keyboard shortcuts of menu commands.
+    Shortcuts,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 6] = [
+    pub const ALL: [Pane; 7] = [
         Pane::General,
         Pane::Tabs,
         Pane::Websites,
         Pane::Privacy,
         Pane::Containers,
         Pane::Extensions,
+        Pane::Shortcuts,
     ];
 
     /// The toolbar item identifier.
@@ -41,6 +44,7 @@ impl Pane {
             Pane::Privacy => "wong.settings.privacy",
             Pane::Containers => "wong.settings.containers",
             Pane::Extensions => "wong.settings.extensions",
+            Pane::Shortcuts => "wong.settings.shortcuts",
         }
     }
 
@@ -59,6 +63,7 @@ impl Pane {
             Pane::Privacy => "hand.raised",
             Pane::Containers => "shippingbox",
             Pane::Extensions => "puzzlepiece.extension",
+            Pane::Shortcuts => "keyboard",
         }
     }
 
@@ -71,6 +76,7 @@ impl Pane {
             Pane::Privacy => Text::SettingsPrivacy,
             Pane::Containers => Text::SettingsPaneContainers,
             Pane::Extensions => Text::SettingsPaneExtensions,
+            Pane::Shortcuts => Text::SettingsPaneShortcuts,
         }
     }
 }
