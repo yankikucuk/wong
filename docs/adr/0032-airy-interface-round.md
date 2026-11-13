@@ -35,3 +35,21 @@ the system fixes: the frameless field sits on an `NSBox` surface
 (`address_field::surface`) of `control_size::FIELD` with the shield at its
 end. The box draws with dynamic system colours, and its border takes the
 accent colour while the field is edited.
+
+## 2. Corners and the sidebar on macOS 27
+
+The page card's corners now come from AppKit: `design::corners::ConcentricView`
+asks for corners concentric with its container (`NSViewCornerConfiguration`
+with `NSViewCornerRadius.containerConcentric(minimum)`, macOS 27) and applies
+the radius AppKit computes in `viewDidChangeEffectiveCornerRadii`. The
+classes are looked up by name because the Rust bindings do not have them
+yet; without them the card keeps its 8 pt minimum. Checked on screen: the
+card's curve runs parallel to the window's at the 8 pt inset.
+
+The sidebar already runs to the window edges on one sidebar material, as
+macOS 27's sidebars do. It is not moved onto `NSSplitViewController`'s glass
+sidebar: wong's own layout (`window_layout`) also provides the floating
+compact sidebar, focus mode and the reveal edge, which the system split
+view does not, and Apple's guidance is that a visual effect sidebar and the
+system glass sidebar should not be mixed. Revisit if AppKit gains a
+floating sidebar behaviour.

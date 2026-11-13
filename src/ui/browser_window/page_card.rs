@@ -10,13 +10,15 @@
 //! shadow, `content` (inside it, same size) clips the web view, the waiting
 //! note, the loading line and the find bar.
 
+use crate::ui::design::corners::ConcentricView;
 use crate::ui::design::radius;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSLayoutConstraint, NSView};
 use objc2_foundation::{MainThreadMarker, NSSize};
 
-/// Concentric with the window's corner (decision 43): the card's curve is
-/// the window's, moved in by the card's inset (`radius::CARD`).
+/// The card's smallest corner radius. Its actual corners are concentric
+/// with the window's, computed by AppKit (`design::corners`, decision 50);
+/// on a 16 pt window corner with the 8 pt inset that is this value.
 pub const CORNER_RADIUS: f64 = radius::CARD;
 
 pub struct PageCard {
@@ -39,30 +41,24 @@ impl PageCard {
 }
 
 fn make_shadow(mtm: MainThreadMarker) -> Retained<NSView> {
-    let shadow = NSView::new(mtm);
-    shadow.setWantsLayer(true);
+    let shadow = ConcentricView::new(CORNER_RADIUS, mtm);
     shadow.setTranslatesAutoresizingMaskIntoConstraints(false);
     if let Some(layer) = shadow.layer() {
         // A faint, wide shadow: the card lifts off without a dark edge.
         layer.setShadowOpacity(0.12);
         layer.setShadowRadius(10.0);
         layer.setShadowOffset(NSSize::new(0.0, -1.0));
-        layer.setCornerRadius(CORNER_RADIUS);
-        layer.setCornerCurve(unsafe { objc2_quartz_core::kCACornerCurveContinuous });
     }
-    shadow
+    Retained::into_super(shadow)
 }
 
 fn make_clipping_content(mtm: MainThreadMarker) -> Retained<NSView> {
-    let content = NSView::new(mtm);
-    content.setWantsLayer(true);
+    let content = ConcentricView::new(CORNER_RADIUS, mtm);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     if let Some(layer) = content.layer() {
-        layer.setCornerRadius(CORNER_RADIUS);
-        layer.setCornerCurve(unsafe { objc2_quartz_core::kCACornerCurveContinuous });
         layer.setMasksToBounds(true);
     }
-    content
+    Retained::into_super(content)
 }
 
 /// Constraints pinning `view` to every edge of `container`.

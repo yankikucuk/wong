@@ -5,6 +5,7 @@
 //!   the window, the type scale and symbol sizes. The internal pages'
 //!   style sheet declares the same values as CSS custom properties, and a
 //!   test keeps the two in step.
+//! - `corners`: views whose corners follow the window's (macOS 27).
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
 //!   scale, glass surfaces.
@@ -15,6 +16,7 @@
 //! from the tokens.
 
 pub mod controls;
+pub mod corners;
 pub mod tokens;
 
 pub use tokens::{control_size, radius, space, symbol_size, type_size};
