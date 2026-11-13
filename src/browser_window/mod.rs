@@ -1045,6 +1045,39 @@ define_class!(
             }
         }
 
+        /// File > Save Screenshot… (⇧⌘S): the visible part of the page.
+        #[unsafe(method(saveScreenshot:))]
+        fn save_screenshot(&self, _sender: Option<&AnyObject>) {
+            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
+                printing::save_screenshot(&web_view, window, &tab_title(&web_view), false, self.mtm());
+            }
+        }
+
+        /// File > Save Screenshot of Whole Page….
+        #[unsafe(method(saveWholePageScreenshot:))]
+        fn save_whole_page_screenshot(&self, _sender: Option<&AnyObject>) {
+            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
+                printing::save_screenshot(&web_view, window, &tab_title(&web_view), true, self.mtm());
+            }
+        }
+
+        /// Edit > Copy Address (⇧⌘C).
+        #[unsafe(method(copyPageAddress:))]
+        fn copy_page_address(&self, _sender: Option<&AnyObject>) {
+            if let Some(url) = self.selected_web_view().and_then(|web_view| web_page_url(&web_view)) {
+                copy_to_clipboard(&url);
+            }
+        }
+
+        /// Edit > Copy Address as Markdown (⌥⇧⌘C): `[title](address)`.
+        #[unsafe(method(copyPageAddressAsMarkdown:))]
+        fn copy_page_address_as_markdown(&self, _sender: Option<&AnyObject>) {
+            let Some(web_view) = self.selected_web_view() else { return };
+            if let Some(url) = web_page_url(&web_view) {
+                copy_to_clipboard(&crate::share_text::markdown_link(&tab_title(&web_view), &url));
+            }
+        }
+
         /// File > Export as PDF….
         #[unsafe(method(exportPDF:))]
         fn export_pdf(&self, _sender: Option<&AnyObject>) {
@@ -2800,13 +2833,20 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
         } else if action == sel!(reopenClosedTab:) {
             Self::has_closed_tabs()
-        } else if action == sel!(printPage:) || action == sel!(exportPDF:) {
+        } else if action == sel!(printPage:)
+            || action == sel!(exportPDF:)
+            || action == sel!(saveScreenshot:)
+            || action == sel!(saveWholePageScreenshot:)
+        {
             selected.is_some_and(|web_view| unsafe { web_view.URL() }.is_some())
         } else if action == sel!(stopLoading:) {
             selected.is_some_and(|web_view| unsafe { web_view.isLoading() })
         } else if action == sel!(toggleReader:) {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
-        } else if action == sel!(addBookmark:) {
+        } else if action == sel!(addBookmark:)
+            || action == sel!(copyPageAddress:)
+            || action == sel!(copyPageAddressAsMarkdown:)
+        {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(closeTab:) {
             // Off when ⌘W would do nothing: only pinned tabs are open.
@@ -3663,6 +3703,18 @@ impl BrowserWindowController {
             windows.retain(|controller| !ptr::eq(&**controller, &*keep_alive));
         });
         drop(keep_alive);
+    }
+}
+
+/// Replaces the clipboard's contents with `text`.
+fn copy_to_clipboard(text: &str) {
+    let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    unsafe {
+        pasteboard.setString_forType(
+            &NSString::from_str(text),
+            objc2_app_kit::NSPasteboardTypeString,
+        );
     }
 }
 

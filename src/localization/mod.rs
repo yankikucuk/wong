@@ -314,6 +314,11 @@ pub enum Text {
     ClearDataCache,
     ClearDataDownloads,
     MenuPinTab,
+    // Page tools (decision 39)
+    MenuCopyAddress,
+    MenuCopyAddressMarkdown,
+    MenuScreenshot,
+    MenuScreenshotWholePage,
     // Workspaces (decision 37)
     WorkspaceDefaultName,
     MenuNewWorkspace,

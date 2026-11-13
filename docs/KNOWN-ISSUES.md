@@ -43,3 +43,7 @@ Things found but not fixed yet. Each entry says how it was found.
 - **Extensions only see the shown workspace's tabs.** Tabs waiting in other
   workspaces are not reported to web extensions until their workspace is
   shown. Found 2026-11-13 while building workspaces (ADR 0012).
+- **Whole-page screenshots stop at 14,400 points.** They are drawn from the
+  page's one-page PDF, and a PDF page cannot be taller. Very long pages are
+  cut there; the visible-area screenshot is not affected. Found 2026-11-13
+  while building screenshots (decision 39).

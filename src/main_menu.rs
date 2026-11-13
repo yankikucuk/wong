@@ -124,6 +124,19 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuExportPDF, sel!(exportPDF:), "", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuScreenshot,
+        sel!(saveScreenshot:),
+        "s",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuScreenshotWholePage,
+        sel!(saveWholePageScreenshot:),
+        "",
+        mtm,
+    ));
     menu.addItem(&item(Text::MenuPrint, sel!(printPage:), "p", mtm));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
@@ -159,6 +172,21 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&item(Text::MenuCopy, sel!(copy:), "c", mtm));
     menu.addItem(&item(Text::MenuPaste, sel!(paste:), "v", mtm));
     menu.addItem(&item(Text::MenuSelectAll, sel!(selectAll:), "a", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuCopyAddress,
+        sel!(copyPageAddress:),
+        "c",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuCopyAddressMarkdown,
+        sel!(copyPageAddressAsMarkdown:),
+        "c",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift | NSEventModifierFlags::Option,
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuFind, sel!(showFindBar:), "f", mtm));
     menu.addItem(&item(Text::MenuFindNext, sel!(findNext:), "g", mtm));

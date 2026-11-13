@@ -49,6 +49,7 @@ mod search_engine;
 mod session;
 mod settings;
 mod settings_window;
+mod share_text;
 mod site_icons;
 mod site_permissions;
 mod tab_list;
