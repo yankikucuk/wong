@@ -12,11 +12,15 @@
 use crate::ui::design::controls::{self};
 use crate::ui::design::{radius, type_size};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSGlassEffectView, NSLayoutConstraint, NSView};
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
+use objc2::runtime::AnyObject;
+use objc2_app_kit::{
+    NSBox, NSBoxType, NSButton, NSColor, NSGlassEffectView, NSLayoutConstraint, NSTitlePosition,
+    NSView,
+};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
-/// Width of the panel when the page is wide enough.
-const PREFERRED_WIDTH: f64 = 640.0;
+/// Width of the panel when the page is wide enough (decision 50).
+const PREFERRED_WIDTH: f64 = 600.0;
 /// Space kept free on each side of the panel in narrow windows.
 const SIDE_ROOM: f64 = 24.0;
 /// How far above the page card's centre the palette sits: high enough to
@@ -24,19 +28,35 @@ const SIDE_ROOM: f64 = 24.0;
 /// the new tab page.
 const ABOVE_CENTRE: f64 = 120.0;
 const CORNER_RADIUS: f64 = radius::OVERLAY;
-const PADDING: f64 = 10.0;
+/// Space around the field's 34 pt surface: the palette is 48 pt tall.
+const PADDING: f64 = 7.0;
 /// Font size of the address while it floats.
 pub const FLOATING_FONT_SIZE: f64 = type_size::TITLE_2;
 
 pub struct AddressPalette {
     glass: Retained<NSGlassEffectView>,
+    /// Dims the page while the palette is open; a click on it closes the
+    /// palette (decision 50).
+    dimmer: Retained<NSBox>,
     /// Holds the address field container while the palette is open.
     holder: Retained<NSView>,
 }
 
 impl AddressPalette {
     /// Builds the (hidden) palette inside `window_root`, placed over `card`.
-    pub fn new(window_root: &NSView, card: &NSView, mtm: MainThreadMarker) -> AddressPalette {
+    /// `target` receives `dismissAddressPalette:` when the dimmed page is
+    /// clicked.
+    pub fn new(
+        window_root: &NSView,
+        card: &NSView,
+        target: &AnyObject,
+        mtm: MainThreadMarker,
+    ) -> AddressPalette {
+        let dimmer = make_dimmer(target, mtm);
+        window_root.addSubview(&dimmer);
+        for constraint in super::page_card::fill(&dimmer, card) {
+            constraint.setActive(true);
+        }
         let glass = controls::glass_surface(CORNER_RADIUS, mtm);
         glass.setTranslatesAutoresizingMaskIntoConstraints(false);
         let holder = NSView::new(mtm);
@@ -65,7 +85,11 @@ impl AddressPalette {
         for constraint in constraints {
             constraint.setActive(true);
         }
-        AddressPalette { glass, holder }
+        AddressPalette {
+            glass,
+            dimmer,
+            holder,
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -100,11 +124,45 @@ impl AddressPalette {
         ] {
             constraint.setActive(true);
         }
+        // The palette's glass is the field's surface while it floats.
+        super::address_field::set_surface_floating(address, true);
+        self.dimmer.setHidden(false);
         self.glass.setHidden(false);
     }
 
     /// Hides the palette; the caller puts the field container back home.
     pub fn close(&self) {
         self.glass.setHidden(true);
+        self.dimmer.setHidden(true);
+        for address in self.holder.subviews().iter() {
+            super::address_field::set_surface_floating(&address, false);
+        }
     }
+}
+
+/// A quiet dark veil over the page with a transparent button on it.
+fn make_dimmer(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSBox> {
+    let dimmer = NSBox::new(mtm);
+    dimmer.setBoxType(NSBoxType::Custom);
+    dimmer.setBorderWidth(0.0);
+    dimmer.setTitlePosition(NSTitlePosition::NoTitle);
+    dimmer.setCornerRadius(radius::CARD);
+    dimmer.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(0.18));
+    dimmer.setTranslatesAutoresizingMaskIntoConstraints(false);
+    dimmer.setHidden(true);
+    let button = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str(""),
+            Some(target),
+            Some(objc2::sel!(dismissAddressPalette:)),
+            mtm,
+        )
+    };
+    button.setTransparent(true);
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    dimmer.addSubview(&button);
+    for constraint in super::page_card::fill(&button, &dimmer) {
+        constraint.setActive(true);
+    }
+    dimmer
 }

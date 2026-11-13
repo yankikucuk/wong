@@ -217,3 +217,14 @@ fn set_surface_focused(field: &NSView, focused: bool) {
         surface.setBorderWidth(if focused { 2.0 } else { 1.0 });
     }
 }
+
+/// Inside the floating address bar the palette's glass is the field's
+/// surface, so the surface in `address` (the field's container) turns
+/// transparent; back home it draws again.
+pub fn set_surface_floating(address: &NSView, floating: bool) {
+    for view in address.subviews().iter() {
+        if let Ok(surface) = view.downcast::<NSBox>() {
+            surface.setTransparent(floating);
+        }
+    }
+}

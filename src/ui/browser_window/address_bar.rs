@@ -5,6 +5,8 @@
 //! Objective-C methods.
 
 use super::*;
+use crate::model::suggestion_list::{self, SuggestionKind};
+use objc2_app_kit::{NSApplication, NSEventModifierFlags};
 
 impl BrowserWindowController {
     // MARK: Address field suggestions
@@ -30,21 +32,84 @@ impl BrowserWindowController {
             return;
         };
         let typed = field.stringValue().to_string();
-        // Matching menu commands first (decision 42), then pages.
-        let mut items = self.command_suggestions(&typed);
-        let pages = library::with_library(|library| {
-            library.suggestions(
-                &typed,
-                library::now(),
-                address_suggestions::MAXIMUM_SUGGESTIONS,
-            )
+        if typed.trim().is_empty() {
+            self.hide_suggestions();
+            return;
+        }
+        // The Return action, open tabs, pages, commands (decision 50).
+        let pages: Vec<library::Suggestion> = library::with_library(|library| {
+            library.suggestions(&typed, library::now(), suggestion_list::MAXIMUM_ROWS)
         })
-        .unwrap_or_default();
-        items.extend(pages);
-        items.truncate(address_suggestions::MAXIMUM_SUGGESTIONS);
+        .unwrap_or_default()
+        .into_iter()
+        .map(|page| library::Suggestion {
+            detail: address_input::display_form(&page.url),
+            ..page
+        })
+        .collect();
+        let items = suggestion_list::arrange(
+            self.action_suggestion(&typed),
+            self.open_tab_suggestions(&typed),
+            pages,
+            self.command_suggestions(&typed),
+        );
         if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
             suggestions.show(items, field, window, self);
         }
+    }
+
+    /// The first row: what Return does with `typed` (search for it, or go
+    /// to the address it names).
+    fn action_suggestion(&self, typed: &str) -> Option<library::Suggestion> {
+        let engine = settings::search_engine();
+        let url = address_input::resolve(typed, engine)?;
+        let (title, detail) = if address_input::looks_like_address(typed) {
+            let site = address_input::display_form(&url);
+            (
+                text(Text::SuggestGoTo).replace("{site}", &site),
+                url.clone(),
+            )
+        } else {
+            (
+                text(Text::SuggestSearchFor).replace("{query}", typed.trim()),
+                engine.name().to_string(),
+            )
+        };
+        Some(library::Suggestion {
+            url,
+            title,
+            detail,
+            kind: SuggestionKind::Action,
+            ..library::Suggestion::default()
+        })
+    }
+
+    /// Other open tabs of this window whose title or address contains
+    /// `typed`.
+    fn open_tab_suggestions(&self, typed: &str) -> Vec<library::Suggestion> {
+        let needle = typed.trim().to_lowercase();
+        let selected = self.selected_web_view();
+        let tabs: Vec<Retained<WKWebView>> = self.ivars().tabs.borrow().iter().cloned().collect();
+        tabs.iter()
+            .filter(|tab| {
+                !selected
+                    .as_ref()
+                    .is_some_and(|shown| ptr::eq(&**shown, &***tab))
+            })
+            .filter_map(|tab| {
+                let url = self.page_url(tab)?.absoluteString()?.to_string();
+                let title = self.display_title(tab);
+                let matches =
+                    title.to_lowercase().contains(&needle) || url.to_lowercase().contains(&needle);
+                matches.then(|| library::Suggestion {
+                    url,
+                    title,
+                    detail: text(Text::SuggestSwitchToTab).to_string(),
+                    kind: SuggestionKind::OpenTab,
+                    ..library::Suggestion::default()
+                })
+            })
+            .collect()
     }
 
     /// Menu commands matching what was typed, as suggestions.
@@ -78,6 +143,7 @@ impl BrowserWindowController {
                     title: entry.title.clone(),
                     detail: format!("{}{shortcut}", entry.menu),
                     command: Some(entry.command.clone()),
+                    kind: SuggestionKind::Command,
                     ..library::Suggestion::default()
                 }
             })
@@ -88,6 +154,10 @@ impl BrowserWindowController {
     /// address field put back and the page focused, so the command acts
     /// on the window as a menu would).
     pub(super) fn choose_suggestion(&self, item: &library::Suggestion) {
+        if item.kind == SuggestionKind::OpenTab {
+            self.switch_to_open_tab(&item.url);
+            return;
+        }
         let Some(command) = &item.command else {
             self.open_from_address_field(&item.url);
             return;
@@ -101,6 +171,32 @@ impl BrowserWindowController {
             window.makeFirstResponder(Some(&web_view));
         }
         crate::app::menu_shortcuts::perform(command, self.mtm());
+    }
+
+    /// "Switch to Tab": leaves the address bar and shows the open tab
+    /// showing `url`.
+    fn switch_to_open_tab(&self, url: &str) {
+        self.hide_suggestions();
+        self.close_address_palette();
+        let tabs: Vec<Retained<WKWebView>> = self.ivars().tabs.borrow().iter().cloned().collect();
+        let tab = tabs.into_iter().find(|tab| {
+            self.page_url(tab)
+                .and_then(|address| address.absoluteString())
+                .is_some_and(|address| address.to_string() == url)
+        });
+        match tab {
+            Some(tab) => self.select_web_view(&tab),
+            None => self.refresh_address_field(),
+        }
+    }
+
+    /// ⌘↩ in the address field: opens the chosen row (or what was typed)
+    /// in a new tab and leaves the current page as it is.
+    fn open_chosen_in_new_tab(&self, url: &str) {
+        self.hide_suggestions();
+        self.close_address_palette();
+        self.refresh_address_field();
+        self.open_new_tab(Some(url));
     }
 
     pub(super) fn hide_suggestions(&self) {
@@ -134,11 +230,22 @@ impl BrowserWindowController {
                 .borrow()
                 .as_ref()
                 .and_then(|list| list.selected().cloned());
-            if let Some(item) = chosen {
+            let Some(item) = chosen else {
+                return false;
+            };
+            let command_held = NSApplication::sharedApplication(self.mtm())
+                .currentEvent()
+                .is_some_and(|event| {
+                    event
+                        .modifierFlags()
+                        .contains(NSEventModifierFlags::Command)
+                });
+            if command_held && item.command.is_none() && item.kind != SuggestionKind::OpenTab {
+                self.open_chosen_in_new_tab(&item.url);
+            } else {
                 self.choose_suggestion(&item);
-                return true;
             }
-            return false;
+            return true;
         }
         if command == sel!(cancelOperation:) {
             self.hide_suggestions();

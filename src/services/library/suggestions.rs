@@ -15,18 +15,7 @@ use super::{Library, LibraryResult};
 /// Rows read from each source before ranking.
 const CANDIDATE_LIMIT: i64 = 200;
 
-/// A page (or, from `command_palette`, a menu command) the address field
-/// can offer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Suggestion {
-    pub url: String,
-    pub title: String,
-    pub is_bookmark: bool,
-    /// A menu command to run instead of a page to open (decision 42).
-    pub command: Option<String>,
-    /// The line under the title for commands: menu and shortcut.
-    pub detail: String,
-}
+pub use crate::model::suggestion_list::Suggestion;
 
 /// What ranking needs to know about a candidate.
 struct Candidate {

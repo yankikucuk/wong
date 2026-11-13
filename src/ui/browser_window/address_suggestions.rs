@@ -1,31 +1,41 @@
-//! The suggestion list under the address field.
+//! The suggestion list under the address field (decision 50 layout).
 //!
 //! A borderless glass panel attached to the browser window as a child
 //! window, so it moves with it. It never becomes key: keyboard focus stays
 //! in the address field, and the window controller forwards ↑, ↓, Enter and
-//! Esc here (`control:textView:doCommandBySelector:`). Rows are buttons whose
+//! Esc here (`control:textView:doCommandBySelector:`).
+//!
+//! The list comes ordered from `model::suggestion_list`: the first row says
+//! what Return does and starts selected, then open tabs, pages and commands,
+//! each group under a small heading. Rows are one line (title, with the
+//! site, "Switch to Tab" or the shortcut at the end) and are buttons whose
 //! tag is the suggestion index; clicks go to the controller's
-//! `pickSuggestion:`.
+//! `pickSuggestion:`. A footer lists the keys.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadOnly, sel};
+use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage, NSImageView,
+    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImageView,
     NSLayoutConstraintOrientation, NSLineBreakMode, NSPanel, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
+use crate::localization::{Text, text};
+use crate::model::suggestion_list::{SuggestionKind, group_starts};
 use crate::services::library::Suggestion;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{radius, space};
+use crate::ui::design::{radius, space, symbol_size, type_size};
 
-/// Most suggestions shown at once.
-pub const MAXIMUM_SUGGESTIONS: usize = 6;
-const ROW_HEIGHT: f64 = 44.0;
-const PANEL_PADDING: f64 = 6.0;
-const PANEL_GAP_BELOW_FIELD: f64 = 6.0;
+/// A suggestion row.
+const ROW_HEIGHT: f64 = 36.0;
+/// A group heading.
+const HEADING_HEIGHT: f64 = 24.0;
+/// The key hints at the bottom.
+const FOOTER_HEIGHT: f64 = 28.0;
+const PANEL_PADDING: f64 = space::SMALL;
+const PANEL_GAP_BELOW_FIELD: f64 = space::TIGHT;
 const PANEL_MINIMUM_WIDTH: f64 = 420.0;
 const PANEL_CORNER_RADIUS: f64 = radius::PANEL;
 
@@ -34,7 +44,7 @@ pub struct AddressSuggestions {
     panel: Retained<NSPanel>,
     stack: Retained<NSStackView>,
     items: Vec<Suggestion>,
-    selected: Option<usize>,
+    selected: usize,
 }
 
 impl AddressSuggestions {
@@ -61,7 +71,7 @@ impl AddressSuggestions {
         stack.setEdgeInsets(NSEdgeInsets {
             top: PANEL_PADDING,
             left: PANEL_PADDING,
-            bottom: PANEL_PADDING,
+            bottom: 0.0,
             right: PANEL_PADDING,
         });
 
@@ -73,7 +83,7 @@ impl AddressSuggestions {
             panel,
             stack,
             items: Vec::new(),
-            selected: None,
+            selected: 0,
         }
     }
 
@@ -81,16 +91,18 @@ impl AddressSuggestions {
         self.panel.isVisible()
     }
 
-    /// The suggestion highlighted with the arrow keys, if any.
+    /// The highlighted row: the first one (what Return does) until the
+    /// arrow keys move the highlight.
     pub fn selected(&self) -> Option<&Suggestion> {
-        self.items.get(self.selected?)
+        self.items.get(self.selected)
     }
 
     pub fn item(&self, index: usize) -> Option<&Suggestion> {
         self.items.get(index)
     }
 
-    /// Lists `items` under `field`, or hides the panel when there are none.
+    /// Lists `items` under `field` (or under the surface the field sits on),
+    /// or hides the panel when there are none.
     pub fn show(
         &mut self,
         items: Vec<Suggestion>,
@@ -103,16 +115,25 @@ impl AddressSuggestions {
             return;
         }
         self.items = items;
-        self.selected = None;
+        self.selected = 0;
         self.rebuild_rows(target);
 
-        let field_in_window = field.convertRect_toView(field.bounds(), None);
-        let field_on_screen = window.convertRectToScreen(field_in_window);
-        let width = field_on_screen.size.width.max(PANEL_MINIMUM_WIDTH);
-        let height = self.items.len() as f64 * ROW_HEIGHT + 2.0 * PANEL_PADDING;
+        // The field's surface (`address_field::surface`) is the visible
+        // shape; the panel lines up with it.
+        let anchor: Retained<NSView> =
+            unsafe { field.superview().and_then(|content| content.superview()) }
+                .unwrap_or_else(|| field.retain().into_super().into_super());
+        let anchor_in_window = anchor.convertRect_toView(anchor.bounds(), None);
+        let anchor_on_screen = window.convertRectToScreen(anchor_in_window);
+        let width = anchor_on_screen.size.width.max(PANEL_MINIMUM_WIDTH);
+        let headings = group_starts(&self.items).len() as f64;
+        let height = self.items.len() as f64 * ROW_HEIGHT
+            + headings * HEADING_HEIGHT
+            + FOOTER_HEIGHT
+            + PANEL_PADDING;
         let origin = NSPoint::new(
-            field_on_screen.origin.x + (field_on_screen.size.width - width) / 2.0,
-            field_on_screen.origin.y - PANEL_GAP_BELOW_FIELD - height,
+            anchor_on_screen.origin.x + (anchor_on_screen.size.width - width) / 2.0,
+            anchor_on_screen.origin.y - PANEL_GAP_BELOW_FIELD - height,
         );
         self.panel
             .setFrame_display(NSRect::new(origin, NSSize::new(width, height)), true);
@@ -127,22 +148,17 @@ impl AddressSuggestions {
         }
         self.panel.orderOut(None);
         self.items.clear();
-        self.selected = None;
+        self.selected = 0;
     }
 
-    /// Moves the highlight by `step` (−1 up, +1 down); stepping above the
-    /// first row clears it so Enter opens what was typed.
+    /// Moves the highlight by `step` (−1 up, +1 down), staying within the
+    /// list.
     pub fn move_selection(&mut self, step: isize, target: &AnyObject) {
         if self.items.is_empty() {
             return;
         }
         let last = self.items.len() as isize - 1;
-        self.selected = match (self.selected, step) {
-            (None, step) if step > 0 => Some(0),
-            (None, _) => Some(last as usize),
-            (Some(0), step) if step < 0 => None,
-            (Some(index), step) => Some((index as isize + step).clamp(0, last) as usize),
-        };
+        self.selected = (self.selected as isize + step).clamp(0, last) as usize;
         self.rebuild_rows(target);
     }
 
@@ -152,18 +168,81 @@ impl AddressSuggestions {
             self.stack.removeArrangedSubview(&old);
             old.removeFromSuperview();
         }
+        let starts = group_starts(&self.items);
         for (index, item) in self.items.iter().enumerate() {
-            let row = make_row(item, index, Some(index) == self.selected, target, mtm);
-            self.stack.addArrangedSubview(&row);
-            row.widthAnchor()
-                .constraintEqualToAnchor_constant(&self.stack.widthAnchor(), -2.0 * PANEL_PADDING)
-                .setActive(true);
+            if let Some((_, kind)) = starts.iter().find(|(start, _)| *start == index) {
+                self.add_full_width(&heading(*kind, mtm));
+            }
+            let row = make_row(item, index, index == self.selected, target, mtm);
+            self.add_full_width(&row);
         }
+        self.add_full_width(&footer(mtm));
+    }
+
+    fn add_full_width(&self, view: &NSView) {
+        self.stack.addArrangedSubview(view);
+        view.widthAnchor()
+            .constraintEqualToAnchor_constant(&self.stack.widthAnchor(), -2.0 * PANEL_PADDING)
+            .setActive(true);
     }
 }
 
-/// One row: icon (star for bookmarks, clock for history), title and
-/// address, with a transparent button on top that reports the click.
+/// A group's small heading ("Open Tabs", "Pages", "Commands").
+fn heading(kind: SuggestionKind, mtm: MainThreadMarker) -> Retained<NSView> {
+    let title = match kind {
+        SuggestionKind::OpenTab => Text::SuggestOpenTabs,
+        SuggestionKind::Command => Text::SuggestCommands,
+        SuggestionKind::Page | SuggestionKind::Action => Text::SuggestPages,
+    };
+    let label = controls::secondary_label(text(title), type_size::CAPTION, mtm);
+    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
+    let holder = NSStackView::new(mtm);
+    holder.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    holder.setEdgeInsets(NSEdgeInsets {
+        top: space::SMALL,
+        left: space::MEDIUM,
+        bottom: 0.0,
+        right: space::MEDIUM,
+    });
+    holder.addArrangedSubview(&label);
+    holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+    holder
+        .heightAnchor()
+        .constraintEqualToConstant(HEADING_HEIGHT)
+        .setActive(true);
+    Retained::into_super(holder)
+}
+
+/// The keys that work in the list.
+fn footer(mtm: MainThreadMarker) -> Retained<NSView> {
+    let hints = format!(
+        "↑↓ {}    ↩ {}    ⌘↩ {}    esc {}",
+        text(Text::SuggestHintSelect),
+        text(Text::SuggestHintOpen),
+        text(Text::SuggestHintNewTab),
+        text(Text::SuggestHintClose),
+    );
+    let label = controls::secondary_label(&hints, type_size::CAPTION, mtm);
+    let holder = NSStackView::new(mtm);
+    holder.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    holder.setEdgeInsets(NSEdgeInsets {
+        top: 0.0,
+        left: space::MEDIUM,
+        bottom: 0.0,
+        right: space::MEDIUM,
+    });
+    holder.addArrangedSubview(&NSView::new(mtm));
+    holder.addArrangedSubview(&label);
+    holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+    holder
+        .heightAnchor()
+        .constraintEqualToConstant(FOOTER_HEIGHT)
+        .setActive(true);
+    Retained::into_super(holder)
+}
+
+/// One row: a symbol for its kind, the title, and the detail at the end,
+/// with a transparent button on top that reports the click.
 fn make_row(
     item: &Suggestion,
     index: usize,
@@ -174,7 +253,7 @@ fn make_row(
     let surface = NSBox::new(mtm);
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
-    surface.setCornerRadius(radius::CONTROL);
+    surface.setCornerRadius(radius::ROW);
     surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
     // The highlighted row is tinted as a whole.
@@ -190,30 +269,25 @@ fn make_row(
         .constraintEqualToConstant(ROW_HEIGHT)
         .setActive(true);
 
-    let symbol = if item.command.is_some() {
-        "command"
-    } else if item.is_bookmark {
-        "star.fill"
-    } else {
-        "clock"
+    let symbol = match item.kind {
+        SuggestionKind::Action if item.detail.starts_with("http") => "globe",
+        SuggestionKind::Action => "magnifyingglass",
+        SuggestionKind::OpenTab => "square.on.square",
+        SuggestionKind::Command => "command",
+        SuggestionKind::Page if item.is_bookmark => "star.fill",
+        SuggestionKind::Page => "clock",
     };
     let icon = NSImageView::imageViewWithImage(
-        &NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(symbol),
-            None,
-        )
-        .expect("SF Symbols ship with macOS"),
+        &controls::symbol_image(symbol, symbol_size::MEDIUM, Weight::Regular, None),
         mtm,
     );
-    let text_color = if is_selected {
-        NSColor::alternateSelectedControlTextColor()
+    let (text_color, detail_color) = if is_selected {
+        (
+            NSColor::alternateSelectedControlTextColor(),
+            NSColor::alternateSelectedControlTextColor(),
+        )
     } else {
-        NSColor::labelColor()
-    };
-    let detail_color = if is_selected {
-        NSColor::alternateSelectedControlTextColor()
-    } else {
-        NSColor::secondaryLabelColor()
+        (NSColor::labelColor(), NSColor::secondaryLabelColor())
     };
     icon.setContentTintColor(Some(&detail_color));
 
@@ -222,20 +296,13 @@ fn make_row(
     } else {
         &item.title
     };
-    let title = label(title_text, 13.0, true, &text_color, mtm);
-    // Commands show their menu and shortcut where pages show the address.
-    let detail = if item.command.is_some() {
-        &item.detail
-    } else {
-        &item.url
-    };
-    let address = label(detail, 11.5, false, &detail_color, mtm);
-    let texts = NSStackView::new(mtm);
-    texts.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    texts.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    texts.setSpacing(space::HAIRLINE);
-    texts.addArrangedSubview(&title);
-    texts.addArrangedSubview(&address);
+    let title = label(title_text, Weight::Medium, &text_color, mtm);
+    let detail = label(&item.detail, Weight::Regular, &detail_color, mtm);
+    // The title gives way first when space runs out.
+    detail.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultHigh - 1.0,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
 
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -247,7 +314,9 @@ fn make_row(
         right: space::MEDIUM,
     });
     row.addArrangedSubview(&icon);
-    row.addArrangedSubview(&texts);
+    row.addArrangedSubview(&title);
+    row.addArrangedSubview(&NSView::new(mtm));
+    row.addArrangedSubview(&detail);
     surface.setContentView(Some(&row));
 
     let click_area = unsafe {
@@ -283,18 +352,11 @@ fn make_row(
 
 fn label(
     text: &str,
-    size: f64,
-    emphasised: bool,
+    weight: Weight,
     color: &NSColor,
     mtm: MainThreadMarker,
 ) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
-    let font = if emphasised {
-        controls::font(size, Weight::Medium)
-    } else {
-        controls::font(size, Weight::Regular)
-    };
-    label.setFont(Some(&font));
+    let label = controls::label(text, type_size::BODY, weight, mtm);
     label.setTextColor(Some(color));
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     label.setContentCompressionResistancePriority_forOrientation(

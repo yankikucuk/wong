@@ -234,7 +234,8 @@ impl BrowserWindowController {
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
         // Added last, so it floats above the card and the sidebar.
-        let palette = address_palette::AddressPalette::new(&layout_views.root, &card.frame, mtm);
+        let palette =
+            address_palette::AddressPalette::new(&layout_views.root, &card.frame, self, mtm);
         let _ = ivars.address_palette.set(palette);
         let _ = ivars.window_layout.set(layout_views);
         let _ = ivars.sidebar.set(sidebar);

@@ -173,6 +173,16 @@ pub fn text(key: Text) -> &'static str {
             "{site} is in a format wong can't show or play. The app macOS uses for it can open it."
         }
         Text::ErrorOpenInDefaultApp => "Open in Default App",
+        Text::SuggestSearchFor => "Search for “{query}”",
+        Text::SuggestGoTo => "Go to {site}",
+        Text::SuggestSwitchToTab => "Switch to Tab",
+        Text::SuggestOpenTabs => "Open Tabs",
+        Text::SuggestPages => "Pages",
+        Text::SuggestCommands => "Commands",
+        Text::SuggestHintSelect => "select",
+        Text::SuggestHintOpen => "open",
+        Text::SuggestHintNewTab => "in new tab",
+        Text::SuggestHintClose => "close",
         Text::ErrorRetry => "Try Again",
         Text::MenuStop => "Stop",
 

@@ -16,6 +16,7 @@ pub mod shortcuts;
 pub mod site_permissions;
 pub mod site_routes;
 pub mod site_styles;
+pub mod suggestion_list;
 pub mod tab_folders;
 pub mod tab_list;
 pub mod tab_sleep;

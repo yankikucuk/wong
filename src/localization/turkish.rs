@@ -176,6 +176,16 @@ pub fn text(key: Text) -> &'static str {
             "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde. macOS'un bu dosya için kullandığı uygulama onu açabilir."
         }
         Text::ErrorOpenInDefaultApp => "Varsayılan Uygulamada Aç",
+        Text::SuggestSearchFor => "“{query}” için ara",
+        Text::SuggestGoTo => "{site} adresine git",
+        Text::SuggestSwitchToTab => "Sekmeye geç",
+        Text::SuggestOpenTabs => "Açık sekmeler",
+        Text::SuggestPages => "Sayfalar",
+        Text::SuggestCommands => "Komutlar",
+        Text::SuggestHintSelect => "seç",
+        Text::SuggestHintOpen => "aç",
+        Text::SuggestHintNewTab => "yeni sekmede",
+        Text::SuggestHintClose => "kapat",
         Text::ErrorRetry => "Tekrar Dene",
         Text::MenuStop => "Durdur",
 

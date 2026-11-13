@@ -738,6 +738,14 @@ define_class!(
         }
 
         /// A row of the suggestion list was clicked; its tag is the index.
+        /// A click on the page dimmed behind the floating address bar
+        /// closes the bar, as Esc does (decision 50).
+        #[unsafe(method(dismissAddressPalette:))]
+        fn dismiss_address_palette(&self, _sender: Option<&AnyObject>) {
+            self.hide_suggestions();
+            self.give_page_focus();
+        }
+
         #[unsafe(method(pickSuggestion:))]
         fn pick_suggestion(&self, sender: &NSButton) {
             let item = usize::try_from(sender.tag()).ok().and_then(|index| {

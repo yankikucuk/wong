@@ -87,3 +87,24 @@ address, navigation, bookmark, workspace and footer rows wait until the
 sidebar is full again; ⌘L opens the floating address bar meanwhile. The
 rail never hides or expands by itself (auto-hiding sidebars were the most
 common complaint about Zen and Firefox).
+
+## 5. Address bar and suggestions
+
+- `model::suggestion_list` (pure, tested) orders the list: first the row
+  that says what Return does ("Search for “…”" or "Go to site"), then
+  other open tabs ("Switch to Tab", at most 3), pages from bookmarks and
+  history (a page already open appears once, as its tab), then menu
+  commands (at most 3); 10 rows at most. `Suggestion` moved there from the
+  library so the ordering stays free of storage code; the library
+  re-exports it.
+- The panel (`address_suggestions`) shows one-line 36 pt rows with a
+  symbol per kind and the site, "Switch to Tab", search engine or shortcut
+  at the end; small group headings; and a footer with the keys (↑↓ select,
+  ↩ open, ⌘↩ in a new tab, esc close). The first row starts selected, so
+  Return always does what that row says.
+- ⌘↩ opens the selected page or search in a new tab.
+- The floating address bar is 600 pt wide and 48 pt tall; the field's own
+  surface turns transparent inside it (the palette's glass is the
+  surface). The page behind it is dimmed; clicking the dimmed page closes
+  the bar like Esc. Its width now covers the new tab page's own search
+  field, which no longer shows through (an issue noted in decision 46).
