@@ -12,11 +12,12 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize, NSCursor, NSEvent, NSEventMask,
-    NSEventType, NSFont, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSImage,
-    NSImageSymbolConfiguration, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSScrollView, NSStackView, NSStackViewDistribution, NSTextAlignment, NSTextField,
-    NSTitlebarAccessoryViewController, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize, NSCursor,
+    NSEvent, NSEventMask, NSEventType, NSFont, NSFontWeightMedium, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView,
+    NSStackViewDistribution, NSTextAlignment, NSTextField, NSTitlebarAccessoryViewController,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
@@ -283,6 +284,8 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         )
     };
     new_tab_button.setBordered(false);
+    // Otherwise VoiceOver reads the symbol's built-in English name ("add").
+    new_tab_button.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MenuNewTab))));
     new_tab_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     new_tab_button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -504,6 +507,12 @@ fn make_pill(
     close.setControlSize(NSControlSize::Small);
     close.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
     close.setToolTip(Some(&NSString::from_str(text(Text::CloseTab))));
+    // Every tab has one; the spoken label names the tab it closes.
+    close.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+        "{}: {}",
+        text(Text::CloseTab),
+        tab.title
+    ))));
     close.setContentHuggingPriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityRequired,
         NSLayoutConstraintOrientation::Horizontal,

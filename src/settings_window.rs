@@ -18,8 +18,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSBox, NSBoxType,
-    NSButton, NSColor, NSFont, NSFontWeightSemibold, NSGridCellPlacement, NSGridView,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSBox,
+    NSBoxType, NSButton, NSColor, NSFont, NSFontWeightSemibold, NSGridCellPlacement, NSGridView,
     NSPopUpButton, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
     NSWindowStyleMask,
 };
@@ -430,6 +430,7 @@ impl SettingsWindowController {
                 )
             };
             remove.setIdentifier(Some(&NSString::from_str(&extension.id)));
+            name_row_button(&remove, Text::SettingsRemove, &extension.name);
             remove.setControlSize(objc2_app_kit::NSControlSize::Small);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -500,6 +501,7 @@ impl SettingsWindowController {
                     )
                 };
                 forget.setTag(index as isize);
+                name_row_button(&forget, Text::SettingsForget, &description);
                 forget.setControlSize(objc2_app_kit::NSControlSize::Small);
                 let row = NSStackView::new(mtm);
                 row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -542,6 +544,7 @@ impl SettingsWindowController {
                     )
                 };
                 turn_on.setTag(index as isize);
+                name_row_button(&turn_on, Text::SettingsTurnProtectionOn, site);
                 turn_on.setControlSize(objc2_app_kit::NSControlSize::Small);
                 let row = NSStackView::new(mtm);
                 row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -612,7 +615,18 @@ fn form(rows: Vec<(Text, Retained<NSView>)>, mtm: MainThreadMarker) -> Retained<
     let grid_rows: Vec<Retained<NSArray<NSView>>> = rows
         .into_iter()
         .map(|(label, control)| {
-            let label = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
+            let label_text = text(label);
+            // VoiceOver reads the row label with a pop-up (for example
+            // "Tabs, Top, pop up button"), not only its value. Linking with
+            // a title element is not reported for pop-ups in a grid, so the
+            // label is given as text. Checkboxes and buttons already carry
+            // their own titles.
+            if let Some(popup) = row_popup(&control) {
+                popup.setAccessibilityLabel(Some(&NSString::from_str(
+                    label_text.trim_end_matches(':'),
+                )));
+            }
+            let label = NSTextField::labelWithString(&NSString::from_str(label_text), mtm);
             NSArray::from_retained_slice(&[into_view(label), control])
         })
         .collect();
@@ -624,6 +638,25 @@ fn form(rows: Vec<(Text, Retained<NSView>)>, mtm: MainThreadMarker) -> Retained<
     label_column.setWidth(LABEL_COLUMN_WIDTH);
     grid.setRowAlignment(objc2_app_kit::NSGridRowAlignment::FirstBaseline);
     grid
+}
+
+/// The pop-up a form row holds: the control itself, or one directly
+/// inside it when the row stacks the pop-up above a note.
+fn row_popup(control: &NSView) -> Option<Retained<NSPopUpButton>> {
+    if let Some(popup) = control.downcast_ref::<NSPopUpButton>() {
+        return Some(popup.retain());
+    }
+    control
+        .subviews()
+        .iter()
+        .find_map(|child| child.downcast::<NSPopUpButton>().ok())
+}
+
+/// Gives a button that repeats on every row a spoken label naming its row
+/// ("Remove: uBlock Origin"), so VoiceOver users know which row it acts on.
+fn name_row_button(button: &NSButton, action: Text, row_subject: &str) {
+    let label = format!("{}: {row_subject}", text(action));
+    button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
 }
 
 fn stacked(views: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Retained<NSView> {
