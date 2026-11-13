@@ -1,5 +1,5 @@
-//! Dialogs for workspaces (project decision 37): naming a new one, editing
-//! one (name and icon), and confirming a delete.
+//! Dialogs for workspaces (project decisions 37 and 38): naming a new one,
+//! editing one (name, icon and container), and confirming a delete.
 //!
 //! They are app-modal alerts: workspaces belong to every window, not to the
 //! window that asked.
@@ -20,6 +20,8 @@ use crate::workspaces::{SYMBOLS, Workspace};
 pub struct WorkspaceDetails {
     pub name: String,
     pub symbol: String,
+    /// A container id, or empty for the shared cookies (decision 38).
+    pub container: String,
 }
 
 /// Asks for the name and icon of a new workspace (`existing` is `None`) or
@@ -45,6 +47,11 @@ pub fn ask_details(
         .map(|workspace| workspace.symbol.as_str())
         .unwrap_or(SYMBOLS[0]);
     let symbol_popup = symbol_picker(symbol, mtm);
+    let containers = crate::settings::containers().list;
+    let container = existing
+        .map(|workspace| workspace.container.as_str())
+        .unwrap_or("");
+    let container_popup = crate::container_ui::container_picker(&containers, container, mtm);
     let accessory = form(
         &[
             (
@@ -55,6 +62,12 @@ pub fn ask_details(
                 Text::WorkspaceIcon,
                 Retained::into_super(Retained::into_super(Retained::into_super(
                     symbol_popup.clone(),
+                ))),
+            ),
+            (
+                Text::WorkspaceContainer,
+                Retained::into_super(Retained::into_super(Retained::into_super(
+                    container_popup.clone(),
                 ))),
             ),
         ],
@@ -74,6 +87,7 @@ pub fn ask_details(
     Some(WorkspaceDetails {
         name,
         symbol: SYMBOLS.get(index).unwrap_or(&SYMBOLS[0]).to_string(),
+        container: crate::container_ui::picked_container(&container_popup, &containers),
     })
 }
 

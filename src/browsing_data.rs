@@ -98,9 +98,11 @@ fn remove_website_data(choices: ClearChoices, cutoff: i64, mtm: MainThreadMarker
     } else {
         NSDate::dateWithTimeIntervalSince1970(cutoff as f64)
     };
-    let store = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
+    // The shared store and every container's (decision 38).
     let done = RcBlock::new(|| {});
-    unsafe { store.removeDataOfTypes_modifiedSince_completionHandler(&types, &since, &done) };
+    for store in crate::web_view_configuration::all_persistent_data_stores(mtm) {
+        unsafe { store.removeDataOfTypes_modifiedSince_completionHandler(&types, &since, &done) };
+    }
 }
 
 #[cfg(test)]

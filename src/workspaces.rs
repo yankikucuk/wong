@@ -39,6 +39,10 @@ pub struct Workspace {
     pub name: String,
     /// One of [`SYMBOLS`].
     pub symbol: String,
+    /// Id of the container its new tabs use (decision 38), empty for the
+    /// shared cookies. Lists from before containers have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub container: String,
 }
 
 /// The ordered list of workspaces.
@@ -56,6 +60,7 @@ impl Workspaces {
                 id: FIRST_ID.to_string(),
                 name: first_name.to_string(),
                 symbol: SYMBOLS[0].to_string(),
+                container: String::new(),
             }],
         }
     }
@@ -108,8 +113,26 @@ impl Workspaces {
             id: id.clone(),
             name: clean_name(name),
             symbol: valid_symbol(symbol),
+            container: String::new(),
         });
         id
+    }
+
+    /// Assigns container `container` (empty for none) to workspace `id`.
+    pub fn set_container(&mut self, id: &str, container: &str) {
+        if let Some(workspace) = self.list.iter_mut().find(|workspace| workspace.id == id) {
+            workspace.container = container.to_string();
+        }
+    }
+
+    /// After container `container` was deleted, its workspaces go back to
+    /// the shared cookies.
+    pub fn clear_container(&mut self, container: &str) {
+        for workspace in &mut self.list {
+            if workspace.container == container {
+                workspace.container.clear();
+            }
+        }
     }
 
     pub fn edit(&mut self, id: &str, name: &str, symbol: &str) {
@@ -219,6 +242,21 @@ mod tests {
         assert!(!workspaces.remove(FIRST_ID), "the last one stays");
         let round_trip = Workspaces::from_json(Some(&workspaces.to_json()), "x");
         assert_eq!(round_trip, workspaces);
+    }
+
+    #[test]
+    fn containers_are_assigned_and_cleared() {
+        let mut workspaces = Workspaces::initial("Main");
+        let work = workspaces.add("Work", "briefcase");
+        workspaces.set_container(&work, "c1");
+        assert_eq!(workspaces.get(&work).unwrap().container, "c1");
+        let old_format = r#"{"list":[{"id":"main","name":"Main","symbol":"house"}]}"#;
+        assert_eq!(
+            Workspaces::from_json(Some(old_format), "x").list[0].container,
+            ""
+        );
+        workspaces.clear_container("c1");
+        assert_eq!(workspaces.get(&work).unwrap().container, "");
     }
 
     #[test]

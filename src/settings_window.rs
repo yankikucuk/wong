@@ -138,6 +138,36 @@ define_class!(
         }
 
         /// "Remove" next to an extension; its identifier is the extension id.
+        /// "Add Container…": names it and picks a colour.
+        #[unsafe(method(addContainer:))]
+        fn add_container(&self, _sender: Option<&AnyObject>) {
+            let Some((name, color)) = crate::container_ui::ask_new_container(self.mtm()) else { return };
+            let mut containers = settings::containers();
+            containers.add(&crate::container_ui::new_container_id(), &name, &color);
+            settings::set_containers(&containers);
+            self.rebuild();
+        }
+
+        /// "Delete" next to a container; its identifier is the container id.
+        /// Workspaces using it go back to shared cookies; its data goes at
+        /// the next launch.
+        #[unsafe(method(deleteContainer:))]
+        fn delete_container(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let mut containers = settings::containers();
+            let Some(container) = containers.get(&id).cloned() else { return };
+            if !crate::container_ui::confirm_delete(&container, self.mtm()) {
+                return;
+            }
+            containers.remove(&id);
+            settings::set_containers(&containers);
+            let mut workspaces = settings::workspaces();
+            workspaces.clear_container(&id);
+            settings::set_workspaces(&workspaces);
+            crate::browser_window::BrowserWindowController::workspaces_changed();
+            self.rebuild();
+        }
+
         #[unsafe(method(removeExtension:))]
         fn remove_extension(&self, sender: &NSButton) {
             let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
@@ -445,6 +475,7 @@ impl SettingsWindowController {
                     Text::SettingsSitePermissions,
                     self.site_permissions_list(mtm),
                 ),
+                (Text::SettingsContainers, self.containers_list(mtm)),
                 (Text::SettingsWebsiteData, website_data),
             ],
             mtm,
@@ -585,6 +616,48 @@ impl SettingsWindowController {
     }
 
     /// One row per site with protection off, each with a "Turn On" button.
+    /// Containers (decision 38): a coloured dot and the name, a Delete
+    /// button per container, then "Add Container…" and a note.
+    fn containers_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for container in settings::containers().list {
+            let name = NSTextField::labelWithString(&NSString::from_str(&container.name), mtm);
+            let dot = objc2_app_kit::NSImageView::imageViewWithImage(
+                &crate::container_ui::dot(&container.color),
+                mtm,
+            );
+            let delete = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(Text::WorkspaceDelete)),
+                    Some(self),
+                    Some(sel!(deleteContainer:)),
+                    mtm,
+                )
+            };
+            delete.setIdentifier(Some(&NSString::from_str(&container.id)));
+            delete.setControlSize(objc2_app_kit::NSControlSize::Small);
+            name_row_button(&delete, Text::WorkspaceDelete, &container.name);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(6.0);
+            row.addArrangedSubview(&dot);
+            row.addArrangedSubview(&name);
+            row.addArrangedSubview(&delete);
+            rows.push(Retained::into_super(row));
+        }
+        let add = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsAddContainer)),
+                Some(self),
+                Some(sel!(addContainer:)),
+                mtm,
+            )
+        };
+        rows.push(into_view(add));
+        rows.push(note(Text::SettingsContainersNote, mtm));
+        stacked(rows, mtm)
+    }
+
     fn disabled_sites_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let sites = settings::protection_disabled_sites();
         if sites.is_empty() {
@@ -659,16 +732,18 @@ impl SettingsWindowController {
         if alert.runModal() != NSAlertFirstButtonReturn {
             return;
         }
-        let store = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
         let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
         let done = RcBlock::new(|| {});
-        unsafe {
-            store.removeDataOfTypes_modifiedSince_completionHandler(
-                &types,
-                &NSDate::distantPast(),
-                &done,
-            )
-        };
+        // The shared store and every container's (decision 38).
+        for store in crate::web_view_configuration::all_persistent_data_stores(mtm) {
+            unsafe {
+                store.removeDataOfTypes_modifiedSince_completionHandler(
+                    &types,
+                    &NSDate::distantPast(),
+                    &done,
+                )
+            };
+        }
     }
 }
 

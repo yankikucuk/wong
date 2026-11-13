@@ -32,8 +32,7 @@ below are Friday's defaults, reported to the owner.
   others; both fields are left out when empty, so older files load as one
   workspace (`session.rs`, tested).
 
-Not part of this: separate cookies per workspace (Zen's containers). WebKit
-can give each workspace its own data store; that is a privacy feature of its
-own and left for the owner to decide.
+Separate cookies per workspace (Zen's containers) were added the same day
+as their own feature: see ADR 0015.
 
 Known limit: web extensions only see the tabs of the shown workspace.

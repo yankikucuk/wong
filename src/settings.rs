@@ -23,6 +23,7 @@ const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
+const CONTAINERS_KEY: &str = "Containers";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +170,25 @@ pub fn workspaces() -> crate::workspaces::Workspaces {
 
 pub fn set_workspaces(workspaces: &crate::workspaces::Workspaces) {
     write_string(WORKSPACES_KEY, Some(&workspaces.to_json()));
+}
+
+/// The containers (decision 38). A fresh install has four, named in the
+/// interface language.
+pub fn containers() -> crate::containers::Containers {
+    use crate::localization::{Text, text};
+    crate::containers::Containers::from_json(
+        read_string(CONTAINERS_KEY).as_deref(),
+        [
+            text(Text::ContainerPersonal),
+            text(Text::ContainerWork),
+            text(Text::ContainerBanking),
+            text(Text::ContainerShopping),
+        ],
+    )
+}
+
+pub fn set_containers(containers: &crate::containers::Containers) {
+    write_string(CONTAINERS_KEY, Some(&containers.to_json()));
 }
 
 /// The sidebar width the user last dragged to, in points, if any. Callers

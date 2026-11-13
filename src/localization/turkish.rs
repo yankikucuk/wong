@@ -280,6 +280,30 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuCloseSplitView => "Bölünmüş Görünümü Kapat",
         Text::GlanceClose => "Önizlemeyi Kapat",
         Text::GlanceOpenAsTab => "Sekme Olarak Aç",
+        Text::ContainerPersonal => "Kişisel",
+        Text::ContainerWork => "İş",
+        Text::ContainerBanking => "Banka",
+        Text::ContainerShopping => "Alışveriş",
+        Text::WorkspaceContainer => "Kapsayıcı:",
+        Text::ContainerNone => "Yok (ortak çerezler)",
+        Text::SettingsContainers => "Kapsayıcılar:",
+        Text::SettingsContainersNote => {
+            "Her kapsayıcının çerezleri ve site verileri ayrıdır. Bir çalışma alanına Pencere > Çalışma Alanını Düzenle'den atanır."
+        }
+        Text::SettingsAddContainer => "Kapsayıcı Ekle…",
+        Text::ContainerNewTitle => "Yeni Kapsayıcı",
+        Text::ContainerColor => "Renk:",
+        Text::ContainerDeleteMessage => {
+            "Çerezleri ve site verileri wong bir sonraki açılışta silinir. Onu kullanan çalışma alanları ortak çerezlere döner."
+        }
+        Text::ColorBlue => "Mavi",
+        Text::ColorTurquoise => "Turkuaz",
+        Text::ColorGreen => "Yeşil",
+        Text::ColorYellow => "Sarı",
+        Text::ColorOrange => "Turuncu",
+        Text::ColorRed => "Kırmızı",
+        Text::ColorPink => "Pembe",
+        Text::ColorPurple => "Mor",
         Text::WorkspaceNewTitle => "Yeni Çalışma Alanı",
         Text::WorkspaceEditTitle => "Çalışma Alanını Düzenle",
         Text::WorkspaceName => "Ad:",

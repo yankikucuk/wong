@@ -10,8 +10,8 @@
 //! Switching swaps the shown tab list with a waiting one. The workspace
 //! list itself (names, icons) is shared by all windows; see `workspaces`.
 
-use objc2::DefinedClass;
 use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadOnly};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, page_key};
@@ -122,6 +122,38 @@ impl BrowserWindowController {
         self.schedule_refresh();
     }
 
+    /// The container of workspace `id` (the shown one for `None`), or empty
+    /// for the shared cookies, private windows and deleted containers.
+    pub(super) fn workspace_container(&self, id: Option<&str>) -> String {
+        if self.ivars().mode == BrowsingMode::Private {
+            return String::new();
+        }
+        let id = id
+            .map(str::to_string)
+            .unwrap_or_else(|| self.workspace_id());
+        let container = settings::workspaces()
+            .get(&id)
+            .map(|workspace| workspace.container.clone())
+            .unwrap_or_default();
+        if settings::containers().get(&container).is_some() {
+            container
+        } else {
+            String::new()
+        }
+    }
+
+    /// The data store for tabs of `container` (empty: the window's own).
+    pub(super) fn data_store_for_container(
+        &self,
+        container: &str,
+    ) -> Retained<objc2_web_kit::WKWebsiteDataStore> {
+        if container.is_empty() {
+            return self.ivars().data_store.clone();
+        }
+        crate::web_view_configuration::container_data_store(container, self.mtm())
+            .unwrap_or_else(|| self.ivars().data_store.clone())
+    }
+
     /// Next (`step` 1) or previous (`step` -1) workspace, wrapping around.
     pub fn switch_to_neighbour_workspace(&self, step: isize) {
         let next = settings::workspaces()
@@ -163,6 +195,14 @@ impl BrowserWindowController {
         };
         // Leaves the screen; the next shown tab takes its place.
         web_view.removeFromSuperview();
+        // A web view cannot change its data store: into a workspace with
+        // another container the page moves by address and opens there.
+        if self.workspace_container(None) != self.workspace_container(Some(id)) {
+            self.move_page_to_container_workspace(&web_view, id);
+            self.show_selected_tab();
+            self.schedule_refresh();
+            return;
+        }
         let mut waiting = ivars.waiting_workspaces.borrow_mut();
         match waiting.iter_mut().find(|workspace| workspace.id == id) {
             Some(WaitingWorkspace {
@@ -198,6 +238,48 @@ impl BrowserWindowController {
         drop(waiting);
         self.show_selected_tab();
         self.schedule_refresh();
+    }
+
+    /// Second half of moving a tab into a workspace with another container:
+    /// the address goes there (opened in the target's store if that
+    /// workspace's tabs are open, kept as an address otherwise) and the old
+    /// web view is released.
+    fn move_page_to_container_workspace(&self, web_view: &WKWebView, id: &str) {
+        let address = self.address_to_keep(web_view);
+        self.release_web_view(web_view);
+        let Some(address) = address else {
+            return;
+        };
+        let target_store = self.data_store_for_container(&self.workspace_container(Some(id)));
+        let mut waiting = self.ivars().waiting_workspaces.borrow_mut();
+        match waiting.iter_mut().find(|workspace| workspace.id == id) {
+            Some(WaitingWorkspace {
+                tabs: WaitingTabs::Open(tabs),
+                ..
+            }) => {
+                let moved = self.make_tab_in_store(&target_store);
+                if let Some(url) = objc2_foundation::NSURL::URLWithString(
+                    &objc2_foundation::NSString::from_str(&address),
+                ) {
+                    unsafe {
+                        moved.loadRequest(&objc2_foundation::NSURLRequest::requestWithURL(&url))
+                    };
+                }
+                tabs.insert_after_selected(moved, false);
+            }
+            Some(WaitingWorkspace {
+                tabs: WaitingTabs::Saved { tabs, .. },
+                ..
+            }) => tabs.push(SavedTab::plain(address)),
+            None => waiting.push(WaitingWorkspace {
+                id: id.to_string(),
+                tabs: WaitingTabs::Saved {
+                    tabs: vec![SavedTab::plain(address)],
+                    selected: 0,
+                },
+                split: Vec::new(),
+            }),
+        }
     }
 
     /// The tabs of `tabs` as the session stores them, and the selection;

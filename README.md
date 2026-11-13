@@ -95,6 +95,13 @@ another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
 workspaces.
 
+**Containers** keep cookies and site data apart, as in Zen: give a
+workspace a container (Personal, Work, Banking, Shopping or your own) in
+**Window > Edit Workspace**, and its tabs get their own cookie jar, so you
+can be logged in to the same site differently in two workspaces. Settings >
+Privacy adds and deletes containers; a deleted container's data is removed
+the next time wong starts.
+
 ## Glance
 
 ⌥-click a link to preview it over the current page without opening a tab.
@@ -324,6 +331,8 @@ src/
   site_icons.rs              choosing and decoding site icons (tested)
   workspaces.rs              the workspace list and its rules (tested)
   workspace_dialogs.rs       new / edit / delete workspace dialogs
+  containers.rs              containers (separate cookie jars) and their rules (tested)
+  container_ui.rs            container colours, picker and dialogs
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   default_browser.rs         the default browser state and button (tested)
@@ -379,6 +388,7 @@ docs/adr/                    architecture decisions
 - [0012: Workspaces](docs/adr/0012-workspaces.md)
 - [0013: Split view](docs/adr/0013-split-view.md)
 - [0014: Glance](docs/adr/0014-glance.md)
+- [0015: Containers](docs/adr/0015-containers.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

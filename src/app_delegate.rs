@@ -57,6 +57,9 @@ define_class!(
             // loads unprotected. Cached rules are ready within milliseconds;
             // the first launch after the lists change compiles for up to a
             // minute while the shield says "starting".
+            // Deleted containers' data goes now, before any tab could be
+            // using their stores (decision 38).
+            crate::web_view_configuration::remove_deleted_container_stores(mtm);
             content_blocking::start(mtm, BrowserWindowController::protection_ready);
             crate::extensions::start(mtm);
             // Addresses given at launch win; otherwise the windows open at

@@ -892,6 +892,7 @@ define_class!(
             let Some(details) = workspace_dialogs::ask_details(None, self.mtm()) else { return };
             let mut workspaces = settings::workspaces();
             let id = workspaces.add(&details.name, &details.symbol);
+            workspaces.set_container(&id, &details.container);
             settings::set_workspaces(&workspaces);
             Self::workspaces_changed();
             self.switch_workspace(&id);
@@ -905,6 +906,8 @@ define_class!(
             let Some(current) = workspaces.get(&id).cloned() else { return };
             let Some(details) = workspace_dialogs::ask_details(Some(&current), self.mtm()) else { return };
             workspaces.edit(&id, &details.name, &details.symbol);
+            // Tabs already open keep their store; new tabs use this one.
+            workspaces.set_container(&id, &details.container);
             settings::set_workspaces(&workspaces);
             Self::workspaces_changed();
         }
@@ -1103,7 +1106,7 @@ impl BrowserWindowController {
     /// typed address field text. With none, the window starts with one empty
     /// tab and the address field takes focus.
     pub fn open(mode: BrowsingMode, initial_inputs: &[String], mtm: MainThreadMarker) {
-        Self::open_selecting(mode, initial_inputs, 0, mtm);
+        Self::open_selecting(mode, initial_inputs, 0, None, mtm);
     }
 
     /// Recreates the windows of a saved session (standard windows only),
@@ -1112,9 +1115,13 @@ impl BrowserWindowController {
         for window in &saved.windows {
             let addresses: Vec<String> =
                 window.tabs.iter().map(|tab| tab.address.clone()).collect();
-            let controller =
-                Self::open_selecting(BrowsingMode::Standard, &addresses, window.selected, mtm);
-            controller.start_in_workspace(&window.workspace);
+            let controller = Self::open_selecting(
+                BrowsingMode::Standard,
+                &addresses,
+                window.selected,
+                Some(&window.workspace),
+                mtm,
+            );
             controller.keep_saved_workspaces(&window.other_workspaces);
             controller.restore_tab_states(&window.tabs);
         }
@@ -1190,16 +1197,22 @@ impl BrowserWindowController {
 
     /// Opens a window whose tabs load `initial_inputs`, with tab `selected`
     /// in front.
+    /// `workspace` is the workspace to show (a restored window's); `None`
+    /// takes the front window's. It is set before any tab opens, because
+    /// a workspace's container decides where its tabs keep their data.
     fn open_selecting(
         mode: BrowsingMode,
         initial_inputs: &[String],
         selected: usize,
+        workspace: Option<&str>,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         // New windows open in the workspace of the front window.
-        let workspace = Self::front_standard_window()
-            .map(|window| window.workspace_id())
-            .unwrap_or_default();
+        let workspace = workspace.map(str::to_string).unwrap_or_else(|| {
+            Self::front_standard_window()
+                .map(|window| window.workspace_id())
+                .unwrap_or_default()
+        });
         let controller = Self::new(mode, mtm);
         controller.start_in_workspace(&workspace);
         controller.build_window(mtm);
@@ -1620,6 +1633,18 @@ impl BrowserWindowController {
 
     // MARK: Tabs
 
+    /// A tab whose data lives in `store` (a container's), set up like the
+    /// window's own tabs.
+    fn make_tab_in_store(&self, store: &objc2_web_kit::WKWebsiteDataStore) -> Retained<WKWebView> {
+        let mtm = self.mtm();
+        let configuration = web_view_configuration::make_configuration(store, mtm);
+        tab_audio::install(&configuration, mtm);
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::attach(&configuration);
+        }
+        self.make_tab(Some(&configuration))
+    }
+
     /// Creates a web view wired to this controller. `configuration` is set
     /// when WebKit supplies one (pages opening a new window); otherwise the
     /// window's privacy configuration is used.
@@ -1629,8 +1654,9 @@ impl BrowserWindowController {
         let configuration = match configuration {
             Some(configuration) => configuration,
             None => {
-                own_configuration =
-                    web_view_configuration::make_configuration(&self.ivars().data_store, mtm);
+                // The shown workspace's container, or the window's store.
+                let store = self.data_store_for_container(&self.workspace_container(None));
+                own_configuration = web_view_configuration::make_configuration(&store, mtm);
                 // Per-tab mute and the playing-sound speaker. Pop-ups get
                 // the configuration of the tab that opened them, which
                 // already has it.

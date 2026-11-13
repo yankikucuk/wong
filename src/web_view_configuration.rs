@@ -36,6 +36,64 @@ pub fn make_data_store(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<WK
     }
 }
 
+/// The data store of container `id` (decision 38): its own cookies, local
+/// storage and caches. `None` for an id that is not a UUID.
+pub fn container_data_store(
+    id: &str,
+    mtm: MainThreadMarker,
+) -> Option<Retained<WKWebsiteDataStore>> {
+    let uuid = uuid_from(id)?;
+    Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&uuid, mtm) })
+}
+
+/// Every persistent store wong uses: the shared one and each container's,
+/// for clearing website data everywhere.
+pub fn all_persistent_data_stores(mtm: MainThreadMarker) -> Vec<Retained<WKWebsiteDataStore>> {
+    let mut stores = vec![unsafe { WKWebsiteDataStore::defaultDataStore(mtm) }];
+    stores.extend(
+        crate::settings::containers()
+            .list
+            .iter()
+            .filter_map(|container| container_data_store(&container.id, mtm)),
+    );
+    stores
+}
+
+/// Removes the stores of containers deleted in an earlier run. Call at
+/// launch, before any web view exists: WebKit refuses to remove a store
+/// that is in use. Ids that fail stay queued for the next launch.
+pub fn remove_deleted_container_stores(mtm: MainThreadMarker) {
+    for id in crate::settings::containers().pending_removal {
+        let Some(uuid) = uuid_from(&id) else {
+            continue;
+        };
+        let completion = block2::RcBlock::new(move |error: *mut objc2_foundation::NSError| {
+            if error.is_null() {
+                let mut containers = crate::settings::containers();
+                containers.removal_done(&id);
+                crate::settings::set_containers(&containers);
+            }
+        });
+        unsafe {
+            WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
+                &uuid,
+                &completion,
+                mtm,
+            )
+        };
+    }
+}
+
+fn uuid_from(id: &str) -> Option<Retained<objc2_foundation::NSUUID>> {
+    if !crate::containers::is_uuid(id) {
+        return None;
+    }
+    objc2_foundation::NSUUID::initWithUUIDString(
+        <objc2_foundation::NSUUID as objc2::AnyThread>::alloc(),
+        &objc2_foundation::NSString::from_str(id),
+    )
+}
+
 /// Creates a configuration for a new tab that stores its data in `data_store`.
 pub fn make_configuration(
     data_store: &WKWebsiteDataStore,

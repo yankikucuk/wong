@@ -618,16 +618,20 @@ pub fn rebuild_workspaces(
         sidebar.workspace_title.setHidden(true);
         return;
     };
-    let title = workspaces
-        .iter()
-        .find(|workspace| workspace.id == shown)
+    let shown_workspace = workspaces.iter().find(|workspace| workspace.id == shown);
+    let title = shown_workspace
         .map(|workspace| workspace.name.as_str())
         .unwrap_or_default();
+    // The workspace's container, if it has one (decision 38).
+    let containers = crate::settings::containers();
+    let container = shown_workspace.and_then(|workspace| containers.get(&workspace.container));
     sidebar
         .workspace_title
-        .setStringValue(&NSString::from_str(title));
-    // One workspace needs no heading; the name appears once there are more.
-    sidebar.workspace_title.setHidden(workspaces.len() < 2);
+        .setAttributedStringValue(&workspace_heading(title, container));
+    // One workspace without a container needs no heading.
+    sidebar
+        .workspace_title
+        .setHidden(workspaces.len() < 2 && container.is_none());
 
     for workspace in workspaces {
         let is_shown = workspace.id == shown;
@@ -700,6 +704,44 @@ fn move_to_workspace_menu(
         menu.addItem(&item);
     }
     menu
+}
+
+/// "Name" or "Name  ●  Container", the dot in the container's colour.
+fn workspace_heading(
+    name: &str,
+    container: Option<&crate::containers::Container>,
+) -> Retained<objc2_foundation::NSAttributedString> {
+    use objc2_foundation::{NSMutableAttributedString, NSRange};
+    let prefix = format!("{name}  ");
+    let text = match container {
+        Some(container) => format!("{prefix}●  {}", container.name),
+        None => name.to_string(),
+    };
+    let heading = NSMutableAttributedString::initWithString(
+        NSMutableAttributedString::alloc(),
+        &NSString::from_str(&text),
+    );
+    let whole = NSRange::new(0, text.encode_utf16().count());
+    unsafe {
+        heading.addAttribute_value_range(
+            objc2_app_kit::NSFontAttributeName,
+            &NSFont::systemFontOfSize_weight(12.0, NSFontWeightSemibold),
+            whole,
+        );
+        heading.addAttribute_value_range(
+            objc2_app_kit::NSForegroundColorAttributeName,
+            &NSColor::secondaryLabelColor(),
+            whole,
+        );
+        if let Some(container) = container {
+            heading.addAttribute_value_range(
+                objc2_app_kit::NSForegroundColorAttributeName,
+                &crate::container_ui::color(&container.color),
+                NSRange::new(prefix.encode_utf16().count(), 1),
+            );
+        }
+    }
+    Retained::into_super(heading)
 }
 
 /// Right-click menu of the shown workspace's button: edit, delete.

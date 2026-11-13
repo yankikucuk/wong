@@ -275,6 +275,30 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuCloseSplitView => "Close Split View",
         Text::GlanceClose => "Close Preview",
         Text::GlanceOpenAsTab => "Open as Tab",
+        Text::ContainerPersonal => "Personal",
+        Text::ContainerWork => "Work",
+        Text::ContainerBanking => "Banking",
+        Text::ContainerShopping => "Shopping",
+        Text::WorkspaceContainer => "Container:",
+        Text::ContainerNone => "None (shared cookies)",
+        Text::SettingsContainers => "Containers:",
+        Text::SettingsContainersNote => {
+            "Each container keeps its own cookies and site data. Choose one for a workspace in Window > Edit Workspace."
+        }
+        Text::SettingsAddContainer => "Add Container…",
+        Text::ContainerNewTitle => "New Container",
+        Text::ContainerColor => "Color:",
+        Text::ContainerDeleteMessage => {
+            "Its cookies and site data are removed the next time wong starts. Workspaces using it go back to shared cookies."
+        }
+        Text::ColorBlue => "Blue",
+        Text::ColorTurquoise => "Turquoise",
+        Text::ColorGreen => "Green",
+        Text::ColorYellow => "Yellow",
+        Text::ColorOrange => "Orange",
+        Text::ColorRed => "Red",
+        Text::ColorPink => "Pink",
+        Text::ColorPurple => "Purple",
         Text::WorkspaceNewTitle => "New Workspace",
         Text::WorkspaceEditTitle => "Edit Workspace",
         Text::WorkspaceName => "Name:",
