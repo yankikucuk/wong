@@ -95,6 +95,7 @@ function rowButton(symbol, title, action) {
     className: "row-action",
     textContent: symbol,
     title,
+    "aria-label": title,
     onclick: (event) => {
       event.preventDefault();
       event.stopPropagation();

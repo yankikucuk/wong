@@ -97,6 +97,7 @@ function historyRow(entry, time, strings) {
     className: "row-action",
     textContent: "✕",
     title: strings.delete,
+    "aria-label": strings.delete,
     onclick: async (event) => {
       event.preventDefault();
       if (await performAction({ op: "delete", id: entry.id })) {

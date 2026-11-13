@@ -162,6 +162,7 @@ src/
     toolbar.rs               toolbar items per tab layout
     tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
     address_suggestions.rs   glass suggestion list under the address field
+    page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
@@ -200,6 +201,8 @@ docs/adr/                    architecture decisions
 - [0005: History, bookmarks and wong:// pages](docs/adr/0005-library-and-internal-pages.md)
 - [0006: Downloads and reader view](docs/adr/0006-downloads-and-reader.md)
 - [0007: App bundle, distribution and the Settings window](docs/adr/0007-app-bundle-and-settings.md)
+
+Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
 ## Third-party components
 

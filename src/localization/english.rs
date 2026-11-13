@@ -137,6 +137,9 @@ pub fn text(key: Text) -> &'static str {
         Text::ClearWebsiteDataTitle => "Remove all website data?",
         Text::DialogRemove => "Remove",
 
+        Text::DialogOK => "OK",
+        Text::PageDialogFrom => "From {site}",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

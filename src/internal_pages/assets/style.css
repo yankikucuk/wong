@@ -172,17 +172,23 @@ button:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Row buttons fade in on hover. They are transparent rather than hidden so
+ * keyboard and VoiceOver users can still reach them; focus shows them too.
+ */
 .row-action {
   flex: none;
-  visibility: hidden;
+  opacity: 0;
   border: none;
   background: none;
   color: var(--text-secondary);
   padding: 4px 6px;
 }
 
-.row:hover .row-action {
-  visibility: visible;
+.row:hover .row-action,
+.row:focus-within .row-action,
+.row-action:focus-visible {
+  opacity: 1;
 }
 
 .row-action:hover {

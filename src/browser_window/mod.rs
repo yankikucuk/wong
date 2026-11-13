@@ -21,6 +21,7 @@
 //! delegate and observer is detached before a web view or window goes away.
 
 mod address_suggestions;
+mod page_dialogs;
 mod tab_views;
 mod toolbar;
 
@@ -31,7 +32,7 @@ use std::ptr;
 
 use block2::DynBlock;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate, NSImage,
@@ -46,9 +47,9 @@ use objc2_foundation::{
     NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
+    WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use crate::address_input;
@@ -268,6 +269,42 @@ define_class!(
             self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
             self.show_selected_tab();
             Some(tab)
+        }
+
+        /// `alert()` from a page.
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn web_view_alert(&self, _web_view: &WKWebView, message: &NSString, frame: &WKFrameInfo, completion: &DynBlock<dyn Fn()>) {
+            match self.ivars().window.get() {
+                Some(window) => page_dialogs::show_alert(window, frame, message, completion.copy(), self.mtm()),
+                None => completion.call(()),
+            }
+        }
+
+        /// `confirm()` from a page.
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn web_view_confirm(&self, _web_view: &WKWebView, message: &NSString, frame: &WKFrameInfo, completion: &DynBlock<dyn Fn(Bool)>) {
+            match self.ivars().window.get() {
+                Some(window) => page_dialogs::show_confirm(window, frame, message, completion.copy(), self.mtm()),
+                None => completion.call((Bool::NO,)),
+            }
+        }
+
+        /// `prompt()` from a page.
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn web_view_prompt(
+            &self,
+            _web_view: &WKWebView,
+            prompt: &NSString,
+            default_text: Option<&NSString>,
+            frame: &WKFrameInfo,
+            completion: &DynBlock<dyn Fn(*mut NSString)>,
+        ) {
+            match self.ivars().window.get() {
+                Some(window) => {
+                    page_dialogs::show_prompt(window, frame, prompt, default_text, completion.copy(), self.mtm())
+                }
+                None => completion.call((std::ptr::null_mut(),)),
+            }
         }
 
         /// Page script called `window.close()`.

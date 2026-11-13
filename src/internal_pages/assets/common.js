@@ -37,14 +37,15 @@ async function performAction(parameters) {
  * Creates an element with attributes and children.
  * @param {string} tag
  * @param {Record<string, any>} [attributes] `className`, `textContent`, event
- *   handlers (`onclick`) and any other DOM property.
+ *   handlers (`onclick`), `data-*` and `aria-*` attributes, and any other DOM
+ *   property.
  * @param {...(Node | string)} children
  * @returns {HTMLElement}
  */
 function element(tag, attributes = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
-    if (name.startsWith("data-")) {
+    if (name.startsWith("data-") || name.startsWith("aria-")) {
       node.setAttribute(name, value);
     } else {
       node[name] = value;

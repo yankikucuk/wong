@@ -136,6 +136,9 @@ pub fn text(key: Text) -> &'static str {
         Text::ClearWebsiteDataTitle => "Tüm web sitesi verileri silinsin mi?",
         Text::DialogRemove => "Sil",
 
+        Text::DialogOK => "Tamam",
+        Text::PageDialogFrom => "{site} sayfasından",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

@@ -1,0 +1,111 @@
+//! JavaScript `alert()`, `confirm()` and `prompt()` as native sheets.
+//!
+//! WebKit asks the UI delegate to show these; without an answer `confirm()`
+//! returns false and `prompt()` null at once, which silently breaks pages
+//! (including wong's own bookmarks page). Each dialog names the site that
+//! opened it, so a page cannot pretend to be wong or another site.
+
+use block2::RcBlock;
+use objc2::MainThreadOnly;
+use objc2::rc::Retained;
+use objc2::runtime::Bool;
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSTextField, NSWindow};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+use objc2_web_kit::WKFrameInfo;
+
+use crate::localization::{Text, text};
+
+const PROMPT_FIELD_WIDTH: f64 = 300.0;
+
+/// `alert(message)`: one OK button.
+pub fn show_alert(
+    window: &NSWindow,
+    frame: &WKFrameInfo,
+    message: &NSString,
+    done: RcBlock<dyn Fn()>,
+    mtm: MainThreadMarker,
+) {
+    let alert = page_alert(frame, message, mtm);
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
+    let completion = RcBlock::new(move |_response: NSModalResponse| done.call(()));
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}
+
+/// `confirm(message)`: OK answers true, Cancel false.
+pub fn show_confirm(
+    window: &NSWindow,
+    frame: &WKFrameInfo,
+    message: &NSString,
+    done: RcBlock<dyn Fn(Bool)>,
+    mtm: MainThreadMarker,
+) {
+    let alert = page_alert(frame, message, mtm);
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        done.call((Bool::new(response == NSAlertFirstButtonReturn),))
+    });
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}
+
+/// `prompt(message, default)`: OK answers the typed text, Cancel null.
+pub fn show_prompt(
+    window: &NSWindow,
+    frame: &WKFrameInfo,
+    message: &NSString,
+    default_text: Option<&NSString>,
+    done: RcBlock<dyn Fn(*mut NSString)>,
+    mtm: MainThreadMarker,
+) {
+    let alert = page_alert(frame, message, mtm);
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    let field = NSTextField::initWithFrame(
+        NSTextField::alloc(mtm),
+        NSRect::new(
+            NSPoint::new(0.0, 0.0),
+            NSSize::new(PROMPT_FIELD_WIDTH, 24.0),
+        ),
+    );
+    if let Some(default_text) = default_text {
+        field.setStringValue(default_text);
+    }
+    alert.setAccessoryView(Some(&field));
+    alert.window().setInitialFirstResponder(Some(&field));
+
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        if response == NSAlertFirstButtonReturn {
+            let answer: Retained<NSString> = field.stringValue();
+            done.call((Retained::as_ptr(&answer).cast_mut(),));
+        } else {
+            done.call((std::ptr::null_mut(),));
+        }
+    });
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}
+
+/// An alert whose title is the page's message and whose detail names the
+/// site, e.g. "From example.com".
+fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) -> Retained<NSAlert> {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(message);
+    let origin = unsafe { frame.request() }
+        .URL()
+        .map(|url| {
+            let scheme = url
+                .scheme()
+                .map(|scheme| scheme.to_string())
+                .unwrap_or_default();
+            let host = url.host().map(|host| host.to_string()).unwrap_or_default();
+            if scheme == crate::internal_pages::SCHEME {
+                format!("{scheme}://{host}")
+            } else {
+                host
+            }
+        })
+        .unwrap_or_default();
+    alert.setInformativeText(&NSString::from_str(
+        &text(Text::PageDialogFrom).replace("{site}", &origin),
+    ));
+    alert
+}

@@ -195,6 +195,10 @@ pub enum Text {
     SettingsClearWebsiteDataNote,
     ClearWebsiteDataTitle,
     DialogRemove,
+    // JavaScript dialogs
+    DialogOK,
+    /// Contains `{site}`.
+    PageDialogFrom,
     // Tabs
     NewTabTitle,
     CloseTab,
