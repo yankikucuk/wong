@@ -51,6 +51,12 @@ Things found but not fixed yet. Each entry says how it was found.
   folder and around it, but moving a folder means moving its tabs. Folders
   also show only in the sidebar layout. Found 2026-11-13 while building
   folders (ADR 0016).
+- **wong does not open local files.** Links to `file:` addresses from
+  other apps (Open With, the Dock) are ignored and wong no longer offers
+  itself for HTML files: they used to become a search that sent the file's
+  path to the search engine. Opening local files properly (read access
+  limited to the file, kept out of the address field and the session) is
+  waiting for the owner's decision. Found 2026-11-13 (decision 46 audit).
 - **The start page's search field shows through the floating address
   bar.** ⌘T on the start page opens the floating address bar over the
   page's own search field (on purpose, ADR 0029), but the glass lets the
@@ -61,3 +67,49 @@ Things found but not fixed yet. Each entry says how it was found.
   `NSImage::imageWithSystemSymbolName` without a point size, because
   toolbars and menus scale their images themselves; only symbols in
   wong's own views use `symbol_size` (ADR 0030). Noted 2026-11-13.
+
+### From the decision 46 audits (2026-11-13), not done yet
+
+Privacy and security:
+
+- **Downloads start without asking.** A page can start downloads on its
+  own and fill ~/Downloads. File names are cleaned (folders, hidden names,
+  control and invisible direction characters), but there is no per-site
+  "allow automatic downloads" question yet.
+- **The internal pages' trust flag belongs to the window.** The flag that
+  lets a wong:// page call its own `api/` is set per window, not per tab
+  and address. No way to abuse it was found; tying it to one web view and
+  URL would be tidier.
+- **Permissions are remembered per host, not per origin.** Camera,
+  microphone and location answers for `example.com` also apply to
+  `example.com:8443`. WebKit's secure-context rule already keeps plain
+  http pages out.
+- **Password fields added after the page loaded are not checked.** The
+  "password on an insecure page" warning looks once, when the page
+  finishes loading.
+- **A Boost's style element is visible to the site.** Sites can read the
+  `<style>` wong adds for a Boost (in private windows too), a small
+  fingerprinting signal.
+- **The user agent's Safari version is fixed** (`Version/27.0`) and will
+  drift from the real Safari after system updates.
+- **Reader pages keep `<meta http-equiv=refresh>`** if Readability leaves
+  one in the article; the stricter policy blocks scripts, forms and
+  plain-http resources but not a refresh.
+- **Not confirmed at runtime:** that Intelligent Tracking Prevention blocks
+  third-party cookies inside container data stores, and how App Transport
+  Security applies to web views without an `NSAppTransportSecurity` key.
+
+Performance:
+
+- **The tab list is rebuilt from scratch on every change.** Merging
+  updates, ignoring hidden workspaces and building tab menus only when
+  they open removed most of the cost; keeping rows and updating only the
+  ones that changed would remove the rest.
+- **Address field suggestions query the visits table per key press.** The
+  query uses `LIKE '%…%'` and groups all visits. A summary table of pages
+  (one row per address) kept current on each visit, or a short delay after
+  the last key, would make it cheaper with very large histories.
+- **Measured, not worth changing:** converting the bundled filter lists
+  takes about 0.1 s in a release build (WebKit's own compile, which runs in
+  its process, is the long part), and hashing them at launch takes a few
+  milliseconds.

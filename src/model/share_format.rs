@@ -5,14 +5,24 @@
 //! The file holds only what the user chose to share: addresses, names and
 //! looks. Never cookies, history or anything from the session beyond the
 //! listed tabs. Imports are checked before anything is opened: only web
-//! addresses (http/https) are kept, lists are capped, and a Boost's CSS and
-//! hidden elements go through the same rules as when made in wong.
+//! addresses (http/https) are kept, lists are capped, and a Boost's hidden
+//! elements go through the same rules as when made in wong. A Boost's own
+//! CSS is never shared: on someone else's site it could read form values
+//! or draw a fake overlay (decision 46 audit), so exports leave it out and
+//! imports drop it.
 //! Pure and tested; `browser_window::share_actions` reads and writes files.
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::site_styles::{Boost, SiteStyle, is_safe_selector};
 use crate::model::workspace_themes::Theme;
+
+/// What a site's Boost looks like in a shared file: everything but the
+/// user's own CSS (see the module documentation).
+pub fn shareable_style(mut style: SiteStyle) -> SiteStyle {
+    style.boost.css.clear();
+    style
+}
 
 /// The format version written; files from newer versions are refused.
 pub const VERSION: u32 = 1;
@@ -120,6 +130,7 @@ pub fn read(text: &str) -> Result<Shared, ImportError> {
                     brightness: style.boost.brightness.clamp(-50, 50),
                     contrast: style.boost.contrast.clamp(-50, 50),
                     saturation: style.boost.saturation.clamp(-50, 50),
+                    css: String::new(),
                     ..style.boost
                 },
                 zaps: style
@@ -213,6 +224,7 @@ mod tests {
     fn boosts_are_cleaned_and_empty_ones_refused() {
         let mut style = SiteStyle::default();
         style.boost.brightness = 400;
+        style.boost.css = "input[value^=a] { background: url(https://x.example/a) }".into();
         style.zaps = vec!["#ad".into(), "x { } body {".into()];
         let text = write(Shared::Boost {
             site: " News.Example ".into(),
@@ -224,6 +236,7 @@ mod tests {
         assert_eq!(site, "news.example");
         assert_eq!(style.boost.brightness, 50);
         assert_eq!(style.zaps, vec!["#ad".to_string()]);
+        assert!(style.boost.css.is_empty(), "imported CSS must be dropped");
         let empty = write(Shared::Boost {
             site: "a.example".into(),
             style: SiteStyle::default(),
@@ -240,5 +253,15 @@ mod tests {
         })
         .replace("\"version\": 1", "\"version\": 99");
         assert_eq!(read(&newer), Err(ImportError::TooNew));
+    }
+
+    #[test]
+    fn exports_leave_the_own_css_out() {
+        let mut style = SiteStyle::default();
+        style.boost.css = "body { color: red }".into();
+        style.boost.contrast = 10;
+        let shared = shareable_style(style);
+        assert!(shared.boost.css.is_empty());
+        assert_eq!(shared.boost.contrast, 10);
     }
 }

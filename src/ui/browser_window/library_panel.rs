@@ -114,6 +114,15 @@ impl BrowserWindowController {
     }
 
     /// Redraws the list of the chosen section (also when downloads change).
+    /// Whether the library panel is open on its Downloads section.
+    pub(super) fn library_shows_downloads(&self) -> bool {
+        self.ivars()
+            .library_panel
+            .borrow()
+            .as_ref()
+            .is_some_and(|open| open.section.get() == Section::Downloads)
+    }
+
     pub(super) fn refresh_library(&self) {
         let panel = self.ivars().library_panel.borrow();
         let Some(open) = panel.as_ref() else {
@@ -125,7 +134,7 @@ impl BrowserWindowController {
             old.removeFromSuperview();
         }
         let rows = match open.section.get() {
-            Section::Downloads => download_rows(self, mtm),
+            Section::Downloads => download_rows(self.is_private(), self, mtm),
             Section::History => history_rows(&open.search.stringValue().to_string(), self, mtm),
             Section::Bookmarks => bookmark_rows(self, mtm),
         };
@@ -251,16 +260,20 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     }
 }
 
-fn download_rows(target: &AnyObject, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
-    let downloads = downloads::summaries(mtm);
+fn download_rows(
+    private: bool,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Vec<Retained<NSView>> {
+    let downloads = downloads::summaries(private, mtm);
     if downloads.is_empty() {
         return vec![empty_line(Text::LibraryNoDownloads, mtm)];
     }
     let mut rows: Vec<Retained<NSView>> = downloads
         .iter()
-        .enumerate()
         .rev()
-        .map(|(index, download)| {
+        .map(|download| {
+            let index = download.index;
             let status = match download.state {
                 DownloadState::InProgress {
                     fraction: Some(fraction),

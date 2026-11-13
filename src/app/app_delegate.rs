@@ -87,15 +87,22 @@ define_class!(
             save_session();
         }
 
-        /// Links opened from other apps or Finder when wong is the default
-        /// browser, and HTML files dropped on the Dock icon. They open as
-        /// tabs in the frontmost window, or a new window.
+        /// Links opened from other apps when wong is the default browser.
+        /// They open as tabs in the frontmost window, or a new window.
+        ///
+        /// Local files are ignored: wong does not open them yet, and passing
+        /// a `file:` address on would turn it into a search and send the
+        /// file's path to the search engine (decision 46 audit).
         #[unsafe(method(application:openURLs:))]
         fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
             let addresses: Vec<String> = urls
                 .iter()
+                .filter(|url| !url.isFileURL())
                 .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
                 .collect();
+            if addresses.is_empty() {
+                return;
+            }
             BrowserWindowController::open_in_front_window(&addresses, self.mtm());
         }
 
@@ -358,6 +365,7 @@ fn language_for_tag(tag: isize) -> Option<Language> {
 fn forward_change(change: Change) {
     match change {
         Change::Library => BrowserWindowController::library_did_change(),
+        Change::HistoryCleared => BrowserWindowController::forget_closed_tabs(),
         Change::LiveFolders => BrowserWindowController::live_folders_changed(),
         Change::Account => crate::ui::settings_window::refresh_if_created(),
     }

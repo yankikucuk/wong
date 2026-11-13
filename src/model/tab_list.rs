@@ -84,6 +84,13 @@ impl<T> TabList<T> {
         self.selected
     }
 
+    /// Adds a tab at the end without changing the selection (restoring a
+    /// session). The first tab of an empty list becomes the selected one.
+    pub fn push(&mut self, item: T) -> usize {
+        self.items.push(item);
+        self.items.len() - 1
+    }
+
     /// Inserts a tab right after the selected one (links opened in a new
     /// tab stay next to the page they came from). Selects it when `select`.
     /// A link opened from a pinned tab goes right after the pinned group,
@@ -511,5 +518,17 @@ mod tests {
         list.close(1);
         list.close(0);
         assert_eq!(list.pinned_count(), 0);
+    }
+
+    #[test]
+    fn pushing_keeps_the_selection() {
+        let mut tabs = TabList::default();
+        tabs.push("a");
+        tabs.push("b");
+        assert_eq!(tabs.selected(), Some(&"a"));
+        tabs.select(1);
+        tabs.push("c");
+        assert_eq!(tabs.selected(), Some(&"b"));
+        assert_eq!(tabs.len(), 3);
     }
 }

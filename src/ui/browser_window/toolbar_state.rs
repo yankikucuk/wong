@@ -10,12 +10,12 @@ impl BrowserWindowController {
         let Some(item) = self.ivars().downloads_item.borrow().clone() else {
             return;
         };
-        let summaries = downloads::summaries(self.mtm());
+        let summaries = downloads::summaries(self.is_private(), self.mtm());
         toolbar::update_downloads_item(&item, &summaries, self, self.mtm());
     }
 
     pub(super) fn shows_downloads(&self) -> bool {
-        !downloads::summaries(self.mtm()).is_empty()
+        !downloads::summaries(self.is_private(), self.mtm()).is_empty()
     }
 
     /// Called by the download manager after every change and while files
@@ -24,7 +24,11 @@ impl BrowserWindowController {
     pub fn downloads_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
-            controller.refresh_library();
+            // Only an open Downloads section shows downloads; History and
+            // Bookmarks would be rebuilt twice a second for nothing.
+            if controller.library_shows_downloads() {
+                controller.refresh_library();
+            }
             let has_button = controller.ivars().downloads_item.borrow().is_some()
                 || controller
                     .ivars()
@@ -165,7 +169,7 @@ impl BrowserWindowController {
         controls.reader.setHidden(!self.offers_reader());
 
         if let Some(button) = ivars.sidebar_downloads_button.borrow().as_ref() {
-            let summaries = downloads::summaries(mtm);
+            let summaries = downloads::summaries(self.is_private(), mtm);
             let menu = toolbar::downloads_menu(&summaries, self, mtm);
             // SAFETY: as above, a plain NSMenu.
             unsafe { button.setMenu(Some(&menu)) };

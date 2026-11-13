@@ -120,6 +120,7 @@ impl BrowserWindowController {
     /// authentication. Credentials last for this session only.
     pub(super) fn answer_authentication_challenge(
         &self,
+        web_view: &WKWebView,
         challenge: &NSURLAuthenticationChallenge,
         completion_handler: block2::RcBlock<
             dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
@@ -139,8 +140,17 @@ impl BrowserWindowController {
         }
         .iter()
         .any(|candidate| method.isEqualToString(candidate));
+        // Only the page's own site may ask: a picture or script from another
+        // site must not put a login sheet over the page (a phishing trick,
+        // decision 46 audit). While a page loads, the web view's address is
+        // already the new one, so a site asking for its own login still
+        // gets the sheet.
+        let page_host = unsafe { web_view.URL() }.and_then(|url| url.host());
+        let same_site = page_host.is_some_and(|page_host| {
+            is_same_site(&page_host.to_string(), &space.host().to_string())
+        });
         let window = self.ivars().window.get();
-        let (true, Some(window)) = (asks_for_password, window) else {
+        let (true, true, Some(window)) = (asks_for_password, same_site, window) else {
             return completion_handler.call((
                 NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
                 ptr::null_mut(),
@@ -203,5 +213,27 @@ impl BrowserWindowController {
             }
         });
         panel.beginSheetModalForWindow_completionHandler(window, &done);
+    }
+}
+
+/// Whether two hosts belong to the same site: equal, or one inside the
+/// other (`login.example.com` and `example.com`).
+fn is_same_site(page_host: &str, asking_host: &str) -> bool {
+    let page = page_host.trim_start_matches("www.").to_ascii_lowercase();
+    let asking = asking_host.trim_start_matches("www.").to_ascii_lowercase();
+    page == asking || page.ends_with(&format!(".{asking}")) || asking.ends_with(&format!(".{page}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_same_site;
+
+    #[test]
+    fn only_the_page_site_may_ask_for_a_login() {
+        assert!(is_same_site("example.com", "example.com"));
+        assert!(is_same_site("www.example.com", "login.example.com"));
+        assert!(is_same_site("intranet.example.com", "example.com"));
+        assert!(!is_same_site("forum.example", "attacker.example"));
+        assert!(!is_same_site("example.com", "badexample.com"));
     }
 }

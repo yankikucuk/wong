@@ -82,6 +82,7 @@ impl BrowserWindowController {
     pub fn library_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
+            controller.ivars().bookmarks_stale.set(true);
             controller.schedule_refresh();
         }
     }
@@ -134,7 +135,27 @@ impl BrowserWindowController {
 
     /// Updates the progress bar and the Reload/Stop button for the selected
     /// tab. Called often while a page loads, so it touches nothing else.
-    pub(super) fn refresh_loading_state(&self) {
+    /// A web view's progress or loading state changed. Background tabs are
+    /// ignored (nothing shows their progress), and the toolbar buttons are
+    /// redrawn only when the selected tab starts or stops loading; the
+    /// loading bar follows every update.
+    pub(super) fn progress_changed(&self, web_view: &WKWebView) {
+        let is_selected = self
+            .selected_web_view()
+            .is_some_and(|selected| ptr::eq(&*selected, web_view));
+        if !is_selected {
+            return;
+        }
+        let loading = unsafe { web_view.isLoading() };
+        if loading == self.ivars().controls_show_loading.get() {
+            self.refresh_loading_bar();
+        } else {
+            self.refresh_loading_state();
+        }
+    }
+
+    /// Moves the loading bar to the selected tab's progress.
+    fn refresh_loading_bar(&self) {
         let selected = self.selected_web_view();
         let loading = selected
             .as_ref()
@@ -142,7 +163,6 @@ impl BrowserWindowController {
         let progress = selected
             .as_ref()
             .map_or(0.0, |web_view| unsafe { web_view.estimatedProgress() });
-
         if let (Some((bar, width)), Some(container)) = (
             self.ivars().loading_bar.get(),
             self.ivars().page_container.get(),
@@ -151,7 +171,16 @@ impl BrowserWindowController {
             // Never empty while loading, so the bar shows something at once.
             width.setConstant(container.bounds().size.width * progress.max(0.08));
         }
+    }
 
+    /// Shows the selected tab's loading state: the bar, the reload/stop
+    /// button and the sidebar controls.
+    pub(super) fn refresh_loading_state(&self) {
+        let loading = self
+            .selected_web_view()
+            .is_some_and(|web_view| unsafe { web_view.isLoading() });
+        self.ivars().controls_show_loading.set(loading);
+        self.refresh_loading_bar();
         self.refresh_sidebar_controls();
         if let Some(item) = self.ivars().reload_item.borrow().as_ref() {
             let (symbol, label, action) = reload_look(loading);

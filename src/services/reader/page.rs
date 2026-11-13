@@ -24,9 +24,10 @@ pub struct Article {
 
 /// A complete HTML document for `article`.
 ///
-/// The page forbids every script (`script-src 'none'`): Readability keeps
-/// markup such as `onclick` attributes, and the reader page runs with the
-/// site's origin, so nothing in it may execute.
+/// The page allows nothing but its own style and the article's https
+/// images, video and fonts (`default-src 'none'`): Readability keeps
+/// markup such as `onclick` attributes and forms, and the reader page runs
+/// with the site's origin, so no script may run and no form may send.
 pub fn render(article: &Article) -> String {
     let title = article.title.as_deref().unwrap_or_default();
     let meta_line: Vec<&str> = [article.site_name.as_deref(), article.byline.as_deref()]
@@ -50,7 +51,7 @@ pub fn render(article: &Article) -> String {
 <html lang="{language}" dir="{direction}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; media-src https:; font-src https: data:; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>{READER_CSS}</style>
@@ -114,9 +115,14 @@ mod tests {
     }
 
     #[test]
-    fn scripts_are_forbidden() {
+    fn scripts_and_forms_are_forbidden() {
         let html = render(&Article::default());
-        assert!(html.contains("script-src 'none'"));
+        assert!(html.contains("default-src 'none'"));
+        assert!(
+            !html.contains("script-src"),
+            "scripts fall under default-src"
+        );
+        assert!(html.contains("form-action 'none'"));
     }
 
     #[test]

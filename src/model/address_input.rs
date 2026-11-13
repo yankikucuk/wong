@@ -51,6 +51,25 @@ pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
     Some(engine.search_url(trimmed))
 }
 
+/// Whether `input` would open as an address rather than become a search
+/// (the same rules as `resolve`). The address field skips command
+/// suggestions for addresses.
+pub fn looks_like_address(input: &str) -> bool {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let lowercase = trimmed.to_ascii_lowercase();
+    if ALLOWED_SCHEMES
+        .iter()
+        .any(|scheme| lowercase.starts_with(scheme))
+    {
+        return true;
+    }
+    let host = host_part(trimmed);
+    is_local_host(host) || looks_like_domain(host)
+}
+
 /// Returns the host (with an optional port) of a scheme-less address, that is
 /// everything before the first `/`, `?` or `#`.
 fn host_part(address: &str) -> &str {
@@ -234,5 +253,15 @@ mod tests {
             resolve("ığ ş").unwrap(),
             "https://duckduckgo.com/?q=%C4%B1%C4%9F%20%C5%9F"
         );
+    }
+
+    #[test]
+    fn addresses_are_told_from_searches() {
+        assert!(looks_like_address("apple.com"));
+        assert!(looks_like_address("https://x"));
+        assert!(looks_like_address("localhost:8080"));
+        assert!(!looks_like_address("new tab"));
+        assert!(!looks_like_address("settings"));
+        assert!(!looks_like_address("   "));
     }
 }

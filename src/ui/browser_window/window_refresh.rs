@@ -245,10 +245,19 @@ impl BrowserWindowController {
                     );
                     self.refresh_live_folders(&sidebar.stack);
                     self.reveal_new_rows(&sidebar.root);
-                    let bookmarks =
-                        library::with_library(library::Library::bookmark_tree).unwrap_or_default();
-                    tab_views::rebuild_bookmarks(sidebar, &bookmarks, self, mtm);
-                    *ivars.sidebar_bookmarks.borrow_mut() = bookmarks;
+                    // The database is read again only after the library
+                    // changed (`library_did_change`), not on every refresh.
+                    if ivars.bookmarks_stale.replace(false) {
+                        *ivars.sidebar_bookmarks.borrow_mut() =
+                            library::with_library(library::Library::bookmark_tree)
+                                .unwrap_or_default();
+                    }
+                    tab_views::rebuild_bookmarks(
+                        sidebar,
+                        &ivars.sidebar_bookmarks.borrow(),
+                        self,
+                        mtm,
+                    );
                 }
             }
         }

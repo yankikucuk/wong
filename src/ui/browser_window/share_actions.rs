@@ -104,7 +104,7 @@ impl BrowserWindowController {
             &site,
             Shared::Boost {
                 site: site.clone(),
-                style,
+                style: share_format::shareable_style(style),
             },
         );
     }

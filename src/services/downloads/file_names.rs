@@ -10,7 +10,9 @@ const FALLBACK_NAME: &str = "download";
 
 /// Turns a server-suggested file name into one that is safe to create:
 /// no folders (`../`), no hidden files, no control characters, no `:`
-/// (Finder shows it as `/`).
+/// (Finder shows it as `/`), and no invisible formatting characters: a
+/// right-to-left override would show `invoice\u{202E}fdp.command` as
+/// `invoicednammoc.pdf`, hiding what the file really is.
 pub fn sanitize(suggested: &str) -> String {
     let last_component = suggested.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = last_component
@@ -22,6 +24,7 @@ pub fn sanitize(suggested: &str) -> String {
                 character
             }
         })
+        .filter(|character| !is_invisible_formatting(*character))
         .collect();
     let cleaned = cleaned.trim().trim_start_matches('.').trim();
     if cleaned.is_empty() {
@@ -29,6 +32,23 @@ pub fn sanitize(suggested: &str) -> String {
     } else {
         cleaned.to_string()
     }
+}
+
+/// Unicode format characters that change how text is shown without being
+/// seen: direction marks and overrides, zero-width characters, the byte
+/// order mark and the soft hyphen.
+fn is_invisible_formatting(character: char) -> bool {
+    matches!(
+        character,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 /// `folder/name` if free, otherwise `name (2).ext`, `name (3).ext`, ...
@@ -116,5 +136,11 @@ mod tests {
             unique_destination(folder, "README", exists),
             PathBuf::from("/D/README (2)")
         );
+    }
+
+    #[test]
+    fn direction_overrides_cannot_disguise_a_name() {
+        assert_eq!(sanitize("invoice\u{202E}fdp.command"), "invoicefdp.command");
+        assert_eq!(sanitize("a\u{200B}b\u{FEFF}.txt"), "ab.txt");
     }
 }

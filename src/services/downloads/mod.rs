@@ -47,6 +47,8 @@ pub enum DownloadState {
 /// What the Downloads menu shows for one download.
 #[derive(Clone, Debug)]
 pub struct DownloadSummary {
+    /// Position in the manager's list, for `reveal` and `cancel`.
+    pub index: usize,
     pub file_name: String,
     pub state: DownloadState,
     /// Where the file is saved, once known.
@@ -57,6 +59,9 @@ struct DownloadRecord {
     download: Retained<WKDownload>,
     /// Page the download started from, recorded in the quarantine data.
     page_url: Option<Retained<NSURL>>,
+    /// Started in a private window: listed only in private windows, and
+    /// the quarantine data leaves out where it came from.
+    private: bool,
     destination: Option<PathBuf>,
     file_name: String,
     state: DownloadState,
@@ -107,7 +112,12 @@ define_class!(
             self.update_record(download, |record| {
                 record.state = DownloadState::Finished;
                 if let Some(destination) = &record.destination {
-                    mark_as_quarantined(destination, &record.download, record.page_url.as_deref());
+                    mark_as_quarantined(
+                        destination,
+                        &record.download,
+                        record.page_url.as_deref(),
+                        record.private,
+                    );
                 }
             });
             self.downloads_changed();
@@ -160,8 +170,14 @@ pub fn set_change_handler(handler: fn(), mtm: MainThreadMarker) {
     manager(mtm).ivars().on_change.set(Some(handler));
 }
 
-/// Takes over a download WebKit just started from `page_url`.
-pub fn attach(download: &WKDownload, page_url: Option<Retained<NSURL>>, mtm: MainThreadMarker) {
+/// Takes over a download WebKit just started from `page_url`, in a private
+/// window when `private`.
+pub fn attach(
+    download: &WKDownload,
+    page_url: Option<Retained<NSURL>>,
+    private: bool,
+    mtm: MainThreadMarker,
+) {
     let manager = manager(mtm);
     unsafe { download.setDelegate(Some(ProtocolObject::from_ref(&*manager))) };
     let file_name = unsafe { download.originalRequest() }
@@ -172,6 +188,7 @@ pub fn attach(download: &WKDownload, page_url: Option<Retained<NSURL>>, mtm: Mai
     manager.ivars().records.borrow_mut().push(DownloadRecord {
         download: download.retain(),
         page_url,
+        private,
         destination: None,
         file_name,
         state: DownloadState::InProgress { fraction: None },
@@ -181,13 +198,17 @@ pub fn attach(download: &WKDownload, page_url: Option<Retained<NSURL>>, mtm: Mai
     manager.downloads_changed();
 }
 
-/// Every download of this session, oldest first.
-pub fn summaries(mtm: MainThreadMarker) -> Vec<DownloadSummary> {
+/// This session's downloads from private windows (`private`) or from
+/// standard ones, oldest first. Neither kind of window lists the other's.
+pub fn summaries(private: bool, mtm: MainThreadMarker) -> Vec<DownloadSummary> {
     let manager = manager(mtm);
     let records = manager.ivars().records.borrow();
     records
         .iter()
-        .map(|record| DownloadSummary {
+        .enumerate()
+        .filter(|(_, record)| record.private == private)
+        .map(|(index, record)| DownloadSummary {
+            index,
             file_name: record.file_name.clone(),
             path: record.destination.clone(),
             state: match record.state {
@@ -333,10 +354,13 @@ fn progress_fraction(download: &WKDownload) -> Option<f64> {
 
 /// Sets the quarantine attribute Gatekeeper reads, with where the file came
 /// from. Without it, downloaded apps and scripts would open unchecked.
+/// Private downloads keep the attribute but not the addresses, which macOS
+/// would otherwise also log in its quarantine events database.
 fn mark_as_quarantined(
     destination: &std::path::Path,
     download: &WKDownload,
     page_url: Option<&NSURL>,
+    private: bool,
 ) {
     let file_url = NSURL::fileURLWithPath(&NSString::from_str(&destination.to_string_lossy()));
     let mut keys = vec![
@@ -347,7 +371,13 @@ fn mark_as_quarantined(
         NSString::from_str("wong").into(),
         NSString::from_str("LSQuarantineTypeWebDownload").into(),
     ];
-    if let Some(source) = unsafe { download.originalRequest() }.and_then(|request| request.URL()) {
+    let source = if private {
+        None
+    } else {
+        unsafe { download.originalRequest() }.and_then(|request| request.URL())
+    };
+    let page_url = page_url.filter(|_| !private);
+    if let Some(source) = source {
         keys.push(NSString::from_str("LSQuarantineDataURL"));
         values.push(source.into());
     }

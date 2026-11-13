@@ -114,11 +114,15 @@ impl Library {
             .map_err(|error| error.to_string())
     }
 
-    /// Removes visits at or after `cutoff` ("Clear History…").
+    /// Removes visits at or after `cutoff` ("Clear History…"). The
+    /// write-ahead log is then folded into the database and emptied, so the
+    /// removed visits do not linger in it.
     pub fn delete_visits_since(&self, cutoff: i64) -> LibraryResult<()> {
         self.connection
             .execute("DELETE FROM visits WHERE visited_at >= ?1", params![cutoff])
-            .map(|_| ())
+            .map_err(|error| error.to_string())?;
+        self.connection
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
             .map_err(|error| error.to_string())
     }
 

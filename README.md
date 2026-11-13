@@ -207,7 +207,9 @@ Folder…, View > Export Split View… and the Boost editor's Export… save a
 small `.wong` file with just the addresses, names and looks. File >
 Import… reads one, says what it holds and asks before opening anything; a
 workspace arrives as a new workspace with its tabs and folders. Only web
-addresses are imported, never cookies or history.
+addresses are imported, never cookies or history. A Boost's own CSS is
+never shared: exports leave it out and imports drop it, because on
+someone else's site it could read what they type.
 
 **View > Site Information…** (also in the shield's menu) shows what wong
 keeps for the shown site in one panel: whether the connection is secure,
@@ -272,12 +274,20 @@ that still needs translating.
   the browser (see [`filter-lists/README.md`](filter-lists/README.md) for
   sources and licence). Blocking is on by default and can be turned off
   for every site in Settings.
-- Known hosts are upgraded from `http://` to `https://` before any request
-  is sent.
+- Hosts on WebKit's list of sites known to support HTTPS are upgraded from
+  `http://` to `https://` before any request is sent. Other `http://` pages
+  stay on HTTP, and the address field marks them Not Secure.
 - WebKit's Intelligent Tracking Prevention stays on, which blocks
   third-party cookies.
-- Private windows (⇧⌘N) use a fresh in-memory data store each; nothing is
-  written to disk and two private windows never share cookies.
+- Private windows (⇧⌘N) use a fresh in-memory data store each; no history,
+  session, cookies or site data is written to disk and two private windows
+  never share cookies. Files you download are saved as usual, listed only
+  in private windows, and their quarantine data leaves out where they came
+  from.
+- Clearing history also forgets recently closed tabs, and deleted history
+  is overwritten in the database rather than left in free space.
+- wong does not open local files: links to `file:` addresses from other
+  apps are ignored, so a file's path never ends up in a search.
 - Default search engine is DuckDuckGo; Settings > General offers
   Startpage, Brave Search, Kagi and Ecosia.
 - The user agent matches Safari, so wong users blend into the largest crowd

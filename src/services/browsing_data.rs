@@ -74,6 +74,7 @@ pub fn clear(choices: ClearChoices, cutoff: i64, mtm: MainThreadMarker) {
     if choices.history {
         library::with_library(|library| library.delete_visits_since(cutoff));
         change_notices::post(Change::Library);
+        change_notices::post(Change::HistoryCleared);
     }
     if choices.downloads {
         crate::services::downloads::forget_finished_since(cutoff, mtm);

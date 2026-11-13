@@ -124,8 +124,9 @@ use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
-    WKSecurityOrigin, WKUIDelegate, WKWebExtensionContext, WKWebExtensionTab, WKWebExtensionWindow,
-    WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKSecurityOrigin, WKUIDelegate, WKUserContentController, WKWebExtensionContext,
+    WKWebExtensionTab, WKWebExtensionWindow, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWindowFeatures,
 };
 
 use crate::localization::{Text, text};
@@ -192,6 +193,14 @@ pub struct BrowserWindowState {
     /// Set while a deferred refresh is queued, so bursts of changes cause
     /// one rebuild.
     refresh_scheduled: Cell<bool>,
+    /// Whether the controls currently show the selected tab as loading, so
+    /// progress updates only redraw them when that flips.
+    controls_show_loading: Cell<bool>,
+    /// Whether `sidebar_bookmarks` must be read from the library again.
+    bookmarks_stale: Cell<bool>,
+    /// The enabled menu commands while the address field is being edited
+    /// (`command_suggestions`).
+    command_entries: RefCell<Option<Vec<crate::app::menu_shortcuts::Entry>>>,
     /// Set right before wong itself loads a `wong://` page (address field,
     /// menu), so `decide_navigation` can tell it from a website trying to
     /// open one.
@@ -512,13 +521,13 @@ define_class!(
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+            downloads::attach(download, unsafe { web_view.URL() }, self.is_private(), self.mtm());
             self.animate_download_start();
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+            downloads::attach(download, unsafe { web_view.URL() }, self.is_private(), self.mtm());
             self.animate_download_start();
         }
 
@@ -528,11 +537,11 @@ define_class!(
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         fn web_view_authentication_challenge(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             challenge: &NSURLAuthenticationChallenge,
             completion_handler: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
         ) {
-            self.answer_authentication_challenge(challenge, completion_handler.copy());
+            self.answer_authentication_challenge(web_view, challenge, completion_handler.copy());
         }
 
         /// The page could not be reached (offline, unknown site, timeout,
@@ -571,6 +580,11 @@ define_class!(
             self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
             self.report_tab_opened(&tab);
             self.show_selected_tab();
+            // The pop-up has no address until WebKit starts its load, so it
+            // looked like an empty tab and opened the address bar; it is a
+            // page on its way, so the page gets the focus.
+            self.close_address_palette();
+            self.give_page_focus();
             Some(tab)
         }
 
@@ -671,15 +685,23 @@ define_class!(
         ) {
             let key_path = key_path.map(|key_path| key_path.to_string()).unwrap_or_default();
             if key_path == "estimatedProgress" || key_path == "loading" {
-                // Frequent while loading: update only the bar and button.
-                self.refresh_loading_state();
+                // Many times a second while pages load; only the selected
+                // tab's bar and buttons show it (see `progress_changed`).
+                if let Some(web_view) = object.and_then(|object| object.downcast_ref::<WKWebView>()) {
+                    self.progress_changed(web_view);
+                }
                 return;
             }
-            let title_changed = key_path == "title";
-            if let (true, Some(web_view)) = (title_changed, object.and_then(|object| object.downcast_ref::<WKWebView>())) {
+            let web_view = object.and_then(|object| object.downcast_ref::<WKWebView>());
+            if let (true, Some(web_view)) = (key_path == "title", web_view) {
                 self.record_title(web_view);
             }
-            self.schedule_refresh();
+            // Tabs waiting in another workspace are not on screen; their
+            // changes show when that workspace is shown again.
+            let is_listed = web_view.is_none_or(|web_view| self.index_of_web_view(web_view).is_some());
+            if is_listed {
+                self.schedule_refresh();
+            }
         }
 
         /// Runs the refresh queued by `schedule_refresh`.

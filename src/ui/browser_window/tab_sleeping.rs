@@ -16,10 +16,11 @@ use std::time::Instant;
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSURL, NSURLRequest};
+use objc2_foundation::{NSString, NSURL, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
+use crate::model::address_input;
 use crate::model::tab_sleep::{TabState, should_sleep};
 use crate::services::settings;
 
@@ -98,6 +99,26 @@ impl BrowserWindowController {
             .borrow_mut()
             .last_left
             .insert(key, Instant::now());
+    }
+
+    /// Adds a tab at the end, without selecting it, that sleeps until it is
+    /// first shown and then loads `url` (session restore). Until then it
+    /// shows the site's name.
+    pub(super) fn add_sleeping_tab(&self, url: &str) {
+        let Some(address) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            return;
+        };
+        let tab = self.make_tab(None);
+        self.ivars().tabs.borrow_mut().push(tab.clone());
+        self.report_tab_opened(&tab);
+        self.ivars().sleep.borrow_mut().sleeping.insert(
+            page_key(&tab),
+            SleepInfo {
+                history: None,
+                url: Some(address),
+                title: address_input::display_form(url),
+            },
+        );
     }
 
     /// Wakes `web_view` if it sleeps: its history comes back and the page

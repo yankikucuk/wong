@@ -101,6 +101,11 @@ impl TabRow {
     }
 }
 
+/// State of a tab's title button: what its menu is built from.
+pub struct TabTitleButtonIvars {
+    menu_source: std::cell::RefCell<Option<(TabSummary, usize)>>,
+}
+
 /// How far (in points) the mouse must move before a press becomes a drag.
 pub(super) const DRAG_THRESHOLD: f64 = 4.0;
 
@@ -109,13 +114,21 @@ define_class!(
     /// action, so keyboard and VoiceOver "press" keep working); dragging it
     /// along the strip or the sidebar list moves the tab, and the controller
     /// receives `moveTabFrom:to:` when the mouse is released.
-    // SAFETY: NSButton allows subclassing; the class adds no state.
+    // SAFETY: NSButton allows subclassing; the ivars hold plain Rust data.
     #[unsafe(super(NSButton, NSControl, NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "WongTabTitleButton"]
+    #[ivars = TabTitleButtonIvars]
     pub struct TabTitleButton;
 
     impl TabTitleButton {
+        /// Right-click: the tab menu, built now rather than for every row
+        /// on every rebuild of the tab list.
+        #[unsafe(method_id(menuForEvent:))]
+        fn menu_for_event(&self, _event: &NSEvent) -> Option<Retained<objc2_app_kit::NSMenu>> {
+            self.tab_menu()
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             // Control-click is a right click on the Mac: show the tab menu.
@@ -123,7 +136,7 @@ define_class!(
             let control = flags.contains(objc2_app_kit::NSEventModifierFlags::Control);
             let command = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
             let shift = flags.contains(objc2_app_kit::NSEventModifierFlags::Shift);
-            match self.menu() {
+            match self.tab_menu() {
                 Some(menu) if control => {
                     objc2_app_kit::NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
                 }
@@ -152,13 +165,29 @@ impl TabTitleButton {
     }
 
     fn new(title: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<Self> {
-        let button: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
+        let this = Self::alloc(mtm).set_ivars(TabTitleButtonIvars {
+            menu_source: std::cell::RefCell::new(None),
+        });
+        let button: Retained<Self> = unsafe { msg_send![super(this), init] };
         button.setTitle(&NSString::from_str(title));
         unsafe {
             button.setTarget(Some(target));
             button.setAction(Some(sel!(selectTabFromButton:)));
         }
         button
+    }
+
+    /// Remembers what the tab menu shows, for building it when asked.
+    fn set_menu_source(&self, tab: TabSummary, index: usize) {
+        *self.ivars().menu_source.borrow_mut() = Some((tab, index));
+    }
+
+    /// The tab's menu, built from what `set_menu_source` remembered.
+    fn tab_menu(&self) -> Option<Retained<objc2_app_kit::NSMenu>> {
+        let target = self.target()?;
+        let source = self.ivars().menu_source.borrow();
+        let (tab, index) = source.as_ref()?;
+        Some(tab_menu(tab, *index, &target, self.mtm()))
     }
 
     /// Runs the mouse loop: a release without moving is a click; moving
@@ -441,7 +470,7 @@ pub(super) fn make_pill(
         shown_title.to_string()
     };
     let title = TabTitleButton::new(&shown_title, target, mtm);
-    unsafe { title.setMenu(Some(&tab_menu(tab, index, target, mtm))) };
+    title.set_menu_source(tab.clone(), index);
     if compact {
         // VoiceOver reads the page title, not the initial.
         title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));

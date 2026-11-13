@@ -81,6 +81,7 @@ const SITE_ICON_SIZE: f64 = 16.0;
 const SELECTED_ACCENT_ALPHA: f64 = 0.24;
 
 /// What one tab pill shows.
+#[derive(Clone)]
 pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,

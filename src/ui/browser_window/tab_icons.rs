@@ -75,7 +75,8 @@ impl BrowserWindowController {
                 let bytes = unsafe { result.as_ref() }
                     .and_then(|object| object.downcast_ref::<NSString>())
                     .and_then(|base64| site_icons::decode_base64(&base64.to_string()))
-                    .filter(|bytes| bytes.len() <= site_icons::MAXIMUM_ICON_BYTES);
+                    .filter(|bytes| bytes.len() <= site_icons::MAXIMUM_ICON_BYTES)
+                    .filter(|bytes| site_icons::is_bitmap_icon(bytes));
                 let image = bytes.and_then(|bytes| {
                     let data = objc2_foundation::NSData::with_bytes(&bytes);
                     NSImage::initWithData(<NSImage as objc2::AllocAnyThread>::alloc(), &data)

@@ -76,17 +76,33 @@ pub fn choose_icon(page_host: &str, declared: &DeclaredIcons) -> Option<String> 
         .icons
         .iter()
         .filter(|icon| host_of(&icon.href).is_some_and(|host| is_same_site(page_host, host)))
+        .filter(|icon| !is_vector(icon))
         .min_by_key(|icon| preference(icon))
         .map(|icon| icon.href.clone())
         .or_else(|| Some(format!("{}/favicon.ico", declared.origin)))
 }
 
-/// Lower is better: vector icons first, then the size closest to 32 pixels
-/// (sharp at 16 points on Retina), icons without a size last.
+/// SVG icons are skipped: icons are decoded in wong's own process, which
+/// has the user's full rights, and an SVG is a whole document format with
+/// far more parser surface than a bitmap (decision 46 audit).
+fn is_vector(icon: &DeclaredIcon) -> bool {
+    icon.media_type.contains("svg") || icon.href.to_ascii_lowercase().ends_with(".svg")
+}
+
+/// Whether `bytes` start like one of the bitmap formats wong decodes for
+/// icons (PNG, ICO, JPEG, GIF). Anything else is not handed to the image
+/// decoders at all.
+pub fn is_bitmap_icon(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes.starts_with(&[0x00, 0x00, 0x01, 0x00])
+        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+}
+
+/// Lower is better: the size closest to 32 pixels (sharp at 16 points on
+/// Retina), icons without a size last.
 fn preference(icon: &DeclaredIcon) -> u32 {
-    if icon.media_type.contains("svg") || icon.href.to_ascii_lowercase().ends_with(".svg") {
-        return 0;
-    }
     let size = icon
         .sizes
         .split_whitespace()
@@ -193,11 +209,11 @@ mod tests {
     }
 
     #[test]
-    fn same_site_icons_win_and_svg_is_preferred() {
+    fn same_site_bitmap_icons_win_and_svg_is_skipped() {
         let declared = DeclaredIcons {
             origin: "https://www.example.org".into(),
             icons: vec![
-                icon("https://cdn.tracker.net/icon.svg", "image/svg+xml", ""),
+                icon("https://cdn.tracker.net/icon.png", "image/png", "32x32"),
                 icon(
                     "https://www.example.org/icon-192.png",
                     "image/png",
@@ -212,8 +228,20 @@ mod tests {
         };
         assert_eq!(
             choose_icon("www.example.org", &declared).as_deref(),
-            Some("https://static.example.org/icon.svg")
+            Some("https://www.example.org/icon-192.png")
         );
+    }
+
+    #[test]
+    fn only_bitmap_formats_are_decoded() {
+        assert!(is_bitmap_icon(b"\x89PNG\r\n\x1a\nrest"));
+        assert!(is_bitmap_icon(&[0x00, 0x00, 0x01, 0x00, 0x01]));
+        assert!(is_bitmap_icon(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(is_bitmap_icon(b"GIF89a..."));
+        assert!(!is_bitmap_icon(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\">"
+        ));
+        assert!(!is_bitmap_icon(b""));
     }
 
     #[test]

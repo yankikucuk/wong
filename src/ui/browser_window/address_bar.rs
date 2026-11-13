@@ -48,12 +48,22 @@ impl BrowserWindowController {
     }
 
     /// Menu commands matching what was typed, as suggestions.
+    ///
+    /// Addresses match no commands. The enabled menu commands are read
+    /// from the menu bar once per editing session (walking every menu on
+    /// each key press was the slow part) and forgotten when the
+    /// suggestions close.
     pub(super) fn command_suggestions(&self, typed: &str) -> Vec<library::Suggestion> {
-        let entries: Vec<crate::app::menu_shortcuts::Entry> =
+        if address_input::looks_like_address(typed) {
+            return Vec::new();
+        }
+        let mut cache = self.ivars().command_entries.borrow_mut();
+        let entries = cache.get_or_insert_with(|| {
             crate::app::menu_shortcuts::entries(self.mtm())
                 .into_iter()
                 .filter(|entry| entry.enabled)
-                .collect();
+                .collect()
+        });
         let titles: Vec<String> = entries.iter().map(|entry| entry.title.clone()).collect();
         crate::model::command_palette::best_matches(typed, &titles)
             .into_iter()
@@ -94,6 +104,7 @@ impl BrowserWindowController {
     }
 
     pub(super) fn hide_suggestions(&self) {
+        self.ivars().command_entries.borrow_mut().take();
         if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
             suggestions.hide();
         }

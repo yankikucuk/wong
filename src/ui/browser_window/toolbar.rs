@@ -218,7 +218,8 @@ pub fn downloads_menu(
 
     let menu = NSMenu::new(mtm);
     menu.setAutoenablesItems(false);
-    for (index, download) in downloads.iter().enumerate() {
+    for download in downloads {
+        let index = download.index;
         let name = if download.file_name.is_empty() {
             text(Text::DownloadPreparing)
         } else {

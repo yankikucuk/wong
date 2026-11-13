@@ -26,7 +26,8 @@ pub use suggestions::Suggestion;
 
 /// Schema migrations, applied in order. `PRAGMA user_version` records how
 /// many have run. Never edit a shipped migration; append a new one.
-const MIGRATIONS: [&str; 1] = [r#"
+const MIGRATIONS: [&str; 2] = [
+    r#"
     CREATE TABLE visits (
         id          INTEGER PRIMARY KEY,
         url         TEXT    NOT NULL,
@@ -47,7 +48,14 @@ const MIGRATIONS: [&str; 1] = [r#"
     );
     CREATE INDEX bookmarks_by_parent ON bookmarks (parent_id, position);
     CREATE INDEX bookmarks_by_url    ON bookmarks (url);
-"#];
+"#,
+    // 2 (decision 46): finding a page's latest visit (recording a title,
+    // suggestions) reads one index instead of every visit to the URL.
+    r#"
+    DROP INDEX visits_by_url;
+    CREATE INDEX visits_by_url_and_time ON visits (url, visited_at);
+"#,
+];
 
 /// Errors are reported as text: the UI only ever logs them.
 pub type LibraryResult<T> = Result<T, String>;
@@ -75,8 +83,14 @@ impl Library {
     }
 
     fn prepare(connection: Connection) -> LibraryResult<Library> {
+        // WAL with `synchronous = NORMAL` is crash-safe and does not wait
+        // for the disk on every visit. `secure_delete` overwrites deleted
+        // history instead of leaving it readable in free pages.
         connection
-            .execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
+            .execute_batch(
+                "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
+                 PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;",
+            )
             .map_err(|error| error.to_string())?;
         let applied: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))

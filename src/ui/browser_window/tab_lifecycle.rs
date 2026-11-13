@@ -34,14 +34,27 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let own_configuration;
         let configuration = match configuration {
-            Some(configuration) => configuration,
+            Some(configuration) => {
+                // WebKit gives a pop-up its opener's configuration, and the
+                // copy keeps the opener's own content controller object.
+                // Blocking rules are switched per site on that controller
+                // (`content_blocking::configure_for_host`), so sharing it
+                // would let the pop-up's site turn blocking off in the
+                // opener (decision 46 audit). The pop-up gets a controller
+                // of its own with the same scripts.
+                let controller = unsafe { WKUserContentController::new(mtm) };
+                unsafe { configuration.setUserContentController(&controller) };
+                content_blocking::configure_for_host(&controller, None);
+                tab_audio::install(configuration, mtm);
+                site_style_views::install(configuration, mtm);
+                page_scroll::install(configuration, mtm);
+                configuration
+            }
             None => {
                 // The shown workspace's container, or the window's store.
                 let store = self.data_store_for_container(&self.workspace_container(None));
                 own_configuration = web_view_configuration::make_configuration(&store, mtm);
-                // Per-tab mute and the playing-sound speaker. Pop-ups get
-                // the configuration of the tab that opened them, which
-                // already has it.
+                // Per-tab mute and the playing-sound speaker.
                 tab_audio::install(&own_configuration, mtm);
                 // Boosts and Zaps (decision 39).
                 site_style_views::install(&own_configuration, mtm);

@@ -104,6 +104,11 @@ impl BrowserWindowController {
         CLOSED_TABS.with_borrow_mut(Vec::pop)
     }
 
+    /// Forgets the recently closed tabs (clearing history removes them too).
+    pub fn forget_closed_tabs() {
+        CLOSED_TABS.with_borrow_mut(Vec::clear);
+    }
+
     pub fn has_closed_tabs() -> bool {
         CLOSED_TABS.with_borrow(|closed| !closed.is_empty())
     }
@@ -142,11 +147,14 @@ impl BrowserWindowController {
             .collect();
         if initial_urls.is_empty() {
             controller.open_new_tab(None);
-        }
-        for url in &initial_urls {
-            controller.open_new_tab(Some(url));
-        }
-        if !initial_urls.is_empty() {
+        } else {
+            // Every tab starts asleep and only the one shown first loads;
+            // the others load when they are first shown. Restoring eighty
+            // tabs therefore starts one page, not eighty, and the tab list
+            // is built once instead of once per tab.
+            for url in &initial_urls {
+                controller.add_sleeping_tab(url);
+            }
             // Show the first address (like opening several links at once),
             // or the tab that was selected when the session was saved.
             let mut tabs = controller.ivars().tabs.borrow_mut();

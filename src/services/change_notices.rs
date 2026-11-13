@@ -12,6 +12,9 @@ use std::sync::OnceLock;
 pub enum Change {
     /// History or bookmarks in the library database.
     Library,
+    /// History was cleared: lists that remember visited pages outside the
+    /// database (recently closed tabs) must forget them too.
+    HistoryCleared,
     /// The fetched entries of a live folder.
     LiveFolders,
     /// The GitHub sign-in state shown in Settings.

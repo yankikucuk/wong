@@ -6,6 +6,11 @@
 use super::*;
 
 impl BrowserWindowController {
+    /// Whether this is a private window.
+    pub(super) fn is_private(&self) -> bool {
+        self.ivars().mode == BrowsingMode::Private
+    }
+
     /// Re-applies the tab layout and language to every open window. Called
     /// after the user changes either setting.
     pub fn apply_settings_to_all_windows() {
@@ -22,6 +27,9 @@ impl BrowserWindowController {
             tabs: RefCell::new(TabList::new()),
             layout: Cell::new(settings::tab_layout()),
             refresh_scheduled: Cell::new(false),
+            controls_show_loading: Cell::new(false),
+            bookmarks_stale: Cell::new(true),
+            command_entries: RefCell::new(None),
             trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
             window_layout: OnceCell::new(),

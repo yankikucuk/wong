@@ -139,7 +139,7 @@ impl BrowserWindowController {
         self.open_in_split_view(index);
     }
 
-    fn give_page_focus(&self) {
+    pub(super) fn give_page_focus(&self) {
         if let (Some(window), Some(selected)) =
             (self.ivars().window.get(), self.selected_web_view())
         {
