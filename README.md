@@ -143,6 +143,11 @@ the selection.
 
 ## Tabs
 
+**View > Show Library** (⌥⌘L) slides a glass panel over the sidebar with
+this session's downloads (pictures show a small preview; click a finished
+one to see it in Finder), history with a search field, and bookmarks.
+Pages open in a new tab; × or ⌥⌘L closes it.
+
 **Window > New Live Folder…** adds a live folder to the shown workspace:
 the latest entries of a news feed (RSS or Atom) or the open issues or pull
 requests of a public GitHub repository, at the top of the sidebar. Click
@@ -374,6 +379,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘D | Add bookmark |
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
+| ⌥⌘L | Library (downloads, history, bookmarks) |
 | ⌘, | Settings |
 | ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
@@ -407,6 +413,7 @@ src/
     tab_selection.rs         selecting several tabs; dragging a tab to split
     essentials.rs            Essentials and pinned tabs' home pages
     theme_panel.rs           the workspace theme panel
+    library_panel.rs         downloads, history and bookmarks over the sidebar
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -513,6 +520,7 @@ docs/adr/                    architecture decisions
 - [0021: Essentials](docs/adr/0021-essentials.md)
 - [0022: Commands from the address field](docs/adr/0022-command-palette.md)
 - [0023: Workspace themes](docs/adr/0023-workspace-themes.md)
+- [0024: Library panel](docs/adr/0024-library-panel.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

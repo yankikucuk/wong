@@ -27,6 +27,7 @@ mod essentials;
 mod find_bar;
 mod folder_actions;
 mod folder_views;
+mod library_panel;
 mod live_folder_views;
 mod site_style_views;
 pub use live_folder_views::remove_live_folder;
@@ -184,6 +185,8 @@ pub struct BrowserWindowState {
     pinned_book: RefCell<essentials::PinnedBook>,
     /// The open workspace theme panel (`theme_panel`).
     theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
+    /// The library panel over the sidebar, when open (`library_panel`).
+    library_panel: RefCell<Option<library_panel::LibraryPanel>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1091,6 +1094,38 @@ define_class!(
             }
         }
 
+        /// View > Show Library (⌥⌘L) and the library panel's ×.
+        #[unsafe(method(toggleLibrary:))]
+        fn toggle_library_action(&self, _sender: Option<&AnyObject>) {
+            self.toggle_library();
+        }
+
+        #[unsafe(method(librarySectionChanged:))]
+        fn library_section_changed_action(&self, sender: &objc2_app_kit::NSSegmentedControl) {
+            self.library_section_changed(sender.selectedSegment());
+        }
+
+        #[unsafe(method(librarySearchChanged:))]
+        fn library_search_changed_action(&self, _sender: Option<&AnyObject>) {
+            self.refresh_library();
+        }
+
+        /// A history or bookmark row; its identifier is the address.
+        #[unsafe(method(openLibraryPage:))]
+        fn open_library_page_action(&self, sender: &NSButton) {
+            if let Some(address) = sender.identifier() {
+                self.open_library_page(&address.to_string());
+            }
+        }
+
+        /// A finished download row; its tag is the download's index.
+        #[unsafe(method(revealLibraryDownload:))]
+        fn reveal_library_download_action(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                downloads::reveal(index, self.mtm());
+            }
+        }
+
         /// Window > Workspace Theme….
         #[unsafe(method(editWorkspaceTheme:))]
         fn edit_workspace_theme(&self, _sender: Option<&AnyObject>) {
@@ -1503,6 +1538,14 @@ define_class!(
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
             self.update_reader_menu_title(item);
             self.update_tab_menu_titles(item);
+            if item.action() == Some(sel!(toggleLibrary:)) {
+                // A check mark while the library panel is open.
+                item.setState(if self.is_library_open() {
+                    objc2_app_kit::NSControlStateValueOn
+                } else {
+                    objc2_app_kit::NSControlStateValueOff
+                });
+            }
             self.can_perform(item.action())
         }
 
@@ -1787,6 +1830,7 @@ impl BrowserWindowController {
             boost_site: RefCell::new(None),
             pinned_book: RefCell::new(essentials::PinnedBook::default()),
             theme_panel: RefCell::new(None),
+            library_panel: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3318,6 +3362,8 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(toggleLibrary:) {
+            self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(showZappedElements:) {
             self.ivars().mode == BrowsingMode::Standard && self.has_zaps()
         } else if action == sel!(boostSite:) || action == sel!(zapElements:) {
@@ -3975,6 +4021,7 @@ impl BrowserWindowController {
     pub fn downloads_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
+            controller.refresh_library();
             let has_button = controller.ivars().downloads_item.borrow().is_some()
                 || controller
                     .ivars()

@@ -49,6 +49,8 @@ pub enum DownloadState {
 pub struct DownloadSummary {
     pub file_name: String,
     pub state: DownloadState,
+    /// Where the file is saved, once known.
+    pub path: Option<PathBuf>,
 }
 
 struct DownloadRecord {
@@ -187,6 +189,7 @@ pub fn summaries(mtm: MainThreadMarker) -> Vec<DownloadSummary> {
         .iter()
         .map(|record| DownloadSummary {
             file_name: record.file_name.clone(),
+            path: record.destination.clone(),
             state: match record.state {
                 DownloadState::InProgress { .. } => DownloadState::InProgress {
                     fraction: progress_fraction(&record.download),
@@ -195,6 +198,18 @@ pub fn summaries(mtm: MainThreadMarker) -> Vec<DownloadSummary> {
             },
         })
         .collect()
+}
+
+/// Whether a downloaded file is a picture the library can preview (by its
+/// extension).
+pub fn is_previewable_image(path: &std::path::Path) -> bool {
+    const IMAGE_EXTENSIONS: [&str; 8] =
+        ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"];
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        })
 }
 
 /// Shows a finished download in Finder.
@@ -359,6 +374,17 @@ fn mark_as_quarantined(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn pictures_are_recognised_by_extension() {
+        assert!(super::is_previewable_image(std::path::Path::new(
+            "/d/Photo.JPG"
+        )));
+        assert!(super::is_previewable_image(std::path::Path::new("a.webp")));
+        assert!(!super::is_previewable_image(std::path::Path::new("a.pdf")));
+        assert!(!super::is_previewable_image(std::path::Path::new("README")));
+    }
+
     use super::*;
 
     #[test]

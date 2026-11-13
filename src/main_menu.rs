@@ -240,6 +240,14 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    // Same shortcut as Safari's Downloads list.
+    menu.addItem(&item_with_modifiers(
+        Text::MenuShowLibrary,
+        sel!(toggleLibrary:),
+        "l",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    ));
     menu.addItem(&item(Text::MenuBoostSite, sel!(boostSite:), "", mtm));
     menu.addItem(&item(Text::MenuZapElements, sel!(zapElements:), "", mtm));
     menu.addItem(&item(

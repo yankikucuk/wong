@@ -214,7 +214,7 @@ define_class!(
 );
 
 impl FlippedView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+    pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
 }
