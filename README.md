@@ -81,7 +81,8 @@ strip under a toolbar. In the sidebar layout there is no toolbar: back,
 forward and reload share one capsule next to the window buttons, the
 reader button appears on the right only for pages that read like
 articles, the address field (with the tracker shield inside it) sits
-below them, downloads and extensions at the bottom. Drag the sidebar's right edge to resize it.
+below them. New Tab is the last row of the tab list; the footer is one
+line: downloads and extensions on the left, workspaces in the middle. Drag the sidebar's right edge to resize it.
 
 - **Compact mode:** **View > Show or Hide Sidebar** (⇧⌘L) hides the
   sidebar and the page fills the window. Move the pointer to the left edge

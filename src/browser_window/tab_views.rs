@@ -411,6 +411,8 @@ pub struct TabStrip {
     pub stack: Retained<NSStackView>,
 }
 
+/// Where the New Tab row's symbol starts, matching tab titles.
+const NEW_TAB_INSET: f64 = 8.0;
 /// Space between the sidebar edges and its rows.
 const SIDEBAR_PADDING: f64 = 10.0;
 /// Room for the close, minimise and zoom buttons at the top left.
@@ -562,6 +564,25 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     new_tab_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     new_tab_button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    // New Tab is the last row of the tab list (decision 43), as in Zen and
+    // Arc, which keeps the footer to one line.
+    // Its symbol lines up with the tabs' titles (a tab row's inner inset).
+    let new_tab_row = NSView::new(mtm);
+    new_tab_row.addSubview(&new_tab_button);
+    activate(&[
+        new_tab_row
+            .heightAnchor()
+            .constraintEqualToConstant(super::sidebar_metrics::TAB_ROW_HEIGHT),
+        new_tab_button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&new_tab_row.leadingAnchor(), NEW_TAB_INSET),
+        new_tab_button
+            .centerYAnchor()
+            .constraintEqualToAnchor(&new_tab_row.centerYAnchor()),
+    ]);
+    content.insertArrangedSubview_atIndex(&new_tab_row, 3);
+    content.setCustomSpacing_afterView(super::sidebar_metrics::ROW_GAP, &stack);
+    content.setCustomSpacing_afterView(18.0, &new_tab_row);
 
     let controls = super::sidebar_controls::SidebarControls::new(target, mtm);
     let workspace_switcher = NSStackView::new(mtm);
@@ -577,7 +598,6 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     root.addSubview(&controls.address_row);
     root.addSubview(&controls.accessory_row);
     root.addSubview(&scroll);
-    root.addSubview(&new_tab_button);
 
     let clip = scroll.contentView();
     activate(&[
@@ -608,14 +628,16 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .address_row
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+        // One-line footer (decision 43): downloads and extensions on the
+        // left, workspaces in the middle.
         controls
             .accessory_row
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
         controls
             .accessory_row
             .centerYAnchor()
-            .constraintEqualToAnchor(&new_tab_button.centerYAnchor()),
+            .constraintEqualToAnchor(&workspace_switcher.centerYAnchor()),
         scroll
             .topAnchor()
             .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), 10.0),
@@ -639,16 +661,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
         workspace_switcher
             .bottomAnchor()
-            .constraintEqualToAnchor_constant(&new_tab_button.topAnchor(), -8.0),
+            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -12.0),
         workspace_switcher
             .centerXAnchor()
             .constraintEqualToAnchor(&root.centerXAnchor()),
-        new_tab_button
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), 18.0),
-        new_tab_button
-            .bottomAnchor()
-            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -14.0),
         // The document view is as wide as the visible area and as tall as
         // its tabs.
         document

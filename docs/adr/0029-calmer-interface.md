@@ -57,3 +57,12 @@ and only happens if nothing is editing then.
   closed (existing ones keep their state).
 - Tab folder headers are 13 point semibold, as large as tab titles: a
   folder holds tabs, so it reads with them.
+
+## 4. One-line footer
+
+The footer had two lines (workspaces above, New Tab and downloads below).
+New Tab is now the last row of the tab list, as in Zen and Arc, with its
+symbol in line with the tabs' icons, and the footer is a single line:
+downloads and extension buttons on the left, the workspace switcher
+(with its "+") in the middle. One "+" per place: new tab in the list, new
+workspace in the footer.
