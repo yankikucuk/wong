@@ -2,7 +2,7 @@
 //!
 //! Every item sends its action to the first responder (no explicit target), so
 //! the focused window's controller or the application delegate handles it.
-//! Standard selectors (`copy:`, `performClose:`, `toggleSidebar:` and so on)
+//! Standard selectors (`copy:`, `performClose:` and so on)
 //! are answered by AppKit itself.
 //!
 //! Titles come from `localization`; when the language changes the whole menu
@@ -184,7 +184,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     // Same shortcut as Safari's sidebar.
     menu.addItem(&item_with_modifiers(
         Text::MenuToggleSidebar,
-        sel!(toggleSidebar:),
+        sel!(toggleCompactSidebar:),
         "l",
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,

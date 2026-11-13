@@ -256,6 +256,8 @@ define_class!(
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
             if !self.is_find_field(notification) {
                 self.hide_suggestions();
+                // The floating sidebar stayed open for typing; now it may go.
+                self.conceal_floating_sidebar_when_idle();
             }
         }
 
@@ -270,8 +272,10 @@ define_class!(
                 .is_some_and(|bar| ptr::eq(&**bar.field as &NSControl, control));
             if in_find_field {
                 self.handle_find_field_command(command)
+            } else if self.handle_address_field_command(command) {
+                true
             } else {
-                self.handle_address_field_command(command)
+                self.leave_floating_address_field(command)
             }
         }
     }
@@ -824,17 +828,37 @@ define_class!(
             }
         }
 
-        /// View > Show or Hide Sidebar (⇧⌘L), sidebar layout only.
-        #[unsafe(method(toggleSidebar:))]
+        /// View > Show or Hide Sidebar (⇧⌘L), sidebar layout only: hiding
+        /// it is compact mode. Its own selector, because NSWindow answers
+        /// the standard `toggleSidebar:` itself before the delegate sees it.
+        #[unsafe(method(toggleCompactSidebar:))]
         fn toggle_sidebar(&self, _sender: Option<&AnyObject>) {
             let ivars = self.ivars();
             if ivars.layout.get() != TabLayout::Sidebar {
                 return;
             }
             ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
-            if let Some(window_layout) = ivars.window_layout.get() {
-                window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get());
+            if let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get()) {
+                window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get(), window);
             }
+        }
+
+        /// Compact mode: the pointer reached the window's left edge.
+        #[unsafe(method(revealCompactSidebar:))]
+        fn reveal_compact_sidebar(&self, _sender: Option<&AnyObject>) {
+            self.reveal_floating_sidebar();
+        }
+
+        #[unsafe(method(compactEdgeExited:))]
+        fn compact_edge_exited(&self, _sender: Option<&AnyObject>) {}
+
+        #[unsafe(method(compactSidebarEntered:))]
+        fn compact_sidebar_entered(&self, _sender: Option<&AnyObject>) {}
+
+        /// Compact mode: the pointer left the floating sidebar.
+        #[unsafe(method(compactSidebarExited:))]
+        fn compact_sidebar_exited(&self, _sender: Option<&AnyObject>) {
+            self.conceal_floating_sidebar_when_idle();
         }
 
         /// A web extension's toolbar button; its identifier is the extension id.
@@ -1213,7 +1237,7 @@ impl BrowserWindowController {
         let card = page_card::PageCard::new(mtm);
         let page_container = card.content.clone();
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
-        let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, mtm);
+        let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, self, mtm);
         window.setContentView(Some(&layout_views.root));
         window.setMinSize(MINIMUM_WINDOW_SIZE);
         window.center();
@@ -1375,7 +1399,7 @@ impl BrowserWindowController {
             }
             _ => {}
         }
-        window_layout.apply(layout, ivars.sidebar_shown.get());
+        window_layout.apply(layout, ivars.sidebar_shown.get(), window);
         // The address field moves between the toolbar and the sidebar, so
         // it leaves its current place before either is rebuilt.
         if let Some(container) = ivars.address_container.get() {
@@ -2435,11 +2459,58 @@ impl BrowserWindowController {
     /// Moves keyboard focus to the address field and selects its text, so
     /// typing replaces the current address.
     fn focus_address(&self) {
+        // In compact mode the address field is in the hidden sidebar.
+        self.reveal_floating_sidebar();
         if let (Some(window), Some(field)) =
             (self.ivars().window.get(), self.ivars().address_field.get())
         {
             window.makeFirstResponder(Some(field));
             unsafe { field.selectText(None) };
+        }
+    }
+
+    // MARK: Compact mode
+
+    fn reveal_floating_sidebar(&self) {
+        if let (Some(window_layout), Some(window)) =
+            (self.ivars().window_layout.get(), self.ivars().window.get())
+        {
+            window_layout.reveal_floating(window);
+        }
+    }
+
+    /// Esc in the address field of the floating sidebar (compact mode, no
+    /// suggestions open) gives the page the focus, which ends editing and
+    /// lets the sidebar slide out.
+    fn leave_floating_address_field(&self, command: Sel) -> bool {
+        let ivars = self.ivars();
+        let floating = ivars
+            .window_layout
+            .get()
+            .is_some_and(|layout| layout.is_floating());
+        if command != sel!(cancelOperation:) || !floating {
+            return false;
+        }
+        if let (Some(window), Some(web_view)) = (ivars.window.get(), self.selected_web_view()) {
+            window.makeFirstResponder(Some(&web_view));
+        }
+        true
+    }
+
+    /// Slides the floating sidebar out, unless the address field is being
+    /// edited or the pointer is still over the sidebar.
+    fn conceal_floating_sidebar_when_idle(&self) {
+        let ivars = self.ivars();
+        let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get())
+        else {
+            return;
+        };
+        let editing = ivars
+            .address_field
+            .get()
+            .is_some_and(|field| field.currentEditor().is_some());
+        if !editing && !window_layout.pointer_is_over_sidebar(window) {
+            window_layout.conceal_floating(window);
         }
     }
 
@@ -2466,6 +2537,8 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(toggleCompactSidebar:) {
+            self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
             self.ivars().tabs.borrow().len() > 1
         } else {

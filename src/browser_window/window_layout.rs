@@ -10,20 +10,29 @@
 //!   transparent and sits on it, so sidebar and margins are one surface.
 //! - The sidebar has a width the user can drag (a thin handle on its right
 //!   edge), remembered in the settings.
-//! - The card sits beside the sidebar, or a margin from the left edge when
-//!   the sidebar is hidden or the tabs are on top. With tabs on top it
-//!   starts under the toolbar and tab strip; otherwise a margin below the
-//!   window's top edge.
+//! - With tabs on top the sidebar is not shown and the card starts under the
+//!   toolbar and tab strip.
+//!
+//! Compact mode (View > Show or Hide Sidebar in the sidebar layout, like
+//! Zen's): the sidebar and the window buttons hide and the card fills the
+//! window. Moving the pointer to the window's left edge slides the sidebar
+//! in as a floating panel over the card; leaving the panel slides it out.
+//! The window controller decides when (it also keeps the panel open while
+//! the address field is being edited); this module does the moving.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
-use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
+use block2::RcBlock;
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSCursor, NSEvent, NSLayoutConstraint, NSResponder, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSCursor, NSEvent, NSLayoutConstraint,
+    NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowButton,
 };
-use objc2_foundation::{MainThreadMarker, NSRect};
+use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 
 use super::page_card::fill;
 use crate::settings::{self, TabLayout};
@@ -41,34 +50,111 @@ pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 400.0;
 const SIDEBAR_DEFAULT_WIDTH: f64 = 260.0;
 /// Width of the invisible drag area on the sidebar's right edge.
 const HANDLE_WIDTH: f64 = 6.0;
+/// Width of the invisible strip on the left edge that reveals the sidebar
+/// in compact mode.
+const REVEAL_EDGE_WIDTH: f64 = 8.0;
+/// Corner radius of the floating sidebar panel, matching the card.
+const PANEL_CORNER_RADIUS: f64 = 10.0;
+/// Duration of the slide in and out, in seconds.
+const SLIDE_DURATION: f64 = 0.2;
+
+/// Where the sidebar is in the sidebar layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidebarState {
+    /// Beside the card (the usual sidebar layout).
+    Docked,
+    /// Compact mode, sidebar out of sight.
+    Hidden,
+    /// Compact mode, sidebar slid in over the card.
+    Floating,
+}
 
 pub struct WindowLayout {
     /// The window's content view.
     pub root: Retained<NSView>,
     sidebar: Retained<NSView>,
+    /// Background of the floating panel; hidden while docked, where the
+    /// window background shows through the sidebar.
+    panel: Retained<NSVisualEffectView>,
     handle: Retained<SidebarResizeHandle>,
+    reveal_edge: Retained<HoverArea>,
+    sidebar_width: Retained<NSLayoutConstraint>,
+    sidebar_leading: Retained<NSLayoutConstraint>,
+    sidebar_top: Retained<NSLayoutConstraint>,
+    sidebar_bottom: Retained<NSLayoutConstraint>,
     card_top_from_window_edge: Retained<NSLayoutConstraint>,
     card_top_below_toolbar: Retained<NSLayoutConstraint>,
     card_leading_beside_sidebar: Retained<NSLayoutConstraint>,
     card_leading_from_edge: Retained<NSLayoutConstraint>,
+    /// Shared with the slide-out animation, which checks it when it ends.
+    state: Rc<Cell<SidebarState>>,
 }
 
 impl WindowLayout {
-    pub fn new(sidebar: &NSView, card: &NSView, mtm: MainThreadMarker) -> WindowLayout {
+    /// `controller` receives `revealCompactSidebar:` when the pointer
+    /// reaches the left edge in compact mode and `compactSidebarExited:`
+    /// when it leaves the sidebar.
+    pub fn new(
+        sidebar: &NSView,
+        card: &NSView,
+        controller: &AnyObject,
+        mtm: MainThreadMarker,
+    ) -> WindowLayout {
         let root = NSView::new(mtm);
         let background = make_background(mtm);
         sidebar.setTranslatesAutoresizingMaskIntoConstraints(false);
-        root.addSubview(&background);
-        root.addSubview(sidebar);
-        root.addSubview(card);
+        sidebar.setWantsLayer(true);
+        let panel = make_panel(mtm);
+        let sidebar_hover = HoverArea::new(
+            controller,
+            objc2::sel!(compactSidebarEntered:),
+            objc2::sel!(compactSidebarExited:),
+            mtm,
+        );
+        // Behind everything in the sidebar: the panel background, and the
+        // area that reports the pointer leaving the sidebar.
+        sidebar.addSubview_positioned_relativeTo(
+            &panel,
+            objc2_app_kit::NSWindowOrderingMode::Below,
+            None,
+        );
+        sidebar.addSubview_positioned_relativeTo(
+            &sidebar_hover,
+            objc2_app_kit::NSWindowOrderingMode::Below,
+            None,
+        );
+
+        let reveal_edge = HoverArea::new(
+            controller,
+            objc2::sel!(revealCompactSidebar:),
+            objc2::sel!(compactEdgeExited:),
+            mtm,
+        );
+        reveal_edge.setHidden(true);
 
         let width = settings::sidebar_width()
             .unwrap_or(SIDEBAR_DEFAULT_WIDTH)
             .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH);
         let sidebar_width = sidebar.widthAnchor().constraintEqualToConstant(width);
         let handle = SidebarResizeHandle::new(sidebar_width.clone(), mtm);
-        root.addSubview(&handle);
 
+        // Back to front: background, card, sidebar (it floats over the card
+        // in compact mode), resize handle, reveal edge.
+        root.addSubview(&background);
+        root.addSubview(card);
+        root.addSubview(sidebar);
+        root.addSubview(&handle);
+        root.addSubview(&reveal_edge);
+
+        let sidebar_leading = sidebar
+            .leadingAnchor()
+            .constraintEqualToAnchor(&root.leadingAnchor());
+        let sidebar_top = sidebar
+            .topAnchor()
+            .constraintEqualToAnchor(&root.topAnchor());
+        let sidebar_bottom = sidebar
+            .bottomAnchor()
+            .constraintEqualToAnchor(&root.bottomAnchor());
         let card_top_from_window_edge = card
             .topAnchor()
             .constraintEqualToAnchor_constant(&root.topAnchor(), MARGIN);
@@ -84,16 +170,10 @@ impl WindowLayout {
             .constraintEqualToAnchor_constant(&root.leadingAnchor(), MARGIN);
 
         let mut constraints = vec![
-            sidebar_width,
-            sidebar
-                .topAnchor()
-                .constraintEqualToAnchor(&root.topAnchor()),
-            sidebar
-                .bottomAnchor()
-                .constraintEqualToAnchor(&root.bottomAnchor()),
-            sidebar
-                .leadingAnchor()
-                .constraintEqualToAnchor(&root.leadingAnchor()),
+            sidebar_width.clone(),
+            sidebar_leading.clone(),
+            sidebar_top.clone(),
+            sidebar_bottom.clone(),
             handle
                 .centerXAnchor()
                 .constraintEqualToAnchor(&sidebar.trailingAnchor()),
@@ -104,6 +184,18 @@ impl WindowLayout {
             handle
                 .bottomAnchor()
                 .constraintEqualToAnchor(&root.bottomAnchor()),
+            reveal_edge
+                .leadingAnchor()
+                .constraintEqualToAnchor(&root.leadingAnchor()),
+            reveal_edge
+                .widthAnchor()
+                .constraintEqualToConstant(REVEAL_EDGE_WIDTH),
+            reveal_edge
+                .topAnchor()
+                .constraintEqualToAnchor(&root.topAnchor()),
+            reveal_edge
+                .bottomAnchor()
+                .constraintEqualToAnchor(&root.bottomAnchor()),
             card.trailingAnchor()
                 .constraintEqualToAnchor_constant(&root.trailingAnchor(), -MARGIN),
             card.bottomAnchor()
@@ -112,6 +204,8 @@ impl WindowLayout {
             card_leading_beside_sidebar.clone(),
         ];
         constraints.extend(fill(&background, &root));
+        constraints.extend(fill(&panel, sidebar));
+        constraints.extend(fill(&sidebar_hover, sidebar));
         for constraint in constraints {
             constraint.setActive(true);
         }
@@ -119,36 +213,168 @@ impl WindowLayout {
         WindowLayout {
             root,
             sidebar: sidebar.retain(),
+            panel,
             handle,
+            reveal_edge,
+            sidebar_width,
+            sidebar_leading,
+            sidebar_top,
+            sidebar_bottom,
             card_top_from_window_edge,
             card_top_below_toolbar,
             card_leading_beside_sidebar,
             card_leading_from_edge,
+            state: Rc::new(Cell::new(SidebarState::Docked)),
         }
     }
 
-    /// Shows or hides the sidebar and places the card for `layout`.
-    /// `sidebar_shown` only matters in the sidebar layout.
-    pub fn apply(&self, layout: TabLayout, sidebar_shown: bool) {
-        let shows_sidebar = layout == TabLayout::Sidebar && sidebar_shown;
-        self.sidebar.setHidden(!shows_sidebar);
-        self.handle.setHidden(!shows_sidebar);
+    /// Whether the sidebar is slid in over the card (compact mode).
+    pub fn is_floating(&self) -> bool {
+        self.state.get() == SidebarState::Floating
+    }
 
-        // Without a toolbar (sidebar layout) the card starts near the top
-        // edge, unless the sidebar is hidden: then the window buttons need
-        // the title bar's height above the card.
-        let below_toolbar = layout == TabLayout::Top || !shows_sidebar;
-        switch(
-            &self.card_top_below_toolbar,
-            &self.card_top_from_window_edge,
-            below_toolbar,
-        );
-        switch(
-            &self.card_leading_beside_sidebar,
-            &self.card_leading_from_edge,
-            shows_sidebar,
+    /// Places everything for `layout`. In the sidebar layout,
+    /// `sidebar_shown` false means compact mode.
+    pub fn apply(&self, layout: TabLayout, sidebar_shown: bool, window: &NSWindow) {
+        match layout {
+            TabLayout::Top => {
+                self.sidebar.setHidden(true);
+                self.handle.setHidden(true);
+                self.reveal_edge.setHidden(true);
+                set_window_buttons_hidden(window, false);
+                switch(
+                    &self.card_top_below_toolbar,
+                    &self.card_top_from_window_edge,
+                    true,
+                );
+                switch(
+                    &self.card_leading_from_edge,
+                    &self.card_leading_beside_sidebar,
+                    true,
+                );
+                self.state.set(SidebarState::Docked);
+            }
+            TabLayout::Sidebar if sidebar_shown => {
+                self.sidebar.setHidden(false);
+                self.handle.setHidden(false);
+                self.reveal_edge.setHidden(true);
+                self.panel.setHidden(true);
+                self.set_floating_look(false);
+                set_window_buttons_hidden(window, false);
+                self.sidebar_leading.setConstant(0.0);
+                self.sidebar_top.setConstant(0.0);
+                self.sidebar_bottom.setConstant(0.0);
+                switch(
+                    &self.card_top_from_window_edge,
+                    &self.card_top_below_toolbar,
+                    true,
+                );
+                switch(
+                    &self.card_leading_beside_sidebar,
+                    &self.card_leading_from_edge,
+                    true,
+                );
+                self.state.set(SidebarState::Docked);
+            }
+            TabLayout::Sidebar => {
+                switch(
+                    &self.card_top_from_window_edge,
+                    &self.card_top_below_toolbar,
+                    true,
+                );
+                switch(
+                    &self.card_leading_from_edge,
+                    &self.card_leading_beside_sidebar,
+                    true,
+                );
+                self.handle.setHidden(true);
+                self.move_out_of_sight();
+                self.sidebar.setHidden(true);
+                self.reveal_edge.setHidden(false);
+                set_window_buttons_hidden(window, true);
+                self.state.set(SidebarState::Hidden);
+            }
+        }
+    }
+
+    /// Compact mode: slides the sidebar in over the card.
+    pub fn reveal_floating(&self, window: &NSWindow) {
+        if self.state.get() != SidebarState::Hidden {
+            return;
+        }
+        self.state.set(SidebarState::Floating);
+        self.panel.setHidden(false);
+        self.set_floating_look(true);
+        self.sidebar_top.setConstant(MARGIN);
+        self.sidebar_bottom.setConstant(-MARGIN);
+        self.move_out_of_sight();
+        self.sidebar.setHidden(false);
+        self.root.layoutSubtreeIfNeeded();
+        set_window_buttons_hidden(window, false);
+        let leading = self.sidebar_leading.clone();
+        animate(move || leading.animator().setConstant(MARGIN), None::<fn()>);
+    }
+
+    /// Compact mode: slides the floating sidebar out again.
+    pub fn conceal_floating(&self, window: &NSWindow) {
+        if self.state.get() != SidebarState::Floating {
+            return;
+        }
+        self.state.set(SidebarState::Hidden);
+        set_window_buttons_hidden(window, true);
+        let leading = self.sidebar_leading.clone();
+        let distance = self.out_of_sight_offset();
+        let sidebar = self.sidebar.clone();
+        let state = Rc::clone(&self.state);
+        animate(
+            move || leading.animator().setConstant(distance),
+            Some(move || {
+                // Only hide if nothing revealed it again meanwhile.
+                if state.get() == SidebarState::Hidden {
+                    sidebar.setHidden(true);
+                }
+            }),
         );
     }
+
+    /// Whether the pointer is over the sidebar right now.
+    pub fn pointer_is_over_sidebar(&self, window: &NSWindow) -> bool {
+        let point = window.mouseLocationOutsideOfEventStream();
+        let local = self.sidebar.convertPoint_fromView(point, None);
+        !self.sidebar.isHidden() && objc2_foundation::NSPointInRect(local, self.sidebar.bounds())
+    }
+
+    fn move_out_of_sight(&self) {
+        self.sidebar_leading.setConstant(self.out_of_sight_offset());
+    }
+
+    /// Far enough left that the panel and its shadow are off the window.
+    fn out_of_sight_offset(&self) -> f64 {
+        -(self.sidebar_width.constant() + 2.0 * MARGIN + PANEL_CORNER_RADIUS)
+    }
+
+    /// Rounded corners and a shadow while floating; flat while docked.
+    fn set_floating_look(&self, floating: bool) {
+        if let Some(layer) = self.sidebar.layer() {
+            layer.setCornerRadius(if floating { PANEL_CORNER_RADIUS } else { 0.0 });
+            layer.setShadowOpacity(if floating { 0.3 } else { 0.0 });
+            layer.setShadowRadius(12.0);
+            layer.setShadowOffset(NSSize::new(0.0, -2.0));
+        }
+    }
+}
+
+/// Runs `changes` as an animation, then `completion` if given.
+fn animate(changes: impl Fn() + 'static, completion: Option<impl Fn() + 'static>) {
+    let changes = RcBlock::new(move |context: std::ptr::NonNull<NSAnimationContext>| {
+        // SAFETY: AppKit passes the current animation context.
+        let context = unsafe { context.as_ref() };
+        context.setDuration(SLIDE_DURATION);
+        context.setAllowsImplicitAnimation(true);
+        changes();
+    });
+    let completion = completion.map(RcBlock::new);
+    NSAnimationContext::runAnimationGroup_completionHandler(&changes, completion.as_deref());
 }
 
 /// Activates `first` and deactivates `second` when `use_first`, and the
@@ -164,6 +390,18 @@ fn switch(first: &NSLayoutConstraint, second: &NSLayoutConstraint, use_first: bo
     on.setActive(true);
 }
 
+fn set_window_buttons_hidden(window: &NSWindow, hidden: bool) {
+    for kind in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(button) = window.standardWindowButton(kind) {
+            button.setHidden(hidden);
+        }
+    }
+}
+
 /// The sidebar material behind the whole window.
 fn make_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     let background = NSVisualEffectView::new(mtm);
@@ -172,6 +410,102 @@ fn make_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
     background.setState(NSVisualEffectState::FollowsWindowActiveState);
     background.setTranslatesAutoresizingMaskIntoConstraints(false);
     background
+}
+
+/// The floating panel's own background: it sits over the page, so it blurs
+/// what is inside the window rather than behind it.
+fn make_panel(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
+    let panel = NSVisualEffectView::new(mtm);
+    panel.setMaterial(NSVisualEffectMaterial::Menu);
+    panel.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+    panel.setState(NSVisualEffectState::Active);
+    panel.setTranslatesAutoresizingMaskIntoConstraints(false);
+    panel.setWantsLayer(true);
+    if let Some(layer) = panel.layer() {
+        layer.setCornerRadius(PANEL_CORNER_RADIUS);
+        layer.setMasksToBounds(true);
+    }
+    panel.setHidden(true);
+    panel
+}
+
+/// Where a hover area sends its pointer events.
+pub struct HoverIvars {
+    target: Weak<AnyObject>,
+    entered: Sel,
+    exited: Sel,
+}
+
+define_class!(
+    /// An invisible view that tells a target when the pointer enters and
+    /// leaves it (while its window is key), by sending `entered` and
+    /// `exited` with itself as the argument. Clicks pass through to the
+    /// views behind.
+    // SAFETY: NSView has no subclassing requirements; no Drop impl.
+    #[unsafe(super(NSView, NSResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongHoverArea"]
+    #[ivars = HoverIvars]
+    pub struct HoverArea;
+
+    impl HoverArea {
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            for area in self.trackingAreas().iter() {
+                self.removeTrackingArea(&area);
+            }
+            let options = NSTrackingAreaOptions::MouseEnteredAndExited
+                | NSTrackingAreaOptions::ActiveInKeyWindow
+                | NSTrackingAreaOptions::InVisibleRect;
+            let area = unsafe {
+                NSTrackingArea::initWithRect_options_owner_userInfo(
+                    NSTrackingArea::alloc(),
+                    NSRect::ZERO,
+                    options,
+                    Some(self),
+                    None,
+                )
+            };
+            self.addTrackingArea(&area);
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            self.send(self.ivars().entered);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.send(self.ivars().exited);
+        }
+
+        /// Never the target of a click: the views underneath get it.
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, _point: objc2_foundation::NSPoint) -> *mut NSView {
+            std::ptr::null_mut()
+        }
+    }
+);
+
+impl HoverArea {
+    fn new(target: &AnyObject, entered: Sel, exited: Sel, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(HoverIvars {
+            target: Weak::from(target),
+            entered,
+            exited,
+        });
+        let area: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        area.setTranslatesAutoresizingMaskIntoConstraints(false);
+        area
+    }
+
+    fn send(&self, action: Sel) {
+        if let Some(target) = self.ivars().target.load() {
+            let _: *mut AnyObject =
+                unsafe { msg_send![&*target, performSelector: action, withObject: self] };
+        }
+    }
 }
 
 /// State of a drag on the resize handle.
