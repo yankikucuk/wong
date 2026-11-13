@@ -22,6 +22,7 @@
 
 mod address_suggestions;
 mod error_page;
+mod find_bar;
 mod page_dialogs;
 mod page_overrides;
 mod tab_views;
@@ -37,11 +38,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate, NSImage,
-    NSMenuItem, NSSplitViewController, NSSplitViewItem, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation,
-    NSView, NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSApplication, NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate,
+    NSImage, NSMenuItem, NSSearchFieldDelegate, NSSplitViewController, NSSplitViewItem,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
+    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSError, NSKeyValueChangeKey,
@@ -125,6 +126,8 @@ pub struct BrowserWindowState {
     reader_pages: RefCell<page_overrides::PageOverrides>,
     /// Tabs showing an error page, with the address that failed.
     error_pages: RefCell<page_overrides::PageOverrides>,
+    /// Find in page (⌘F).
+    find_bar: OnceCell<find_bar::FindBar>,
     /// The thin progress bar over the top of the page and its width.
     loading_bar: OnceCell<(
         Retained<objc2_app_kit::NSBox>,
@@ -190,24 +193,41 @@ define_class!(
     unsafe impl NSControlTextEditingDelegate for BrowserWindowController {
         /// Typing in the address field: refresh the suggestion list.
         #[unsafe(method(controlTextDidChange:))]
-        fn control_text_did_change(&self, _notification: &NSNotification) {
-            self.update_suggestions();
+        fn control_text_did_change(&self, notification: &NSNotification) {
+            if self.is_find_field(notification) {
+                self.find(false);
+            } else {
+                self.update_suggestions();
+            }
         }
 
         #[unsafe(method(controlTextDidEndEditing:))]
-        fn control_text_did_end_editing(&self, _notification: &NSNotification) {
-            self.hide_suggestions();
+        fn control_text_did_end_editing(&self, notification: &NSNotification) {
+            if !self.is_find_field(notification) {
+                self.hide_suggestions();
+            }
         }
 
         /// ↑ ↓ move through suggestions, Enter opens the highlighted one,
         /// Esc closes the list. Returns whether the key was handled here.
         #[unsafe(method(control:textView:doCommandBySelector:))]
-        fn control_do_command(&self, _control: &NSControl, _text_view: &NSTextView, command: Sel) -> bool {
-            self.handle_address_field_command(command)
+        fn control_do_command(&self, control: &NSControl, _text_view: &NSTextView, command: Sel) -> bool {
+            let in_find_field = self
+                .ivars()
+                .find_bar
+                .get()
+                .is_some_and(|bar| ptr::eq(&**bar.field as &NSControl, control));
+            if in_find_field {
+                self.handle_find_field_command(command)
+            } else {
+                self.handle_address_field_command(command)
+            }
         }
     }
 
     unsafe impl NSTextFieldDelegate for BrowserWindowController {}
+
+    unsafe impl NSSearchFieldDelegate for BrowserWindowController {}
 
     unsafe impl WKNavigationDelegate for BrowserWindowController {
         /// ⌘-click and middle-click on a link open it in a background tab
@@ -564,6 +584,33 @@ define_class!(
             Self::set_protection_enabled(true, self.mtm());
         }
 
+        /// Edit > Find… (⌘F): shows the find bar with its text selected.
+        #[unsafe(method(showFindBar:))]
+        fn show_find_bar(&self, _sender: Option<&AnyObject>) {
+            let (Some(window), Some(bar)) = (self.ivars().window.get(), self.ivars().find_bar.get()) else { return };
+            bar.show();
+            window.makeFirstResponder(Some(&bar.field));
+            unsafe { bar.field.selectText(None) };
+        }
+
+        /// Edit > Find Next (⌘G) and the bar's down arrow.
+        #[unsafe(method(findNext:))]
+        fn find_next(&self, _sender: Option<&AnyObject>) {
+            self.find(false);
+        }
+
+        /// Edit > Find Previous (⇧⌘G) and the bar's up arrow.
+        #[unsafe(method(findPrevious:))]
+        fn find_previous(&self, _sender: Option<&AnyObject>) {
+            self.find(true);
+        }
+
+        /// The bar's Done button and Esc.
+        #[unsafe(method(hideFindBar:))]
+        fn hide_find_bar(&self, _sender: Option<&AnyObject>) {
+            self.close_find_bar();
+        }
+
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
@@ -719,6 +766,7 @@ impl BrowserWindowController {
             reader_pages: RefCell::new(page_overrides::PageOverrides::default()),
             error_pages: RefCell::new(page_overrides::PageOverrides::default()),
             loading_bar: OnceCell::new(),
+            find_bar: OnceCell::new(),
             reload_item: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
@@ -817,6 +865,21 @@ impl BrowserWindowController {
             constraint.setActive(true);
         }
         let _ = ivars.loading_bar.set((bar, bar_width));
+
+        let find = find_bar::FindBar::new(self, mtm);
+        unsafe { find.field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        page_container.addSubview(&find.root);
+        for constraint in [
+            find.root
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&safe_area.topAnchor(), 10.0),
+            find.root
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&page_container.trailingAnchor(), -14.0),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.sidebar_item.set(sidebar_item);
@@ -993,6 +1056,9 @@ impl BrowserWindowController {
         let already_shown =
             unsafe { selected.superview() }.is_some_and(|parent| ptr::eq(&*parent, &**container));
         if !already_shown {
+            if let Some(bar) = ivars.find_bar.get() {
+                bar.hide();
+            }
             // Swap web views only; the waiting note stays on top.
             for subview in container.subviews().iter() {
                 if subview.downcast_ref::<WKWebView>().is_some() {
@@ -1174,6 +1240,63 @@ impl BrowserWindowController {
             .error_pages
             .borrow_mut()
             .navigation_committed(web_view);
+    }
+
+    // MARK: Find in page
+
+    fn is_find_field(&self, notification: &NSNotification) -> bool {
+        let Some(bar) = self.ivars().find_bar.get() else {
+            return false;
+        };
+        notification.object().is_some_and(|object| {
+            let field: &AnyObject = &bar.field;
+            ptr::eq(&*object, field)
+        })
+    }
+
+    /// Searches the selected tab with the bar's text, opening the bar if
+    /// needed (⌘G with the bar closed).
+    fn find(&self, backwards: bool) {
+        let (Some(bar), Some(web_view)) = (self.ivars().find_bar.get(), self.selected_web_view())
+        else {
+            return;
+        };
+        if !bar.is_visible() {
+            bar.show();
+        }
+        bar.search(&web_view, backwards, self.mtm());
+    }
+
+    fn close_find_bar(&self) {
+        let Some(bar) = self.ivars().find_bar.get() else {
+            return;
+        };
+        bar.hide();
+        if let (Some(window), Some(web_view)) =
+            (self.ivars().window.get(), self.selected_web_view())
+        {
+            window.makeFirstResponder(Some(&web_view));
+        }
+    }
+
+    /// Enter: next match; ⇧Enter: previous; Esc: close the bar.
+    fn handle_find_field_command(&self, command: Sel) -> bool {
+        if command == sel!(insertNewline:) {
+            let shift_held = NSApplication::sharedApplication(self.mtm())
+                .currentEvent()
+                .is_some_and(|event| {
+                    event
+                        .modifierFlags()
+                        .contains(objc2_app_kit::NSEventModifierFlags::Shift)
+                });
+            self.find(shift_held);
+            return true;
+        }
+        if command == sel!(cancelOperation:) {
+            self.close_find_bar();
+            return true;
+        }
+        false
     }
 
     // MARK: Loading and errors

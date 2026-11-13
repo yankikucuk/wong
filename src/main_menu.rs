@@ -149,6 +149,16 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&item(Text::MenuCopy, sel!(copy:), "c", mtm));
     menu.addItem(&item(Text::MenuPaste, sel!(paste:), "v", mtm));
     menu.addItem(&item(Text::MenuSelectAll, sel!(selectAll:), "a", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(Text::MenuFind, sel!(showFindBar:), "f", mtm));
+    menu.addItem(&item(Text::MenuFindNext, sel!(findNext:), "g", mtm));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuFindPrevious,
+        sel!(findPrevious:),
+        "g",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu
 }
 

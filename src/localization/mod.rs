@@ -221,6 +221,13 @@ pub enum Text {
     ErrorGenericDetail,
     ErrorRetry,
     MenuStop,
+    // Find in page
+    MenuFind,
+    MenuFindNext,
+    MenuFindPrevious,
+    FindPlaceholder,
+    FindDone,
+    FindNotFound,
     // Tabs
     NewTabTitle,
     CloseTab,

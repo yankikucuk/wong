@@ -155,6 +155,8 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⌘N | New window |
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
+| ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
+| ⌘G / ⇧⌘G | Find next / previous |
 | ⌘R | Reload |
 | ⌘. | Stop loading |
 | ⇧⌘R | Show or hide the reader view |
@@ -176,6 +178,7 @@ src/
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
     error_page.rs            explanation page for failed loads (tested)
+    find_bar.rs              find in page
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view

@@ -172,6 +172,13 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorRetry => "Try Again",
         Text::MenuStop => "Stop",
 
+        Text::MenuFind => "Find…",
+        Text::MenuFindNext => "Find Next",
+        Text::MenuFindPrevious => "Find Previous",
+        Text::FindPlaceholder => "Find on page",
+        Text::FindDone => "Done",
+        Text::FindNotFound => "Not found",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

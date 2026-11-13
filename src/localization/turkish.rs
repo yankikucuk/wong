@@ -173,6 +173,13 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorRetry => "Tekrar Dene",
         Text::MenuStop => "Durdur",
 
+        Text::MenuFind => "Bul…",
+        Text::MenuFindNext => "Sonrakini Bul",
+        Text::MenuFindPrevious => "Öncekini Bul",
+        Text::FindPlaceholder => "Sayfada bul",
+        Text::FindDone => "Bitti",
+        Text::FindNotFound => "Bulunamadı",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }
