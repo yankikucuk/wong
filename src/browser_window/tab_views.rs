@@ -225,6 +225,13 @@ pub struct TabStrip {
     pub stack: Retained<NSStackView>,
 }
 
+/// Space between the sidebar edges and its rows.
+const SIDEBAR_PADDING: f64 = 10.0;
+/// Room for the close, minimise and zoom buttons at the top left.
+const WINDOW_BUTTONS_WIDTH: f64 = 78.0;
+/// Puts the navigation row's buttons on the window buttons' centre line.
+const NAVIGATION_ROW_TOP: f64 = 0.0;
+
 pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -257,6 +264,8 @@ pub struct TabSidebar {
     /// are none.
     pub bookmarks_heading: Retained<NSTextField>,
     pub bookmarks_stack: Retained<NSStackView>,
+    /// Navigation, address and accessory rows (the single toolbar).
+    pub controls: super::sidebar_controls::SidebarControls,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -334,15 +343,53 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     new_tab_button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
 
+    let controls = super::sidebar_controls::SidebarControls::new(target, mtm);
+    root.addSubview(&controls.navigation_row);
+    root.addSubview(&controls.address_row);
+    root.addSubview(&controls.accessory_row);
     root.addSubview(&scroll);
     root.addSubview(&new_tab_button);
 
     let clip = scroll.contentView();
-    let safe_area = root.safeAreaLayoutGuide();
     activate(&[
+        // The window has no toolbar in this layout: the navigation row
+        // shares the title bar's height with the window buttons, right of
+        // them.
+        controls
+            .navigation_row
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&root.topAnchor(), NAVIGATION_ROW_TOP),
+        controls
+            .navigation_row
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), WINDOW_BUTTONS_WIDTH),
+        controls
+            .navigation_row
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+        controls
+            .address_row
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&controls.navigation_row.bottomAnchor(), 8.0),
+        controls
+            .address_row
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), SIDEBAR_PADDING),
+        controls
+            .address_row
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+        controls
+            .accessory_row
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -SIDEBAR_PADDING),
+        controls
+            .accessory_row
+            .centerYAnchor()
+            .constraintEqualToAnchor(&new_tab_button.centerYAnchor()),
         scroll
             .topAnchor()
-            .constraintEqualToAnchor_constant(&safe_area.topAnchor(), 6.0),
+            .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), 10.0),
         scroll
             .leadingAnchor()
             .constraintEqualToAnchor(&root.leadingAnchor()),
@@ -389,6 +436,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         new_tab_button,
         bookmarks_heading,
         bookmarks_stack,
+        controls,
     }
 }
 

@@ -108,13 +108,19 @@ pub fn make_protection_item(
     item
 }
 
-/// Refreshes the shield symbol, label and menu of the protection item.
-pub fn update_protection_item(
-    item: &NSMenuToolbarItem,
+/// The shield's symbol, its status line and its menu (status line and the
+/// per-site switch), shared by the toolbar item and the sidebar button.
+pub struct ProtectionLook {
+    pub symbol: &'static str,
+    pub headline: Text,
+    pub menu: Retained<NSMenu>,
+}
+
+pub fn protection_look(
     status: &ProtectionStatus,
     target: &AnyObject,
     mtm: MainThreadMarker,
-) {
+) -> ProtectionLook {
     use crate::content_blocking::ProtectionState;
 
     let (symbol, headline) = match status.state {
@@ -126,16 +132,6 @@ pub fn update_protection_item(
         }
         ProtectionState::Ready => ("checkmark.shield", Text::ProtectionOn),
     };
-    let label = NSString::from_str(text(Text::ToolbarProtection));
-    item.setLabel(&label);
-    item.setToolTip(Some(&NSString::from_str(text(headline))));
-    item.setImage(
-        NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(symbol),
-            Some(&label),
-        )
-        .as_deref(),
-    );
 
     let menu = NSMenu::new(mtm);
     let headline_item = NSMenuItem::new(mtm);
@@ -173,7 +169,32 @@ pub fn update_protection_item(
     menu.addItem(&switch_item);
     // Items above manage their own enabled state.
     menu.setAutoenablesItems(false);
-    item.setMenu(&menu);
+    ProtectionLook {
+        symbol,
+        headline,
+        menu,
+    }
+}
+
+/// Refreshes the shield symbol, label and menu of the protection item.
+pub fn update_protection_item(
+    item: &NSMenuToolbarItem,
+    status: &ProtectionStatus,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    let look = protection_look(status, target, mtm);
+    let label = NSString::from_str(text(Text::ToolbarProtection));
+    item.setLabel(&label);
+    item.setToolTip(Some(&NSString::from_str(text(look.headline))));
+    item.setImage(
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(look.symbol),
+            Some(&label),
+        )
+        .as_deref(),
+    );
+    item.setMenu(&look.menu);
 }
 
 /// The downloads button: a menu listing this session's downloads.
@@ -197,14 +218,24 @@ pub fn make_downloads_item(
     item
 }
 
-/// Refills the downloads menu: one row per download (finished ones reveal
-/// the file in Finder, running ones offer Cancel), then folder and clear.
+/// Refills the downloads menu of the toolbar item.
 pub fn update_downloads_item(
     item: &NSMenuToolbarItem,
     downloads: &[crate::downloads::DownloadSummary],
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
+    item.setMenu(&downloads_menu(downloads, target, mtm));
+}
+
+/// The downloads menu: one row per download (finished ones reveal the file
+/// in Finder, running ones offer Cancel), then folder and clear. Shared by
+/// the toolbar item and the sidebar button.
+pub fn downloads_menu(
+    downloads: &[crate::downloads::DownloadSummary],
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenu> {
     use crate::downloads::DownloadState;
 
     let menu = NSMenu::new(mtm);
@@ -265,7 +296,7 @@ pub fn update_downloads_item(
         }
         menu.addItem(&entry);
     }
-    item.setMenu(&menu);
+    menu
 }
 
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit

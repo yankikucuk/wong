@@ -21,6 +21,7 @@ const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
+const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +155,16 @@ pub fn set_protection_enabled(enabled: bool) {
         PROTECTION_ENABLED_KEY,
         Some(if enabled { "on" } else { "off" }),
     );
+}
+
+/// The sidebar width the user last dragged to, in points, if any. Callers
+/// clamp it to the allowed range.
+pub fn sidebar_width() -> Option<f64> {
+    read_string(SIDEBAR_WIDTH_KEY).and_then(|value| value.parse().ok())
+}
+
+pub fn set_sidebar_width(width: f64) {
+    write_string(SIDEBAR_WIDTH_KEY, Some(&format!("{width:.0}")));
 }
 
 /// The zoom level saved for `site`, if the user changed it there.

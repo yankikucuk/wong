@@ -27,10 +27,12 @@ mod page_card;
 mod page_dialogs;
 mod page_overrides;
 mod printing;
+mod sidebar_controls;
 mod tab_audio;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
+mod window_layout;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
@@ -42,10 +44,9 @@ use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate,
-    NSImage, NSMenuItem, NSSearchFieldDelegate, NSSplitViewController, NSSplitViewItem,
-    NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
-    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSImage, NSMenuItem, NSSearchFieldDelegate, NSTextField, NSTextFieldDelegate, NSTextView,
+    NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSError, NSKeyValueChangeKey,
@@ -84,8 +85,6 @@ use self::tab_views::{TabSidebar, TabStrip, TabSummary};
 
 const INITIAL_WINDOW_SIZE: NSSize = NSSize::new(1280.0, 820.0);
 const MINIMUM_WINDOW_SIZE: NSSize = NSSize::new(640.0, 420.0);
-const SIDEBAR_MINIMUM_WIDTH: f64 = 200.0;
-const SIDEBAR_MAXIMUM_WIDTH: f64 = 360.0;
 const ADDRESS_FIELD_MINIMUM_WIDTH: f64 = 240.0;
 const ADDRESS_FIELD_PREFERRED_WIDTH: f64 = 560.0;
 
@@ -130,14 +129,22 @@ pub struct BrowserWindowState {
     /// open one.
     trusted_internal_load: Cell<bool>,
     window: OnceCell<Retained<NSWindow>>,
-    split_view_controller: OnceCell<Retained<NSSplitViewController>>,
-    sidebar_item: OnceCell<Retained<NSSplitViewItem>>,
+    /// Background, sidebar and page card (the window's content view).
+    window_layout: OnceCell<window_layout::WindowLayout>,
+    /// Whether the sidebar is shown in the sidebar layout (View > Show or
+    /// Hide Sidebar).
+    sidebar_shown: Cell<bool>,
     sidebar: OnceCell<TabSidebar>,
     tab_strip: OnceCell<TabStrip>,
     /// Inside of the page card: web views, waiting note, loading line,
     /// find bar.
     page_container: OnceCell<Retained<NSView>>,
-    page_card: OnceCell<page_card::PageCard>,
+    /// The address field's minimum and preferred widths, which only apply
+    /// in the toolbar; in the sidebar the field fills its row.
+    address_width_constraints: OnceCell<[Retained<objc2_app_kit::NSLayoutConstraint>; 2]>,
+    /// The sidebar's downloads button, present once something was
+    /// downloaded (sidebar layout only).
+    sidebar_downloads_button: RefCell<Option<Retained<NSButton>>>,
     /// Covers the page while it waits for the blocking rules.
     waiting_view: OnceCell<waiting_view::WaitingView>,
     address_field: OnceCell<Retained<NSTextField>>,
@@ -802,6 +809,29 @@ define_class!(
             Self::set_protection_enabled(true, self.mtm());
         }
 
+        /// Sidebar buttons that open a menu (shield, downloads): the menu
+        /// drops down under the button.
+        #[unsafe(method(showButtonMenu:))]
+        fn show_button_menu(&self, sender: &NSButton) {
+            if let Some(menu) = sender.menu() {
+                let below = NSPoint::new(0.0, sender.bounds().size.height + 4.0);
+                menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(sender));
+            }
+        }
+
+        /// View > Show or Hide Sidebar (⇧⌘L), sidebar layout only.
+        #[unsafe(method(toggleSidebar:))]
+        fn toggle_sidebar(&self, _sender: Option<&AnyObject>) {
+            let ivars = self.ivars();
+            if ivars.layout.get() != TabLayout::Sidebar {
+                return;
+            }
+            ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
+            if let Some(window_layout) = ivars.window_layout.get() {
+                window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get());
+            }
+        }
+
         /// A web extension's toolbar button; its identifier is the extension id.
         #[unsafe(method(extensionActionClicked:))]
         fn extension_action_clicked(&self, sender: &NSButton) {
@@ -1120,12 +1150,13 @@ impl BrowserWindowController {
             refresh_scheduled: Cell::new(false),
             trusted_internal_load: Cell::new(false),
             window: OnceCell::new(),
-            split_view_controller: OnceCell::new(),
-            sidebar_item: OnceCell::new(),
+            window_layout: OnceCell::new(),
+            sidebar_shown: Cell::new(true),
             sidebar: OnceCell::new(),
             tab_strip: OnceCell::new(),
             page_container: OnceCell::new(),
-            page_card: OnceCell::new(),
+            address_width_constraints: OnceCell::new(),
+            sidebar_downloads_button: RefCell::new(None),
             waiting_view: OnceCell::new(),
             address_field: OnceCell::new(),
             protection_item: RefCell::new(None),
@@ -1175,24 +1206,9 @@ impl BrowserWindowController {
 
         let card = page_card::PageCard::new(mtm);
         let page_container = card.content.clone();
-        let content_controller = NSViewController::new(mtm);
-        content_controller.setView(&card.root);
-        let content_item = NSSplitViewItem::splitViewItemWithViewController(&content_controller);
-
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
-        let sidebar_controller = NSViewController::new(mtm);
-        sidebar_controller.setView(&sidebar.root);
-        let sidebar_item = NSSplitViewItem::sidebarWithViewController(&sidebar_controller);
-        sidebar_item.setMinimumThickness(SIDEBAR_MINIMUM_WIDTH);
-        sidebar_item.setMaximumThickness(SIDEBAR_MAXIMUM_WIDTH);
-        sidebar_item.setCanCollapse(true);
-
-        let split_view_controller = NSSplitViewController::new(mtm);
-        split_view_controller.addSplitViewItem(&content_item);
-        window.setContentViewController(Some(&split_view_controller));
-        // Setting a content view controller resizes the window to the
-        // controller's fitting size; restore the intended size.
-        window.setContentSize(INITIAL_WINDOW_SIZE);
+        let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, mtm);
+        window.setContentView(Some(&layout_views.root));
         window.setMinSize(MINIMUM_WINDOW_SIZE);
         window.center();
 
@@ -1226,11 +1242,11 @@ impl BrowserWindowController {
         let waiting = waiting_view::WaitingView::new(mtm);
         let waiting_root = waiting.view();
         page_container.addSubview(&waiting_root);
-        let safe_area = page_container.safeAreaLayoutGuide();
+        // The card is placed below any toolbar by `window_layout`, so its
+        // contents start at its own top edge, not at a safe area.
+        let card_top = page_container.topAnchor();
         for constraint in [
-            waiting_root
-                .topAnchor()
-                .constraintEqualToAnchor(&safe_area.topAnchor()),
+            waiting_root.topAnchor().constraintEqualToAnchor(&card_top),
             waiting_root
                 .leadingAnchor()
                 .constraintEqualToAnchor(&page_container.leadingAnchor()),
@@ -1256,8 +1272,7 @@ impl BrowserWindowController {
         page_container.addSubview(&bar);
         let bar_width = bar.widthAnchor().constraintEqualToConstant(0.0);
         for constraint in [
-            bar.topAnchor()
-                .constraintEqualToAnchor(&safe_area.topAnchor()),
+            bar.topAnchor().constraintEqualToAnchor(&card_top),
             bar.leadingAnchor()
                 .constraintEqualToAnchor(&page_container.leadingAnchor()),
             bar.heightAnchor().constraintEqualToConstant(2.0),
@@ -1273,7 +1288,7 @@ impl BrowserWindowController {
         for constraint in [
             find.root
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&safe_area.topAnchor(), 10.0),
+                .constraintEqualToAnchor_constant(&card_top, 10.0),
             find.root
                 .trailingAnchor()
                 .constraintEqualToAnchor_constant(&page_container.trailingAnchor(), -14.0),
@@ -1282,11 +1297,9 @@ impl BrowserWindowController {
         }
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
-        let _ = ivars.page_card.set(card);
+        let _ = ivars.window_layout.set(layout_views);
         let _ = ivars.sidebar.set(sidebar);
-        let _ = ivars.sidebar_item.set(sidebar_item);
         let _ = ivars.tab_strip.set(tab_views::make_tab_strip(mtm));
-        let _ = ivars.split_view_controller.set(split_view_controller);
         let _ = ivars.window.set(window);
 
         self.apply_layout(ivars.layout.get());
@@ -1307,13 +1320,15 @@ impl BrowserWindowController {
         }
 
         let width = field.widthAnchor();
-        width
-            .constraintGreaterThanOrEqualToConstant(ADDRESS_FIELD_MINIMUM_WIDTH)
-            .setActive(true);
+        let minimum = width.constraintGreaterThanOrEqualToConstant(ADDRESS_FIELD_MINIMUM_WIDTH);
         let preferred = width.constraintEqualToConstant(ADDRESS_FIELD_PREFERRED_WIDTH);
         // Lower than "required" so the field shrinks in narrow windows.
         preferred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
-        preferred.setActive(true);
+        // `apply_layout` turns these on for the toolbar only.
+        let _ = self
+            .ivars()
+            .address_width_constraints
+            .set([minimum, preferred]);
         field
     }
 
@@ -1333,48 +1348,65 @@ impl BrowserWindowController {
     fn apply_layout(&self, layout: TabLayout) {
         let ivars = self.ivars();
         ivars.layout.set(layout);
-        let (Some(window), Some(split), Some(sidebar_item), Some(strip)) = (
+        let (Some(window), Some(window_layout), Some(strip)) = (
             ivars.window.get(),
-            ivars.split_view_controller.get(),
-            ivars.sidebar_item.get(),
+            ivars.window_layout.get(),
             ivars.tab_strip.get(),
         ) else {
             return;
         };
 
-        let sidebar_is_shown = split
-            .splitViewItems()
-            .iter()
-            .any(|item| ptr::eq(&*item, &**sidebar_item));
         let strip_is_shown = window
             .titlebarAccessoryViewControllers()
             .iter()
             .any(|accessory| ptr::eq(&*accessory, &*strip.accessory));
-
         match layout {
-            TabLayout::Sidebar => {
-                if strip_is_shown {
-                    strip.accessory.removeFromParentViewController();
-                }
-                if !sidebar_is_shown {
-                    split.insertSplitViewItem_atIndex(sidebar_item, 0);
-                }
+            TabLayout::Sidebar if strip_is_shown => {
+                strip.accessory.removeFromParentViewController()
             }
+            TabLayout::Top if !strip_is_shown => {
+                window.addTitlebarAccessoryViewController(&strip.accessory)
+            }
+            _ => {}
+        }
+        window_layout.apply(layout, ivars.sidebar_shown.get());
+        // The address field moves between the toolbar and the sidebar, so
+        // it leaves its current place before either is rebuilt.
+        if let Some(container) = ivars.address_container.get() {
+            container.removeFromSuperview();
+        }
+        let width_constraints_active = layout == TabLayout::Top;
+        // Centred in the toolbar like Safari; left-aligned in the sidebar,
+        // where the field is narrow and the start of the address matters.
+        if let Some(field) = ivars.address_field.get() {
+            field.setAlignment(if width_constraints_active {
+                objc2_app_kit::NSTextAlignment::Center
+            } else {
+                objc2_app_kit::NSTextAlignment::Natural
+            });
+        }
+        for constraint in ivars.address_width_constraints.get().into_iter().flatten() {
+            constraint.setActive(width_constraints_active);
+        }
+        match layout {
             TabLayout::Top => {
-                if sidebar_is_shown {
-                    split.removeSplitViewItem(sidebar_item);
-                }
-                if !strip_is_shown {
-                    window.addTitlebarAccessoryViewController(&strip.accessory);
-                }
+                *ivars.sidebar_downloads_button.borrow_mut() = None;
+                window.setTitlebarAppearsTransparent(false);
+                window
+                    .setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::Automatic);
+                let toolbar =
+                    toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
+                window.setToolbar(Some(&toolbar));
+            }
+            TabLayout::Sidebar => {
+                // Single toolbar: the controls live in the sidebar and the
+                // page card runs up to the top of the window.
+                window.setToolbar(None);
+                window.setTitlebarAppearsTransparent(true);
+                window.setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::None);
+                self.install_sidebar_controls();
             }
         }
-
-        if let Some(card) = ivars.page_card.get() {
-            card.apply_layout(layout);
-        }
-        let toolbar = toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
-        window.setToolbar(Some(&toolbar));
         self.refresh_now();
     }
 
@@ -1508,13 +1540,12 @@ impl BrowserWindowController {
                 ),
                 None => container.addSubview(&selected),
             }
-            // The page starts below the toolbar (and the tab strip); the
-            // safe area accounts for both.
-            let safe_area = container.safeAreaLayoutGuide();
+            // The page fills the card; `window_layout` keeps the card below
+            // the toolbar and tab strip.
             for constraint in [
                 selected
                     .topAnchor()
-                    .constraintEqualToAnchor(&safe_area.topAnchor()),
+                    .constraintEqualToAnchor(&container.topAnchor()),
                 selected
                     .leadingAnchor()
                     .constraintEqualToAnchor(&container.leadingAnchor()),
@@ -2159,12 +2190,9 @@ impl BrowserWindowController {
             width.setConstant(container.bounds().size.width * progress.max(0.08));
         }
 
+        self.refresh_sidebar_controls();
         if let Some(item) = self.ivars().reload_item.borrow().as_ref() {
-            let (symbol, label, action) = if loading {
-                ("xmark", Text::MenuStop, sel!(stopLoading:))
-            } else {
-                ("arrow.clockwise", Text::ToolbarReload, sel!(reloadPage:))
-            };
+            let (symbol, label, action) = reload_look(loading);
             let label = NSString::from_str(text(label));
             item.setToolTip(Some(&label));
             item.setImage(
@@ -2520,6 +2548,7 @@ impl BrowserWindowController {
         self.refresh_protection_item();
         self.refresh_downloads_item();
         self.refresh_reader_item();
+        self.refresh_sidebar_controls();
         self.refresh_waiting_view();
         self.refresh_loading_state();
         self.refresh_security_badge();
@@ -2537,12 +2566,25 @@ impl BrowserWindowController {
             .collect()
     }
 
-    /// A toolbar button showing the extension's icon.
+    /// A toolbar item holding the extension's button.
     fn make_extension_item(
         &self,
         identifier: &NSString,
         id: &str,
     ) -> Option<Retained<NSToolbarItem>> {
+        let button = self.make_extension_button(id)?;
+        let item =
+            NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(self.mtm()), identifier);
+        if let Some(name) = button.toolTip() {
+            item.setLabel(&name);
+        }
+        item.setView(Some(&button));
+        Some(item)
+    }
+
+    /// A button showing the extension's icon, remembered so its popup can
+    /// open under it.
+    fn make_extension_button(&self, id: &str) -> Option<Retained<NSButton>> {
         let mtm = self.mtm();
         let extension = extensions::loaded()
             .into_iter()
@@ -2564,14 +2606,15 @@ impl BrowserWindowController {
         button.setBordered(false);
         button.setToolTip(Some(&NSString::from_str(&extension.name)));
         button.setIdentifier(Some(&NSString::from_str(id)));
-        let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), identifier);
-        item.setLabel(&NSString::from_str(&extension.name));
-        item.setView(Some(&button));
+        objc2_app_kit::NSAccessibility::setAccessibilityLabel(
+            &*button,
+            Some(&NSString::from_str(&extension.name)),
+        );
         self.ivars()
             .extension_buttons
             .borrow_mut()
-            .insert(id.to_string(), button);
-        Some(item)
+            .insert(id.to_string(), button.clone());
+        Some(button)
     }
 
     /// The toolbar button of extension `id`, to show its popup under.
@@ -2831,14 +2874,7 @@ impl BrowserWindowController {
         let Some(item) = self.ivars().reader_item.borrow().clone() else {
             return;
         };
-        let active = self
-            .selected_web_view()
-            .is_some_and(|web_view| self.shows_reader(&web_view));
-        let (symbol, tip) = if active {
-            ("doc.plaintext.fill", Text::MenuHideReader)
-        } else {
-            ("doc.plaintext", Text::MenuShowReader)
-        };
+        let (symbol, tip) = reader_look(self.selected_shows_reader());
         let tip = NSString::from_str(text(tip));
         item.setToolTip(Some(&tip));
         item.setImage(
@@ -2868,9 +2904,15 @@ impl BrowserWindowController {
     pub fn downloads_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
-            let has_button = controller.ivars().downloads_item.borrow().is_some();
+            let has_button = controller.ivars().downloads_item.borrow().is_some()
+                || controller
+                    .ivars()
+                    .sidebar_downloads_button
+                    .borrow()
+                    .is_some();
             if has_button == controller.shows_downloads() {
                 controller.refresh_downloads_item();
+                controller.refresh_sidebar_controls();
             } else {
                 // The toolbar delegate recreates the button if needed.
                 *controller.ivars().downloads_item.borrow_mut() = None;
@@ -2923,17 +2965,121 @@ impl BrowserWindowController {
         let Some(item) = self.ivars().protection_item.borrow().clone() else {
             return;
         };
+        toolbar::update_protection_item(&item, &self.protection_status(), self, self.mtm());
+    }
+
+    /// The protection state for the selected tab's site.
+    fn protection_status(&self) -> toolbar::ProtectionStatus {
         let site = self
             .selected_web_view()
             .and_then(|web_view| site_of(&web_view));
-        let status = toolbar::ProtectionStatus {
+        toolbar::ProtectionStatus {
             state: content_blocking::state(),
             disabled_for_site: site
                 .as_deref()
                 .is_some_and(settings::is_protection_disabled_for),
             site,
+        }
+    }
+
+    // MARK: Sidebar controls (single toolbar)
+
+    /// Puts the address field into the sidebar's address row and refills
+    /// the accessory row (downloads, extensions).
+    fn install_sidebar_controls(&self) {
+        let ivars = self.ivars();
+        let (Some(sidebar), Some(container)) = (ivars.sidebar.get(), ivars.address_container.get())
+        else {
+            return;
         };
-        toolbar::update_protection_item(&item, &status, self, self.mtm());
+        let controls = &sidebar.controls;
+        controls
+            .address_row
+            .insertArrangedSubview_atIndex(container, 0);
+        // The field takes the room the two buttons leave.
+        container.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityDefaultLow,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
+
+        for view in controls.accessory_row.arrangedSubviews().iter() {
+            view.removeFromSuperview();
+        }
+        ivars.extension_buttons.borrow_mut().clear();
+        let downloads_button = self.shows_downloads().then(|| {
+            sidebar_controls::icon_button(
+                "arrow.down.circle",
+                Text::ToolbarDownloads,
+                sel!(showButtonMenu:),
+                self,
+                self.mtm(),
+            )
+        });
+        if let Some(button) = &downloads_button {
+            controls.accessory_row.addArrangedSubview(button);
+        }
+        *ivars.sidebar_downloads_button.borrow_mut() = downloads_button;
+        for id in self.extension_ids() {
+            if let Some(button) = self.make_extension_button(&id) {
+                controls.accessory_row.addArrangedSubview(&button);
+            }
+        }
+    }
+
+    /// Symbols, labels, menus and enabled state of the sidebar's buttons,
+    /// mirroring the toolbar items.
+    fn refresh_sidebar_controls(&self) {
+        let ivars = self.ivars();
+        if ivars.layout.get() != TabLayout::Sidebar {
+            return;
+        }
+        let Some(sidebar) = ivars.sidebar.get() else {
+            return;
+        };
+        let controls = &sidebar.controls;
+        let mtm = self.mtm();
+
+        sidebar_controls::set_symbol(&controls.back, "chevron.left", text(Text::ToolbarBack));
+        sidebar_controls::set_symbol(
+            &controls.forward,
+            "chevron.right",
+            text(Text::ToolbarForward),
+        );
+        let (symbol, label, action) = reload_look(self.selected_is_loading());
+        sidebar_controls::set_symbol(&controls.reload, symbol, text(label));
+        unsafe { controls.reload.setAction(Some(action)) };
+        let (symbol, label) = reader_look(self.selected_shows_reader());
+        sidebar_controls::set_symbol(&controls.reader, symbol, text(label));
+        for button in [
+            &controls.back,
+            &controls.forward,
+            &controls.reload,
+            &controls.reader,
+        ] {
+            button.setEnabled(self.can_perform(button.action()));
+        }
+
+        let look = toolbar::protection_look(&self.protection_status(), self, mtm);
+        sidebar_controls::set_symbol(&controls.protection, look.symbol, text(look.headline));
+        // SAFETY: the menu is a plain NSMenu owned by the button from now on.
+        unsafe { controls.protection.setMenu(Some(&look.menu)) };
+
+        if let Some(button) = ivars.sidebar_downloads_button.borrow().as_ref() {
+            let summaries = downloads::summaries(mtm);
+            let menu = toolbar::downloads_menu(&summaries, self, mtm);
+            // SAFETY: as above, a plain NSMenu.
+            unsafe { button.setMenu(Some(&menu)) };
+        }
+    }
+
+    fn selected_is_loading(&self) -> bool {
+        self.selected_web_view()
+            .is_some_and(|web_view| unsafe { web_view.isLoading() })
+    }
+
+    fn selected_shows_reader(&self) -> bool {
+        self.selected_web_view()
+            .is_some_and(|web_view| self.shows_reader(&web_view))
     }
 
     fn refresh_address_field(&self) {
@@ -3125,4 +3271,23 @@ fn opens_in_background_tab(action: &WKNavigationAction) -> bool {
         unsafe { action.modifierFlags() }.contains(objc2_app_kit::NSEventModifierFlags::Command);
     let middle_button = unsafe { action.buttonNumber() } == MIDDLE_MOUSE_BUTTON;
     is_link && (command_held || middle_button)
+}
+
+/// Reload, or Stop while the page loads: symbol, label and action.
+fn reload_look(loading: bool) -> (&'static str, Text, objc2::runtime::Sel) {
+    if loading {
+        ("xmark", Text::MenuStop, sel!(stopLoading:))
+    } else {
+        ("arrow.clockwise", Text::ToolbarReload, sel!(reloadPage:))
+    }
+}
+
+/// Filled page and "Hide Reader" while the reader view shows; outline and
+/// "Show Reader" otherwise.
+fn reader_look(active: bool) -> (&'static str, Text) {
+    if active {
+        ("doc.plaintext.fill", Text::MenuHideReader)
+    } else {
+        ("doc.plaintext", Text::MenuShowReader)
+    }
 }
