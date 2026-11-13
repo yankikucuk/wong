@@ -55,6 +55,9 @@ const PINNED_TILE_ICON_SIZE: f64 = 20.0;
 /// Site icons in tab rows, in points.
 const SITE_ICON_SIZE: f64 = 16.0;
 
+/// How strongly the workspace colour fills the selected row.
+const SELECTED_ACCENT_ALPHA: f64 = 0.24;
+
 /// State of one tab row: whether it is the selected tab and its close
 /// button, which is only visible on the selected row and under the pointer.
 pub struct TabRowIvars {
@@ -62,6 +65,9 @@ pub struct TabRowIvars {
     /// The tab this row shows, for working out where a dragged tab lands.
     pub(super) tab_index: usize,
     close: std::cell::OnceCell<Retained<NSButton>>,
+    /// The shown workspace's colour for the selected fill (decision 43);
+    /// `None` keeps the system's quiet grey.
+    accent: Option<Retained<NSColor>>,
 }
 
 define_class!(
@@ -109,11 +115,17 @@ define_class!(
 );
 
 impl TabRow {
-    fn new(is_selected: bool, tab_index: usize, mtm: MainThreadMarker) -> Retained<Self> {
+    fn new(
+        is_selected: bool,
+        tab_index: usize,
+        accent: Option<Retained<NSColor>>,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TabRowIvars {
             is_selected: std::cell::Cell::new(is_selected),
             tab_index,
             close: std::cell::OnceCell::new(),
+            accent,
         });
         let row: Retained<Self> = unsafe { msg_send![super(this), init] };
         row.show_hover(false);
@@ -128,7 +140,10 @@ impl TabRow {
     fn show_hover(&self, hovered: bool) {
         let selected = self.ivars().is_selected.get();
         let fill = if selected {
-            NSColor::unemphasizedSelectedContentBackgroundColor()
+            match &self.ivars().accent {
+                Some(accent) => accent.colorWithAlphaComponent(SELECTED_ACCENT_ALPHA),
+                None => NSColor::unemphasizedSelectedContentBackgroundColor(),
+            }
         } else if hovered {
             NSColor::quaternarySystemFillColor()
         } else {
@@ -148,6 +163,8 @@ pub struct TabSummary {
     pub is_pinned: bool,
     /// Shared by every workspace (decision 42); outlined in the grid.
     pub is_essential: bool,
+    /// The shown workspace's colour, when it has one (decision 43).
+    pub accent: Option<Retained<NSColor>>,
     /// A pinned tab away from the address it was pinned on.
     pub can_go_home: bool,
     /// Whether the menu offers Essentials (standard windows only).
@@ -478,9 +495,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
 
     let bookmarks_heading =
         NSTextField::labelWithString(&NSString::from_str(text(Text::MenuBookmarks)), mtm);
-    bookmarks_heading.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, unsafe {
-        NSFontWeightSemibold
-    })));
+    bookmarks_heading.setFont(Some(&NSFont::systemFontOfSize_weight(
+        super::sidebar_metrics::HEADING_SIZE,
+        unsafe { NSFontWeightSemibold },
+    )));
     bookmarks_heading.setTextColor(Some(&NSColor::tertiaryLabelColor()));
 
     let bookmarks_stack = NSStackView::new(mtm);
@@ -503,9 +521,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     pinned_grid.setHidden(true);
 
     let workspace_title = NSTextField::labelWithString(&NSString::new(), mtm);
-    workspace_title.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
-        NSFontWeightSemibold
-    })));
+    workspace_title.setFont(Some(&NSFont::systemFontOfSize_weight(
+        super::sidebar_metrics::HEADING_SIZE,
+        unsafe { NSFontWeightSemibold },
+    )));
     workspace_title.setTextColor(Some(&NSColor::secondaryLabelColor()));
     workspace_title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
 
@@ -876,7 +895,10 @@ fn workspace_heading(
     unsafe {
         heading.addAttribute_value_range(
             objc2_app_kit::NSFontAttributeName,
-            &NSFont::systemFontOfSize_weight(12.0, NSFontWeightSemibold),
+            &NSFont::systemFontOfSize_weight(
+                super::sidebar_metrics::HEADING_SIZE,
+                NSFontWeightSemibold,
+            ),
             whole,
         );
         heading.addAttribute_value_range(
@@ -953,7 +975,9 @@ pub fn rebuild_bookmarks(
         button.setTag(node.id as isize);
         button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         button.setAlignment(NSTextAlignment::Left);
-        button.setFont(Some(&NSFont::systemFontOfSize(12.5)));
+        button.setFont(Some(&NSFont::systemFontOfSize(
+            super::sidebar_metrics::ENTRY_SIZE,
+        )));
         button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         if let Some(cell) = button.cell() {
             cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -1141,7 +1165,12 @@ fn make_pill(
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     // Tabs selected together look selected too.
-    let surface = TabRow::new(tab.is_selected || tab.selection_count > 1, index, mtm);
+    let surface = TabRow::new(
+        tab.is_selected || tab.selection_count > 1,
+        index,
+        tab.accent.clone(),
+        mtm,
+    );
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
@@ -1154,7 +1183,11 @@ fn make_pill(
         // Essentials (decision 42) are outlined all round in the accent
         // colour, so they read as shared by every workspace.
         surface.setBorderWidth(1.0);
-        surface.setBorderColor(&NSColor::controlAccentColor().colorWithAlphaComponent(0.6));
+        let outline = tab
+            .accent
+            .clone()
+            .unwrap_or_else(NSColor::controlAccentColor);
+        surface.setBorderColor(&outline.colorWithAlphaComponent(0.6));
     }
 
     // Centred text and compact content everywhere but the sidebar list.
@@ -1236,7 +1269,10 @@ fn make_pill(
     } else {
         unsafe { NSFontWeightRegular }
     };
-    title.setFont(Some(&NSFont::systemFontOfSize_weight(12.5, weight)));
+    title.setFont(Some(&NSFont::systemFontOfSize_weight(
+        super::sidebar_metrics::TITLE_SIZE,
+        weight,
+    )));
     let title_color = if tab.is_selected {
         NSColor::labelColor()
     } else if tab.is_sleeping {

@@ -2060,6 +2060,7 @@ impl BrowserWindowController {
         bar.setBorderWidth(0.0);
         bar.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         bar.setFillColor(&objc2_app_kit::NSColor::controlAccentColor());
+        // Takes the workspace's colour with the tint (decision 43).
         bar.setTranslatesAutoresizingMaskIntoConstraints(false);
         bar.setHidden(true);
         page_container.addSubview(&bar);
@@ -3592,6 +3593,13 @@ impl BrowserWindowController {
                 });
             window_layout.set_tint(tint);
         }
+        if let Some((bar, _)) = ivars.loading_bar.get() {
+            bar.setFillColor(
+                &self
+                    .workspace_accent()
+                    .unwrap_or_else(objc2_app_kit::NSColor::controlAccentColor),
+            );
+        }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =
             std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
                 workspaces
@@ -3603,6 +3611,7 @@ impl BrowserWindowController {
                 Vec::new()
             });
         let multi_count = self.multi_selected_indices().len();
+        let accent = self.workspace_accent();
         self.tidy_folders();
         let folder_summaries = self.folder_summaries();
         // Folders are drawn by the sidebar list only.
@@ -3640,6 +3649,7 @@ impl BrowserWindowController {
                         can_split: self.can_split_with(index),
                         is_pinned: tabs.is_pinned(index),
                         is_essential: self.is_essential(web_view),
+                        accent: accent.clone(),
                         can_go_home: tabs.is_pinned(index) && self.has_left_home(web_view),
                         offers_essentials: ivars.mode == BrowsingMode::Standard,
                         audio: audio.indicator(page_key(web_view)),
@@ -4363,6 +4373,23 @@ impl BrowserWindowController {
             None => field.setStringValue(&NSString::from_str(&address)),
         }
         self.refresh_address_shield();
+    }
+
+    /// The shown workspace's colour for selections and outlines (decision
+    /// 43): its theme's first colour, else its plain colour; `None` when it
+    /// has neither, so the system's own colours stay.
+    pub(super) fn workspace_accent(&self) -> Option<Retained<objc2_app_kit::NSColor>> {
+        let workspace = settings::workspaces().get(&self.workspace_id()).cloned()?;
+        if let Some((red, green, blue)) = workspace
+            .theme
+            .as_ref()
+            .and_then(|theme| theme.components().first().copied())
+        {
+            return Some(objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
+                red, green, blue, 1.0,
+            ));
+        }
+        (!workspace.color.is_empty()).then(|| crate::container_ui::color(&workspace.color))
     }
 
     /// The shield badge in the address field: the protection state's

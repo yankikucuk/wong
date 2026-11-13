@@ -107,3 +107,14 @@ a folder that opens, the tabs of a workspace switched to) fade in over
 0.18 seconds instead, in the sidebar and in the top strip. The compact
 sidebar keeps its 0.2 second slide, now also instant under Reduce Motion.
 Closing a tab simply removes its row.
+
+## 8. One type scale, the workspace's colour
+
+- The sidebar uses the three sizes in `sidebar_metrics`: 13 point tab
+  titles (was 12.5), 12 point bookmarks and live folder entries, 11 point
+  semibold headings (workspace name, Bookmarks, live folders).
+- `workspace_accent` gives the shown workspace's colour: its theme's
+  first colour, else its plain colour. The selected tab is filled with it
+  at 24 % (instead of the system's grey), and the Essentials' outline, the
+  split view's focus line and the loading line use it. A workspace with
+  neither keeps the system's quiet colours.

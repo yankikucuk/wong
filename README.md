@@ -112,7 +112,9 @@ fingers over the sidebar to move to the next or previous workspace.
 **Window > Workspace Theme…** gives the shown workspace a gradient instead
 of a single colour, like Zen's theme picker: pick one of the ready-made
 gradients or up to three colours of your own, and set how strongly it
-shows. No Theme goes back to the plain colour.
+shows. No Theme goes back to the plain colour. The selected tab, the Essentials'
+outline, the split view's focus line and the loading line take the
+workspace's colour too.
 
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another

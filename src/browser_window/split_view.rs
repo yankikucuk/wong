@@ -192,7 +192,10 @@ impl BrowserWindowController {
                     .as_ref()
                     .is_some_and(|selected| ptr::eq(&**selected, &**web_view));
             layer.setBorderWidth(if focused { FOCUS_OUTLINE_WIDTH } else { 0.0 });
-            layer.setBorderColor(Some(&NSColor::controlAccentColor().CGColor()));
+            let outline = self
+                .workspace_accent()
+                .unwrap_or_else(NSColor::controlAccentColor);
+            layer.setBorderColor(Some(&outline.CGColor()));
             layer.setCornerRadius(if split { 8.0 } else { 0.0 });
             layer.setMasksToBounds(split);
         }
