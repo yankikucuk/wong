@@ -461,6 +461,7 @@ src/
     page_scroll.rs           the soft top edge while a page is scrolled
     sidebar_controls.rs      the sidebar layout's single toolbar
     sidebar_metrics.rs       the sidebar's sizes on a 4/8 point grid
+    motion.rs                gentle motion; honours Reduce Motion
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     address_field.rs         the address field: site only until focused
     reader_detection.rs      whether a page reads like an article

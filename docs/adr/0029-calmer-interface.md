@@ -95,3 +95,15 @@ workspace in the footer.
   content world posts only the change between "at the top" and
   "scrolled" (`page_scroll.rs`); a new page starts at the top. Pages that
   scroll an inner element instead of the document keep a plain edge.
+
+## 7. Gentle motion
+
+`motion.rs` holds the durations and the one rule: with the system's
+Reduce Motion setting on, nothing animates. The tab list is rebuilt from
+the model on every change, so its rows are new views each time; sliding
+them from old places would make fresh views fly in from a corner. Rows of
+tabs that were not listed at the previous rebuild (a new tab, the tabs of
+a folder that opens, the tabs of a workspace switched to) fade in over
+0.18 seconds instead, in the sidebar and in the top strip. The compact
+sidebar keeps its 0.2 second slide, now also instant under Reduce Motion.
+Closing a tab simply removes its row.

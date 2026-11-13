@@ -39,6 +39,7 @@ pub use live_folder_views::remove_live_folder;
 pub use site_style_views::styles_changed;
 mod glance;
 mod media_card;
+mod motion;
 mod page_card;
 mod page_dialogs;
 mod page_overrides;
@@ -204,6 +205,8 @@ pub struct BrowserWindowState {
     /// the card's top edge that shows it (`page_scroll`).
     scrolled_pages: RefCell<std::collections::HashSet<usize>>,
     scroll_edge: OnceCell<Retained<NSView>>,
+    /// Tabs listed at the last rebuild, so new rows can fade in (`motion`).
+    listed_rows: RefCell<std::collections::HashSet<usize>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1917,6 +1920,7 @@ impl BrowserWindowController {
             address_shield: OnceCell::new(),
             scrolled_pages: RefCell::new(std::collections::HashSet::new()),
             scroll_edge: OnceCell::new(),
+            listed_rows: RefCell::new(std::collections::HashSet::new()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3671,6 +3675,7 @@ impl BrowserWindowController {
                         self,
                         mtm,
                     );
+                    self.reveal_new_rows(&strip.stack);
                 }
             }
             TabLayout::Sidebar => {
@@ -3696,6 +3701,7 @@ impl BrowserWindowController {
                         mtm,
                     );
                     self.refresh_live_folders(&sidebar.stack);
+                    self.reveal_new_rows(&sidebar.root);
                     let bookmarks =
                         library::with_library(library::Library::bookmark_tree).unwrap_or_default();
                     tab_views::rebuild_bookmarks(sidebar, &bookmarks, self, mtm);

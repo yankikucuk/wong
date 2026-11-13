@@ -56,8 +56,6 @@ const HANDLE_WIDTH: f64 = 6.0;
 const REVEAL_EDGE_WIDTH: f64 = 8.0;
 /// Corner radius of the floating sidebar panel, matching the card.
 const PANEL_CORNER_RADIUS: f64 = super::page_card::CORNER_RADIUS;
-/// Duration of the slide in and out, in seconds.
-const SLIDE_DURATION: f64 = 0.2;
 
 /// Where the sidebar is in the sidebar layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,7 +387,8 @@ fn animate(changes: impl Fn() + 'static, completion: Option<impl Fn() + 'static>
     let changes = RcBlock::new(move |context: std::ptr::NonNull<NSAnimationContext>| {
         // SAFETY: AppKit passes the current animation context.
         let context = unsafe { context.as_ref() };
-        context.setDuration(SLIDE_DURATION);
+        // Reduce Motion makes it instant (decision 43).
+        context.setDuration(super::motion::duration(super::motion::SLIDE_DURATION));
         context.setAllowsImplicitAnimation(true);
         changes();
     });
