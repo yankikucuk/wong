@@ -29,3 +29,9 @@ Things found but not fixed yet. Each entry says how it was found.
   by audio elements never added to the page, or inside shadow roots is not
   muted and does not show the speaker. Found 2026-11-13 while building
   pinned tabs and mute; would need a public WebKit API.
+- **No picture-in-picture for videos.** WebKit on macOS refuses it in
+  third-party apps (`NotSupportedError`), and the switch that allows it
+  (`allowsPictureInPictureMediaPlayback`) is public on iOS only; on the Mac
+  it is a private preference, which wong does not use (ADR 0010). Found
+  2026-11-13 with a local test page; revisit when a macOS SDK makes the
+  setting public.

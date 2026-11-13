@@ -75,3 +75,17 @@ needs the owner's own decision. Notes on how each item is built and why:
 - **Downloads list.** Finished and failed downloads started in the period
   are forgotten; the files stay. Running downloads always stay in the list,
   so a transfer is never hidden while it still writes a file.
+
+## Picture-in-picture (10e): not built
+
+Checked on 2026-11-13 with the macOS 27.2 SDK and a local test page in
+wong. The page sees `document.pictureInPictureEnabled === true`, but
+`video.webkitSupportsPresentationMode("picture-in-picture")` is `false`
+and `requestPictureInPicture()` from a click fails with
+`NotSupportedError: The video element does not support the
+Picture-in-Picture mode`. The only setting for it,
+`WKWebViewConfiguration.allowsPictureInPictureMediaPlayback`, is declared
+inside `#if TARGET_OS_IPHONE` and does not exist on macOS; enabling it on
+the Mac takes a private `WKPreferences` key. wong uses public API only
+(ADR 0001), so picture-in-picture waits for a public macOS switch and is
+listed in `KNOWN-ISSUES.md`.
