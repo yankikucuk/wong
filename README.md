@@ -63,9 +63,11 @@ default) is removed at launch.
 ## New tab page
 
 New tabs show `wong://start`: a search field that focuses the address
-field, your bookmarks as tiles and recently visited sites, each site once
-(bookmarks only in private windows). Neutral letter tiles stand in for
-site icons, so opening a new tab contacts no website.
+field, your top-level bookmarks as favourite tiles and recently visited
+sites as small chips, each site once. Each site keeps a quiet tone of its
+own drawn from its name; no website is contacted for icons. An empty page
+says how it fills up and offers Import Bookmarks…; a private window says
+what it keeps (nothing) and shows favourites only.
 
 ## Loading and errors
 

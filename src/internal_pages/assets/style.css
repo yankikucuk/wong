@@ -207,10 +207,26 @@ button:hover {
   background: var(--surface-hover);
 }
 
-/* New tab page (wong://start): a search field, then tiles of bookmarks and
-   recent sites (decision 43: calm, neutral). */
+/* New tab page (wong://start), decisions 43 and 45: calm and pleasant,
+   empty or full. Favourites are large tiles in each site's own quiet tone;
+   recent sites are small chips; an empty page gets a short card. */
+body.start {
+  min-height: 100vh;
+  /* A faint glow of the accent colour at the top. */
+  background:
+    radial-gradient(1100px 520px at 50% -12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    var(--page-background);
+}
+
+body.start.private {
+  background:
+    radial-gradient(1100px 520px at 50% -12%, color-mix(in srgb, #8e7cc3 16%, transparent), transparent 70%),
+    var(--page-background);
+}
+
 body.start main {
-  max-width: 720px;
+  /* Six favourites to a row (100px each, 14px apart, 24px padding). */
+  max-width: 740px;
   /* The search field sits where the floating address bar opens (120 points
      above the window's middle, `address_palette::ABOVE_CENTRE`), so a
      click seems to wake the field in place. 23px is half its height. */
@@ -218,6 +234,7 @@ body.start main {
 }
 
 body.start h2 {
+  margin: 36px 0 14px;
   text-align: center;
 }
 
@@ -226,71 +243,191 @@ body.start h2 {
   align-items: center;
   gap: 10px;
   max-width: 520px;
-  margin: 0 auto 48px;
+  margin: 0 auto;
   padding: 12px 18px;
   border-radius: 999px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--separator);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
   color: var(--text-tertiary);
   font-size: 15px;
   text-decoration: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .search-field:hover,
 .search-field:focus-visible {
   border-color: var(--text-tertiary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 30px rgba(0, 0, 0, 0.09);
 }
 
-.search-symbol {
+.symbol {
+  flex: none;
   width: 18px;
   height: 18px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.6;
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  justify-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
+/* Favourites: a centred grid of large tiles. */
+.favourites {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px 14px;
 }
 
-.tile {
+.favourite {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: 96px;
-  padding: 12px 4px;
-  border-radius: var(--radius-large);
+  width: 100px;
   color: inherit;
   text-decoration: none;
 }
 
-.tile:hover,
-.tile:focus-visible {
-  background: var(--surface-hover);
+.favourite-tile {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  /* Each site keeps a quiet tone of its own (hue from its host). */
+  background: hsl(var(--hue) 30% 90%);
+  color: hsl(var(--hue) 35% 34%);
+  border: 1px solid hsl(var(--hue) 25% 82%);
+  font-size: 26px;
+  font-weight: 600;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.tile-badge {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--surface);
-  border: 1px solid var(--separator);
+.favourite:hover .favourite-tile,
+.favourite:focus-visible .favourite-tile {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
 }
 
-.tile-title {
+.favourite-title {
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Recently visited: small chips, secondary to favourites. */
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+
+.chip:hover,
+.chip:focus-visible {
+  border-color: var(--text-tertiary);
+  color: var(--text-primary);
+}
+
+.chip-dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: hsl(var(--hue) 30% 88%);
+  color: hsl(var(--hue) 35% 32%);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Empty page and private window: one short card. */
+.note {
+  max-width: 420px;
+  margin: 40px auto 0;
+  padding: 24px 28px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  border: 1px solid var(--separator);
+  text-align: center;
+}
+
+.note .symbol {
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
+.note-lock .symbol {
+  color: #8e7cc3;
+}
+
+.note h3 {
+  margin: 10px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.note p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.note-action {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .favourite-tile {
+    background: hsl(var(--hue) 22% 22%);
+    color: hsl(var(--hue) 40% 78%);
+    border-color: hsl(var(--hue) 18% 28%);
+  }
+
+  .chip-dot {
+    background: hsl(var(--hue) 22% 26%);
+    color: hsl(var(--hue) 40% 80%);
+  }
+
+  .search-field {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .favourite-tile,
+  .search-field,
+  .chip {
+    transition: none;
+  }
+
+  .favourite:hover .favourite-tile {
+    transform: none;
+  }
 }

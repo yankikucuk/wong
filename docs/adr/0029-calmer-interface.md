@@ -158,3 +158,25 @@ With tabs on top, the strip shows only once the window has two tabs, as
 Safari does; a single page needs no tab, and the page moves up into the
 freed space. Closing back to one tab hides it again
 (`refresh_tab_strip_visibility`, which focus mode uses too).
+
+## New tab page, second pass (decision 45)
+
+- **Favourites** (top-level bookmarks, up to twelve, six to a row) are
+  64 point tiles with 18 point corners, each in a quiet tone of its own
+  (hue from the site's name, low saturation, light and dark variants),
+  lifting slightly under the pointer. The letter comes from the bookmark's
+  name; the label is the name when short, else the site without "www."
+  or a short language prefix (en.wikipedia.org reads wikipedia.org).
+- **Recently visited** sites are small chips under the favourites,
+  clearly secondary.
+- **Empty page:** a short card, "Make this page yours", saying that
+  bookmarks (⌘D) appear here, with Import Bookmarks… (a
+  `wong://action/import-bookmarks` link only wong's pages may use; the
+  window opens the import and reloads the page).
+- **Private window:** a card with a lock saying pages are not added to
+  history and their cookies and site data are forgotten when the window
+  closes; favourites only, under a faint violet glow instead of the
+  accent's.
+- A faint glow of the accent colour at the top; transitions off under
+  Reduce Motion. Checked in a throwaway profile (HOME in the scratchpad)
+  so the owner's own library was not touched.

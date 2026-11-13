@@ -3271,6 +3271,16 @@ impl BrowserWindowController {
             self.focus_address();
             return WKNavigationActionPolicy::Cancel;
         }
+        // The empty new tab page's Import Bookmarks… (decision 45); the page
+        // shows the new favourites afterwards.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_import_bookmarks)
+        {
+            crate::library_dialogs::run_import_bookmarks(self.mtm());
+            unsafe { web_view.reload() };
+            return WKNavigationActionPolicy::Cancel;
+        }
 
         let is_web_page = destination
             .as_ref()

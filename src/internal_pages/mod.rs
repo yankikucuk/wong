@@ -31,6 +31,16 @@ pub const PRIVATE_START_URL: &str = "wong://start/?private=1";
 /// 43); never loaded, the window answers it.
 pub const FOCUS_ADDRESS_URL: &str = "wong://action/focus-address";
 
+/// A link on the empty new tab page that opens Import Bookmarks (decision
+/// 45); never loaded, the window answers it.
+pub const IMPORT_BOOKMARKS_URL: &str = "wong://action/import-bookmarks";
+
+/// Whether `url` asks to import bookmarks.
+pub fn is_import_bookmarks(url: &NSURL) -> bool {
+    url.absoluteString()
+        .is_some_and(|address| address.to_string() == IMPORT_BOOKMARKS_URL)
+}
+
 /// Whether `url` asks to focus the address field.
 pub fn is_focus_address(url: &NSURL) -> bool {
     url.absoluteString()

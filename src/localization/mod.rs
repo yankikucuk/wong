@@ -267,7 +267,6 @@ pub enum Text {
     SettingsForget,
     SettingsSitePermissionsNote,
     // New tab page
-    StartPageEmpty,
     // Site login (HTTP authentication)
     AuthTitle,
     AuthRealm,
@@ -313,6 +312,11 @@ pub enum Text {
     MenuPinTab,
     MenuRenameTab,
     MenuSleepTab,
+    StartFavourites,
+    StartEmptyTitle,
+    StartEmptyBody,
+    StartPrivateTitle,
+    StartPrivateBody,
     MenuFocusMode,
     MenuWelcome,
     WelcomeWindowTitle,

@@ -200,8 +200,6 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsForget => "Forget",
         Text::SettingsSitePermissionsNote => "Sites ask each time unless you chose to remember.",
 
-        Text::StartPageEmpty => "Bookmarks and recently visited pages appear here.",
-
         Text::PermissionLocation => "{site} wants to use your location.",
         Text::SettingsLocation => "Location:",
         Text::SettingsLocationDeny => "Always refuse",
@@ -263,6 +261,15 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::StartFavourites => "Favourites",
+        Text::StartEmptyTitle => "Make this page yours",
+        Text::StartEmptyBody => {
+            "Bookmark the sites you visit most (⌘D) and they appear here as favourites, with the sites you visited lately below."
+        }
+        Text::StartPrivateTitle => "Private window",
+        Text::StartPrivateBody => {
+            "Pages you open here are not added to history, and their cookies and site data are forgotten when the window closes."
+        }
         Text::MenuFocusMode => "Focus Mode",
         Text::MenuWelcome => "Welcome to wong…",
         Text::WelcomeWindowTitle => "Welcome",

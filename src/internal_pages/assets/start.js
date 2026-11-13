@@ -1,85 +1,154 @@
 /**
- * wong://start, the new tab page (decision 43: calm): a search field that
- * focuses the address field, bookmarks as a grid of tiles and recently
- * visited sites below, each site once. Neutral letter tiles stand in for
- * site icons, so opening a new tab contacts no website. Private windows
- * open it with `private=1` and get no history.
+ * wong://start, the new tab page (decisions 43 and 45: calm, and pleasant
+ * whether it is empty or full).
+ *
+ * - A search field that wakes the address field in place (the window
+ *   answers its special link and loads nothing).
+ * - Favourites: the top-level bookmarks as large tiles, each in a quiet
+ *   tone of its own drawn from its name (no site is contacted, so letters
+ *   stand in for icons).
+ * - Recently visited: one small chip per site, secondary to favourites.
+ * - Empty: a short card saying how the page fills up, with Import
+ *   Bookmarks….
+ * - Private windows: a note on what a private window keeps (nothing), and
+ *   favourites only.
  */
 
 "use strict";
 
 const content = document.getElementById("content");
 const isPrivate = new URLSearchParams(location.search).get("private") === "1";
+const svgNamespace = "http://www.w3.org/2000/svg";
 
 async function refresh() {
   const data = await loadPageData(isPrivate ? { private: "1" } : {});
   document.documentElement.lang = data.language;
   document.title = data.strings.title;
+  document.body.classList.toggle("private", isPrivate);
   content.replaceChildren(searchField(data.strings.search, data.focusAddress));
 
-  if (data.bookmarks.length === 0 && data.recent.length === 0) {
-    content.append(element("div", { className: "empty", textContent: data.strings.empty }));
-    return;
+  if (isPrivate) {
+    content.append(note("lock", data.strings.privateTitle, data.strings.privateBody));
   }
   if (data.bookmarks.length > 0) {
     content.append(
-      element("h2", { textContent: data.strings.bookmarks }),
-      element("div", { className: "tiles" }, ...data.bookmarks.map((bookmark) => tile(bookmark.title, bookmark.url))),
+      element("h2", { textContent: data.strings.favourites }),
+      element("div", { className: "favourites" }, ...data.bookmarks.map((bookmark) => favourite(bookmark.title, bookmark.url))),
     );
   }
   if (data.recent.length > 0) {
     content.append(
       element("h2", { textContent: data.strings.recent }),
-      element("div", { className: "tiles" }, ...data.recent.map((visit) => tile(displayHost(visit.url), visit.url))),
+      element("div", { className: "recent" }, ...data.recent.map((visit) => chip(visit.url))),
     );
+  }
+  if (!isPrivate && data.bookmarks.length === 0 && data.recent.length === 0) {
+    const card = note("star", data.strings.emptyTitle, data.strings.emptyBody);
+    card.append(element("a", { className: "note-action", href: data.importBookmarks, textContent: data.strings.importBookmarks }));
+    content.append(card);
   }
 }
 
 /**
- * Looks like a search field; a click focuses the real address field (the
- * window answers the special link and loads nothing).
+ * Looks like a search field; a click focuses the real address field.
  * @param {string} placeholder
  * @param {string} focusAddress
  */
 function searchField(placeholder, focusAddress) {
-  const field = element("a", { className: "search-field", href: focusAddress });
-  // A magnifying glass drawn inline (no external images on this page).
-  const svgNamespace = "http://www.w3.org/2000/svg";
-  const glass = document.createElementNS(svgNamespace, "svg");
-  glass.setAttribute("viewBox", "0 0 20 20");
-  glass.setAttribute("class", "search-symbol");
-  glass.setAttribute("aria-hidden", "true");
-  const lens = document.createElementNS(svgNamespace, "circle");
-  lens.setAttribute("cx", "8.5");
-  lens.setAttribute("cy", "8.5");
-  lens.setAttribute("r", "5.5");
-  const handle = document.createElementNS(svgNamespace, "line");
-  handle.setAttribute("x1", "12.5");
-  handle.setAttribute("y1", "12.5");
-  handle.setAttribute("x2", "17");
-  handle.setAttribute("y2", "17");
-  glass.append(lens, handle);
-  field.append(glass, element("span", { textContent: placeholder }));
-  return field;
+  return element("a", { className: "search-field", href: focusAddress }, symbol("search"), element("span", { textContent: placeholder }));
 }
 
 /**
- * One tile: a neutral letter badge and the page name.
+ * A favourite: a large tile in the site's own quiet tone, and its name.
  * @param {string} title
  * @param {string} url
  */
-function tile(title, url) {
-  const label = title || displayHost(url);
-  const badge = letterBadge(label);
-  // Calm: the same neutral surface for every site instead of a colour each.
-  badge.style.background = "";
-  badge.classList.add("tile-badge");
+function favourite(title, url) {
+  // A short bookmark name reads best; a long page title gives way to the
+  // site's name, which fits under the tile. The letter comes from the
+  // bookmark's name, so "Wikipedia" is a W even on en.wikipedia.org.
+  const site = siteName(url);
+  const label = title && title.length <= 12 ? title : site;
+  const tile = element("span", { className: "favourite-tile", textContent: initial(title || site) });
+  tile.style.setProperty("--hue", String(hue(site)));
+  return element("a", { className: "favourite", href: url, title: url }, tile, element("span", { className: "favourite-title", textContent: label }));
+}
+
+/**
+ * The host without "www." and without a short language or mobile prefix
+ * ("en.", "m."), so en.wikipedia.org reads wikipedia.org.
+ * @param {string} url
+ */
+function siteName(url) {
+  const parts = displayHost(url).split(".");
+  if (parts.length > 2 && parts[0].length <= 3) parts.shift();
+  return parts.join(".");
+}
+
+/**
+ * A recently visited site: a small dot in its tone and its host.
+ * @param {string} url
+ */
+function chip(url) {
+  const host = displayHost(url);
+  const dot = element("span", { className: "chip-dot", textContent: initial(siteName(url)) });
+  dot.style.setProperty("--hue", String(hue(siteName(url))));
+  return element("a", { className: "chip", href: url, title: url }, dot, element("span", { textContent: host }));
+}
+
+/**
+ * A short card with a symbol, a title and a sentence.
+ * @param {"star" | "lock"} kind
+ * @param {string} title
+ * @param {string} body
+ */
+function note(kind, title, body) {
   return element(
-    "a",
-    { className: "tile", href: url, title: url },
-    badge,
-    element("span", { className: "tile-title", textContent: label }),
+    "section",
+    { className: `note note-${kind}` },
+    symbol(kind),
+    element("h3", { textContent: title }),
+    element("p", { textContent: body }),
   );
+}
+
+/** The first letter or digit of `label`, upper case. */
+function initial(label) {
+  const match = label.match(/[\p{L}\p{N}]/u);
+  return (match ? match[0] : "•").toLocaleUpperCase();
+}
+
+/** A stable hue (0–359) for a site, so its tone is the same everywhere. */
+function hue(text) {
+  let value = 0;
+  for (const character of text) {
+    value = (value * 31 + character.codePointAt(0)) % 360;
+  }
+  return value;
+}
+
+/**
+ * A small line drawing (no external images on this page).
+ * @param {"search" | "star" | "lock"} name
+ */
+function symbol(name) {
+  const shapes = {
+    search: [["circle", { cx: 8.5, cy: 8.5, r: 5.5 }], ["line", { x1: 12.5, y1: 12.5, x2: 17, y2: 17 }]],
+    star: [["path", { d: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" }]],
+    lock: [["rect", { x: 4, y: 9, width: 12, height: 8.5, rx: 2 }], ["path", { d: "M6.8 9V6.6a3.2 3.2 0 0 1 6.4 0V9" }]],
+  };
+  const drawing = document.createElementNS(svgNamespace, "svg");
+  drawing.setAttribute("viewBox", "0 0 20 20");
+  drawing.setAttribute("class", `symbol symbol-${name}`);
+  drawing.setAttribute("aria-hidden", "true");
+  for (const [tag, attributes] of shapes[name]) {
+    const shape = document.createElementNS(svgNamespace, tag);
+    for (const [key, value] of Object.entries(attributes)) {
+      shape.setAttribute(key, String(value));
+    }
+    drawing.append(shape);
+  }
+  return drawing;
 }
 
 // Coming back to a new tab shows bookmarks added meanwhile.

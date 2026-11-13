@@ -205,8 +205,6 @@ pub fn text(key: Text) -> &'static str {
             "Hatırlamayı seçmediğin sürece siteler her seferinde sorar."
         }
 
-        Text::StartPageEmpty => "Yer imlerin ve son ziyaret ettiğin sayfalar burada görünür.",
-
         Text::PermissionLocation => "{site} konumunu kullanmak istiyor.",
         Text::SettingsLocation => "Konum:",
         Text::SettingsLocationDeny => "Her zaman reddet",
@@ -268,6 +266,15 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::StartFavourites => "Favoriler",
+        Text::StartEmptyTitle => "Bu sayfayı kendinize göre yapın",
+        Text::StartEmptyBody => {
+            "En sık girdiğiniz siteleri yer işaretlerine ekleyin (⌘D); burada favori olarak görünürler, son ziyaret ettiğiniz siteler de altlarında."
+        }
+        Text::StartPrivateTitle => "Gizli pencere",
+        Text::StartPrivateBody => {
+            "Burada açtığınız sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."
+        }
         Text::MenuFocusMode => "Odak Modu",
         Text::MenuWelcome => "wong'a Hoş Geldiniz…",
         Text::WelcomeWindowTitle => "Hoş Geldiniz",
