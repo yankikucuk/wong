@@ -167,6 +167,17 @@ pub fn protection_look(
         }
     }
     menu.addItem(&switch_item);
+    // Everything else wong keeps for the site (decision 42).
+    if status.site.is_some() {
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        let site_item = NSMenuItem::new(mtm);
+        site_item.setTitle(&NSString::from_str(text(Text::MenuSiteInformation)));
+        unsafe {
+            site_item.setTarget(Some(target));
+            site_item.setAction(Some(sel!(showSiteInformation:)));
+        }
+        menu.addItem(&site_item);
+    }
     // Items above manage their own enabled state.
     menu.setAutoenablesItems(false);
     ProtectionLook {

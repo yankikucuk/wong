@@ -29,6 +29,7 @@ mod folder_actions;
 mod folder_views;
 mod library_panel;
 mod live_folder_views;
+mod site_panel;
 mod site_style_views;
 pub use live_folder_views::remove_live_folder;
 pub use site_style_views::styles_changed;
@@ -187,6 +188,8 @@ pub struct BrowserWindowState {
     theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
     /// The library panel over the sidebar, when open (`library_panel`).
     library_panel: RefCell<Option<library_panel::LibraryPanel>>,
+    /// The site information popover, while open (`site_panel`).
+    site_panel: RefCell<Option<Retained<objc2_app_kit::NSPopover>>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1094,6 +1097,30 @@ define_class!(
             }
         }
 
+        /// View > Site Information… and the shield menu's Site Settings….
+        #[unsafe(method(showSiteInformation:))]
+        fn show_site_information(&self, _sender: Option<&AnyObject>) {
+            self.show_site_panel();
+        }
+
+        /// Forget next to a remembered answer; the identifier names it.
+        #[unsafe(method(forgetSiteAnswer:))]
+        fn forget_site_answer_action(&self, sender: &NSButton) {
+            if let Some(code) = sender.identifier() {
+                self.forget_site_answer(&code.to_string());
+            }
+        }
+
+        #[unsafe(method(resetSiteZoom:))]
+        fn reset_site_zoom_action(&self, _sender: Option<&AnyObject>) {
+            self.reset_site_zoom();
+        }
+
+        #[unsafe(method(removeSiteData:))]
+        fn remove_site_data_action(&self, _sender: Option<&AnyObject>) {
+            self.remove_site_data();
+        }
+
         /// View > Show Library (⌥⌘L) and the library panel's ×.
         #[unsafe(method(toggleLibrary:))]
         fn toggle_library_action(&self, _sender: Option<&AnyObject>) {
@@ -1831,6 +1858,7 @@ impl BrowserWindowController {
             pinned_book: RefCell::new(essentials::PinnedBook::default()),
             theme_panel: RefCell::new(None),
             library_panel: RefCell::new(None),
+            site_panel: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -3362,6 +3390,8 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(showSiteInformation:) {
+            selected.is_some_and(|web_view| site_of(&web_view).is_some())
         } else if action == sel!(toggleLibrary:) {
             self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(showZappedElements:) {

@@ -183,6 +183,14 @@ header to open or close it (a closed folder still shows the tab you are
 on); right-click it to rename it, remove it (its tabs stay) or close its
 tabs. Folders are kept with the session.
 
+**View > Site Information…** (also in the shield's menu) shows what wong
+keeps for the shown site in one panel: whether the connection is secure,
+tracker and ad blocking for the site, remembered camera, microphone and
+location answers (each can be forgotten), a changed zoom level with Reset,
+the site's Boost and hidden elements, and **Remove Cookies and Data…**,
+which clears the site from the tab's own cookie jar (a container's, in a
+container workspace) and reloads the page.
+
 **View > Boost Site…** changes how the shown site looks, in a popover at
 the top right of the page: font, brightness, contrast, saturation,
 inverted colours and your own CSS. Changes apply at once and are kept for
@@ -414,6 +422,7 @@ src/
     essentials.rs            Essentials and pinned tabs' home pages
     theme_panel.rs           the workspace theme panel
     library_panel.rs         downloads, history and bookmarks over the sidebar
+    site_panel.rs            the site information panel (tested)
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -521,6 +530,7 @@ docs/adr/                    architecture decisions
 - [0022: Commands from the address field](docs/adr/0022-command-palette.md)
 - [0023: Workspace themes](docs/adr/0023-workspace-themes.md)
 - [0024: Library panel](docs/adr/0024-library-panel.md)
+- [0025: Site information panel](docs/adr/0025-site-information-panel.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

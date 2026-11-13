@@ -27,7 +27,8 @@ impl Capability {
         Capability::Location,
     ];
 
-    fn code(self) -> &'static str {
+    /// The capability's stable name (stored and used as an identifier).
+    pub fn code(self) -> &'static str {
         match self {
             Capability::Camera => "camera",
             Capability::Microphone => "microphone",
