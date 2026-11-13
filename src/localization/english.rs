@@ -266,6 +266,31 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Pin Tab",
         Text::MenuRenameTab => "Rename Tab",
         Text::MenuSleepTab => "Put Tab to Sleep",
+        Text::MenuNewLiveFolder => "New Live Folder…",
+        Text::LiveFolderNewTitle => "New Live Folder",
+        Text::LiveFolderNewMessage => {
+            "wong will fetch this address itself every 30 minutes, without cookies, and list it in Settings > Privacy."
+        }
+        Text::LiveFolderKind => "Source:",
+        Text::LiveFolderAddress => "Address:",
+        Text::LiveFolderFeed => "News feed (RSS or Atom)",
+        Text::LiveFolderGitHubIssues => "GitHub issues",
+        Text::LiveFolderGitHubPullRequests => "GitHub pull requests",
+        Text::LiveFolderAddressPlaceholder => "https://example.com/feed or owner/repository",
+        Text::LiveFolderNamePlaceholder => "Optional",
+        Text::LiveFolderAddressInvalid => {
+            "That address does not work for this source. Feeds need an https address; GitHub needs owner/repository of a public repository."
+        }
+        Text::LiveFolderLabel => "live folder",
+        Text::LiveFolderRefresh => "Refresh",
+        Text::LiveFolderRemove => "Remove Live Folder",
+        Text::LiveFolderLoading => "Loading…",
+        Text::LiveFolderFailed => "Could not load",
+        Text::LiveFolderEmpty => "Nothing here",
+        Text::SettingsLiveFolders => "Live folders:",
+        Text::SettingsLiveFoldersNote => {
+            "wong itself fetches only these addresses, every 30 minutes and on Refresh, without cookies; nothing is stored. Add live folders with Window > New Live Folder…."
+        }
         Text::FolderAddTo => "Add to Folder",
         Text::FolderNew => "New Folder…",
         Text::FolderNewWithTabs => "New Folder with {count} Tabs",

@@ -26,6 +26,8 @@ mod error_page;
 mod find_bar;
 mod folder_actions;
 mod folder_views;
+mod live_folder_views;
+pub use live_folder_views::remove_live_folder;
 mod glance;
 mod media_card;
 mod page_card;
@@ -968,6 +970,9 @@ define_class!(
             let mut routes = settings::site_routes();
             routes.forget_workspace(&id);
             settings::set_site_routes(&routes);
+            let mut live_folders = settings::live_folders();
+            live_folders.forget_workspace(&id);
+            settings::set_live_folders(&live_folders);
             Self::workspace_deleted(&id, &replacement);
         }
 
@@ -1070,6 +1075,49 @@ define_class!(
         fn close_folder_tabs_from_menu(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
                 self.close_folder_tabs(&id.to_string());
+            }
+        }
+
+        /// Window > New Live Folder….
+        #[unsafe(method(newLiveFolder:))]
+        fn new_live_folder_action(&self, _sender: Option<&AnyObject>) {
+            self.new_live_folder();
+        }
+
+        /// A live folder's header; its identifier is the folder id.
+        #[unsafe(method(toggleLiveFolder:))]
+        fn toggle_live_folder_action(&self, sender: &NSButton) {
+            if let Some(id) = sender.identifier() {
+                self.toggle_live_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(refreshLiveFolder:))]
+        fn refresh_live_folder_action(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.refresh_live_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(renameLiveFolder:))]
+        fn rename_live_folder_action(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.rename_live_folder(&id.to_string());
+            }
+        }
+
+        #[unsafe(method(removeLiveFolder:))]
+        fn remove_live_folder_action(&self, sender: &NSMenuItem) {
+            if let Some(id) = sender.identifier() {
+                self.remove_live_folder(&id.to_string());
+            }
+        }
+
+        /// A live folder's entry: identifier the folder id, tag the entry.
+        #[unsafe(method(openLiveFolderEntry:))]
+        fn open_live_folder_entry_action(&self, sender: &NSButton) {
+            if let (Some(id), Ok(index)) = (sender.identifier(), usize::try_from(sender.tag())) {
+                self.open_live_folder_entry(&id.to_string(), index);
             }
         }
 
@@ -3110,6 +3158,7 @@ impl BrowserWindowController {
                 Some(CloseShortcut::Stay) | None
             )
         } else if action == sel!(newWorkspace:)
+            || action == sel!(newLiveFolder:)
             || action == sel!(editWorkspace:)
             || action == sel!(nextWorkspace:)
             || action == sel!(previousWorkspace:)
@@ -3277,6 +3326,7 @@ impl BrowserWindowController {
                         self,
                         mtm,
                     );
+                    self.refresh_live_folders(&sidebar.stack);
                     let bookmarks =
                         library::with_library(library::Library::bookmark_tree).unwrap_or_default();
                     tab_views::rebuild_bookmarks(sidebar, &bookmarks, self, mtm);

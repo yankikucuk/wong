@@ -133,6 +133,15 @@ the selection.
 
 ## Tabs
 
+**Window > New Live Folder…** adds a live folder to the shown workspace:
+the latest entries of a news feed (RSS or Atom) or the open issues or pull
+requests of a public GitHub repository, at the top of the sidebar. Click
+an entry to open it in a new tab; click the folder's header to open or
+close it, and right-click it to refresh, rename or remove it. wong fetches
+these addresses itself, over HTTPS only, without cookies, every 30 minutes
+and on Refresh; the entries are kept in memory only. Settings > Privacy
+lists every address and can remove it.
+
 When a tab you are not looking at plays sound, a card at the bottom of the
 sidebar shows it with play/pause; its title takes you to the tab and its ×
 stops the sound.
@@ -184,8 +193,10 @@ that still needs translating.
 
 - No telemetry, crash reporting or update checks. The browser makes no network
   requests of its own; only the pages you open do, and extensions you
-  install yourself. The one addition is a page's own icon, loaded once from
-  that same site inside the page (see Window and layout).
+  install yourself. Two additions: a page's own icon, loaded once from
+  that same site inside the page (see Window and layout), and live
+  folders you add yourself (see Tabs), which wong fetches every 30 minutes
+  without cookies; Settings > Privacy lists every such address.
 - Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
   lists, applied by WebKit before a request leaves the page. The shield in
   the toolbar shows the state and turns protection off for one site when a
@@ -353,6 +364,7 @@ src/
     tab_selection.rs         selecting several tabs; dragging a tab to split
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
+    live_folder_views.rs     live folders in the sidebar and their actions
     tab_audio.rs             per-tab mute and the playing-sound speaker (tested)
     assets/tab_audio.js      the script behind it, in wong's own content world
     window_layout.rs         background, sidebar, page card; compact mode
@@ -372,6 +384,9 @@ src/
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
   tab_folders.rs             which tab is in which folder (tested)
+  folder_dialogs.rs          folder name and New Live Folder dialogs
+  live_folders.rs            live folder sources, feed and GitHub parsers (tested)
+  live_folder_fetch.rs       wong's own cookie-less requests for live folders
   tab_sleep.rs               when idle tabs go to sleep (tested)
   site_icons.rs              choosing and decoding site icons (tested)
   site_routes.rs             which sites open in which workspace (tested)
@@ -436,6 +451,7 @@ docs/adr/                    architecture decisions
 - [0014: Glance](docs/adr/0014-glance.md)
 - [0015: Containers](docs/adr/0015-containers.md)
 - [0016: Tab folders](docs/adr/0016-tab-folders.md)
+- [0017: Live folders](docs/adr/0017-live-folders.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

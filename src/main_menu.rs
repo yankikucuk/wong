@@ -334,6 +334,12 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     // Workspaces (decision 37). ⌃⌘] and ⌃⌘[ mirror the tab shortcuts.
     menu.addItem(&item(Text::MenuNewWorkspace, sel!(newWorkspace:), "", mtm));
     menu.addItem(&item(
+        Text::MenuNewLiveFolder,
+        sel!(newLiveFolder:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
         Text::MenuEditWorkspace,
         sel!(editWorkspace:),
         "",

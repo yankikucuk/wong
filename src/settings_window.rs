@@ -35,6 +35,9 @@ use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::site_permissions::{Capability, Decision};
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
+/// Widest a live folder's row label gets in Settings, in points.
+const LIVE_FOLDER_LABEL_WIDTH: f64 = 300.0;
+
 const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
 const CONTENT_INSET: f64 = 28.0;
@@ -91,6 +94,14 @@ define_class!(
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
+        /// "Remove" next to a live folder; its identifier is the folder id.
+        #[unsafe(method(removeLiveFolder:))]
+        fn remove_live_folder(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            crate::browser_window::remove_live_folder(&id);
+            self.rebuild();
+        }
+
         #[unsafe(method(removeSiteRoute:))]
         fn remove_site_route(&self, sender: &NSButton) {
             let domain = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
@@ -497,6 +508,7 @@ impl SettingsWindowController {
                     self.site_permissions_list(mtm),
                 ),
                 (Text::SettingsContainers, self.containers_list(mtm)),
+                (Text::SettingsLiveFolders, self.live_folders_list(mtm)),
                 (Text::SettingsWebsiteData, website_data),
             ],
             mtm,
@@ -676,6 +688,54 @@ impl SettingsWindowController {
         };
         rows.push(into_view(add));
         rows.push(note(Text::SettingsContainersNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// Live folders (decision 39): every address wong itself contacts,
+    /// with Remove, and a note saying how and when.
+    fn live_folders_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for folder in settings::live_folders().list {
+            let label = NSTextField::labelWithString(
+                &NSString::from_str(&format!(
+                    "{} — {}",
+                    folder.name,
+                    folder.source.request_address()
+                )),
+                mtm,
+            );
+            // Long API addresses are cut in the middle rather than widening
+            // the window; the full address is in the tooltip.
+            label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
+            label.setSelectable(true);
+            label.setToolTip(Some(&NSString::from_str(&folder.source.request_address())));
+            label.setContentCompressionResistancePriority_forOrientation(
+                objc2_app_kit::NSLayoutPriorityDefaultLow,
+                objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+            );
+            label
+                .widthAnchor()
+                .constraintLessThanOrEqualToConstant(LIVE_FOLDER_LABEL_WIDTH)
+                .setActive(true);
+            let remove = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    &NSString::from_str(text(Text::SettingsRemove)),
+                    Some(self),
+                    Some(sel!(removeLiveFolder:)),
+                    mtm,
+                )
+            };
+            remove.setIdentifier(Some(&NSString::from_str(&folder.id)));
+            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
+            name_row_button(&remove, Text::SettingsRemove, &folder.name);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(6.0);
+            row.addArrangedSubview(&label);
+            row.addArrangedSubview(&remove);
+            rows.push(Retained::into_super(row));
+        }
+        rows.push(note(Text::SettingsLiveFoldersNote, mtm));
         stacked(rows, mtm)
     }
 

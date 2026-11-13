@@ -10,8 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSTextField};
-use objc2_foundation::{MainThreadMarker, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::folder_views::FolderSummary;
@@ -159,7 +157,9 @@ impl BrowserWindowController {
         if keys.is_empty() {
             return;
         }
-        let Some(name) = ask_folder_name(text(Text::FolderDefaultName), self.mtm()) else {
+        let Some(name) =
+            crate::folder_dialogs::ask_folder_name(text(Text::FolderDefaultName), self.mtm())
+        else {
             return;
         };
         let id = crate::container_ui::new_container_id();
@@ -244,7 +244,7 @@ impl BrowserWindowController {
             .get(id)
             .map(|folder| folder.name.clone());
         let Some(current) = current else { return };
-        if let Some(name) = ask_folder_name(&current, self.mtm()) {
+        if let Some(name) = crate::folder_dialogs::ask_folder_name(&current, self.mtm()) {
             self.ivars().folders.borrow_mut().rename(id, &name);
             self.schedule_refresh();
         }
@@ -311,23 +311,4 @@ impl BrowserWindowController {
             previous = *key;
         }
     }
-}
-
-/// Asks for a folder's name, starting from `current`. `None` when
-/// cancelled or left empty.
-fn ask_folder_name(current: &str, mtm: MainThreadMarker) -> Option<String> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::FolderNameTitle)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceSave)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
-    let field = NSTextField::textFieldWithString(&NSString::from_str(current), mtm);
-    field.setFrameSize(objc2_foundation::NSSize::new(240.0, 24.0));
-    alert.setAccessoryView(Some(&field));
-    alert.window().setInitialFirstResponder(Some(&field));
-    if alert.runModal() != NSAlertFirstButtonReturn {
-        return None;
-    }
-    let name = field.stringValue().to_string();
-    let name = name.trim();
-    (!name.is_empty()).then(|| name.to_string())
 }

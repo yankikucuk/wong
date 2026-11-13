@@ -26,7 +26,14 @@
 //! - `settings`: user preferences in `NSUserDefaults`.
 //! - `settings_window`: the Settings window (⌘,).
 //! - `site_permissions`: remembered camera/microphone answers (tested).
+//! - `tab_folders`: which tab is in which sidebar folder (pure, tested).
+//! - `live_folders`, `live_folder_fetch`: live folders and wong's own
+//!   cookie-less requests for them (parsers tested).
 //! - `zoom`: page zoom steps (pure, tested).
+
+// The window controller's `define_class!` declares well over a hundred
+// Objective-C methods; expanding it needs more than the default 128 levels.
+#![recursion_limit = "256"]
 
 mod address_input;
 mod app_delegate;
@@ -38,10 +45,13 @@ mod content_blocking;
 mod default_browser;
 mod downloads;
 mod extensions;
+mod folder_dialogs;
 mod internal_pages;
 mod library;
 mod library_dialogs;
 mod library_menus;
+mod live_folder_fetch;
+mod live_folders;
 mod localization;
 mod main_menu;
 mod reader;

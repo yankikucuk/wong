@@ -271,6 +271,31 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuPinTab => "Sekmeyi Sabitle",
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
+        Text::MenuNewLiveFolder => "Yeni Canlı Klasör…",
+        Text::LiveFolderNewTitle => "Yeni Canlı Klasör",
+        Text::LiveFolderNewMessage => {
+            "wong bu adresi her 30 dakikada bir kendisi, çerez göndermeden alır ve Ayarlar > Gizlilik'te listeler."
+        }
+        Text::LiveFolderKind => "Kaynak:",
+        Text::LiveFolderAddress => "Adres:",
+        Text::LiveFolderFeed => "Haber akışı (RSS veya Atom)",
+        Text::LiveFolderGitHubIssues => "GitHub issue'ları",
+        Text::LiveFolderGitHubPullRequests => "GitHub pull request'leri",
+        Text::LiveFolderAddressPlaceholder => "https://example.com/feed ya da sahip/depo",
+        Text::LiveFolderNamePlaceholder => "İsteğe bağlı",
+        Text::LiveFolderAddressInvalid => {
+            "Bu adres bu kaynak için uygun değil. Akışlar https adresi ister; GitHub için herkese açık bir deponun sahip/depo adı gerekir."
+        }
+        Text::LiveFolderLabel => "canlı klasör",
+        Text::LiveFolderRefresh => "Yenile",
+        Text::LiveFolderRemove => "Canlı Klasörü Kaldır",
+        Text::LiveFolderLoading => "Yükleniyor…",
+        Text::LiveFolderFailed => "Yüklenemedi",
+        Text::LiveFolderEmpty => "Burada bir şey yok",
+        Text::SettingsLiveFolders => "Canlı klasörler:",
+        Text::SettingsLiveFoldersNote => {
+            "wong kendi başına yalnızca bu adresleri alır: her 30 dakikada bir ve Yenile'de, çerez göndermeden; hiçbir şey saklanmaz. Canlı klasörleri Pencere > Yeni Canlı Klasör… ile ekleyin."
+        }
         Text::FolderAddTo => "Klasöre Ekle",
         Text::FolderNew => "Yeni Klasör…",
         Text::FolderNewWithTabs => "{count} Sekmeyle Yeni Klasör",
