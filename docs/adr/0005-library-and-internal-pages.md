@@ -22,6 +22,14 @@ never write to them, and websites must not be able to read or change them.
 - **Bookmarks:** a tree of folders and bookmarks with dense positions.
 - **Menus:** History and Bookmarks menus list recent pages and the bookmark
   tree, rebuilt each time they open (`src/library_menus.rs`).
+- **Suggestions:** typing in the address field lists matching bookmarks
+  and history in a glass panel under the field (`library/suggestions.rs`
+  ranks them: address prefix, then bookmark, then visit count and
+  recency). The panel never takes keyboard focus; the field forwards
+  ↑ ↓ Enter Esc to it.
+- **Sidebar:** the sidebar layout lists top-level bookmarks under the tabs.
+  Changes from the bookmarks page or the Add Bookmark sheet refresh every
+  window.
 - **Pages:** `wong://history` and `wong://bookmarks` are HTML pages compiled
   into the binary and served by a `WKURLSchemeHandler`. Searching, renaming,
   moving and deleting happen there. Each page reads and changes data through

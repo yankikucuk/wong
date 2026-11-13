@@ -20,6 +20,7 @@
 //! controllers are held in `OPEN_WINDOWS` until their window closes, and every
 //! delegate and observer is detached before a web view or window goes away.
 
+mod address_suggestions;
 mod tab_views;
 mod toolbar;
 
@@ -29,10 +30,11 @@ use std::ptr;
 
 use block2::DynBlock;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSMenuItem, NSSplitViewController, NSSplitViewItem, NSTextField,
+    NSBackingStoreType, NSButton, NSControl, NSControlTextEditingDelegate, NSMenuItem,
+    NSSplitViewController, NSSplitViewItem, NSTextField, NSTextFieldDelegate, NSTextView,
     NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
     NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
     NSWindowToolbarStyle,
@@ -103,6 +105,10 @@ pub struct BrowserWindowState {
     tab_strip: OnceCell<TabStrip>,
     page_container: OnceCell<Retained<NSView>>,
     address_field: OnceCell<Retained<NSTextField>>,
+    /// Top-level bookmarks the sidebar shows, looked up by the row tag.
+    sidebar_bookmarks: RefCell<Vec<library::BookmarkNode>>,
+    /// The list under the address field while typing.
+    suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
     /// Recreated with the toolbar; see `toolbar_item`.
     protection_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
 }
@@ -119,8 +125,15 @@ define_class!(
     unsafe impl NSObjectProtocol for BrowserWindowController {}
 
     unsafe impl NSWindowDelegate for BrowserWindowController {
+        /// The list is placed for the old size; close it.
+        #[unsafe(method(windowDidResize:))]
+        fn window_did_resize(&self, _notification: &NSNotification) {
+            self.hide_suggestions();
+        }
+
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {
+            self.hide_suggestions();
             self.tear_down();
         }
     }
@@ -146,6 +159,28 @@ define_class!(
             toolbar::item_identifiers(self.ivars().layout.get())
         }
     }
+
+    unsafe impl NSControlTextEditingDelegate for BrowserWindowController {
+        /// Typing in the address field: refresh the suggestion list.
+        #[unsafe(method(controlTextDidChange:))]
+        fn control_text_did_change(&self, _notification: &NSNotification) {
+            self.update_suggestions();
+        }
+
+        #[unsafe(method(controlTextDidEndEditing:))]
+        fn control_text_did_end_editing(&self, _notification: &NSNotification) {
+            self.hide_suggestions();
+        }
+
+        /// ↑ ↓ move through suggestions, Enter opens the highlighted one,
+        /// Esc closes the list. Returns whether the key was handled here.
+        #[unsafe(method(control:textView:doCommandBySelector:))]
+        fn control_do_command(&self, _control: &NSControl, _text_view: &NSTextView, command: Sel) -> bool {
+            self.handle_address_field_command(command)
+        }
+    }
+
+    unsafe impl NSTextFieldDelegate for BrowserWindowController {}
 
     unsafe impl WKNavigationDelegate for BrowserWindowController {
         /// ⌘-click and middle-click on a link open it in a background tab
@@ -229,12 +264,27 @@ define_class!(
         #[unsafe(method(navigateFromAddressField:))]
         fn navigate_from_address_field(&self, sender: &NSTextField) {
             let typed = sender.stringValue().to_string();
-            let Some(url) = address_input::resolve(&typed) else { return };
-            self.load_in_selected_tab(&url);
-            // Hand focus to the page so arrow keys and space scroll it.
-            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
-                window.makeFirstResponder(Some(&web_view));
+            if let Some(url) = address_input::resolve(&typed) {
+                self.open_from_address_field(&url);
             }
+        }
+
+        /// A row of the suggestion list was clicked; its tag is the index.
+        #[unsafe(method(pickSuggestion:))]
+        fn pick_suggestion(&self, sender: &NSButton) {
+            let url = usize::try_from(sender.tag()).ok().and_then(|index| {
+                self.ivars().suggestions.borrow().as_ref()?.item(index).map(|item| item.url.clone())
+            });
+            if let Some(url) = url {
+                self.open_from_address_field(&url);
+            }
+        }
+
+        /// A bookmark row in the sidebar: opens the bookmark, or shows a
+        /// folder's contents as a menu under the row.
+        #[unsafe(method(openSidebarBookmark:))]
+        fn open_sidebar_bookmark(&self, sender: &NSButton) {
+            self.open_sidebar_bookmark_node(sender);
         }
 
         /// File > Open Location (⌘L).
@@ -423,6 +473,8 @@ impl BrowserWindowController {
             page_container: OnceCell::new(),
             address_field: OnceCell::new(),
             protection_item: RefCell::new(None),
+            suggestions: RefCell::new(None),
+            sidebar_bookmarks: RefCell::new(Vec::new()),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -476,6 +528,7 @@ impl BrowserWindowController {
         window.center();
 
         let _ = ivars.address_field.set(self.make_address_field(mtm));
+        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
         let _ = ivars.page_container.set(page_container);
         let _ = ivars.sidebar.set(sidebar);
         let _ = ivars.sidebar_item.set(sidebar_item);
@@ -494,6 +547,7 @@ impl BrowserWindowController {
             field.setTarget(Some(self));
             field.setAction(Some(sel!(navigateFromAddressField:)));
         }
+        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         // Only send the action on Enter, not when focus leaves the field.
         if let Some(cell) = field.cell() {
             cell.setSendsActionOnEndEditing(false);
@@ -724,6 +778,113 @@ impl BrowserWindowController {
         unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
     }
 
+    fn open_sidebar_bookmark_node(&self, sender: &NSButton) {
+        let id = sender.tag() as library::NodeId;
+        let node = self
+            .ivars()
+            .sidebar_bookmarks
+            .borrow()
+            .iter()
+            .find(|node| node.id == id)
+            .cloned();
+        let Some(node) = node else { return };
+        match (&node.kind, &node.url) {
+            (library::NodeKind::Bookmark, Some(url)) => self.load_in_selected_tab(url),
+            _ => {
+                let menu =
+                    crate::library_menus::menu_for_nodes(&node.title, &node.children, self.mtm());
+                let below_row = NSPoint::new(0.0, sender.bounds().size.height + 4.0);
+                menu.popUpMenuPositioningItem_atLocation_inView(None, below_row, Some(sender));
+            }
+        }
+    }
+
+    /// Called after bookmarks or history change elsewhere (bookmarks page,
+    /// Add Bookmark sheet) so every sidebar shows the new state.
+    pub fn library_did_change() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            controller.schedule_refresh();
+        }
+    }
+
+    // MARK: Address field suggestions
+
+    /// Loads `url` in the selected tab, closes the suggestions and hands
+    /// focus to the page so arrow keys and space scroll it.
+    fn open_from_address_field(&self, url: &str) {
+        self.hide_suggestions();
+        self.load_in_selected_tab(url);
+        if let (Some(window), Some(web_view)) =
+            (self.ivars().window.get(), self.selected_web_view())
+        {
+            window.makeFirstResponder(Some(&web_view));
+        }
+    }
+
+    fn update_suggestions(&self) {
+        let (Some(window), Some(field)) =
+            (self.ivars().window.get(), self.ivars().address_field.get())
+        else {
+            return;
+        };
+        let typed = field.stringValue().to_string();
+        let items = library::with_library(|library| {
+            library.suggestions(
+                &typed,
+                library::now(),
+                address_suggestions::MAXIMUM_SUGGESTIONS,
+            )
+        })
+        .unwrap_or_default();
+        if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
+            suggestions.show(items, field, window, self);
+        }
+    }
+
+    fn hide_suggestions(&self) {
+        if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
+            suggestions.hide();
+        }
+    }
+
+    fn handle_address_field_command(&self, command: Sel) -> bool {
+        let visible = self
+            .ivars()
+            .suggestions
+            .borrow()
+            .as_ref()
+            .is_some_and(|list| list.is_visible());
+        if !visible {
+            return false;
+        }
+        if command == sel!(moveDown:) || command == sel!(moveUp:) {
+            let step = if command == sel!(moveDown:) { 1 } else { -1 };
+            if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
+                suggestions.move_selection(step, self);
+            }
+            return true;
+        }
+        if command == sel!(insertNewline:) {
+            let chosen = self
+                .ivars()
+                .suggestions
+                .borrow()
+                .as_ref()
+                .and_then(|list| list.selected().map(|item| item.url.clone()));
+            if let Some(url) = chosen {
+                self.open_from_address_field(&url);
+                return true;
+            }
+            return false;
+        }
+        if command == sel!(cancelOperation:) {
+            self.hide_suggestions();
+            return true;
+        }
+        false
+    }
+
     /// Switches to the tab already showing the internal page at `url`, or
     /// opens it in a new tab.
     fn show_internal_page(&self, url: &str) {
@@ -921,6 +1082,10 @@ impl BrowserWindowController {
                         self,
                         mtm,
                     );
+                    let bookmarks =
+                        library::with_library(library::Library::bookmark_tree).unwrap_or_default();
+                    tab_views::rebuild_bookmarks(sidebar, &bookmarks, self, mtm);
+                    *ivars.sidebar_bookmarks.borrow_mut() = bookmarks;
                 }
             }
         }

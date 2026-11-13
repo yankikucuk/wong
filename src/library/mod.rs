@@ -11,6 +11,7 @@
 
 mod bookmarks;
 mod history;
+mod suggestions;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,7 @@ use rusqlite::Connection;
 
 pub use bookmarks::{BookmarkNode, NodeId, NodeKind};
 pub use history::{ClearRange, HistoryEntry};
+pub use suggestions::Suggestion;
 
 /// History older than this is removed at launch (Friday default, decision 16
 /// in the project rules; open to change).

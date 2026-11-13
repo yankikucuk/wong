@@ -15,11 +15,12 @@ use objc2_app_kit::{
     NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSFontWeightMedium,
     NSFontWeightRegular, NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration,
     NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView,
-    NSStackViewDistribution, NSTextAlignment, NSTitlebarAccessoryViewController,
+    NSStackViewDistribution, NSTextAlignment, NSTextField, NSTitlebarAccessoryViewController,
     NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
+use crate::library::{BookmarkNode, NodeKind};
 use crate::localization::{Text, text};
 
 /// Height of the strip under the toolbar in the top layout.
@@ -90,6 +91,10 @@ pub struct TabSidebar {
     pub root: Retained<NSView>,
     pub stack: Retained<NSStackView>,
     pub new_tab_button: Retained<NSButton>,
+    /// "Bookmarks" heading above the top-level bookmarks; hidden when there
+    /// are none.
+    pub bookmarks_heading: Retained<NSTextField>,
+    pub bookmarks_stack: Retained<NSStackView>,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -101,9 +106,48 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     stack.setSpacing(2.0);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
 
+    let bookmarks_heading =
+        NSTextField::labelWithString(&NSString::from_str(text(Text::MenuBookmarks)), mtm);
+    bookmarks_heading.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, unsafe {
+        NSFontWeightSemibold
+    })));
+    bookmarks_heading.setTextColor(Some(&NSColor::tertiaryLabelColor()));
+
+    let bookmarks_stack = NSStackView::new(mtm);
+    bookmarks_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    bookmarks_stack.setAlignment(NSLayoutAttribute::Leading);
+    bookmarks_stack.setSpacing(0.0);
+    // Lines the heading and rows up with the tab titles.
+    bookmarks_stack.setEdgeInsets(NSEdgeInsets {
+        top: 0.0,
+        left: 10.0,
+        bottom: 0.0,
+        right: 0.0,
+    });
+    bookmarks_stack.addArrangedSubview(&bookmarks_heading);
+    bookmarks_stack.setCustomSpacing_afterView(4.0, &bookmarks_heading);
+
+    // Tabs, then the bookmarks section, top to bottom.
+    let content = NSStackView::new(mtm);
+    content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    content.setAlignment(NSLayoutAttribute::Leading);
+    content.setSpacing(6.0);
+    content.setTranslatesAutoresizingMaskIntoConstraints(false);
+    content.addArrangedSubview(&stack);
+    content.addArrangedSubview(&bookmarks_stack);
+    content.setCustomSpacing_afterView(18.0, &stack);
+    stack
+        .widthAnchor()
+        .constraintEqualToAnchor(&content.widthAnchor())
+        .setActive(true);
+    bookmarks_stack
+        .widthAnchor()
+        .constraintEqualToAnchor(&content.widthAnchor())
+        .setActive(true);
+
     let document = FlippedView::new(mtm);
     document.setTranslatesAutoresizingMaskIntoConstraints(false);
-    document.addSubview(&stack);
+    document.addSubview(&content);
 
     let scroll = NSScrollView::new(mtm);
     scroll.setDrawsBackground(false);
@@ -161,16 +205,16 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         document
             .widthAnchor()
             .constraintEqualToAnchor(&clip.widthAnchor()),
-        stack
+        content
             .topAnchor()
             .constraintEqualToAnchor(&document.topAnchor()),
-        stack
+        content
             .bottomAnchor()
             .constraintEqualToAnchor(&document.bottomAnchor()),
-        stack
+        content
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&document.leadingAnchor(), 10.0),
-        stack
+        content
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&document.trailingAnchor(), -10.0),
     ]);
@@ -179,6 +223,65 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         root,
         stack,
         new_tab_button,
+        bookmarks_heading,
+        bookmarks_stack,
+    }
+}
+
+/// Replaces the sidebar's bookmark rows with one per top-level bookmark or
+/// folder. Each row is a button whose tag is the node id; clicks go to the
+/// controller's `openSidebarBookmark:`.
+pub fn rebuild_bookmarks(
+    sidebar: &TabSidebar,
+    nodes: &[BookmarkNode],
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    let stack = &sidebar.bookmarks_stack;
+    // The first arranged view is the heading; the rest are rows.
+    for old in stack.arrangedSubviews().iter().skip(1) {
+        stack.removeArrangedSubview(&old);
+        old.removeFromSuperview();
+    }
+    sidebar.bookmarks_heading.setHidden(nodes.is_empty());
+    sidebar
+        .bookmarks_heading
+        .setStringValue(&NSString::from_str(text(Text::MenuBookmarks)));
+    for node in nodes {
+        let symbol = match node.kind {
+            NodeKind::Folder => "folder",
+            NodeKind::Bookmark => "star",
+        };
+        let button = unsafe {
+            NSButton::buttonWithTitle_image_target_action(
+                &NSString::from_str(&node.title),
+                &symbol_image(symbol, 11.0, mtm),
+                Some(target),
+                Some(sel!(openSidebarBookmark:)),
+                mtm,
+            )
+        };
+        button.setBordered(false);
+        button.setTag(node.id as isize);
+        button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+        button.setAlignment(NSTextAlignment::Left);
+        button.setFont(Some(&NSFont::systemFontOfSize(12.5)));
+        button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        if let Some(cell) = button.cell() {
+            cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        }
+        if let Some(url) = &node.url {
+            button.setToolTip(Some(&NSString::from_str(url)));
+        }
+        button
+            .heightAnchor()
+            .constraintEqualToConstant(26.0)
+            .setActive(true);
+        stack.addArrangedSubview(&button);
+        button
+            .widthAnchor()
+            .constraintEqualToAnchor_constant(&stack.widthAnchor(), -16.0)
+            .setActive(true);
     }
 }
 

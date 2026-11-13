@@ -54,7 +54,8 @@ impl Library {
 
         let result = match latest {
             Some((id, latest_url, latest_at))
-                if latest_url == url && at - latest_at < REPEAT_VISIT_WINDOW_SECONDS =>
+                if latest_url == url
+                    && (0..REPEAT_VISIT_WINDOW_SECONDS).contains(&(at - latest_at)) =>
             {
                 self.connection.execute(
                     "UPDATE visits SET title = ?1, visited_at = ?2 WHERE id = ?3",

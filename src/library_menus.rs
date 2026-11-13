@@ -52,6 +52,23 @@ pub fn update(menu: &NSMenu, mtm: MainThreadMarker) {
     }
 }
 
+/// A pop-up menu listing `nodes` (a folder's contents) with folders as
+/// submenus; used by the sidebar's folder rows.
+pub fn menu_for_nodes(
+    title: &str,
+    nodes: &[BookmarkNode],
+    mtm: MainThreadMarker,
+) -> Retained<NSMenu> {
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+    if nodes.is_empty() {
+        let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);
+        empty.setEnabled(false);
+        menu.addItem(&empty);
+    }
+    append_bookmarks(&menu, nodes, mtm);
+    menu
+}
+
 fn remove_generated_items(menu: &NSMenu) {
     for item in menu.itemArray().iter() {
         if item.tag() == GENERATED_ITEM_TAG {

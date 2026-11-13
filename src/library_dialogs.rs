@@ -68,6 +68,7 @@ pub fn show_add_bookmark_sheet(
             .unwrap_or(0);
         let parent: Option<NodeId> = (tag > 0).then_some(tag as NodeId);
         with_library(|library| library.add_bookmark(parent, &title, &url));
+        crate::browser_window::BrowserWindowController::library_did_change();
     });
     alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
 }

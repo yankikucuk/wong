@@ -120,6 +120,9 @@ fn answer(task: &ProtocolObject<dyn WKURLSchemeTask>) {
     ) else {
         return;
     };
+    if method == "POST" && response.status == 200 {
+        crate::browser_window::BrowserWindowController::library_did_change();
+    }
     unsafe {
         task.didReceiveResponse(&http_response);
         task.didReceiveData(&NSData::with_bytes(&response.body));

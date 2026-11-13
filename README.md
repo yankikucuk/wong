@@ -21,6 +21,12 @@ never recorded, and history older than 30 days is removed at launch.
 - **History** menu: recent pages, Show All History (⌘Y), Clear History….
 - **Bookmarks** menu: Add Bookmark… (⌘D), Show All Bookmarks (⌥⌘B) and the
   bookmark tree.
+- **Address field suggestions:** typing shows matching bookmarks and
+  history under the field; ↑ ↓ pick one, Enter opens it, Esc closes the
+  list. Addresses that start with what you typed come first, then
+  bookmarks, then pages you visit often.
+- **Sidebar:** in the sidebar layout, top-level bookmarks and folders are
+  listed under the tabs; a folder opens as a menu.
 - `wong://history` and `wong://bookmarks` are wong's own pages for searching
   history and organising bookmarks (rename, delete, folders, drag to move).
   Websites cannot open them or read their data.
@@ -110,13 +116,14 @@ src/
   browser_window/
     mod.rs                   one window: tabs, address field, web views
     toolbar.rs               toolbar items per tab layout
-    tab_views.rs             tab strip (top) and tab list (sidebar)
+    tab_views.rs             tab strip (top), tab list and bookmarks (sidebar)
+    address_suggestions.rs   glass suggestion list under the address field
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
   content_blocking/          tracker and ad blocking: list loading, per-site switch
     filter_converter.rs      Adblock Plus -> WebKit rules (tested)
-  library/                   history and bookmarks in SQLite (tested)
+  library/                   history, bookmarks, suggestions in SQLite (tested)
   library_menus.rs           live History and Bookmarks menus
   library_dialogs.rs         Add Bookmark and Clear History dialogs
   internal_pages/            wong://history and wong://bookmarks
