@@ -98,6 +98,8 @@ impl BrowserWindowController {
         }
         // Each workspace keeps its own split view (as in Zen).
         let current_split = std::mem::take(&mut *ivars.split_group.borrow_mut());
+        // Essentials go along to the workspace shown next (decision 42).
+        let essentials = self.take_essentials();
 
         let current_tabs = std::mem::take(&mut *ivars.tabs.borrow_mut());
         let current_id = ivars.workspace.replace(id.to_string());
@@ -119,12 +121,15 @@ impl BrowserWindowController {
             Some((WaitingTabs::Open(tabs), split)) => {
                 *ivars.tabs.borrow_mut() = tabs;
                 *ivars.split_group.borrow_mut() = split;
+                self.bring_essentials(essentials);
             }
             Some((WaitingTabs::Saved { tabs, selected }, _)) => {
-                self.open_saved_tabs(&tabs, selected)
+                self.open_saved_tabs(&tabs, selected);
+                self.bring_essentials(essentials);
             }
             None => {
                 self.open_new_tab(first);
+                self.bring_essentials(essentials);
                 self.show_selected_tab();
                 self.schedule_refresh();
                 return first.is_some();
@@ -200,8 +205,10 @@ impl BrowserWindowController {
         }
         if let Some(tab) = ivars.tabs.borrow().get(index) {
             self.forget_in_split(tab);
-            // Folders are per workspace.
+            // Folders are per workspace; an Essential moved to one
+            // workspace belongs to it alone.
             self.forget_folder_membership(tab);
+            self.forget_pinned_state(tab);
         }
         let closed = ivars.tabs.borrow_mut().close(index);
         let web_view = match closed {
@@ -317,6 +324,12 @@ impl BrowserWindowController {
                         && split.iter().any(|member| std::ptr::eq(&**member, &**tab)),
                     title: self.custom_title(tab),
                     folder: self.folder_id_of(tab),
+                    essential: self.is_essential(tab),
+                    home: if tabs.is_pinned(index) {
+                        self.pinned_home(tab).unwrap_or_default()
+                    } else {
+                        String::new()
+                    },
                 })
             })
             .collect();

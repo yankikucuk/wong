@@ -246,6 +246,18 @@ impl<T> TabList<T> {
         }
         Some(AfterClose::Closed(removed))
     }
+
+    /// Puts `items` first, pinned, in their order, keeping the selected tab
+    /// selected (Essentials arriving from another workspace, decision 42).
+    pub fn insert_pinned_front(&mut self, items: Vec<T>) {
+        let count = items.len();
+        let was_empty = self.items.is_empty();
+        self.items.splice(0..0, items);
+        self.pinned_count += count;
+        if !was_empty {
+            self.selected += count;
+        }
+    }
 }
 
 impl<T> Default for TabList<T> {
@@ -256,6 +268,25 @@ impl<T> Default for TabList<T> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn essentials_arrive_pinned_in_front_without_moving_the_selection() {
+        let mut tabs = TabList::new();
+        tabs.push_and_select("p");
+        tabs.push_and_select("a");
+        tabs.push_and_select("b");
+        tabs.set_pinned(0, true);
+        tabs.select(2);
+        tabs.insert_pinned_front(vec!["e1", "e2"]);
+        assert_eq!(tabs.pinned_count(), 3);
+        assert_eq!(tabs.get(0), Some(&"e1"));
+        assert_eq!(tabs.get(2), Some(&"p"));
+        assert_eq!(tabs.selected(), Some(&"b"));
+        let mut empty: TabList<&str> = TabList::new();
+        empty.insert_pinned_front(vec!["e"]);
+        assert_eq!(empty.selected(), Some(&"e"));
+        assert_eq!(empty.pinned_count(), 1);
+    }
 
     #[test]
     fn replacing_keeps_position_pin_and_selection() {

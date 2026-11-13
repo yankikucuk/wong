@@ -155,6 +155,12 @@ General > Sleep tabs) go to sleep: they give back their memory, look dimmed
 and load again, history included, when selected. Pinned tabs and tabs
 playing sound stay awake; a tab's menu can also put it to sleep at once.
 
+**Essentials** are pinned tabs every workspace shares: choose Add to
+Essentials in a tab's menu and the tab stays at the front of the pinned
+grid whichever workspace you switch to (it is outlined in the accent
+colour). A pinned tab remembers the page it was pinned on; when it has
+wandered off, its menu offers **Back to Pinned Page**.
+
 In the sidebar, tabs can be kept in folders: a tab's menu has **Add to
 Folder** (a new folder or an existing one) and **Remove from Folder**, and
 with several tabs selected **New Folder with N Tabs**. Click a folder's
@@ -389,6 +395,7 @@ src/
     tab_switcher.rs          the Control-Tab list of recently used tabs
     tab_rename.rs            renaming tabs in place
     tab_selection.rs         selecting several tabs; dragging a tab to split
+    essentials.rs            Essentials and pinned tabs' home pages
     folder_actions.rs        tab folders: adding, removing, renaming
     folder_views.rs          the folder blocks in the sidebar's tab list
     live_folder_views.rs     live folders in the sidebar and their actions
@@ -490,6 +497,7 @@ docs/adr/                    architecture decisions
 - [0018: Boosts and Zaps](docs/adr/0018-boosts-and-zaps.md)
 - [0019: Shortcut editor](docs/adr/0019-shortcut-editor.md)
 - [0020: GitHub sign-in for live folders](docs/adr/0020-github-sign-in.md)
+- [0021: Essentials](docs/adr/0021-essentials.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

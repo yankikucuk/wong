@@ -146,6 +146,12 @@ pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
     pub is_pinned: bool,
+    /// Shared by every workspace (decision 42); outlined in the grid.
+    pub is_essential: bool,
+    /// A pinned tab away from the address it was pinned on.
+    pub can_go_home: bool,
+    /// Whether the menu offers Essentials (standard windows only).
+    pub offers_essentials: bool,
     /// How many tabs are selected together when this one is among them
     /// (⌘/⇧-click; decision 39), else 0.
     pub selection_count: usize,
@@ -1128,6 +1134,12 @@ fn make_pill(
     // Dynamic system colours follow light and dark mode automatically; the
     // row picks its fill (selected, under the pointer, plain) itself.
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
+    if tab.is_essential {
+        // Essentials (decision 42) are outlined all round in the accent
+        // colour, so they read as shared by every workspace.
+        surface.setBorderWidth(1.0);
+        surface.setBorderColor(&NSColor::controlAccentColor().colorWithAlphaComponent(0.6));
+    }
 
     // Centred text and compact content everywhere but the sidebar list.
     let horizontal = style != PillStyle::SidebarList;
@@ -1435,6 +1447,37 @@ fn tab_menu(
         item.setTitle(&NSString::from_str(text(Text::MenuRouteSite)));
         item.setSubmenu(Some(&route_menu(tab, index, target, mtm)));
         menu.insertItem_atIndex(&item, 2);
+    }
+    if tab.can_go_home {
+        menu.insertItem_atIndex(
+            &super::folder_views::menu_item(
+                text(Text::MenuGoToPinnedHome),
+                sel!(goToPinnedHome:),
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            0,
+        );
+    }
+    if tab.offers_essentials {
+        let title = if tab.is_essential {
+            Text::MenuRemoveFromEssentials
+        } else {
+            Text::MenuAddToEssentials
+        };
+        menu.insertItem_atIndex(
+            &super::folder_views::menu_item(
+                text(title),
+                sel!(toggleEssentialFromTab:),
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            2,
+        );
     }
     if let Some(choices) = &tab.folder_choices {
         let own = tab.folder.as_ref().map(|folder| folder.id.as_str());

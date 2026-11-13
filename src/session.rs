@@ -83,6 +83,11 @@ pub struct SavedTab {
     pub title: String,
     /// The id of the tab's folder (decision 39), empty outside folders.
     pub folder: String,
+    /// Shared by every workspace of the window (decision 42).
+    pub essential: bool,
+    /// The address a pinned tab was pinned on (decision 42), empty when
+    /// not pinned.
+    pub home: String,
 }
 
 impl SavedTab {
@@ -113,6 +118,10 @@ enum SavedTabFormat {
         title: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         folder: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        essential: bool,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        home: String,
     },
 }
 
@@ -127,6 +136,8 @@ impl From<SavedTabFormat> for SavedTab {
                 split,
                 title,
                 folder,
+                essential,
+                home,
             } => SavedTab {
                 address,
                 pinned,
@@ -134,6 +145,8 @@ impl From<SavedTabFormat> for SavedTab {
                 split,
                 title,
                 folder,
+                essential,
+                home,
             },
         }
     }
@@ -141,7 +154,14 @@ impl From<SavedTabFormat> for SavedTab {
 
 impl From<SavedTab> for SavedTabFormat {
     fn from(tab: SavedTab) -> SavedTabFormat {
-        if tab.pinned || tab.muted || tab.split || !tab.title.is_empty() || !tab.folder.is_empty() {
+        if tab.pinned
+            || tab.muted
+            || tab.split
+            || !tab.title.is_empty()
+            || !tab.folder.is_empty()
+            || tab.essential
+            || !tab.home.is_empty()
+        {
             SavedTabFormat::Detailed {
                 address: tab.address,
                 pinned: tab.pinned,
@@ -149,6 +169,8 @@ impl From<SavedTab> for SavedTabFormat {
                 split: tab.split,
                 title: tab.title,
                 folder: tab.folder,
+                essential: tab.essential,
+                home: tab.home,
             }
         } else {
             SavedTabFormat::Address(tab.address)
@@ -362,6 +384,8 @@ mod tests {
                         split: true,
                         title: "Mail".into(),
                         folder: String::new(),
+                        essential: true,
+                        home: "https://mail.example/inbox".into(),
                     },
                     SavedTab {
                         address: "https://radio.example/".into(),
@@ -370,6 +394,8 @@ mod tests {
                         split: true,
                         title: String::new(),
                         folder: "f1".into(),
+                        essential: false,
+                        home: String::new(),
                     },
                 ],
                 selected: 1,
@@ -383,7 +409,7 @@ mod tests {
         };
         let json = serde_json::to_string(&session).unwrap();
         assert!(json.contains(
-            r#"{"address":"https://mail.example/","pinned":true,"split":true,"title":"Mail"}"#
+            r#"{"address":"https://mail.example/","pinned":true,"split":true,"title":"Mail","essential":true,"home":"https://mail.example/inbox"}"#
         ));
         assert!(json.contains(
             r#"{"address":"https://radio.example/","muted":true,"split":true,"folder":"f1"}"#

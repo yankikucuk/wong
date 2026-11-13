@@ -23,6 +23,7 @@
 mod address_palette;
 mod address_suggestions;
 mod error_page;
+mod essentials;
 mod find_bar;
 mod folder_actions;
 mod folder_views;
@@ -178,6 +179,8 @@ pub struct BrowserWindowState {
     folders: RefCell<crate::tab_folders::Folders>,
     /// The site the Boost editor is open for (`site_style_views`).
     boost_site: RefCell<Option<String>>,
+    /// Essentials and pinned tabs' homes (`essentials`).
+    pinned_book: RefCell<essentials::PinnedBook>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -1085,6 +1088,22 @@ define_class!(
             }
         }
 
+        /// Tab menu > Add to Essentials / Remove from Essentials.
+        #[unsafe(method(toggleEssentialFromTab:))]
+        fn toggle_essential_from_tab(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.toggle_essential(index);
+            }
+        }
+
+        /// Tab menu > Back to Pinned Page.
+        #[unsafe(method(goToPinnedHome:))]
+        fn go_to_pinned_home(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.go_home(index);
+            }
+        }
+
         /// View > Zap Elements….
         #[unsafe(method(zapElements:))]
         fn zap_elements_action(&self, _sender: Option<&AnyObject>) {
@@ -1533,6 +1552,7 @@ impl BrowserWindowController {
                 self.set_custom_title(web_view, &tab.title);
             }
             self.restore_folder_membership(web_view, &tab.folder);
+            self.restore_pinned_state(web_view, tab.essential, &tab.home);
         }
         self.schedule_refresh();
     }
@@ -1738,6 +1758,7 @@ impl BrowserWindowController {
             split_hint: RefCell::new(None),
             folders: RefCell::new(crate::tab_folders::Folders::default()),
             boost_site: RefCell::new(None),
+            pinned_book: RefCell::new(essentials::PinnedBook::default()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -2200,6 +2221,7 @@ impl BrowserWindowController {
         self.forget_custom_title(web_view);
         self.forget_sleep(web_view);
         self.forget_folder_membership(web_view);
+        self.forget_pinned_state(web_view);
         self.ivars()
             .recent_tabs
             .borrow_mut()
@@ -2354,8 +2376,12 @@ impl BrowserWindowController {
     fn toggle_pinned(&self, index: usize) {
         let mut tabs = self.ivars().tabs.borrow_mut();
         let pinned = tabs.is_pinned(index);
-        tabs.set_pinned(index, !pinned);
+        let moved_to = tabs.set_pinned(index, !pinned);
         drop(tabs);
+        if let Some(position) = moved_to {
+            // Homes and Essentials follow the pin (decision 42).
+            self.pin_changed(position);
+        }
         self.schedule_refresh();
     }
 
@@ -3335,6 +3361,9 @@ impl BrowserWindowController {
                         is_selected: Some(index) == selected || self.is_in_shown_split(web_view),
                         can_split: self.can_split_with(index),
                         is_pinned: tabs.is_pinned(index),
+                        is_essential: self.is_essential(web_view),
+                        can_go_home: tabs.is_pinned(index) && self.has_left_home(web_view),
+                        offers_essentials: ivars.mode == BrowsingMode::Standard,
                         audio: audio.indicator(page_key(web_view)),
                         icon: host.as_deref().and_then(|host| self.site_icon(host)),
                         move_targets: std::rc::Rc::clone(&move_targets),
