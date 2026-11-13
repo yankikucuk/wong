@@ -580,8 +580,9 @@ pub(super) fn make_pill(
         row.addArrangedSubview(&speaker);
     }
     // Pinned tabs have no close button: they are meant to stay, and the
-    // tab menu still offers Close Tab.
-    if !tab.is_pinned {
+    // tab menu still offers Close Tab. Tiles (the pinned grid and the icon
+    // rail) have no room for one either.
+    if !tab.is_pinned && style != PillStyle::PinnedTile {
         row.addArrangedSubview(&close);
         surface.set_close_button(&close);
     }

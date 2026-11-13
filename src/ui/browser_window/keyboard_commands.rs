@@ -183,6 +183,12 @@ impl BrowserWindowController {
         let Some(web_view) = self.selected_web_view() else {
             return;
         };
+        // The labels wait for typing on the page, so the page needs the
+        // keyboard: leave the address bar first.
+        self.hide_suggestions();
+        self.close_address_palette();
+        self.refresh_address_field();
+        self.give_page_focus();
         let mtm = self.mtm();
         let controller = self.retain();
         let handler = block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
