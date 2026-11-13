@@ -28,6 +28,9 @@ pub struct AddressFieldIvars {
     /// The shield badge at the field's trailing edge (hidden while
     /// editing, so long addresses have room).
     badge: RefCell<Option<Retained<NSView>>>,
+    /// Whether the badge applies to the page (pages without a site, such as
+    /// the new tab page, have no shield).
+    badge_wanted: Cell<bool>,
 }
 
 define_class!(
@@ -118,7 +121,15 @@ impl AddressField {
         self.setStringValue(&NSString::from_str(&display_form(&full)));
         self.setAlignment(NSTextAlignment::Center);
         if let Some(badge) = self.ivars().badge.borrow().as_ref() {
-            badge.setHidden(false);
+            badge.setHidden(!self.ivars().badge_wanted.get());
+        }
+    }
+
+    /// Shows the badge for pages it applies to (outside editing).
+    pub fn set_badge_wanted(&self, wanted: bool) {
+        self.ivars().badge_wanted.set(wanted);
+        if let Some(badge) = self.ivars().badge.borrow().as_ref() {
+            badge.setHidden(!wanted || self.ivars().editing.get());
         }
     }
 

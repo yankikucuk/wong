@@ -66,3 +66,17 @@ symbol in line with the tabs' icons, and the footer is a single line:
 downloads and extension buttons on the left, the workspace switcher
 (with its "+") in the middle. One "+" per place: new tab in the list, new
 workspace in the footer.
+
+## 5. Calm new tab page
+
+- Recently visited shows each site once (`one_per_site` in
+  `internal_pages/routes.rs`, tested), named by its host.
+- Tiles are neutral: the same surface, hairline and grey letter for every
+  site instead of a colour each. The page still contacts no website, so
+  letters stay in place of site icons.
+- A wide search field at the top looks like a field and is a link to
+  `wong://action/focus-address`, which only wong's own pages may use; the
+  window cancels that navigation and focuses the real address field. The
+  field sits where the floating address bar opens (120 points above the
+  window's middle), so a click seems to wake it in place.
+- The shield badge shows only on web pages; the new tab page has none.

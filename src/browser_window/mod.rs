@@ -3188,6 +3188,14 @@ impl BrowserWindowController {
         {
             return WKNavigationActionPolicy::Cancel;
         }
+        // The new tab page's search field (decision 43): focus the real one.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_focus_address)
+        {
+            self.focus_address();
+            return WKNavigationActionPolicy::Cancel;
+        }
 
         let is_web_page = destination
             .as_ref()
@@ -4320,7 +4328,19 @@ impl BrowserWindowController {
         let Some(shield) = self.ivars().address_shield.get() else {
             return;
         };
-        let look = toolbar::protection_look(&self.protection_status(), self, self.mtm());
+        let status = self.protection_status();
+        if let Some(field) = self.ivars().address_field.get().and_then(|field| {
+            field
+                .downcast_ref::<address_field::AddressField>()
+                .map(|f| f.retain())
+        }) {
+            // Web pages only: the new tab page has no shield to show.
+            let on_web_page = self
+                .selected_web_view()
+                .is_some_and(|web_view| web_page_url(&web_view).is_some());
+            field.set_badge_wanted(on_web_page);
+        }
+        let look = toolbar::protection_look(&status, self, self.mtm());
         sidebar_controls::set_symbol(shield, look.symbol, text(look.headline));
         // SAFETY: the menu is a plain NSMenu owned by the button from now on.
         unsafe { shield.setMenu(Some(&look.menu)) };

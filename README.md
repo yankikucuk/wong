@@ -62,9 +62,10 @@ default) is removed at launch.
 
 ## New tab page
 
-New tabs show `wong://start`: your bookmarks as tiles and recently visited
-pages (bookmarks only in private windows). Letter badges stand in for site
-icons, so opening a new tab contacts no website.
+New tabs show `wong://start`: a search field that focuses the address
+field, your bookmarks as tiles and recently visited sites, each site once
+(bookmarks only in private windows). Neutral letter tiles stand in for
+site icons, so opening a new tab contacts no website.
 
 ## Loading and errors
 

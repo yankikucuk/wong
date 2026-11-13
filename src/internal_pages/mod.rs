@@ -27,6 +27,15 @@ pub const BOOKMARKS_URL: &str = "wong://bookmarks/";
 /// The new tab page; private windows add `?private=1` (no history shown).
 pub const START_URL: &str = "wong://start/";
 pub const PRIVATE_START_URL: &str = "wong://start/?private=1";
+/// A link on the new tab page that focuses the address field (decision
+/// 43); never loaded, the window answers it.
+pub const FOCUS_ADDRESS_URL: &str = "wong://action/focus-address";
+
+/// Whether `url` asks to focus the address field.
+pub fn is_focus_address(url: &NSURL) -> bool {
+    url.absoluteString()
+        .is_some_and(|address| address.to_string() == FOCUS_ADDRESS_URL)
+}
 
 define_class!(
     /// Serves `wong://` requests. Answers synchronously, so stopping a task

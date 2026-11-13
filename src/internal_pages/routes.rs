@@ -181,8 +181,10 @@ fn page_data(page: Page, request: &Request) -> Value {
             let recent: Vec<Value> = if private {
                 Vec::new()
             } else {
-                with_library(|library| library.recent_visits(START_PAGE_RECENT))
-                    .unwrap_or_default()
+                // Read more than shown: several visits of one site count once.
+                let visits = with_library(|library| library.recent_visits(START_PAGE_RECENT * 8))
+                    .unwrap_or_default();
+                one_per_site(&visits, START_PAGE_RECENT)
                     .iter()
                     .map(history_entry_json)
                     .collect()
@@ -194,7 +196,9 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("bookmarks", Text::MenuBookmarks),
                     ("recent", Text::MenuRecentlyVisited),
                     ("empty", Text::StartPageEmpty),
+                    ("search", Text::AddressPlaceholder),
                 ]),
+                "focusAddress": crate::internal_pages::FOCUS_ADDRESS_URL,
                 "bookmarks": bookmarks,
                 "recent": recent,
             })
@@ -328,8 +332,46 @@ fn hex_value(digit: u8) -> Option<u8> {
     (digit as char).to_digit(16).map(|value| value as u8)
 }
 
+/// The most recent visit of each site (host without "www."), newest
+/// first, at most `limit` (decision 43: the new tab page shows each site
+/// once).
+fn one_per_site(
+    visits: &[crate::library::HistoryEntry],
+    limit: usize,
+) -> Vec<crate::library::HistoryEntry> {
+    let mut seen = std::collections::HashSet::new();
+    visits
+        .iter()
+        .filter(|visit| seen.insert(crate::address_input::display_form(&visit.url)))
+        .take(limit)
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_start_page_shows_each_site_once() {
+        let visit = |id: i64, url: &str| crate::library::HistoryEntry {
+            id,
+            url: url.into(),
+            title: String::new(),
+            visited_at: id,
+        };
+        let visits = vec![
+            visit(1, "https://www.example.com/a"),
+            visit(2, "https://example.com/b"),
+            visit(3, "https://news.example/x"),
+            visit(4, "https://other.example/"),
+        ];
+        let ids: Vec<i64> = super::one_per_site(&visits, 2)
+            .iter()
+            .map(|v| v.id)
+            .collect();
+        assert_eq!(ids, vec![1, 3]);
+    }
+
     use super::*;
 
     fn request<'a>(
