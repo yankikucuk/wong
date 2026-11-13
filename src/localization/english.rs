@@ -211,6 +211,14 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsLocationName => "Location",
         Text::PanelChoose => "Choose",
 
+        Text::AuthTitle => "Log in to {site}",
+        Text::AuthRealm => "The site says: “{realm}”",
+        Text::AuthRetry => "The user name or password was not accepted. Try again.",
+        Text::AuthInsecure => "This connection is not secure: the password is sent unencrypted.",
+        Text::AuthUser => "User name",
+        Text::AuthPassword => "Password",
+        Text::AuthLogIn => "Log In",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

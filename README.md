@@ -116,6 +116,13 @@ answers. Location requests are refused by default; Settings > Privacy >
 Location: Ask turns on the same kind of question for location. Remembered
 answers are listed in Settings and can be forgotten.
 
+## Site logins
+
+Sites that ask for a user name and password with HTTP authentication (router
+and server panels) get a login sheet naming the site, with a warning when
+the connection is not encrypted. Credentials last for the running session
+only and are never written to disk.
+
 ## Uploading files
 
 File inputs on web pages open the standard macOS file picker.

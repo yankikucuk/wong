@@ -48,7 +48,10 @@ use objc2_app_kit::{
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSError, NSKeyValueChangeKey,
     NSKeyValueObservingOptions, NSNotification, NSObjectNSKeyValueObserverRegistration, NSPoint,
-    NSRect, NSSize, NSString, NSURL, NSURLRequest,
+    NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
+    NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
+    NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLCredential,
+    NSURLCredentialPersistence, NSURLRequest, NSURLSessionAuthChallengeDisposition,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
@@ -288,6 +291,19 @@ define_class!(
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
             downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+        }
+
+        /// A site asks for a user name and password (HTTP authentication).
+        /// Everything else (certificates, server trust) keeps WebKit's
+        /// default handling.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn web_view_authentication_challenge(
+            &self,
+            _web_view: &WKWebView,
+            challenge: &NSURLAuthenticationChallenge,
+            completion_handler: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
+        ) {
+            self.answer_authentication_challenge(challenge, completion_handler.copy());
         }
 
         /// The page could not be reached (offline, unknown site, timeout,
@@ -1578,6 +1594,69 @@ impl BrowserWindowController {
         );
     }
 
+    // MARK: Site login
+
+    /// Asks for credentials when a site uses HTTP Basic, Digest or NTLM
+    /// authentication. Credentials last for this session only.
+    fn answer_authentication_challenge(
+        &self,
+        challenge: &NSURLAuthenticationChallenge,
+        completion_handler: block2::RcBlock<
+            dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+        >,
+    ) {
+        let challenge = unwrap_forwarding_proxy(challenge);
+        let space = challenge.protectionSpace();
+        let previous_failures = challenge.previousFailureCount();
+        let method = space.authenticationMethod();
+        let asks_for_password = unsafe {
+            [
+                NSURLAuthenticationMethodHTTPBasic,
+                NSURLAuthenticationMethodHTTPDigest,
+                NSURLAuthenticationMethodNTLM,
+                NSURLAuthenticationMethodDefault,
+            ]
+        }
+        .iter()
+        .any(|candidate| method.isEqualToString(candidate));
+        let window = self.ivars().window.get();
+        let (true, Some(window)) = (asks_for_password, window) else {
+            return completion_handler.call((
+                NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                ptr::null_mut(),
+            ));
+        };
+        let request = page_dialogs::LoginRequest {
+            site: space.host().to_string(),
+            realm: space.realm().map(|realm| realm.to_string()),
+            failed_before: previous_failures > 0,
+            insecure: !space.receivesCredentialSecurely(),
+        };
+        page_dialogs::show_login(
+            window,
+            &request,
+            move |answer| match answer {
+                Some((user, password)) => {
+                    let credential = NSURLCredential::credentialWithUser_password_persistence(
+                        &NSString::from_str(&user),
+                        &NSString::from_str(&password),
+                        NSURLCredentialPersistence::ForSession,
+                    );
+                    completion_handler.call((
+                        NSURLSessionAuthChallengeDisposition::UseCredential,
+                        Retained::as_ptr(&credential).cast_mut(),
+                    ));
+                }
+                // The site's own "unauthorised" page is shown.
+                None => completion_handler.call((
+                    NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                    ptr::null_mut(),
+                )),
+            },
+            self.mtm(),
+        );
+    }
+
     // MARK: File upload
 
     /// Shows an open sheet for a file input and hands the chosen files to
@@ -2330,6 +2409,35 @@ fn should_download(response: &WKNavigationResponse) -> bool {
                 .to_ascii_lowercase()
                 .starts_with("attachment")
         })
+}
+
+/// WebKit passes `WKNSURLAuthenticationChallenge`, an `NSProxy`-based
+/// wrapper that forwards every message to a real challenge. objc2's debug
+/// message checks only see methods the receiving class itself implements,
+/// so they reject the forwarded ones. Asking the wrapper for its forwarding
+/// target (a method it does implement) gives the real object, on which
+/// typed calls work in every build.
+fn unwrap_forwarding_proxy(
+    challenge: &NSURLAuthenticationChallenge,
+) -> Retained<NSURLAuthenticationChallenge> {
+    let implements_directly = challenge
+        .class()
+        .instance_method(sel!(protectionSpace))
+        .is_some();
+    let forwarding_target = sel!(forwardingTargetForSelector:);
+    if !implements_directly
+        && challenge
+            .class()
+            .instance_method(forwarding_target)
+            .is_some()
+    {
+        let target: Option<Retained<NSURLAuthenticationChallenge>> =
+            unsafe { msg_send![challenge, forwardingTargetForSelector: sel!(protectionSpace)] };
+        if let Some(target) = target {
+            return target;
+        }
+    }
+    challenge.retain()
 }
 
 /// The page's address when it is a website (http or https); `None` for

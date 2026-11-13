@@ -9,7 +9,10 @@ use block2::RcBlock;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSTextField, NSWindow};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSSecureTextField, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSWindow,
+};
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKFrameInfo;
 
@@ -135,6 +138,76 @@ pub fn show_permission_request(
                 .as_ref()
                 .is_some_and(|button| button.state() == objc2_app_kit::NSControlStateValueOn);
         done(response == NSAlertFirstButtonReturn, remember);
+    });
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}
+
+/// What the login sheet shows.
+pub struct LoginRequest {
+    pub site: String,
+    pub realm: Option<String>,
+    pub failed_before: bool,
+    pub insecure: bool,
+}
+
+/// Asks for a user name and password for a site that requires HTTP
+/// authentication. `done` gets `Some((user, password))`, or `None` when
+/// the user cancels.
+pub fn show_login(
+    window: &NSWindow,
+    request: &LoginRequest,
+    done: impl Fn(Option<(String, String)>) + 'static,
+    mtm: MainThreadMarker,
+) {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(
+        &text(Text::AuthTitle).replace("{site}", &request.site),
+    ));
+    let mut details = Vec::new();
+    if let Some(realm) = request
+        .realm
+        .as_deref()
+        .filter(|realm| !realm.trim().is_empty())
+    {
+        details.push(text(Text::AuthRealm).replace("{realm}", realm));
+    }
+    if request.failed_before {
+        details.push(text(Text::AuthRetry).to_string());
+    }
+    if request.insecure {
+        details.push(text(Text::AuthInsecure).to_string());
+    }
+    alert.setInformativeText(&NSString::from_str(&details.join("\n")));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::AuthLogIn)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+
+    let frame = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(PROMPT_FIELD_WIDTH, 24.0),
+    );
+    let user = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+    user.setPlaceholderString(Some(&NSString::from_str(text(Text::AuthUser))));
+    let password: Retained<NSSecureTextField> =
+        NSSecureTextField::initWithFrame(NSSecureTextField::alloc(mtm), frame);
+    password.setPlaceholderString(Some(&NSString::from_str(text(Text::AuthPassword))));
+    let fields = NSStackView::new(mtm);
+    fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    fields.setSpacing(8.0);
+    fields.addArrangedSubview(&user);
+    fields.addArrangedSubview(&password);
+    fields.setFrameSize(NSSize::new(PROMPT_FIELD_WIDTH, 56.0));
+    alert.setAccessoryView(Some(&fields));
+    alert.window().setInitialFirstResponder(Some(&user));
+
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        if response == NSAlertFirstButtonReturn {
+            done(Some((
+                user.stringValue().to_string(),
+                password.stringValue().to_string(),
+            )));
+        } else {
+            done(None);
+        }
     });
     alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
 }

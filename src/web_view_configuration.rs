@@ -63,7 +63,9 @@ pub fn make_configuration(
 
         // Videos and pages may go full screen (YouTube's full screen
         // button). WKWebView leaves the Fullscreen API off by default.
-        configuration.preferences().setElementFullscreenEnabled(true);
+        configuration
+            .preferences()
+            .setElementFullscreenEnabled(true);
     }
 
     // Tracker and ad blocking rules; adjusted per site before each page

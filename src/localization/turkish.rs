@@ -214,6 +214,14 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsLocationName => "Konum",
         Text::PanelChoose => "Seç",
 
+        Text::AuthTitle => "{site} sitesine giriş yap",
+        Text::AuthRealm => "Site diyor ki: “{realm}”",
+        Text::AuthRetry => "Kullanıcı adı ya da parola kabul edilmedi. Tekrar dene.",
+        Text::AuthInsecure => "Bu bağlantı güvenli değil: parola şifrelenmeden gönderilir.",
+        Text::AuthUser => "Kullanıcı adı",
+        Text::AuthPassword => "Parola",
+        Text::AuthLogIn => "Giriş Yap",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

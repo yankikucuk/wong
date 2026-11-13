@@ -258,6 +258,14 @@ pub enum Text {
     SettingsSitePermissionsNote,
     // New tab page
     StartPageEmpty,
+    // Site login (HTTP authentication)
+    AuthTitle,
+    AuthRealm,
+    AuthRetry,
+    AuthInsecure,
+    AuthUser,
+    AuthPassword,
+    AuthLogIn,
     // Tabs
     NewTabTitle,
     CloseTab,
