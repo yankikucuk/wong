@@ -3,12 +3,10 @@
 //! This module is pure Rust with no AppKit dependency so it can be unit tested
 //! without a running application. The rules follow what people expect from
 //! Safari's unified field: anything that looks like an address is opened,
-//! everything else becomes a search on the default engine (DuckDuckGo,
-//! decision 7 in the project rules).
+//! everything else becomes a search on the chosen engine (DuckDuckGo by
+//! default, decisions 7 and 32 in the project rules).
 
-/// Search endpoint used when the input is not an address. DuckDuckGo does not
-/// track searches, which keeps the default in line with the privacy baseline.
-const SEARCH_URL_PREFIX: &str = "https://duckduckgo.com/?q=";
+use crate::search_engine::SearchEngine;
 
 /// Schemes the address field opens as-is (`wong://` is wong's own pages). Other schemes (`javascript:`,
 /// `file:`, custom app schemes) are deliberately treated as search text so a
@@ -24,7 +22,7 @@ const ALLOWED_SCHEMES: [&str; 4] = ["https://", "http://", "about:", "wong://"];
 /// "localhost:8080/app"   -> "http://localhost:8080/app"
 /// "rust ownership rules" -> "https://duckduckgo.com/?q=rust%20ownership%20rules"
 /// ```
-pub fn resolve(input: &str) -> Option<String> {
+pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return None;
@@ -39,7 +37,7 @@ pub fn resolve(input: &str) -> Option<String> {
     }
 
     if trimmed.contains(char::is_whitespace) {
-        return Some(search_url(trimmed));
+        return Some(engine.search_url(trimmed));
     }
 
     let host = host_part(trimmed);
@@ -50,12 +48,7 @@ pub fn resolve(input: &str) -> Option<String> {
         return Some(format!("https://{trimmed}"));
     }
 
-    Some(search_url(trimmed))
-}
-
-/// Builds the search URL for free text.
-pub fn search_url(query: &str) -> String {
-    format!("{SEARCH_URL_PREFIX}{}", percent_encode(query))
+    Some(engine.search_url(trimmed))
 }
 
 /// Returns the host (with an optional port) of a scheme-less address, that is
@@ -109,25 +102,15 @@ fn looks_like_domain(host_with_port: &str) -> bool {
     labels_are_valid && top_level_is_valid
 }
 
-/// Percent-encodes everything except RFC 3986 unreserved characters, so the
-/// query survives as a single `q` parameter value.
-fn percent_encode(text: &str) -> String {
-    let mut encoded = String::with_capacity(text.len() * 3);
-    for byte in text.bytes() {
-        let is_unreserved =
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
-        if is_unreserved {
-            encoded.push(byte as char);
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SEARCH_URL_PREFIX: &str = "https://duckduckgo.com/?q=";
+
+    fn resolve(input: &str) -> Option<String> {
+        super::resolve(input, SearchEngine::DuckDuckGo)
+    }
 
     #[test]
     fn empty_input_resolves_to_nothing() {
@@ -203,6 +186,9 @@ mod tests {
 
     #[test]
     fn turkish_text_is_encoded_as_utf8() {
-        assert_eq!(search_url("ığ"), "https://duckduckgo.com/?q=%C4%B1%C4%9F");
+        assert_eq!(
+            resolve("ığ ş").unwrap(),
+            "https://duckduckgo.com/?q=%C4%B1%C4%9F%20%C5%9F"
+        );
     }
 }

@@ -464,7 +464,7 @@ define_class!(
         #[unsafe(method(navigateFromAddressField:))]
         fn navigate_from_address_field(&self, sender: &NSTextField) {
             let typed = sender.stringValue().to_string();
-            if let Some(url) = address_input::resolve(&typed) {
+            if let Some(url) = address_input::resolve(&typed, settings::search_engine()) {
                 self.open_from_address_field(&url);
             }
         }
@@ -838,7 +838,7 @@ impl BrowserWindowController {
         }
         let initial_urls: Vec<String> = initial_inputs
             .iter()
-            .filter_map(|input| address_input::resolve(input))
+            .filter_map(|input| address_input::resolve(input, settings::search_engine()))
             .collect();
         if initial_urls.is_empty() {
             controller.open_new_tab(None);
@@ -877,7 +877,7 @@ impl BrowserWindowController {
         match front {
             Some(controller) => {
                 for address in addresses {
-                    if let Some(url) = address_input::resolve(address) {
+                    if let Some(url) = address_input::resolve(address, settings::search_engine()) {
                         controller.open_new_tab(Some(&url));
                     }
                 }

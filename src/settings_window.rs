@@ -28,6 +28,7 @@ use objc2_web_kit::WKWebsiteDataStore;
 
 use crate::browser_window::BrowserWindowController;
 use crate::localization::{Language, Text, text};
+use crate::search_engine::SearchEngine;
 use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::site_permissions::{Capability, Decision};
 
@@ -69,6 +70,15 @@ define_class!(
             crate::app_delegate::reapply_language(self.mtm());
             BrowserWindowController::apply_settings_to_all_windows();
             self.rebuild();
+        }
+
+        /// Search engine pop-up; index into `SearchEngine::ALL`.
+        #[unsafe(method(searchEngineChanged:))]
+        fn search_engine_changed(&self, sender: &NSPopUpButton) {
+            let index = usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0);
+            if let Some(engine) = SearchEngine::ALL.get(index) {
+                settings::set_search_engine(*engine);
+            }
         }
 
         /// History pop-up; index into `HistoryRetention::CHOICES`.
@@ -232,10 +242,26 @@ impl SettingsWindowController {
         };
         let language = self.popup(&languages, selected_language, sel!(languageChanged:), mtm);
 
+        let engine_names: Vec<&str> = SearchEngine::ALL
+            .iter()
+            .map(|engine| engine.name())
+            .collect();
+        let current_engine = SearchEngine::ALL
+            .iter()
+            .position(|engine| *engine == settings::search_engine())
+            .unwrap_or(0);
+        let search_engine = self.popup(
+            &engine_names,
+            current_engine,
+            sel!(searchEngineChanged:),
+            mtm,
+        );
+
         form(
             vec![
                 (Text::SettingsTabs, into_view(tabs)),
                 (Text::SettingsLanguage, into_view(language)),
+                (Text::SettingsSearchEngine, into_view(search_engine)),
             ],
             mtm,
         )

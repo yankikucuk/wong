@@ -96,7 +96,8 @@ that still needs translating.
   third-party cookies.
 - Private windows (⇧⌘N) use a fresh in-memory data store each; nothing is
   written to disk and two private windows never share cookies.
-- Default search engine is DuckDuckGo.
+- Default search engine is DuckDuckGo; Settings > General offers
+  Startpage, Brave Search, Kagi and Ecosia.
 - The user agent matches Safari, so wong users blend into the largest crowd
   instead of carrying a unique token.
 
@@ -138,7 +139,7 @@ File inputs on web pages open the standard macOS file picker.
 
 ## Settings
 
-**wong > Settings…** (⌘,) holds the tab layout and language, tracker and
+**wong > Settings…** (⌘,) holds the tab layout, language and search engine, tracker and
 ad blocking on or off, how long
 history is kept (one day to forever, 30 days by default), the sites where
 protection is off, and a button that removes all website data (cookies,
@@ -240,6 +241,7 @@ src/
     page.rs                  reader page HTML (tested)
     vendor/                  Mozilla Readability 0.6.0 and its licence
   localization/              interface strings, one file per language (tested)
+  search_engine.rs           address field search engines (tested)
   session.rs                 windows and tabs saved at quit (tested)
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window

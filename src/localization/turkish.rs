@@ -229,6 +229,8 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SecurityPasswordDetail => "Bu sayfada parola alanı var. Buraya parola girme.",
 
+        Text::SettingsSearchEngine => "Arama motoru:",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

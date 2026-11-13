@@ -188,6 +188,7 @@ pub enum Text {
     SettingsTabsTop,
     SettingsTabsSidebar,
     SettingsLanguage,
+    SettingsSearchEngine,
     SettingsHistory,
     RetentionOneDay,
     RetentionOneWeek,

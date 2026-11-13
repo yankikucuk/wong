@@ -8,6 +8,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
+use crate::search_engine::SearchEngine;
 use crate::site_permissions::{self, Capability, Decision};
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
@@ -18,6 +19,7 @@ const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
 const PAGE_ZOOM_KEY: &str = "PageZoom";
 const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
+const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +180,17 @@ pub fn set_media_permission(site: &str, capability: Capability, decision: Option
         entries.push((wanted, decision.code().to_string()));
     }
     write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// The engine the address field searches with (DuckDuckGo by default).
+pub fn search_engine() -> SearchEngine {
+    read_string(SEARCH_ENGINE_KEY)
+        .and_then(|code| SearchEngine::from_code(&code))
+        .unwrap_or(SearchEngine::DEFAULT)
+}
+
+pub fn set_search_engine(engine: SearchEngine) {
+    write_string(SEARCH_ENGINE_KEY, Some(engine.code()));
 }
 
 /// Whether sites may ask for the location (decision 31). Off by default:

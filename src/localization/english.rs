@@ -228,6 +228,8 @@ pub fn text(key: Text) -> &'static str {
             "This page has a password field. Don't enter a password here."
         }
 
+        Text::SettingsSearchEngine => "Search engine:",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

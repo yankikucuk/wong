@@ -20,6 +20,7 @@
 //! - `downloads`: saving files to ~/Downloads with quarantine.
 //! - `reader`: reader view built on Mozilla Readability.
 //! - `localization`: interface strings per language (pure, tested).
+//! - `search_engine`: address field search engines (pure, tested).
 //! - `session`: open windows and tabs saved at quit (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 //! - `settings_window`: the Settings window (⌘,).
@@ -38,6 +39,7 @@ mod library_menus;
 mod localization;
 mod main_menu;
 mod reader;
+mod search_engine;
 mod session;
 mod settings;
 mod settings_window;
