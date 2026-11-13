@@ -1,0 +1,792 @@
+//! The tab view used by both layouts (the "pill"): its row class, the
+//! title button that tells clicks from drags, and the tab's context menu.
+
+use super::*;
+
+/// State of one tab row: whether it is the selected tab and its close
+/// button, which is only visible on the selected row and under the pointer.
+pub struct TabRowIvars {
+    is_selected: std::cell::Cell<bool>,
+    /// The tab this row shows, for working out where a dragged tab lands.
+    pub(in crate::ui::browser_window) tab_index: usize,
+    close: std::cell::OnceCell<Retained<NSButton>>,
+    /// The shown workspace's colour for the selected fill (decision 43);
+    /// `None` keeps the system's quiet grey.
+    accent: Option<Retained<NSColor>>,
+}
+
+define_class!(
+    /// The surface of one tab: tinted when selected, lighter under the
+    /// pointer, showing its close button only then.
+    // SAFETY: NSBox allows subclassing; no Drop impl.
+    #[unsafe(super(NSBox, NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongTabRow"]
+    #[ivars = TabRowIvars]
+    pub struct TabRow;
+
+    impl TabRow {
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            for area in self.trackingAreas().iter() {
+                self.removeTrackingArea(&area);
+            }
+            let options = objc2_app_kit::NSTrackingAreaOptions::MouseEnteredAndExited
+                | objc2_app_kit::NSTrackingAreaOptions::ActiveInActiveApp
+                | objc2_app_kit::NSTrackingAreaOptions::InVisibleRect;
+            let area = unsafe {
+                objc2_app_kit::NSTrackingArea::initWithRect_options_owner_userInfo(
+                    objc2_app_kit::NSTrackingArea::alloc(),
+                    objc2_foundation::NSRect::ZERO,
+                    options,
+                    Some(self),
+                    None,
+                )
+            };
+            self.addTrackingArea(&area);
+            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
+        }
+
+        #[unsafe(method(mouseEntered:))]
+        fn mouse_entered(&self, _event: &NSEvent) {
+            self.show_hover(true);
+        }
+
+        #[unsafe(method(mouseExited:))]
+        fn mouse_exited(&self, _event: &NSEvent) {
+            self.show_hover(false);
+        }
+    }
+);
+
+impl TabRow {
+    fn new(
+        is_selected: bool,
+        tab_index: usize,
+        accent: Option<Retained<NSColor>>,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(TabRowIvars {
+            is_selected: std::cell::Cell::new(is_selected),
+            tab_index,
+            close: std::cell::OnceCell::new(),
+            accent,
+        });
+        let row: Retained<Self> = unsafe { msg_send![super(this), init] };
+        row.show_hover(false);
+        row
+    }
+
+    fn set_close_button(&self, close: &NSButton) {
+        let _ = self.ivars().close.set(close.retain());
+        self.show_hover(false);
+    }
+
+    fn show_hover(&self, hovered: bool) {
+        let selected = self.ivars().is_selected.get();
+        let fill = if selected {
+            match &self.ivars().accent {
+                Some(accent) => accent.colorWithAlphaComponent(SELECTED_ACCENT_ALPHA),
+                None => NSColor::unemphasizedSelectedContentBackgroundColor(),
+            }
+        } else if hovered {
+            NSColor::quaternarySystemFillColor()
+        } else {
+            NSColor::clearColor()
+        };
+        self.setFillColor(&fill);
+        if let Some(close) = self.ivars().close.get() {
+            close.setAlphaValue(if selected || hovered { 1.0 } else { 0.0 });
+        }
+    }
+}
+
+/// How far (in points) the mouse must move before a press becomes a drag.
+pub(super) const DRAG_THRESHOLD: f64 = 4.0;
+
+define_class!(
+    /// A tab's title. A click selects the tab (through the normal button
+    /// action, so keyboard and VoiceOver "press" keep working); dragging it
+    /// along the strip or the sidebar list moves the tab, and the controller
+    /// receives `moveTabFrom:to:` when the mouse is released.
+    // SAFETY: NSButton allows subclassing; the class adds no state.
+    #[unsafe(super(NSButton, NSControl, NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongTabTitleButton"]
+    pub struct TabTitleButton;
+
+    impl TabTitleButton {
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            // Control-click is a right click on the Mac: show the tab menu.
+            let flags = event.modifierFlags();
+            let control = flags.contains(objc2_app_kit::NSEventModifierFlags::Control);
+            let command = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
+            let shift = flags.contains(objc2_app_kit::NSEventModifierFlags::Shift);
+            match self.menu() {
+                Some(menu) if control => {
+                    objc2_app_kit::NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
+                }
+                // ⌘-click and ⇧-click select several tabs (decision 39).
+                _ if command => self.send_to_target(sel!(toggleTabSelectionFromButton:)),
+                _ if shift => self.send_to_target(sel!(extendTabSelectionFromButton:)),
+                // Double-click renames the tab (decision 39).
+                _ if event.clickCount() == 2 => {
+                    if let Some(target) = self.target() {
+                        let _: () = unsafe { msg_send![&*target, renameTabFromButton: self] };
+                    }
+                }
+                _ => self.track_click_or_drag(event),
+            }
+        }
+    }
+);
+
+impl TabTitleButton {
+    /// Sends `action` to the button's target with the button as sender.
+    fn send_to_target(&self, action: objc2::runtime::Sel) {
+        if let Some(target) = self.target() {
+            let _: Option<Retained<AnyObject>> =
+                unsafe { msg_send![&*target, performSelector: action, withObject: self] };
+        }
+    }
+
+    fn new(title: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<Self> {
+        let button: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
+        button.setTitle(&NSString::from_str(title));
+        unsafe {
+            button.setTarget(Some(target));
+            button.setAction(Some(sel!(selectTabFromButton:)));
+        }
+        button
+    }
+
+    /// Runs the mouse loop: a release without moving is a click; moving
+    /// past the threshold drags the tab.
+    fn track_click_or_drag(&self, down: &NSEvent) {
+        let Some(window) = self.window() else { return };
+        let start = down.locationInWindow();
+        let pill = self.enclosing_pill();
+        let mut dragging = false;
+        let mut over_page = false;
+        let mut last = start;
+        loop {
+            let Some(event) = window
+                .nextEventMatchingMask(NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp)
+            else {
+                break;
+            };
+            last = event.locationInWindow();
+            if event.r#type() == NSEventType::LeftMouseUp {
+                break;
+            }
+            let moved = (last.x - start.x).hypot(last.y - start.y);
+            if !dragging && moved > DRAG_THRESHOLD {
+                dragging = true;
+                NSCursor::closedHandCursor().set();
+                if let Some((pill, _)) = &pill {
+                    pill.setAlphaValue(0.55);
+                }
+            }
+            if dragging && let Some(target) = self.target() {
+                // Over the page, a drop splits (decision 39).
+                over_page = unsafe { msg_send![&*target, tabDragMovedTo: last] };
+            }
+        }
+        if let Some(target) = self.target() {
+            let _: () = unsafe { msg_send![&*target, tabDragFinished] };
+        }
+        NSCursor::arrowCursor().set();
+        if !dragging {
+            unsafe { self.performClick(None) };
+            return;
+        }
+        let Some((pill, stack)) = pill else { return };
+        pill.setAlphaValue(1.0);
+        if over_page {
+            if let Some(target) = self.target() {
+                let _: () = unsafe { msg_send![&*target, splitTabFromDrag: self] };
+            }
+            return;
+        }
+        let from = self.tag();
+        // The stack may start at any tab (the sidebar list starts after the
+        // pinned grid; a grid row after the rows above it).
+        let first_in_stack = stack
+            .arrangedSubviews()
+            .iter()
+            .filter_map(|view| crate::ui::browser_window::folder_views::first_tab_index(&view))
+            .min()
+            .unwrap_or(0);
+        let position = drop_index(&stack, &pill, stack.convertPoint_fromView(last, None));
+        let to = (first_in_stack + position) as isize;
+        if let Some(target) = self.target() {
+            unsafe {
+                let _: () = msg_send![&*target, moveTabFrom: from, to: to];
+            }
+        }
+    }
+
+    /// The tab pill containing this title and the stack of tabs it sits in.
+    fn enclosing_pill(&self) -> Option<(Retained<NSView>, Retained<NSStackView>)> {
+        let this: &NSView = self;
+        let mut current: Retained<NSView> = this.retain();
+        while let Some(parent) = unsafe { current.superview() } {
+            if let Ok(stack) = parent.clone().downcast::<NSStackView>()
+                && stack
+                    .arrangedSubviews()
+                    .iter()
+                    .any(|view| std::ptr::eq(&*view, &*current))
+                && current.downcast_ref::<NSBox>().is_some()
+            {
+                return Some((current, stack));
+            }
+            current = parent;
+        }
+        None
+    }
+}
+
+/// The tab title button with tag `index` somewhere inside `root`.
+pub fn find_title_button(root: &NSView, index: usize) -> Option<Retained<NSButton>> {
+    for child in root.subviews().iter() {
+        if let Some(button) = child.downcast_ref::<TabTitleButton>()
+            && button.tag() == index as isize
+        {
+            return Some(Retained::into_super(button.retain()));
+        }
+        if let Some(found) = find_title_button(&child, index) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// How many tabs come before `point` in `stack`, not counting `dragged`.
+/// A folder block counts as all of its tabs (`folder_views::tab_weight`).
+pub(super) fn drop_index(
+    stack: &NSStackView,
+    dragged: &NSView,
+    point: objc2_foundation::NSPoint,
+) -> usize {
+    let horizontal = stack.orientation() == NSUserInterfaceLayoutOrientation::Horizontal;
+    stack
+        .arrangedSubviews()
+        .iter()
+        .filter(|view| !std::ptr::eq(&**view, dragged))
+        .filter(|view| {
+            let frame = view.frame();
+            if horizontal {
+                frame.origin.x + frame.size.width / 2.0 < point.x
+            } else if stack.isFlipped() {
+                frame.origin.y + frame.size.height / 2.0 < point.y
+            } else {
+                frame.origin.y + frame.size.height / 2.0 > point.y
+            }
+        })
+        .map(|view| crate::ui::browser_window::folder_views::tab_weight(&view))
+        .sum()
+}
+
+/// "Always Open This Site In": one item per workspace (the current route
+/// checked) and "Any Workspace" to remove the route. Tags are the tab
+/// index; identifiers the workspace id (empty for any).
+pub(super) fn route_menu(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    let any = (String::new(), text(Text::RouteAnywhere).to_string());
+    for (id, name) in std::iter::once(&any).chain(tab.route_choices.iter()) {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(name),
+                Some(sel!(routeSiteFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
+            &*item,
+            Some(&NSString::from_str(id)),
+        );
+        let checked = tab.routed_to.as_deref().unwrap_or("") == id.as_str();
+        item.setState(if checked {
+            objc2_app_kit::NSControlStateValueOn
+        } else {
+            objc2_app_kit::NSControlStateValueOff
+        });
+        menu.addItem(&item);
+        if id.is_empty() {
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+        }
+    }
+    menu
+}
+
+/// The "Move to Workspace" submenu: one item per other workspace; the tag
+/// is the tab index and the identifier the workspace id.
+pub(super) fn move_to_workspace_menu(
+    targets: &[(String, String)],
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    for (id, name) in targets {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(name),
+                Some(sel!(moveTabToWorkspace:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
+            &*item,
+            Some(&NSString::from_str(id)),
+        );
+        menu.addItem(&item);
+    }
+    menu
+}
+
+/// Where a pill is shown, which decides its size and what it contains.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PillStyle {
+    /// In the strip under the toolbar (top-tabs layout).
+    TopStrip,
+    /// A row in the sidebar's tab list.
+    SidebarList,
+    /// A tile in the sidebar's pinned grid: icon (or initial) only.
+    PinnedTile,
+}
+
+pub(super) fn make_pill(
+    tab: &TabSummary,
+    index: usize,
+    style: PillStyle,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    // Tabs selected together look selected too.
+    let surface = TabRow::new(
+        tab.is_selected || tab.selection_count > 1,
+        index,
+        tab.accent.clone(),
+        mtm,
+    );
+    surface.setBoxType(NSBoxType::Custom);
+    surface.setBorderWidth(0.0);
+    surface.setCornerRadius(TAB_CORNER_RADIUS);
+    surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
+    // Dynamic system colours follow light and dark mode automatically; the
+    // row picks its fill (selected, under the pointer, plain) itself.
+    surface.setTranslatesAutoresizingMaskIntoConstraints(false);
+    if tab.is_essential {
+        // Essentials (decision 42) are outlined all round in the accent
+        // colour, so they read as shared by every workspace.
+        surface.setBorderWidth(1.0);
+        let outline = tab
+            .accent
+            .clone()
+            .unwrap_or_else(NSColor::controlAccentColor);
+        surface.setBorderColor(&outline.colorWithAlphaComponent(0.6));
+    }
+
+    // Centred text and compact content everywhere but the sidebar list.
+    let horizontal = style != PillStyle::SidebarList;
+    let compact = style == PillStyle::PinnedTile || (tab.is_pinned && style == PillStyle::TopStrip);
+    let height = match style {
+        PillStyle::PinnedTile => PINNED_TILE_HEIGHT,
+        PillStyle::SidebarList if tab.is_pinned => PINNED_PILL_HEIGHT_SIDEBAR,
+        PillStyle::SidebarList => TAB_PILL_HEIGHT_SIDEBAR,
+        PillStyle::TopStrip => TAB_PILL_HEIGHT_TOP,
+    };
+    surface
+        .heightAnchor()
+        .constraintEqualToConstant(height)
+        .setActive(true);
+    // Tiles get their width from the grid row.
+    if compact && style == PillStyle::TopStrip {
+        let width = if tab.audio == AudioIndicator::None {
+            PINNED_PILL_WIDTH
+        } else {
+            PINNED_PILL_WIDTH_WITH_SPEAKER
+        };
+        surface
+            .widthAnchor()
+            .constraintEqualToConstant(width)
+            .setActive(true);
+    }
+
+    let shown_title = match (&tab.icon, compact) {
+        // A compact pinned tab with an icon shows only the icon.
+        (Some(_), true) => "",
+        (None, true) => tab.badge.as_str(),
+        (_, false) => tab.title.as_str(),
+    };
+    // NSButton puts no gap between image and title; a leading space gives
+    // the icon room to breathe. VoiceOver ignores it.
+    let shown_title = if tab.icon.is_some() && !compact {
+        format!(" {shown_title}")
+    } else {
+        shown_title.to_string()
+    };
+    let title = TabTitleButton::new(&shown_title, target, mtm);
+    unsafe { title.setMenu(Some(&tab_menu(tab, index, target, mtm))) };
+    if compact {
+        // VoiceOver reads the page title, not the initial.
+        title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));
+    }
+    if let Some(icon) = &tab.icon {
+        let size = if style == PillStyle::PinnedTile {
+            PINNED_TILE_ICON_SIZE
+        } else {
+            SITE_ICON_SIZE
+        };
+        icon.setSize(NSSize::new(size, size));
+        title.setImage(Some(icon));
+        title.setImagePosition(if compact {
+            objc2_app_kit::NSCellImagePosition::ImageOnly
+        } else {
+            objc2_app_kit::NSCellImagePosition::ImageLeading
+        });
+        // Icon right before the text, not at the far edge.
+        title.setImageHugsTitle(true);
+    } else if tab.is_pinned && !horizontal {
+        title.setImage(Some(&symbol_image("pin.fill", 9.0, mtm)));
+        title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+    }
+    title.setBordered(false);
+    title.setTag(index as isize);
+    title.setAlignment(if horizontal {
+        NSTextAlignment::Center
+    } else {
+        NSTextAlignment::Left
+    });
+    if let Some(cell) = title.cell() {
+        cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    }
+    let weight = if tab.is_selected {
+        unsafe { NSFontWeightMedium }
+    } else {
+        unsafe { NSFontWeightRegular }
+    };
+    title.setFont(Some(&NSFont::systemFontOfSize_weight(
+        crate::ui::browser_window::sidebar_metrics::TITLE_SIZE,
+        weight,
+    )));
+    let title_color = if tab.is_selected {
+        NSColor::labelColor()
+    } else if tab.is_sleeping {
+        NSColor::tertiaryLabelColor()
+    } else {
+        NSColor::secondaryLabelColor()
+    };
+    title.setContentTintColor(Some(&title_color));
+    title.setToolTip(Some(&NSString::from_str(&tab.title)));
+    // The title takes all free width (pushing the close button to the
+    // edge) and shrinks for long titles instead of widening the pill.
+    title.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    title.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+
+    let close = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &symbol_image("xmark", 9.0, mtm),
+            Some(target),
+            Some(sel!(closeTabFromButton:)),
+            mtm,
+        )
+    };
+    close.setBordered(false);
+    close.setTag(index as isize);
+    close.setControlSize(NSControlSize::Small);
+    close.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+    close.setToolTip(Some(&NSString::from_str(text(Text::CloseTab))));
+    // Every tab has one; the spoken label names the tab it closes.
+    close.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+        "{}: {}",
+        text(Text::CloseTab),
+        tab.title
+    ))));
+    close.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+
+    let row = NSStackView::new(mtm);
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    // Fill (not the default gravity areas) so the title stretches and the
+    // close button sits at the trailing edge.
+    row.setDistribution(NSStackViewDistribution::Fill);
+    row.setSpacing(4.0);
+    let side_inset = if compact { 4.0 } else { 10.0 };
+    row.setEdgeInsets(NSEdgeInsets {
+        top: 0.0,
+        left: side_inset,
+        bottom: 0.0,
+        right: if compact { 4.0 } else { 8.0 },
+    });
+    row.addArrangedSubview(&title);
+    if let Some(speaker) = speaker_button(tab, index, target, mtm) {
+        row.addArrangedSubview(&speaker);
+    }
+    // Pinned tabs have no close button: they are meant to stay, and the
+    // tab menu still offers Close Tab.
+    if !tab.is_pinned {
+        row.addArrangedSubview(&close);
+        surface.set_close_button(&close);
+    }
+    surface.setContentView(Some(&row));
+
+    // TabRow is an NSBox, which is an NSView; hand it back as one.
+    Retained::into_super(Retained::into_super(surface))
+}
+
+/// The speaker on a tab playing sound or muted; clicking it toggles mute.
+/// The tag is the tab index.
+pub(super) fn speaker_button(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSButton>> {
+    let (symbol, description, action) = match tab.audio {
+        AudioIndicator::None => return None,
+        AudioIndicator::Playing => (
+            "speaker.wave.2.fill",
+            Text::TabPlayingSound,
+            Text::MenuMuteTab,
+        ),
+        AudioIndicator::Muted => ("speaker.slash.fill", Text::TabMuted, Text::MenuUnmuteTab),
+    };
+    let button = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &symbol_image(symbol, 10.0, mtm),
+            Some(target),
+            Some(sel!(toggleMuteFromTab:)),
+            mtm,
+        )
+    };
+    button.setBordered(false);
+    button.setTag(index as isize);
+    button.setControlSize(NSControlSize::Small);
+    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setToolTip(Some(&NSString::from_str(&format!(
+        "{} — {}",
+        text(description),
+        text(action)
+    ))));
+    button.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+        "{}: {}",
+        text(action),
+        tab.title
+    ))));
+    button.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    Some(button)
+}
+
+/// The tab's context menu: Pin/Unpin, Mute/Unmute, Close Tab. Every item's
+/// tag is the tab index.
+pub(super) fn tab_menu(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<objc2_app_kit::NSMenu> {
+    let menu = objc2_app_kit::NSMenu::new(mtm);
+    let pin = if tab.is_pinned {
+        Text::MenuUnpinTab
+    } else {
+        Text::MenuPinTab
+    };
+    let mute = if tab.audio == AudioIndicator::Muted {
+        Text::MenuUnmuteTab
+    } else {
+        Text::MenuMuteTab
+    };
+    let move_menu = (!tab.move_targets.is_empty())
+        .then(|| move_to_workspace_menu(&tab.move_targets, index, target, mtm));
+    for entry in [
+        Some((pin, sel!(togglePinFromTab:))),
+        Some((mute, sel!(toggleMuteFromTab:))),
+        None,
+        Some((Text::MenuCloseTab, sel!(closeTabFromMenu:))),
+    ] {
+        let Some((title, action)) = entry else {
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+            continue;
+        };
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(title)),
+                Some(action),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.addItem(&item);
+    }
+    {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuRenameTab)),
+                Some(sel!(renameTabFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if tab.selection_count > 1 {
+        let count = tab.selection_count.to_string();
+        let mut entries = vec![(Text::MenuCloseTabs, sel!(closeSelectedTabs:))];
+        if tab.selection_count <= 4 {
+            entries.insert(0, (Text::MenuSplitTabs, sel!(splitSelectedTabs:)));
+        }
+        for (position, (title, action)) in entries.into_iter().enumerate() {
+            let item = unsafe {
+                objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                    objc2_app_kit::NSMenuItem::alloc(mtm),
+                    &NSString::from_str(&text(title).replace("{count}", &count)),
+                    Some(action),
+                    &NSString::new(),
+                )
+            };
+            unsafe { item.setTarget(Some(target)) };
+            menu.insertItem_atIndex(&item, position as isize);
+        }
+        menu.insertItem_atIndex(&objc2_app_kit::NSMenuItem::separatorItem(mtm), 2);
+    }
+    if !tab.is_selected && !tab.is_sleeping {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuSleepTab)),
+                Some(sel!(sleepTabFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if tab.can_split {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuOpenInSplitView)),
+                Some(sel!(openTabInSplitView:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if !tab.route_choices.is_empty() {
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::MenuRouteSite)));
+        item.setSubmenu(Some(&route_menu(tab, index, target, mtm)));
+        menu.insertItem_atIndex(&item, 2);
+    }
+    if tab.can_go_home {
+        menu.insertItem_atIndex(
+            &crate::ui::browser_window::folder_views::menu_item(
+                text(Text::MenuGoToPinnedHome),
+                sel!(goToPinnedHome:),
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            0,
+        );
+    }
+    if tab.offers_essentials {
+        let title = if tab.is_essential {
+            Text::MenuRemoveFromEssentials
+        } else {
+            Text::MenuAddToEssentials
+        };
+        menu.insertItem_atIndex(
+            &crate::ui::browser_window::folder_views::menu_item(
+                text(title),
+                sel!(toggleEssentialFromTab:),
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            2,
+        );
+    }
+    if let Some(choices) = &tab.folder_choices {
+        let own = tab.folder.as_ref().map(|folder| folder.id.as_str());
+        if own.is_some() {
+            menu.insertItem_atIndex(
+                &crate::ui::browser_window::folder_views::menu_item(
+                    text(Text::FolderRemoveTab),
+                    sel!(removeTabFromFolder:),
+                    "",
+                    index as isize,
+                    target,
+                    mtm,
+                ),
+                2,
+            );
+        }
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::FolderAddTo)));
+        item.setSubmenu(Some(
+            &crate::ui::browser_window::folder_views::add_to_folder_menu(
+                choices, own, index, target, mtm,
+            ),
+        ));
+        menu.insertItem_atIndex(&item, 2);
+        if tab.selection_count > 1 {
+            let title =
+                text(Text::FolderNewWithTabs).replace("{count}", &tab.selection_count.to_string());
+            menu.insertItem_atIndex(
+                &crate::ui::browser_window::folder_views::menu_item(
+                    &title,
+                    sel!(newFolderFromTab:),
+                    "",
+                    index as isize,
+                    target,
+                    mtm,
+                ),
+                2,
+            );
+        }
+    }
+    if let Some(move_menu) = move_menu {
+        // Above the separator, after Pin and Mute.
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(Text::MenuMoveToWorkspace)));
+        item.setSubmenu(Some(&move_menu));
+        menu.insertItem_atIndex(&item, 2);
+    }
+    menu
+}

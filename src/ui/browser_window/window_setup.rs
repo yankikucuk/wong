@@ -1,0 +1,419 @@
+//! Building a window: its controls, layout and settings, and tearing it down.
+//!
+//! Part of `BrowserWindowController`; see `mod.rs` for the class and its
+//! Objective-C methods.
+
+use super::*;
+
+impl BrowserWindowController {
+    /// Re-applies the tab layout and language to every open window. Called
+    /// after the user changes either setting.
+    pub fn apply_settings_to_all_windows() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            controller.apply_settings();
+        }
+    }
+
+    pub(super) fn new(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(BrowserWindowState {
+            mode,
+            data_store: web_view_configuration::make_data_store(mode, mtm),
+            tabs: RefCell::new(TabList::new()),
+            layout: Cell::new(settings::tab_layout()),
+            refresh_scheduled: Cell::new(false),
+            trusted_internal_load: Cell::new(false),
+            window: OnceCell::new(),
+            window_layout: OnceCell::new(),
+            workspace: RefCell::new(String::new()),
+            waiting_workspaces: RefCell::new(Vec::new()),
+            split_group: RefCell::new(Vec::new()),
+            placed_web_views: RefCell::new(Vec::new()),
+            glance: RefCell::new(None),
+            custom_titles: RefCell::new(std::collections::HashMap::new()),
+            renaming: RefCell::new(None),
+            recent_tabs: RefCell::new(Vec::new()),
+            tab_switcher: RefCell::new(None),
+            sleep: RefCell::new(tab_sleeping::SleepBook::default()),
+            swipe: RefCell::new(workspace_swipe::Swipe::default()),
+            media: RefCell::new(None),
+            multi_selection: RefCell::new(Vec::new()),
+            split_hint: RefCell::new(None),
+            folders: RefCell::new(crate::model::tab_folders::Folders::default()),
+            boost_site: RefCell::new(None),
+            pinned_book: RefCell::new(essentials::PinnedBook::default()),
+            theme_panel: RefCell::new(None),
+            library_panel: RefCell::new(None),
+            site_panel: RefCell::new(None),
+            readable_pages: RefCell::new(std::collections::HashSet::new()),
+            address_shield: OnceCell::new(),
+            scrolled_pages: RefCell::new(std::collections::HashSet::new()),
+            scroll_edge: OnceCell::new(),
+            listed_rows: RefCell::new(std::collections::HashSet::new()),
+            focus_mode: Cell::new(false),
+            sidebar_before_focus: Cell::new(true),
+            address_palette: OnceCell::new(),
+            site_icons: RefCell::new(std::collections::HashMap::new()),
+            sidebar_shown: Cell::new(true),
+            sidebar: OnceCell::new(),
+            tab_strip: OnceCell::new(),
+            page_container: OnceCell::new(),
+            address_width_constraints: OnceCell::new(),
+            sidebar_downloads_button: RefCell::new(None),
+            waiting_view: OnceCell::new(),
+            address_field: OnceCell::new(),
+            suggestions: RefCell::new(None),
+            sidebar_bookmarks: RefCell::new(Vec::new()),
+            downloads_item: RefCell::new(None),
+            reader_item: RefCell::new(None),
+            reader_pages: RefCell::new(page_overrides::PageOverrides::default()),
+            error_pages: RefCell::new(page_overrides::PageOverrides::default()),
+            loading_bar: OnceCell::new(),
+            find_bar: OnceCell::new(),
+            extension_buttons: RefCell::new(std::collections::HashMap::new()),
+            address_container: OnceCell::new(),
+            security_badge: OnceCell::new(),
+            password_pages: RefCell::new(std::collections::HashSet::new()),
+            reload_item: RefCell::new(None),
+            tab_audio: RefCell::new(tab_audio::TabAudio::default()),
+        });
+        unsafe { msg_send![super(this), init] }
+    }
+
+    // MARK: Building the window
+    pub(super) fn build_window(&self, mtm: MainThreadMarker) {
+        let ivars = self.ivars();
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
+        // Full-size content lets the sidebar run under the glass toolbar.
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable
+            | NSWindowStyleMask::FullSizeContentView;
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame,
+                style,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        // The controller owns the window; AppKit must not free it on close.
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+
+        tab_switcher::install_monitor();
+        workspace_swipe::install_monitor();
+        let card = page_card::PageCard::new(mtm);
+        let page_container = card.content.clone();
+        // The soft top edge shown while a page is scrolled (decision 43).
+        let scroll_edge = page_scroll::ScrollEdge::new(mtm);
+        page_container.addSubview(&scroll_edge);
+        for constraint in [
+            scroll_edge
+                .topAnchor()
+                .constraintEqualToAnchor(&page_container.topAnchor()),
+            scroll_edge
+                .leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            scroll_edge
+                .trailingAnchor()
+                .constraintEqualToAnchor(&page_container.trailingAnchor()),
+            scroll_edge
+                .heightAnchor()
+                .constraintEqualToConstant(page_scroll::EDGE_HEIGHT),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.scroll_edge.set(Retained::into_super(scroll_edge));
+        let sidebar = tab_views::make_tab_sidebar(self, mtm);
+        let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, self, mtm);
+        window.setContentView(Some(&layout_views.root));
+        window.setMinSize(MINIMUM_WINDOW_SIZE);
+        window.center();
+
+        let address_field = self.make_address_field(mtm);
+        let badge = unsafe {
+            NSButton::buttonWithTitle_image_target_action(
+                &NSString::from_str(text(Text::SecurityNotSecure)),
+                &NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str("exclamationmark.triangle.fill"),
+                    None,
+                )
+                .expect("SF Symbols ship with macOS"),
+                Some(self),
+                Some(sel!(showSecurityInfo:)),
+                mtm,
+            )
+        };
+        badge.setBordered(false);
+        badge.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+        badge.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(11.0)));
+        badge.setHidden(true);
+        let container = objc2_app_kit::NSStackView::new(mtm);
+        container.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        container.setSpacing(6.0);
+        container.addArrangedSubview(&badge);
+        container.addArrangedSubview(&address_field);
+        let _ = ivars.address_field.set(address_field);
+        let _ = ivars.security_badge.set(badge);
+        let _ = ivars.address_container.set(container);
+        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
+        let waiting = waiting_view::WaitingView::new(mtm);
+        let waiting_root = waiting.view();
+        page_container.addSubview(&waiting_root);
+        // The card is placed below any toolbar by `window_layout`, so its
+        // contents start at its own top edge, not at a safe area.
+        let card_top = page_container.topAnchor();
+        for constraint in [
+            waiting_root.topAnchor().constraintEqualToAnchor(&card_top),
+            waiting_root
+                .leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            waiting_root
+                .trailingAnchor()
+                .constraintEqualToAnchor(&page_container.trailingAnchor()),
+            waiting_root
+                .bottomAnchor()
+                .constraintEqualToAnchor(&page_container.bottomAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.waiting_view.set(waiting);
+
+        // A 2-point accent line along the top of the page while it loads.
+        let bar = objc2_app_kit::NSBox::new(mtm);
+        bar.setBoxType(objc2_app_kit::NSBoxType::Custom);
+        bar.setBorderWidth(0.0);
+        bar.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+        bar.setFillColor(&objc2_app_kit::NSColor::controlAccentColor());
+        // Takes the workspace's colour with the tint (decision 43).
+        bar.setTranslatesAutoresizingMaskIntoConstraints(false);
+        bar.setHidden(true);
+        page_container.addSubview(&bar);
+        let bar_width = bar.widthAnchor().constraintEqualToConstant(0.0);
+        for constraint in [
+            bar.topAnchor().constraintEqualToAnchor(&card_top),
+            bar.leadingAnchor()
+                .constraintEqualToAnchor(&page_container.leadingAnchor()),
+            bar.heightAnchor().constraintEqualToConstant(2.0),
+            bar_width.clone(),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.loading_bar.set((bar, bar_width));
+
+        let find = find_bar::FindBar::new(self, mtm);
+        unsafe { find.field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        page_container.addSubview(&find.root);
+        for constraint in [
+            find.root
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&card_top, 10.0),
+            find.root
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&page_container.trailingAnchor(), -14.0),
+        ] {
+            constraint.setActive(true);
+        }
+        let _ = ivars.find_bar.set(find);
+        let _ = ivars.page_container.set(page_container);
+        // Added last, so it floats above the card and the sidebar.
+        let palette = address_palette::AddressPalette::new(&layout_views.root, &card.frame, mtm);
+        let _ = ivars.address_palette.set(palette);
+        let _ = ivars.window_layout.set(layout_views);
+        let _ = ivars.sidebar.set(sidebar);
+        let _ = ivars.tab_strip.set(tab_views::make_tab_strip(mtm));
+        let _ = ivars.window.set(window);
+
+        self.apply_layout(ivars.layout.get());
+    }
+
+    pub(super) fn make_address_field(&self, mtm: MainThreadMarker) -> Retained<NSTextField> {
+        // Shows the site only until focused, with the shield inside
+        // (decision 43).
+        let custom = address_field::AddressField::new(mtm);
+        let shield = sidebar_controls::icon_button(
+            "shield",
+            Text::ToolbarProtection,
+            sel!(showButtonMenu:),
+            self,
+            mtm,
+        );
+        shield.setBordered(false);
+        custom.set_badge(&shield);
+        let _ = self.ivars().address_shield.set(shield);
+        let field = address_field::as_text_field(custom);
+        field.setBezelStyle(objc2_app_kit::NSTextFieldBezelStyle::RoundedBezel);
+        field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+        unsafe {
+            field.setTarget(Some(self));
+            field.setAction(Some(sel!(navigateFromAddressField:)));
+        }
+        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        // Only send the action on Enter, not when focus leaves the field.
+        if let Some(cell) = field.cell() {
+            cell.setSendsActionOnEndEditing(false);
+        }
+
+        let width = field.widthAnchor();
+        let minimum = width.constraintGreaterThanOrEqualToConstant(ADDRESS_FIELD_MINIMUM_WIDTH);
+        let preferred = width.constraintEqualToConstant(ADDRESS_FIELD_PREFERRED_WIDTH);
+        // Lower than "required" so the field shrinks in narrow windows.
+        preferred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        // `apply_layout` turns these on for the toolbar only.
+        let _ = self
+            .ivars()
+            .address_width_constraints
+            .set([minimum, preferred]);
+        field
+    }
+
+    // MARK: Settings
+    pub(super) fn apply_settings(&self) {
+        self.apply_layout(settings::tab_layout());
+        if let Some(sidebar) = self.ivars().sidebar.get() {
+            sidebar
+                .new_tab_button
+                .setTitle(&NSString::from_str(text(Text::MenuNewTab)));
+        }
+    }
+
+    /// Shows the tabs on top or in the sidebar and rebuilds the toolbar (and
+    /// with it every localized label).
+    pub(super) fn apply_layout(&self, layout: TabLayout) {
+        let ivars = self.ivars();
+        ivars.layout.set(layout);
+        let (Some(window), Some(window_layout), Some(strip)) = (
+            ivars.window.get(),
+            ivars.window_layout.get(),
+            ivars.tab_strip.get(),
+        ) else {
+            return;
+        };
+
+        let strip_is_shown = window
+            .titlebarAccessoryViewControllers()
+            .iter()
+            .any(|accessory| ptr::eq(&*accessory, &*strip.accessory));
+        match layout {
+            TabLayout::Sidebar if strip_is_shown => {
+                strip.accessory.removeFromParentViewController()
+            }
+            TabLayout::Top if !strip_is_shown => {
+                window.addTitlebarAccessoryViewController(&strip.accessory)
+            }
+            _ => {}
+        }
+        window_layout.apply(layout, ivars.sidebar_shown.get(), window);
+        self.align_navigation_row();
+        // The address field moves between the toolbar and the sidebar, so
+        // it leaves its current place before either is rebuilt.
+        // Layout changes (also from settings and protection becoming ready)
+        // must not interrupt typing in the floating address bar: note it,
+        // rebuild, then float the field again.
+        let was_floating = ivars
+            .address_palette
+            .get()
+            .is_some_and(|palette| palette.is_open());
+        let was_editing = ivars
+            .address_field
+            .get()
+            .is_some_and(|field| field.currentEditor().is_some());
+        if let Some(palette) = ivars.address_palette.get() {
+            palette.close();
+        }
+        if let Some(container) = ivars.address_container.get() {
+            container.removeFromSuperview();
+        }
+        let width_constraints_active = layout == TabLayout::Top;
+        // Centred in the toolbar like Safari; left-aligned in the sidebar,
+        // where the field is narrow and the start of the address matters.
+        if let Some(field) = ivars.address_field.get() {
+            field.setAlignment(if width_constraints_active {
+                objc2_app_kit::NSTextAlignment::Center
+            } else {
+                objc2_app_kit::NSTextAlignment::Natural
+            });
+        }
+        for constraint in ivars.address_width_constraints.get().into_iter().flatten() {
+            constraint.setActive(width_constraints_active);
+        }
+        match layout {
+            TabLayout::Top => {
+                *ivars.sidebar_downloads_button.borrow_mut() = None;
+                window.setTitlebarAppearsTransparent(false);
+                window
+                    .setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::Automatic);
+                let toolbar =
+                    toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
+                window.setToolbar(Some(&toolbar));
+            }
+            TabLayout::Sidebar => {
+                // Single toolbar: the controls live in the sidebar and the
+                // page card runs up to the top of the window.
+                window.setToolbar(None);
+                window.setTitlebarAppearsTransparent(true);
+                window.setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::None);
+                self.install_sidebar_controls();
+            }
+        }
+        if was_floating {
+            self.open_address_palette();
+            if was_editing && let Some(field) = ivars.address_field.get() {
+                window.makeFirstResponder(Some(field));
+                unsafe { field.selectText(None) };
+            }
+        }
+        self.refresh_now();
+    }
+
+    // MARK: Closing
+    /// Detaches every weak reference AppKit and WebKit hold to this
+    /// controller, then drops the registry's strong reference. `keep_alive`
+    /// stops the object from being freed while this method is still running.
+    pub(super) fn tear_down(&self) {
+        let keep_alive = self.retain();
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::window_closed(self);
+        }
+        // A closed window's tabs can be reopened one by one with ⇧⌘T.
+        let addresses: Vec<String> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter_map(|tab| self.address_to_keep(tab))
+            .collect();
+        for address in addresses {
+            self.remember_closed(address);
+        }
+        let tabs = std::mem::take(&mut *self.ivars().tabs.borrow_mut());
+        for web_view in tabs.iter() {
+            self.release_web_view(web_view);
+        }
+        self.release_waiting_workspaces();
+        if let Some(glance) = self.ivars().glance.borrow_mut().take() {
+            self.release_web_view(&glance.web_view);
+        }
+        if let Some(window) = self.ivars().window.get() {
+            if let Some(toolbar) = window.toolbar() {
+                toolbar.setDelegate(None);
+            }
+            window.setDelegate(None);
+        }
+        unsafe {
+            let _: () = msg_send![
+                objc2::class!(NSObject),
+                cancelPreviousPerformRequestsWithTarget: &*keep_alive
+            ];
+        }
+        OPEN_WINDOWS.with_borrow_mut(|windows| {
+            windows.retain(|controller| !ptr::eq(&**controller, &*keep_alive));
+        });
+        drop(keep_alive);
+    }
+}

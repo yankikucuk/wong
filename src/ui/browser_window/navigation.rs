@@ -1,0 +1,348 @@
+//! Deciding where navigations go, recording visits, internal pages, failures
+//! and the loading state.
+//!
+//! Part of `BrowserWindowController`; see `mod.rs` for the class and its
+//! Objective-C methods.
+
+use super::*;
+
+impl BrowserWindowController {
+    /// Called once the blocking rules are ready (or failed): loads the pages
+    /// held back meanwhile and refreshes every shield.
+    pub fn protection_ready() {
+        let held = HELD_LOADS.with_borrow_mut(std::mem::take);
+        for (web_view, request) in held {
+            unsafe { web_view.loadRequest(&request) };
+        }
+        Self::library_did_change();
+    }
+
+    /// Turns tracker and ad blocking on or off everywhere (Settings, shield
+    /// menu). Every open tab gets the new rules for its next page load;
+    /// pages held back while protection started are released.
+    pub fn set_protection_enabled(enabled: bool, mtm: MainThreadMarker) {
+        content_blocking::set_enabled(enabled, mtm, Self::protection_ready);
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in &windows {
+            let tabs: Vec<Retained<WKWebView>> =
+                controller.ivars().tabs.borrow().iter().cloned().collect();
+            for web_view in tabs {
+                let host = unsafe { web_view.URL() }
+                    .and_then(|url| url.host())
+                    .map(|host| host.to_string());
+                let content_controller =
+                    unsafe { web_view.configuration().userContentController() };
+                content_blocking::configure_for_host(&content_controller, host.as_deref());
+            }
+        }
+        if !enabled {
+            // Nothing to wait for any more.
+            Self::protection_ready();
+        }
+        Self::library_did_change();
+    }
+
+    /// The address a tab is waiting to load while protection starts.
+    pub(super) fn held_address(web_view: &WKWebView) -> Option<String> {
+        HELD_LOADS.with_borrow(|held| {
+            held.iter()
+                .find(|(tab, _)| ptr::eq(&**tab, web_view))
+                .and_then(|(_, request)| request.URL())
+                .and_then(|url| url.absoluteString())
+                .map(|address| address.to_string())
+        })
+    }
+
+    pub(super) fn open_sidebar_bookmark_node(&self, sender: &NSButton) {
+        let id = sender.tag() as library::NodeId;
+        let node = self
+            .ivars()
+            .sidebar_bookmarks
+            .borrow()
+            .iter()
+            .find(|node| node.id == id)
+            .cloned();
+        let Some(node) = node else { return };
+        match (&node.kind, &node.url) {
+            (library::NodeKind::Bookmark, Some(url)) => self.load_in_selected_tab(url),
+            _ => {
+                let menu = crate::app::library_menus::menu_for_nodes(
+                    &node.title,
+                    &node.children,
+                    self.mtm(),
+                );
+                let below_row = NSPoint::new(0.0, sender.bounds().size.height + 4.0);
+                menu.popUpMenuPositioningItem_atLocation_inView(None, below_row, Some(sender));
+            }
+        }
+    }
+
+    /// Called after bookmarks or history change elsewhere (bookmarks page,
+    /// Add Bookmark sheet) so every sidebar shows the new state.
+    pub fn library_did_change() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            controller.schedule_refresh();
+        }
+    }
+
+    /// Generated pages (reader, error) that just committed become active;
+    /// any other commit means the tab moved on.
+    pub(super) fn update_page_overrides_on_commit(&self, web_view: &WKWebView) {
+        self.ivars()
+            .reader_pages
+            .borrow_mut()
+            .navigation_committed(web_view);
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .navigation_committed(web_view);
+    }
+
+    // MARK: Loading and errors
+    /// Shows an explanation page for a failed page load, unless the
+    /// "failure" is a cancellation wong or the user caused.
+    pub(super) fn show_failure(&self, web_view: &WKWebView, error: &NSError) {
+        let domain = error.domain().to_string();
+        let handling = error_page::classify(&domain, error.code());
+        let error_page::FailureHandling::ShowPage(kind) = handling else {
+            return;
+        };
+        let failing = error
+            .userInfo()
+            .objectForKey(&NSString::from_str("NSErrorFailingURLKey"))
+            .and_then(|object| object.downcast::<NSURL>().ok());
+        let Some(failing) = failing else {
+            return;
+        };
+        let address = failing
+            .absoluteString()
+            .map(|address| address.to_string())
+            .unwrap_or_default();
+        let host = failing
+            .host()
+            .map(|host| host.to_string())
+            .unwrap_or_else(|| address.clone());
+        let detail = error.localizedDescription().to_string();
+        let html = error_page::render(kind, &address, &host, &detail);
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .mark_pending(web_view, failing.clone());
+        unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&failing)) };
+    }
+
+    /// Updates the progress bar and the Reload/Stop button for the selected
+    /// tab. Called often while a page loads, so it touches nothing else.
+    pub(super) fn refresh_loading_state(&self) {
+        let selected = self.selected_web_view();
+        let loading = selected
+            .as_ref()
+            .is_some_and(|web_view| unsafe { web_view.isLoading() });
+        let progress = selected
+            .as_ref()
+            .map_or(0.0, |web_view| unsafe { web_view.estimatedProgress() });
+
+        if let (Some((bar, width)), Some(container)) = (
+            self.ivars().loading_bar.get(),
+            self.ivars().page_container.get(),
+        ) {
+            bar.setHidden(!loading);
+            // Never empty while loading, so the bar shows something at once.
+            width.setConstant(container.bounds().size.width * progress.max(0.08));
+        }
+
+        self.refresh_sidebar_controls();
+        if let Some(item) = self.ivars().reload_item.borrow().as_ref() {
+            let (symbol, label, action) = reload_look(loading);
+            let label = NSString::from_str(text(label));
+            item.setToolTip(Some(&label));
+            item.setImage(
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str(symbol),
+                    Some(&label),
+                )
+                .as_deref(),
+            );
+            unsafe { item.setAction(Some(action)) };
+        }
+    }
+
+    /// Switches to the tab already showing the internal page at `url`, or
+    /// opens it in a new tab.
+    pub(super) fn show_internal_page(&self, url: &str) {
+        let page_host = NSURL::URLWithString(&NSString::from_str(url)).and_then(|url| url.host());
+        let existing = self.ivars().tabs.borrow().position(|web_view| {
+            unsafe { web_view.URL() }.is_some_and(|shown| {
+                internal_pages::is_internal_url(&shown) && shown.host() == page_host
+            })
+        });
+        match existing {
+            Some(index) => {
+                self.ivars().tabs.borrow_mut().select(index);
+                self.show_selected_tab();
+                if let Some(web_view) = self.selected_web_view() {
+                    unsafe { web_view.reload() };
+                }
+            }
+            None => self.open_new_tab(Some(url)),
+        }
+    }
+
+    /// Navigation policy for every request a tab makes:
+    /// - attaches or drops the blocking rules for the destination site;
+    /// - keeps websites from opening `wong://` pages;
+    /// - sends ⌘-click and middle-click to a background tab.
+    pub(super) fn decide_navigation(
+        &self,
+        web_view: &WKWebView,
+        action: &WKNavigationAction,
+    ) -> WKNavigationActionPolicy {
+        let request = unsafe { action.request() };
+        let destination = request.URL();
+
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_internal_url)
+            && !self.may_open_internal_page(action)
+        {
+            return WKNavigationActionPolicy::Cancel;
+        }
+        // The new tab page's search field (decision 43): focus the real one.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_focus_address)
+        {
+            self.focus_address();
+            return WKNavigationActionPolicy::Cancel;
+        }
+        // The empty new tab page's Import Bookmarks… (decision 45); the page
+        // shows the new favourites afterwards.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_import_bookmarks)
+        {
+            crate::ui::dialogs::library_dialogs::run_import_bookmarks(self.mtm());
+            unsafe { web_view.reload() };
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        let is_web_page = destination
+            .as_ref()
+            .and_then(|url| url.scheme())
+            .is_some_and(|scheme| {
+                matches!(
+                    scheme.to_string().to_ascii_lowercase().as_str(),
+                    "http" | "https"
+                )
+            });
+        if is_web_page
+            && is_main_frame_navigation(action)
+            && content_blocking::state() == content_blocking::ProtectionState::Starting
+        {
+            // Hold the page until blocking is ready instead of loading it
+            // unprotected.
+            HELD_LOADS.with_borrow_mut(|held| {
+                held.retain(|(tab, _)| !ptr::eq(&**tab, web_view));
+                held.push((web_view.retain(), request.clone()));
+            });
+            self.schedule_refresh();
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        if is_main_frame_navigation(action) {
+            // Before the page starts loading.
+            let host = destination
+                .as_ref()
+                .and_then(|url| url.host())
+                .map(|host| host.to_string());
+            let controller = unsafe { web_view.configuration().userContentController() };
+            content_blocking::configure_for_host(&controller, host.as_deref());
+        }
+
+        if unsafe { action.shouldPerformDownload() } {
+            return WKNavigationActionPolicy::Download;
+        }
+
+        if opens_glance(action) {
+            self.open_glance(&request);
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        if opens_in_background_tab(action) {
+            let tab = self.make_tab(None);
+            unsafe { tab.loadRequest(&request) };
+            self.ivars()
+                .tabs
+                .borrow_mut()
+                .insert_after_selected(tab.clone(), false);
+            self.report_tab_opened(&tab);
+            self.schedule_refresh();
+            return WKNavigationActionPolicy::Cancel;
+        }
+        WKNavigationActionPolicy::Allow
+    }
+
+    /// Internal pages open when wong asked for them, when moving through
+    /// history, or from another internal page; never from a website.
+    pub(super) fn may_open_internal_page(&self, action: &WKNavigationAction) -> bool {
+        if self.ivars().trusted_internal_load.replace(false) {
+            return true;
+        }
+        let navigation_type = unsafe { action.navigationType() };
+        if navigation_type == WKNavigationType::BackForward
+            || navigation_type == WKNavigationType::Reload
+        {
+            return true;
+        }
+        unsafe { action.sourceFrame() }
+            .and_then(|frame| unsafe { frame.request() }.URL())
+            .is_some_and(|source| internal_pages::is_internal_url(&source))
+    }
+
+    // MARK: History
+    /// Adds a finished page load to the history. Private windows and wong's
+    /// own pages are never recorded.
+    pub(super) fn record_visit(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Private
+            || self.shows_reader(web_view)
+            || self.ivars().error_pages.borrow().is_active(web_view)
+        {
+            return;
+        }
+        let Some(url) = web_page_url(web_view) else {
+            return;
+        };
+        let title = unsafe { web_view.title() }
+            .map(|title| title.to_string())
+            .unwrap_or_default();
+        library::with_library(|library| library.record_visit(&url, &title, library::now()));
+    }
+
+    /// Keeps the latest visit's title current when a page changes it.
+    pub(super) fn record_title(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Private {
+            return;
+        }
+        let (Some(url), Some(title)) = (web_page_url(web_view), unsafe { web_view.title() }) else {
+            return;
+        };
+        let title = title.to_string();
+        if !title.trim().is_empty() {
+            library::with_library(|library| library.update_latest_title(&url, &title));
+        }
+    }
+
+    /// Shows the "getting protection ready" note while the selected tab's
+    /// page is held back.
+    pub(super) fn refresh_waiting_view(&self) {
+        let Some(waiting) = self.ivars().waiting_view.get() else {
+            return;
+        };
+        let waiting_for_protection = self
+            .selected_web_view()
+            .is_some_and(|web_view| Self::held_address(&web_view).is_some());
+        waiting.update_texts();
+        waiting.set_visible(waiting_for_protection);
+    }
+}

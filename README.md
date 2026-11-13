@@ -490,9 +490,26 @@ src/
     settings.rs              preferences in NSUserDefaults
   ui/                        windows, views and dialogs
     browser_window/
-      mod.rs                 one window: tabs, address field, web views
+      mod.rs                 the window class and its Objective-C methods
+      window_setup.rs        building a window, applying settings and layout
+      window_session.rs      opening windows, restoring the session, closed tabs
+      window_refresh.rs      keeping controls in step; which commands apply
+      toolbar_state.rs       toolbar items and sidebar controls kept current
+      tab_lifecycle.rs       creating, showing and closing tabs; pin, mute
+      tab_icons.rs           loading site icons for tabs
+      navigation.rs          where navigations go, visits, failures, loading
+      page_requests.rs       camera, microphone, location, logins, uploads
+      page_security.rs       insecure pages and the security badge
+      page_zoom.rs           page zoom per site
+      reader_view.rs         switching the reader view
+      find_in_page.rs        the window's side of find in page
+      address_bar.rs         typing, suggestions, the floating address bar
+      extension_bridge.rs    extension buttons, tab events, extension tabs
       toolbar.rs             toolbar items per tab layout
-      tab_views.rs           tab strip (top), tab list and bookmarks (sidebar)
+      tab_views/             the tab views of both layouts
+        pill.rs              the tab view both layouts share, its menu
+        strip.rs             the top layout's tab strip
+        sidebar.rs           the sidebar's tab list, pinned tiles, bookmarks
       tab_sleeping.rs        putting tabs to sleep and waking them
       media_card.rs          the sidebar card for sound in another tab
       tab_switcher.rs        the Control-Tab list of recently used tabs
@@ -533,8 +550,10 @@ src/
       printing.rs            print and Export as PDF
       waiting_view.rs        note shown while a page waits for protection
     settings_window/         the Settings window
-      mod.rs                 the window and its panes' rows
+      mod.rs                 the window, its toolbar and actions
       panes.rs               the panes and their toolbar items (tested)
+      *_pane.rs              one file per pane's rows
+      form.rs                row helpers the panes share
     welcome_window.rs        the first-launch tour
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)

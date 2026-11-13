@@ -40,6 +40,26 @@ and if it draws it goes in `ui/`.
 Rust paths follow the folders (`crate::model::tab_list`,
 `crate::services::library`), so an import says which layer it reaches.
 
+## Large files by topic
+
+The browser window controller is an Objective-C class declared with one
+`define_class!` invocation, which has to stay in one place
+(`browser_window/mod.rs`). Its Objective-C methods are kept short and call
+plain Rust methods; those live in topic files (`navigation.rs`,
+`tab_lifecycle.rs`, `address_bar.rs` …), each an
+`impl BrowserWindowController` block that shares `mod.rs`'s imports with
+`use super::*`. The module doc of `browser_window/mod.rs` lists the topics.
+
+The tab views became a folder (`tab_views/pill.rs`, `strip.rs`,
+`sidebar.rs`), and the Settings window has one file per pane plus
+`form.rs` for the row helpers they share. No source file is longer than
+about 2,000 lines now, and that one is the selector table of the window
+class.
+
+Files in `browser_window/` keep a flat folder: their names already group
+them (`tab_*`, `page_*`, `address_*`, `window_*`, `workspace_*`), and
+nesting them deeper would add paths without adding meaning.
+
 ## Consequences
 
 - Moving the files kept their history (`git mv`); only paths changed.

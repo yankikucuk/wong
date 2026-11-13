@@ -1,0 +1,321 @@
+//! Keeping the window in step with the selected tab, and which commands
+//! are available now.
+//!
+//! Part of `BrowserWindowController`; see `mod.rs` for the class and its
+//! Objective-C methods.
+
+use super::*;
+
+impl BrowserWindowController {
+    pub(super) fn can_perform(&self, action: Option<objc2::runtime::Sel>) -> bool {
+        let Some(action) = action else { return true };
+        let selected = self.selected_web_view();
+        if action == sel!(goBack:) {
+            selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
+        } else if action == sel!(goForward:) {
+            selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(reopenClosedTab:) {
+            Self::has_closed_tabs()
+        } else if action == sel!(printPage:)
+            || action == sel!(exportPDF:)
+            || action == sel!(saveScreenshot:)
+            || action == sel!(saveWholePageScreenshot:)
+        {
+            selected.is_some_and(|web_view| unsafe { web_view.URL() }.is_some())
+        } else if action == sel!(stopLoading:) {
+            selected.is_some_and(|web_view| unsafe { web_view.isLoading() })
+        } else if action == sel!(toggleReader:) {
+            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
+        } else if action == sel!(addBookmark:)
+            || action == sel!(copyPageAddress:)
+            || action == sel!(copyPageAddressAsMarkdown:)
+        {
+            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
+        } else if action == sel!(closeTab:) {
+            // Off when ⌘W would do nothing: only pinned tabs are open.
+            !matches!(
+                self.ivars().tabs.borrow().close_shortcut(),
+                Some(CloseShortcut::Stay) | None
+            )
+        } else if action == sel!(exportWorkspace:) {
+            self.ivars().mode == BrowsingMode::Standard
+        } else if action == sel!(exportSplitView:) {
+            self.ivars().mode == BrowsingMode::Standard
+                && self.ivars().split_group.borrow().len() > 1
+        } else if action == sel!(showSiteInformation:) {
+            selected.is_some_and(|web_view| site_of(&web_view).is_some())
+        } else if action == sel!(toggleLibrary:) {
+            self.ivars().layout.get() == TabLayout::Sidebar
+        } else if action == sel!(showZappedElements:) {
+            self.ivars().mode == BrowsingMode::Standard && self.has_zaps()
+        } else if action == sel!(boostSite:) || action == sel!(zapElements:) {
+            self.ivars().mode == BrowsingMode::Standard
+                && self
+                    .selected_web_view()
+                    .and_then(|web_view| site_of(&web_view))
+                    .is_some()
+        } else if action == sel!(newWorkspace:)
+            || action == sel!(editWorkspaceTheme:)
+            || action == sel!(newLiveFolder:)
+            || action == sel!(editWorkspace:)
+            || action == sel!(nextWorkspace:)
+            || action == sel!(previousWorkspace:)
+        {
+            self.ivars().mode == BrowsingMode::Standard
+        } else if action == sel!(deleteWorkspace:) {
+            self.ivars().mode == BrowsingMode::Standard && settings::workspaces().list.len() > 1
+        } else if action == sel!(closeSplitView:) {
+            self.shown_web_views().len() > 1
+        } else if action == sel!(toggleCompactSidebar:) {
+            self.ivars().layout.get() == TabLayout::Sidebar
+        } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
+            self.ivars().tabs.borrow().len() > 1
+        } else {
+            true
+        }
+    }
+
+    // MARK: Refreshing the interface
+    /// Queues `refresh_now` for the next run loop pass. Used from delegate
+    /// and observer callbacks, and so that a button is never removed while
+    /// its own action is still running.
+    pub(super) fn schedule_refresh(&self) {
+        if self.ivars().refresh_scheduled.replace(true) {
+            return;
+        }
+        let none: Option<&AnyObject> = None;
+        unsafe {
+            let _: () = msg_send![
+                self,
+                performSelector: sel!(performScheduledRefresh),
+                withObject: none,
+                afterDelay: 0.0f64
+            ];
+        }
+    }
+
+    /// Brings tab pills, address field and window title in line with the
+    /// tab list.
+    pub(super) fn refresh_now(&self) {
+        let ivars = self.ivars();
+        let workspaces = settings::workspaces();
+        let shown_workspace = (ivars.mode == BrowsingMode::Standard).then(|| self.workspace_id());
+        let move_targets: std::rc::Rc<Vec<(String, String)>> = std::rc::Rc::new(
+            workspaces
+                .list
+                .iter()
+                .filter(|workspace| Some(&workspace.id) != shown_workspace.as_ref())
+                .filter(|_| shown_workspace.is_some())
+                .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+                .collect(),
+        );
+        let routes = settings::site_routes();
+        // The shown workspace's theme or colour over the window background.
+        if let Some(window_layout) = ivars.window_layout.get() {
+            let tint = shown_workspace
+                .as_deref()
+                .and_then(|id| workspaces.get(id))
+                .and_then(|workspace| match &workspace.theme {
+                    Some(theme) => Some(window_layout::Tint::theme(theme)),
+                    None if !workspace.color.is_empty() => Some(window_layout::Tint::single(
+                        crate::ui::dialogs::container_ui::color(&workspace.color),
+                        &workspace.color,
+                    )),
+                    None => None,
+                });
+            window_layout.set_tint(tint);
+        }
+        if let Some((bar, _)) = ivars.loading_bar.get() {
+            bar.setFillColor(
+                &self
+                    .workspace_accent()
+                    .unwrap_or_else(objc2_app_kit::NSColor::controlAccentColor),
+            );
+        }
+        let route_choices: std::rc::Rc<Vec<(String, String)>> =
+            std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
+                workspaces
+                    .list
+                    .iter()
+                    .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+                    .collect()
+            } else {
+                Vec::new()
+            });
+        let multi_count = self.multi_selected_indices().len();
+        let accent = self.workspace_accent();
+        self.tidy_folders();
+        let folder_summaries = self.folder_summaries();
+        // Folders are drawn by the sidebar list only.
+        let folder_choices = (ivars.layout.get() == TabLayout::Sidebar)
+            .then(|| std::rc::Rc::new(self.shown_folder_choices()));
+        let summaries: Vec<TabSummary> = {
+            let tabs = ivars.tabs.borrow();
+            let audio = ivars.tab_audio.borrow();
+            let selected = tabs.selected_index();
+            tabs.iter()
+                .enumerate()
+                .map(|(index, web_view)| {
+                    let title = self.display_title(web_view);
+                    let host = self
+                        .page_url(web_view)
+                        .and_then(|url| url.host())
+                        .map(|host| host.to_string());
+                    let folder_id = self.folder_id_of(web_view);
+                    TabSummary {
+                        folder: folder_summaries.get(&folder_id).cloned(),
+                        folder_choices: folder_choices
+                            .as_ref()
+                            .filter(|_| !tabs.is_pinned(index))
+                            .map(std::rc::Rc::clone),
+                        selection_count: if self.is_multi_selected(web_view) {
+                            multi_count
+                        } else {
+                            0
+                        },
+                        is_sleeping: self.is_asleep(web_view),
+                        badge: tab_views::pinned_badge(host.as_deref(), &title),
+                        title,
+                        // Every pane of a shown split view looks selected.
+                        is_selected: Some(index) == selected || self.is_in_shown_split(web_view),
+                        can_split: self.can_split_with(index),
+                        is_pinned: tabs.is_pinned(index),
+                        is_essential: self.is_essential(web_view),
+                        accent: accent.clone(),
+                        can_go_home: tabs.is_pinned(index) && self.has_left_home(web_view),
+                        offers_essentials: ivars.mode == BrowsingMode::Standard,
+                        audio: audio.indicator(page_key(web_view)),
+                        icon: host.as_deref().and_then(|host| self.site_icon(host)),
+                        move_targets: std::rc::Rc::clone(&move_targets),
+                        route_choices: if host.is_some() {
+                            std::rc::Rc::clone(&route_choices)
+                        } else {
+                            std::rc::Rc::new(Vec::new())
+                        },
+                        routed_to: host
+                            .as_deref()
+                            .and_then(|host| routes.workspace_for(host))
+                            .map(str::to_string),
+                    }
+                })
+                .collect()
+        };
+
+        let mtm = self.mtm();
+        // Rebuilding the tab list would remove the rename field under the
+        // typing; the list catches up when renaming ends.
+        let rebuild_tabs = !self.is_renaming();
+        match ivars.layout.get() {
+            _ if !rebuild_tabs => {}
+            TabLayout::Top => {
+                if let Some(strip) = ivars.tab_strip.get() {
+                    tab_views::rebuild(
+                        &strip.stack,
+                        &summaries,
+                        NSUserInterfaceLayoutOrientation::Horizontal,
+                        0,
+                        self,
+                        mtm,
+                    );
+                    self.reveal_new_rows(&strip.stack);
+                    self.refresh_tab_strip_visibility();
+                }
+            }
+            TabLayout::Sidebar => {
+                if let Some(sidebar) = ivars.sidebar.get() {
+                    // Pinned tabs come first in the tab list; they get the grid.
+                    let pinned_count = ivars.tabs.borrow().pinned_count().min(summaries.len());
+                    let (pinned, unpinned) = summaries.split_at(pinned_count);
+                    tab_views::rebuild_pinned_grid(&sidebar.pinned_grid, pinned, self, mtm);
+                    self.refresh_media_card(&sidebar.media_slot);
+                    tab_views::rebuild_workspaces(
+                        sidebar,
+                        &workspaces.list,
+                        shown_workspace.as_deref(),
+                        self,
+                        mtm,
+                    );
+                    tab_views::rebuild(
+                        &sidebar.stack,
+                        unpinned,
+                        NSUserInterfaceLayoutOrientation::Vertical,
+                        pinned_count,
+                        self,
+                        mtm,
+                    );
+                    self.refresh_live_folders(&sidebar.stack);
+                    self.reveal_new_rows(&sidebar.root);
+                    let bookmarks =
+                        library::with_library(library::Library::bookmark_tree).unwrap_or_default();
+                    tab_views::rebuild_bookmarks(sidebar, &bookmarks, self, mtm);
+                    *ivars.sidebar_bookmarks.borrow_mut() = bookmarks;
+                }
+            }
+        }
+
+        self.refresh_address_field();
+        self.refresh_window_title();
+        self.refresh_address_shield();
+        self.refresh_downloads_item();
+        self.refresh_reader_item();
+        self.refresh_sidebar_controls();
+        self.refresh_waiting_view();
+        self.refresh_loading_state();
+        self.refresh_security_badge();
+    }
+
+    pub(super) fn selected_is_loading(&self) -> bool {
+        self.selected_web_view()
+            .is_some_and(|web_view| unsafe { web_view.isLoading() })
+    }
+
+    /// With tabs on top, the strip shows only from two tabs on, as in
+    /// Safari: a single page needs no tab (decision 45). Focus mode hides it
+    /// too.
+    pub(super) fn refresh_tab_strip_visibility(&self) {
+        let ivars = self.ivars();
+        let Some(strip) = ivars.tab_strip.get() else {
+            return;
+        };
+        let single = ivars.tabs.borrow().len() < 2;
+        let hidden = self.is_focus_mode() || single;
+        if strip.accessory.isHidden() != hidden {
+            strip.accessory.setHidden(hidden);
+        }
+    }
+
+    /// The shown workspace's colour for selections and outlines (decision
+    /// 43): its theme's first colour, else its plain colour; `None` when it
+    /// has neither, so the system's own colours stay.
+    pub(super) fn workspace_accent(&self) -> Option<Retained<objc2_app_kit::NSColor>> {
+        let workspace = settings::workspaces().get(&self.workspace_id()).cloned()?;
+        if let Some((red, green, blue)) = workspace
+            .theme
+            .as_ref()
+            .and_then(|theme| theme.components().first().copied())
+        {
+            return Some(objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
+                red, green, blue, 1.0,
+            ));
+        }
+        (!workspace.color.is_empty())
+            .then(|| crate::ui::dialogs::container_ui::color(&workspace.color))
+    }
+
+    pub(super) fn refresh_window_title(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let page_title = self
+            .selected_web_view()
+            .map(|web_view| self.display_title(&web_view))
+            .unwrap_or_else(|| text(Text::NewTabTitle).to_string());
+        let title = match self.ivars().mode {
+            BrowsingMode::Standard => page_title,
+            BrowsingMode::Private => {
+                format!("{page_title} · {}", text(Text::PrivateWindowTitleSuffix))
+            }
+        };
+        window.setTitle(&NSString::from_str(&title));
+    }
+}

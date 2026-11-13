@@ -1,0 +1,85 @@
+//! Switching the reader view on and off and keeping its controls current.
+//!
+//! Part of `BrowserWindowController`; see `mod.rs` for the class and its
+//! Objective-C methods.
+
+use super::*;
+
+impl BrowserWindowController {
+    // MARK: Reader
+    pub(super) fn shows_reader(&self, web_view: &WKWebView) -> bool {
+        self.ivars().reader_pages.borrow().is_active(web_view)
+    }
+
+    pub(super) fn toggle_reader_for_selected_tab(&self) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let original = self
+            .ivars()
+            .reader_pages
+            .borrow_mut()
+            .take_active(&web_view);
+        if let Some(original) = original {
+            reader::hide(&web_view, &original);
+            return;
+        }
+        let Some(original) = (unsafe { web_view.URL() }) else {
+            return;
+        };
+        let controller = self.retain();
+        let target = web_view.clone();
+        reader::show(
+            &web_view,
+            self.mtm(),
+            move || {
+                controller
+                    .ivars()
+                    .reader_pages
+                    .borrow_mut()
+                    .mark_pending(&target, original.clone());
+            },
+            || NSBeep(),
+        );
+    }
+
+    /// "Show Reader" turns into "Hide Reader" while the tab shows it.
+    pub(super) fn update_reader_menu_title(&self, item: &NSMenuItem) {
+        if item.action() != Some(sel!(toggleReader:)) {
+            return;
+        }
+        let showing = self
+            .selected_web_view()
+            .is_some_and(|web_view| self.shows_reader(&web_view));
+        let title = if showing {
+            Text::MenuHideReader
+        } else {
+            Text::MenuShowReader
+        };
+        item.setTitle(&NSString::from_str(text(title)));
+    }
+
+    /// Filled page symbol and "Hide Reader" while the selected tab shows
+    /// the reader view; outline and "Show Reader" otherwise.
+    pub(super) fn refresh_reader_item(&self) {
+        let Some(item) = self.ivars().reader_item.borrow().clone() else {
+            return;
+        };
+        let (symbol, tip) = reader_look(self.selected_shows_reader());
+        item.setHidden(!self.offers_reader());
+        let tip = NSString::from_str(text(tip));
+        item.setToolTip(Some(&tip));
+        item.setImage(
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(symbol),
+                Some(&tip),
+            )
+            .as_deref(),
+        );
+    }
+
+    pub(super) fn selected_shows_reader(&self) -> bool {
+        self.selected_web_view()
+            .is_some_and(|web_view| self.shows_reader(&web_view))
+    }
+}

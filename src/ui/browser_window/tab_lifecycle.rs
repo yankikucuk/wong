@@ -1,0 +1,368 @@
+//! Creating, showing, selecting and closing tabs; pinning and muting them.
+//!
+//! Part of `BrowserWindowController`; see `mod.rs` for the class and its
+//! Objective-C methods.
+
+use super::*;
+
+impl BrowserWindowController {
+    // MARK: Tabs
+    /// A tab whose data lives in `store` (a container's), set up like the
+    /// window's own tabs.
+    pub(super) fn make_tab_in_store(
+        &self,
+        store: &objc2_web_kit::WKWebsiteDataStore,
+    ) -> Retained<WKWebView> {
+        let mtm = self.mtm();
+        let configuration = web_view_configuration::make_configuration(store, mtm);
+        tab_audio::install(&configuration, mtm);
+        site_style_views::install(&configuration, mtm);
+        page_scroll::install(&configuration, mtm);
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::attach(&configuration);
+        }
+        self.make_tab(Some(&configuration))
+    }
+
+    /// Creates a web view wired to this controller. `configuration` is set
+    /// when WebKit supplies one (pages opening a new window); otherwise the
+    /// window's privacy configuration is used.
+    pub(super) fn make_tab(
+        &self,
+        configuration: Option<&WKWebViewConfiguration>,
+    ) -> Retained<WKWebView> {
+        let mtm = self.mtm();
+        let own_configuration;
+        let configuration = match configuration {
+            Some(configuration) => configuration,
+            None => {
+                // The shown workspace's container, or the window's store.
+                let store = self.data_store_for_container(&self.workspace_container(None));
+                own_configuration = web_view_configuration::make_configuration(&store, mtm);
+                // Per-tab mute and the playing-sound speaker. Pop-ups get
+                // the configuration of the tab that opened them, which
+                // already has it.
+                tab_audio::install(&own_configuration, mtm);
+                // Boosts and Zaps (decision 39).
+                site_style_views::install(&own_configuration, mtm);
+                page_scroll::install(&own_configuration, mtm);
+                // Web extensions run in standard windows only.
+                if self.ivars().mode == BrowsingMode::Standard {
+                    extensions::attach(&own_configuration);
+                }
+                &own_configuration
+            }
+        };
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
+        let web_view = unsafe {
+            WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, configuration)
+        };
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setAllowsBackForwardNavigationGestures(true);
+            web_view.setAllowsMagnification(true);
+            // Safari's Web Inspector, only for development builds.
+            web_view.setInspectable(cfg!(debug_assertions));
+        }
+        web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        for key_path in OBSERVED_KEY_PATHS {
+            unsafe {
+                web_view.addObserver_forKeyPath_options_context(
+                    self,
+                    &NSString::from_str(key_path),
+                    NSKeyValueObservingOptions::New,
+                    ptr::null_mut(),
+                );
+            }
+        }
+        // Idle time for tab sleeping counts from here until first shown.
+        self.stamp_left(page_key(&web_view));
+        web_view
+    }
+
+    /// Adds a tab at the end, selects it and loads `url` or focuses the
+    /// address field.
+    pub(super) fn open_new_tab(&self, url: Option<&str>) {
+        let tab = self.make_tab(None);
+        self.ivars().tabs.borrow_mut().push_and_select(tab.clone());
+        self.report_tab_opened(&tab);
+        self.show_selected_tab();
+        match url {
+            Some(url) => self.load_in_selected_tab(url),
+            None => {
+                // An empty tab shows the new tab page, with the cursor in
+                // the address field ready for typing.
+                let start = match self.ivars().mode {
+                    BrowsingMode::Standard => internal_pages::START_URL,
+                    BrowsingMode::Private => internal_pages::PRIVATE_START_URL,
+                };
+                self.load_in_selected_tab(start);
+                self.focus_address();
+            }
+        }
+    }
+
+    pub(super) fn close_tab_at(&self, index: usize) {
+        let address = self
+            .ivars()
+            .tabs
+            .borrow()
+            .get(index)
+            .and_then(|tab| self.address_to_keep(tab));
+        if let Some(address) = address {
+            self.remember_closed(address);
+        }
+        let closed = self.ivars().tabs.borrow_mut().close(index);
+        match closed {
+            Some(AfterClose::Closed(web_view)) => {
+                self.release_web_view(&web_view);
+                self.show_selected_tab();
+            }
+            Some(AfterClose::ClosedLast(web_view)) => {
+                self.release_web_view(&web_view);
+                // Closing the last tab closes the window, like Safari.
+                if let Some(window) = self.ivars().window.get() {
+                    window.close();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Puts the selected tab's web view into the page container.
+    pub(super) fn show_selected_tab(&self) {
+        // A preview belongs to the tab it was opened from.
+        self.close_glance_if_tab_changed();
+        self.refresh_scroll_edge();
+        let ivars = self.ivars();
+        let (Some(container), Some(selected)) =
+            (ivars.page_container.get(), self.selected_web_view())
+        else {
+            return;
+        };
+        let already_shown =
+            unsafe { selected.superview() }.is_some_and(|parent| ptr::eq(&*parent, &**container));
+        if !already_shown {
+            if let Some(bar) = ivars.find_bar.get() {
+                bar.hide();
+            }
+            if ivars.mode == BrowsingMode::Standard {
+                extensions::tab_activated(&selected, self);
+            }
+        }
+        self.note_tab_shown(&selected);
+        for shown in self.shown_web_views() {
+            self.wake_if_asleep(&shown);
+        }
+        // The selected tab alone, or its split group; the waiting note
+        // stays on top. The page fills the card; `window_layout` keeps the
+        // card below the toolbar and tab strip.
+        let waiting_note = ivars
+            .waiting_view
+            .get()
+            .map(|waiting| -> &NSView { &waiting.root });
+        self.place_web_views(container, &self.shown_web_views(), waiting_note);
+
+        // Show this tab's address before the field may take focus: once it
+        // is being edited, refreshing leaves the text alone, and switching
+        // to an empty tab would keep the previous tab's address.
+        self.refresh_address_field();
+        if let Some(window) = ivars.window.get() {
+            // The new tab page counts as empty: focus goes to the address.
+            let has_page =
+                unsafe { selected.URL() }.is_some_and(|url| !internal_pages::is_start_page(&url));
+            if has_page {
+                window.makeFirstResponder(Some(&selected));
+            } else {
+                self.focus_address();
+            }
+        }
+        self.refresh_now();
+    }
+
+    /// Detaches everything that points back at this controller before the
+    /// web view is released.
+    pub(super) fn release_web_view(&self, web_view: &WKWebView) {
+        HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
+        self.forget_in_split(web_view);
+        self.forget_custom_title(web_view);
+        self.forget_sleep(web_view);
+        self.forget_folder_membership(web_view);
+        self.forget_pinned_state(web_view);
+        self.forget_readable(web_view);
+        self.ivars()
+            .scrolled_pages
+            .borrow_mut()
+            .remove(&page_key(web_view));
+        self.ivars()
+            .recent_tabs
+            .borrow_mut()
+            .retain(|key| *key != page_key(web_view));
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::tab_closed(web_view, false);
+        }
+        self.ivars().reader_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .password_pages
+            .borrow_mut()
+            .remove(&page_key(web_view));
+        self.ivars().error_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .tab_audio
+            .borrow_mut()
+            .forget(page_key(web_view));
+        for key_path in OBSERVED_KEY_PATHS {
+            unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
+        }
+        unsafe {
+            web_view.stopLoading();
+            web_view.setNavigationDelegate(None);
+            web_view.setUIDelegate(None);
+        }
+        web_view.removeFromSuperview();
+    }
+
+    pub(super) fn selected_web_view(&self) -> Option<Retained<WKWebView>> {
+        self.ivars().tabs.borrow().selected().cloned()
+    }
+
+    // MARK: Navigation and address field
+    /// Loads an already resolved URL string. Invalid URLs are ignored; the
+    /// address field keeps what the user typed so they can fix it.
+    pub(super) fn load_in_selected_tab(&self, url: &str) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            return;
+        };
+        // Loads started here come from the user (address field, menus,
+        // launch arguments), so internal pages may open.
+        self.ivars()
+            .trusted_internal_load
+            .set(internal_pages::is_internal_url(&url));
+        unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    }
+
+    // MARK: Pinned and muted tabs
+    /// Pins an unpinned tab or unpins a pinned one.
+    pub(super) fn toggle_pinned(&self, index: usize) {
+        let mut tabs = self.ivars().tabs.borrow_mut();
+        let pinned = tabs.is_pinned(index);
+        let moved_to = tabs.set_pinned(index, !pinned);
+        drop(tabs);
+        if let Some(position) = moved_to {
+            // Homes and Essentials follow the pin (decision 42).
+            self.pin_changed(position);
+        }
+        self.schedule_refresh();
+    }
+
+    /// Mutes a tab or unmutes it, in every frame that reported so far;
+    /// frames that appear later ask for the state themselves.
+    pub(super) fn toggle_muted(&self, index: usize) {
+        let Some(web_view) = self.ivars().tabs.borrow().get(index).cloned() else {
+            return;
+        };
+        let key = page_key(&web_view);
+        let muted = !self.ivars().tab_audio.borrow().is_muted(key);
+        let frames = self.ivars().tab_audio.borrow_mut().set_muted(key, muted);
+        let world = tab_audio::content_world(self.mtm());
+        let call = NSString::from_str(&tab_audio::set_muted_call(muted));
+        for frame in frames {
+            unsafe {
+                web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &call,
+                    Some(&frame),
+                    &world,
+                    None,
+                );
+            }
+        }
+        self.schedule_refresh();
+    }
+
+    /// A frame of `web_view` reported whether it is audible. Returns whether
+    /// its tab is muted, which the script applies. Called by the shared
+    /// message handler in `tab_audio`.
+    pub(super) fn tab_audio_reported(
+        web_view: &WKWebView,
+        report: tab_audio::AudioReport,
+        frame: Retained<objc2_web_kit::WKFrameInfo>,
+    ) -> bool {
+        let owner = OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|controller| controller.index_of_web_view(web_view).is_some())
+                .cloned()
+        });
+        let Some(controller) = owner else {
+            return false;
+        };
+        let key = page_key(web_view);
+        let before = controller.ivars().tab_audio.borrow().indicator(key);
+        let muted = controller
+            .ivars()
+            .tab_audio
+            .borrow_mut()
+            .report(key, report, frame);
+        if controller.ivars().tab_audio.borrow().indicator(key) != before {
+            controller.schedule_refresh();
+        }
+        muted
+    }
+
+    /// Window menu titles that follow the selected tab: Pin/Unpin and
+    /// Mute/Unmute.
+    pub(super) fn update_tab_menu_titles(&self, item: &NSMenuItem) {
+        let action = item.action();
+        let tabs = self.ivars().tabs.borrow();
+        let Some(index) = tabs.selected_index() else {
+            return;
+        };
+        if action == Some(sel!(togglePinSelectedTab:)) {
+            let title = if tabs.is_pinned(index) {
+                Text::MenuUnpinTab
+            } else {
+                Text::MenuPinTab
+            };
+            item.setTitle(&NSString::from_str(text(title)));
+        } else if action == Some(sel!(toggleMuteSelectedTab:)) {
+            let muted = tabs.selected().is_some_and(|web_view| {
+                self.ivars().tab_audio.borrow().is_muted(page_key(web_view))
+            });
+            let title = if muted {
+                Text::MenuUnmuteTab
+            } else {
+                Text::MenuMuteTab
+            };
+            item.setTitle(&NSString::from_str(text(title)));
+        }
+    }
+
+    pub fn index_of_web_view(&self, web_view: &WKWebView) -> Option<usize> {
+        self.ivars()
+            .tabs
+            .borrow()
+            .position(|tab| ptr::eq(&**tab, web_view))
+    }
+
+    pub fn is_selected_web_view(&self, web_view: &WKWebView) -> bool {
+        self.selected_web_view()
+            .is_some_and(|selected| ptr::eq(&*selected, web_view))
+    }
+
+    pub fn select_web_view(&self, web_view: &WKWebView) {
+        if let Some(index) = self.index_of_web_view(web_view) {
+            self.ivars().tabs.borrow_mut().select(index);
+            self.show_selected_tab();
+        }
+    }
+
+    pub fn close_web_view(&self, web_view: &WKWebView) {
+        if let Some(index) = self.index_of_web_view(web_view) {
+            self.close_tab_at(index);
+        }
+    }
+}

@@ -37,7 +37,7 @@ apply immediately to every window. History retention replaces the fixed
 Later (decision 40, 2026-11-13): the window grew one long page as features
 arrived, so it now has one pane per category picked from a preference-style
 toolbar, like Safari's settings: General, Tabs, Websites, Privacy,
-Containers, Extensions (`settings_panes.rs`). The window takes the pane's
+Containers, Extensions (`settings_window/panes.rs`). The window takes the pane's
 height (its top edge stays put) and its title; the chosen pane is kept
 while wong runs.
 
