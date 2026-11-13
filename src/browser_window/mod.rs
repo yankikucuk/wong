@@ -20,6 +20,7 @@
 //! controllers are held in `OPEN_WINDOWS` until their window closes, and every
 //! delegate and observer is detached before a web view or window goes away.
 
+mod address_field;
 mod address_palette;
 mod address_suggestions;
 mod download_animation;
@@ -2059,7 +2060,8 @@ impl BrowserWindowController {
     }
 
     fn make_address_field(&self, mtm: MainThreadMarker) -> Retained<NSTextField> {
-        let field = NSTextField::new(mtm);
+        // Shows the site only until focused (decision 43).
+        let field = address_field::as_text_field(address_field::AddressField::new(mtm));
         field.setBezelStyle(objc2_app_kit::NSTextFieldBezelStyle::RoundedBezel);
         field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         unsafe {
@@ -3281,6 +3283,9 @@ impl BrowserWindowController {
         if let (Some(window), Some(field)) =
             (self.ivars().window.get(), self.ivars().address_field.get())
         {
+            if let Some(address_field) = field.downcast_ref::<address_field::AddressField>() {
+                address_field.show_full_form();
+            }
             window.makeFirstResponder(Some(field));
             unsafe { field.selectText(None) };
         }
@@ -4295,7 +4300,10 @@ impl BrowserWindowController {
             .map(|address| address.to_string())
             .or_else(|| selected.as_deref().and_then(Self::held_address))
             .unwrap_or_default();
-        field.setStringValue(&NSString::from_str(&address));
+        match field.downcast_ref::<address_field::AddressField>() {
+            Some(address_field) => address_field.set_address(&address),
+            None => field.setStringValue(&NSString::from_str(&address)),
+        }
     }
 
     fn refresh_window_title(&self) {

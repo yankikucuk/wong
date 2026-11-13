@@ -1,0 +1,120 @@
+//! The address field (decision 43, item 1): while it is not being edited it
+//! shows only the page's site ("example.com", centred), the way Arc and
+//! Safari do; clicking it or ⌘L shows the full address, left-aligned and
+//! selected, ready to copy or replace. Leaving the field goes back to the
+//! site.
+//!
+//! The field keeps both forms; `refresh_address_field` in the window
+//! controller hands it the page's address.
+
+use std::cell::{Cell, RefCell};
+
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSResponder, NSTextAlignment, NSTextField, NSView};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSString};
+
+use crate::address_input::display_form;
+
+/// The page's address and its short form.
+#[derive(Default)]
+pub struct AddressFieldIvars {
+    full: RefCell<String>,
+    /// Set from focusing until editing ends. The floating address bar moves
+    /// the field into another window before its editor attaches, so "has
+    /// an editor" alone would let a page update shorten the text under the
+    /// user.
+    editing: Cell<bool>,
+}
+
+define_class!(
+    /// The address field.
+    // SAFETY: NSTextField allows subclassing; no Drop impl.
+    #[unsafe(super(NSTextField, objc2_app_kit::NSControl, NSView, NSResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongAddressField"]
+    #[ivars = AddressFieldIvars]
+    pub struct AddressField;
+
+    impl AddressField {
+        /// Focus shows the full address, left-aligned, to edit or copy.
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            self.show_full_form();
+            unsafe { msg_send![super(self), becomeFirstResponder] }
+        }
+
+        /// Leaving the field shows the site again (unless the user typed
+        /// something else, which the controller handles on Enter). Decided
+        /// on the next pass of the run loop: `selectText:` ends editing and
+        /// starts it again at once, and the new editing must keep the full
+        /// address.
+        #[unsafe(method(textDidEndEditing:))]
+        fn text_did_end_editing(&self, notification: &NSNotification) {
+            let _: () = unsafe { msg_send![super(self), textDidEndEditing: notification] };
+            let none: Option<&objc2::runtime::AnyObject> = None;
+            let _: () = unsafe {
+                msg_send![
+                    self,
+                    performSelector: objc2::sel!(shortenIfIdle),
+                    withObject: none,
+                    afterDelay: 0.0f64
+                ]
+            };
+        }
+
+        #[unsafe(method(shortenIfIdle))]
+        fn shorten_if_idle(&self) {
+            if self.currentEditor().is_none() {
+                self.ivars().editing.set(false);
+                self.show_short_form();
+            }
+        }
+    }
+);
+
+impl AddressField {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(AddressFieldIvars::default());
+        unsafe { msg_send![super(this), init] }
+    }
+
+    /// The page's full address; shown short unless being edited.
+    pub fn set_address(&self, full: &str) {
+        *self.ivars().full.borrow_mut() = full.to_string();
+        if !self.ivars().editing.get() && self.currentEditor().is_none() {
+            self.show_short_form();
+        }
+    }
+
+    /// The full address, left-aligned, for editing (⌘L calls this before
+    /// focusing the field, which may float in another window first).
+    pub fn show_full_form(&self) {
+        self.ivars().editing.set(true);
+        let full = self.ivars().full.borrow().clone();
+        if full.is_empty() {
+            return;
+        }
+        match self.currentEditor() {
+            None => self.setStringValue(&NSString::from_str(&full)),
+            // Already focused (a new window focuses the field): swap the
+            // short form for the full address unless the user typed.
+            Some(editor) if editor.string().to_string() == display_form(&full) => {
+                editor.setString(&NSString::from_str(&full));
+            }
+            Some(_) => {}
+        }
+        self.setAlignment(NSTextAlignment::Left);
+    }
+
+    fn show_short_form(&self) {
+        let full = self.ivars().full.borrow().clone();
+        self.setStringValue(&NSString::from_str(&display_form(&full)));
+        self.setAlignment(NSTextAlignment::Center);
+    }
+}
+
+/// The field as the plain text field the rest of the window uses.
+pub fn as_text_field(field: Retained<AddressField>) -> Retained<NSTextField> {
+    Retained::into_super(field)
+}

@@ -43,6 +43,8 @@ default) is removed at launch.
   Import Bookmarks… and Export Bookmarks…, and the bookmark tree. Import and
   export use the HTML bookmark file every browser reads and writes; imports
   go into their own folder, and `javascript:` bookmarklets are skipped.
+- **Address field:** shows just the site (`example.com`) while you are not
+  editing; clicking it or ⌘L shows the full address, selected.
 - **Address field suggestions:** typing shows matching bookmarks and
   history under the field; ↑ ↓ pick one, Enter opens it, Esc closes the
   list. Addresses that start with what you typed come first, then
@@ -453,6 +455,7 @@ src/
     page_card.rs             the rounded card pages are shown on
     sidebar_controls.rs      the sidebar layout's single toolbar
     address_palette.rs       the floating address bar (⌘L, ⌘T)
+    address_field.rs         the address field: site only until focused
     workspace_tabs.rs        a window's workspaces: switching, waiting tabs
     workspace_swipe.rs       two-finger swipes over the sidebar
     split_view.rs            up to four tabs side by side
@@ -555,6 +558,7 @@ docs/adr/                    architecture decisions
 - [0026: Sharing setups as files](docs/adr/0026-sharing-setups.md)
 - [0027: Download animation](docs/adr/0027-download-animation.md)
 - [0028: Welcome tour](docs/adr/0028-welcome-tour.md)
+- [0029: Calmer interface](docs/adr/0029-calmer-interface.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

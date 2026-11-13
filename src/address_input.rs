@@ -102,8 +102,52 @@ fn looks_like_domain(host_with_port: &str) -> bool {
     labels_are_valid && top_level_is_valid
 }
 
+/// How the address field shows `address` while it is not being edited
+/// (decision 43, like Arc and Safari): web pages by their host without
+/// "www.", everything else (wong's own pages, `about:`) in full. Clicking
+/// the field shows the full address again.
+pub fn display_form(address: &str) -> String {
+    let Some(rest) = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))
+    else {
+        return address.to_string();
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .rsplit('@')
+        .next()
+        .unwrap_or_default();
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    if host.is_empty() {
+        address.to_string()
+    } else {
+        host.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn web_addresses_show_their_host() {
+        use super::display_form;
+        assert_eq!(
+            display_form("https://www.example.com/a/b?c#d"),
+            "example.com"
+        );
+        assert_eq!(display_form("http://news.example.org"), "news.example.org");
+        assert_eq!(
+            display_form("https://user@host.example:8443/x"),
+            "host.example:8443"
+        );
+        assert_eq!(display_form("wong://history"), "wong://history");
+        assert_eq!(display_form("about:blank"), "about:blank");
+        assert_eq!(display_form(""), "");
+    }
+
     use super::*;
 
     const SEARCH_URL_PREFIX: &str = "https://duckduckgo.com/?q=";
