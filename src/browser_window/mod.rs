@@ -149,6 +149,8 @@ pub struct BrowserWindowState {
     waiting_workspaces: RefCell<Vec<workspace_tabs::WaitingWorkspace>>,
     /// Tabs shown side by side (decision 37); see `split_view`.
     split_group: RefCell<Vec<Retained<WKWebView>>>,
+    /// The web views last placed on the card, in order (`split_view`).
+    placed_web_views: RefCell<Vec<Retained<WKWebView>>>,
     /// A link previewed over the page (⌥-click); see `glance`.
     glance: RefCell<Option<glance::Glance>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -995,8 +997,27 @@ define_class!(
             self.reveal_floating_sidebar();
         }
 
+        /// Compact mode: the pointer left the edge strip. The sidebar slid
+        /// in under a resting pointer, so AppKit never reported the pointer
+        /// entering it and would not report it leaving; check shortly after
+        /// (once the slide is done) whether it is still over the sidebar.
         #[unsafe(method(compactEdgeExited:))]
-        fn compact_edge_exited(&self, _sender: Option<&AnyObject>) {}
+        fn compact_edge_exited(&self, _sender: Option<&AnyObject>) {
+            let none: Option<&AnyObject> = None;
+            unsafe {
+                let _: () = msg_send![
+                    self,
+                    performSelector: sel!(concealCompactSidebarIfAway:),
+                    withObject: none,
+                    afterDelay: 0.35f64
+                ];
+            }
+        }
+
+        #[unsafe(method(concealCompactSidebarIfAway:))]
+        fn conceal_compact_sidebar_if_away(&self, _sender: Option<&AnyObject>) {
+            self.conceal_floating_sidebar_when_idle();
+        }
 
         #[unsafe(method(compactSidebarEntered:))]
         fn compact_sidebar_entered(&self, _sender: Option<&AnyObject>) {}
@@ -1345,6 +1366,7 @@ impl BrowserWindowController {
             workspace: RefCell::new(String::new()),
             waiting_workspaces: RefCell::new(Vec::new()),
             split_group: RefCell::new(Vec::new()),
+            placed_web_views: RefCell::new(Vec::new()),
             glance: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),

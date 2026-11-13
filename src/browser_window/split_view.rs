@@ -111,12 +111,18 @@ impl BrowserWindowController {
         self.show_selected_tab();
     }
 
-    /// Drops a closed tab from the group.
+    /// Drops a closed tab from the group. When it was on the card, the
+    /// placed list is emptied so the next show places the rest again: the
+    /// panes beside it were sized by constraints that went with it.
     pub(super) fn forget_in_split(&self, web_view: &WKWebView) {
         self.ivars()
             .split_group
             .borrow_mut()
             .retain(|member| !ptr::eq(&**member, web_view));
+        let mut placed = self.ivars().placed_web_views.borrow_mut();
+        if placed.iter().any(|view| ptr::eq(&**view, web_view)) {
+            placed.clear();
+        }
     }
 
     /// Puts `shown` into `container` unless exactly they are there already,
@@ -128,18 +134,27 @@ impl BrowserWindowController {
         shown: &[Retained<WKWebView>],
         waiting_note: Option<&NSView>,
     ) -> bool {
-        let present: Vec<Retained<WKWebView>> = container
-            .subviews()
-            .iter()
-            .filter_map(|view| view.downcast::<WKWebView>().ok())
-            .collect();
-        let unchanged = present.len() == shown.len()
-            && shown
-                .iter()
-                .all(|web_view| present.iter().any(|view| ptr::eq(&**view, &**web_view)));
+        // Compared with what was placed last, not with what the container
+        // holds now: closing a pane removes its web view and with it the
+        // constraints the other panes were sized by, so a pane left alone
+        // must be placed again.
+        let unchanged = {
+            let placed = self.ivars().placed_web_views.borrow();
+            placed.len() == shown.len()
+                && placed
+                    .iter()
+                    .zip(shown)
+                    .all(|(placed, shown)| ptr::eq(&**placed, &**shown))
+                && shown.iter().all(|web_view| {
+                    unsafe { web_view.superview() }
+                        .is_some_and(|parent| ptr::eq(&*parent, container))
+                })
+        };
         if !unchanged {
-            for view in present {
-                view.removeFromSuperview();
+            for view in container.subviews().iter() {
+                if view.downcast_ref::<WKWebView>().is_some() {
+                    view.removeFromSuperview();
+                }
             }
             for web_view in shown {
                 match waiting_note {
@@ -154,6 +169,7 @@ impl BrowserWindowController {
             for constraint in pane_constraints(container, shown) {
                 constraint.setActive(true);
             }
+            *self.ivars().placed_web_views.borrow_mut() = shown.to_vec();
         }
         if shown.len() > 1 {
             // Restored split views appear without "Open in Split View".
