@@ -232,6 +232,9 @@ pub enum Text {
     MenuZoomIn,
     MenuZoomOut,
     MenuActualSize,
+    // Printing
+    MenuPrint,
+    MenuExportPDF,
     // Tabs
     NewTabTitle,
     CloseTab,

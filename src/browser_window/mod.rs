@@ -25,6 +25,7 @@ mod error_page;
 mod find_bar;
 mod page_dialogs;
 mod page_overrides;
+mod printing;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
@@ -584,6 +585,22 @@ define_class!(
         #[unsafe(method(turnProtectionOn:))]
         fn turn_protection_on(&self, _sender: Option<&AnyObject>) {
             Self::set_protection_enabled(true, self.mtm());
+        }
+
+        /// File > Print… (⌘P).
+        #[unsafe(method(printPage:))]
+        fn print_page(&self, _sender: Option<&AnyObject>) {
+            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
+                printing::print_page(&web_view, window);
+            }
+        }
+
+        /// File > Export as PDF….
+        #[unsafe(method(exportPDF:))]
+        fn export_pdf(&self, _sender: Option<&AnyObject>) {
+            if let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) {
+                printing::export_pdf(&web_view, window, &tab_title(&web_view), self.mtm());
+            }
         }
 
         /// View > Zoom In (⌘+).
@@ -1656,6 +1673,8 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
         } else if action == sel!(goForward:) {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(printPage:) || action == sel!(exportPDF:) {
+            selected.is_some_and(|web_view| unsafe { web_view.URL() }.is_some())
         } else if action == sel!(stopLoading:) {
             selected.is_some_and(|web_view| unsafe { web_view.isLoading() })
         } else if action == sel!(toggleReader:) {

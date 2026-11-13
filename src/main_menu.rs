@@ -123,6 +123,9 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(Text::MenuExportPDF, sel!(exportPDF:), "", mtm));
+    menu.addItem(&item(Text::MenuPrint, sel!(printPage:), "p", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
     menu.addItem(&item_with_modifiers(
         Text::MenuCloseWindow,

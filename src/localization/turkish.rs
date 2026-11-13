@@ -184,6 +184,9 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuZoomOut => "Uzaklaştır",
         Text::MenuActualSize => "Gerçek Boyut",
 
+        Text::MenuPrint => "Yazdır…",
+        Text::MenuExportPDF => "PDF Olarak Dışa Aktar…",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

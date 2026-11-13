@@ -152,6 +152,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⌥⌘B | Show all bookmarks |
 | ⌘Y | Show all history |
 | ⌘, | Settings |
+| ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
@@ -180,6 +181,7 @@ src/
     page_overrides.rs        tabs showing a generated page (reader, error)
     error_page.rs            explanation page for failed loads (tested)
     find_bar.rs              find in page
+    printing.rs              print and Export as PDF
     waiting_view.rs          note shown while a page waits for protection
   tab_list.rs                tab order and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
