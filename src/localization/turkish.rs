@@ -189,6 +189,22 @@ pub fn text(key: Text) -> &'static str {
 
         Text::MenuReopenClosedTab => "Kapatılan Sekmeyi Yeniden Aç",
 
+        Text::PermissionCamera => "{site} kameranı kullanmak istiyor.",
+        Text::PermissionMicrophone => "{site} mikrofonunu kullanmak istiyor.",
+        Text::PermissionCameraAndMicrophone => "{site} kameranı ve mikrofonunu kullanmak istiyor.",
+        Text::PermissionAllow => "İzin Ver",
+        Text::PermissionDeny => "İzin Verme",
+        Text::PermissionRemember => "Bu site için kararımı hatırla",
+        Text::SettingsSitePermissions => "Kamera ve mikrofon:",
+        Text::SettingsCamera => "Kamera",
+        Text::SettingsMicrophone => "Mikrofon",
+        Text::SettingsAllowed => "izin verildi",
+        Text::SettingsDenied => "izin verilmedi",
+        Text::SettingsForget => "Unut",
+        Text::SettingsSitePermissionsNote => {
+            "Hatırlamayı seçmediğin sürece siteler her seferinde sorar. Konum istekleri her zaman reddedilir."
+        }
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

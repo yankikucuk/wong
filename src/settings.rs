@@ -8,6 +8,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
+use crate::site_permissions::{self, Capability, Decision};
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
 const LANGUAGE_KEY: &str = "Language";
@@ -15,6 +16,7 @@ const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
 const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
 const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
 const PAGE_ZOOM_KEY: &str = "PageZoom";
+const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,35 +153,72 @@ pub fn set_protection_enabled(enabled: bool) {
 
 /// The zoom level saved for `site`, if the user changed it there.
 pub fn page_zoom(site: &str) -> Option<f64> {
-    let saved = NSUserDefaults::standardUserDefaults()
-        .dictionaryForKey(&NSString::from_str(PAGE_ZOOM_KEY))?;
-    let value = saved.objectForKey(&NSString::from_str(site))?;
-    let value = value.downcast_ref::<NSString>()?.to_string();
-    value.parse().ok()
+    read_string_map(PAGE_ZOOM_KEY)
+        .into_iter()
+        .find(|(name, _)| name == site)
+        .and_then(|(_, value)| value.parse().ok())
+}
+
+/// The remembered camera/microphone answer for `site`.
+pub fn media_permission(site: &str, capability: Capability) -> Option<Decision> {
+    let wanted = site_permissions::key(site, capability);
+    read_string_map(MEDIA_PERMISSIONS_KEY)
+        .into_iter()
+        .find(|(name, _)| *name == wanted)
+        .and_then(|(_, value)| Decision::from_code(&value))
+}
+
+/// Remembers an answer, or forgets it with `None`.
+pub fn set_media_permission(site: &str, capability: Capability, decision: Option<Decision>) {
+    let wanted = site_permissions::key(site, capability);
+    let mut entries = read_string_map(MEDIA_PERMISSIONS_KEY);
+    entries.retain(|(name, _)| *name != wanted);
+    if let Some(decision) = decision {
+        entries.push((wanted, decision.code().to_string()));
+    }
+    write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// Every remembered camera/microphone answer, sorted by site.
+pub fn media_permissions() -> Vec<site_permissions::Entry> {
+    let mut entries: Vec<_> = read_string_map(MEDIA_PERMISSIONS_KEY)
+        .iter()
+        .filter_map(|(name, value)| site_permissions::parse_entry(name, value))
+        .collect();
+    entries.sort_by(|left, right| left.site.cmp(&right.site));
+    entries
 }
 
 /// Saves `level` for `site`; actual size removes the entry.
 pub fn set_page_zoom(site: &str, level: f64) {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let key = NSString::from_str(PAGE_ZOOM_KEY);
-    let mut entries: Vec<(String, String)> = defaults
-        .dictionaryForKey(&key)
-        .map(|saved| {
-            saved
-                .allKeys()
-                .iter()
-                .filter_map(|name| {
-                    let value = saved.objectForKey(&name)?;
-                    let value = value.downcast_ref::<NSString>()?.to_string();
-                    Some((name.to_string(), value))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut entries = read_string_map(PAGE_ZOOM_KEY);
     entries.retain(|(name, _)| name != site);
     if (level - crate::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
         entries.push((site.to_string(), format!("{level}")));
     }
+    write_string_map(PAGE_ZOOM_KEY, &entries);
+}
+
+/// Reads a dictionary of strings stored under `key`.
+fn read_string_map(key: &str) -> Vec<(String, String)> {
+    let Some(saved) =
+        NSUserDefaults::standardUserDefaults().dictionaryForKey(&NSString::from_str(key))
+    else {
+        return Vec::new();
+    };
+    saved
+        .allKeys()
+        .iter()
+        .filter_map(|name| {
+            let value = saved.objectForKey(&name)?;
+            let value = value.downcast_ref::<NSString>()?.to_string();
+            Some((name.to_string(), value))
+        })
+        .collect()
+}
+
+/// Replaces the dictionary of strings stored under `key`.
+fn write_string_map(key: &str, entries: &[(String, String)]) {
     let names: Vec<Retained<NSString>> = entries
         .iter()
         .map(|(name, _)| NSString::from_str(name))
@@ -190,7 +229,10 @@ pub fn set_page_zoom(site: &str, level: f64) {
         .collect();
     let name_references: Vec<&NSString> = names.iter().map(|name| &**name).collect();
     let dictionary = NSDictionary::from_retained_objects(&name_references, &values);
-    unsafe { defaults.setObject_forKey(Some(&dictionary), &key) };
+    unsafe {
+        NSUserDefaults::standardUserDefaults()
+            .setObject_forKey(Some(&dictionary), &NSString::from_str(key));
+    }
 }
 
 /// Whether the user turned tracker and ad blocking off for `site` (a key

@@ -1,0 +1,3 @@
+/* Turkish texts macOS shows in its camera and microphone permission prompts. */
+"NSCameraUsageDescription" = "İzin verdiğin web siteleri kamerayı kullanabilir, örneğin görüntülü görüşmeler için.";
+"NSMicrophoneUsageDescription" = "İzin verdiğin web siteleri mikrofonu kullanabilir, örneğin görüşmeler için.";

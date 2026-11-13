@@ -51,8 +51,9 @@ use objc2_foundation::{
     NSRect, NSSize, NSString, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKDownload, WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
-    WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
+    WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKNavigationType, WKPermissionDecision, WKSecurityOrigin,
     WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
@@ -66,6 +67,7 @@ use crate::localization::{Text, text};
 use crate::reader;
 use crate::session;
 use crate::settings::{self, TabLayout};
+use crate::site_permissions::{self, Capability, Decision};
 use crate::tab_list::{AfterClose, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
 use crate::zoom;
@@ -318,6 +320,19 @@ define_class!(
             self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
             self.show_selected_tab();
             Some(tab)
+        }
+
+        /// A page asks for the camera and/or microphone.
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn web_view_media_permission(
+            &self,
+            _web_view: &WKWebView,
+            origin: &WKSecurityOrigin,
+            _frame: &WKFrameInfo,
+            kind: WKMediaCaptureType,
+            decision_handler: &DynBlock<dyn Fn(WKPermissionDecision)>,
+        ) {
+            self.decide_media_permission(origin, kind, decision_handler.copy());
         }
 
         /// `alert()` from a page.
@@ -1414,6 +1429,70 @@ impl BrowserWindowController {
                 closed.remove(0);
             }
         });
+    }
+
+    // MARK: Site permissions
+
+    /// Answers a camera/microphone request from the remembered decision, or
+    /// asks the user (project decision 30, 7g).
+    fn decide_media_permission(
+        &self,
+        origin: &WKSecurityOrigin,
+        kind: WKMediaCaptureType,
+        decision_handler: block2::RcBlock<dyn Fn(WKPermissionDecision)>,
+    ) {
+        let host = unsafe { origin.host() }.to_string();
+        let site = content_blocking::site_key(&host);
+        let (capabilities, question): (&[Capability], Text) = if kind == WKMediaCaptureType::Camera
+        {
+            (&[Capability::Camera], Text::PermissionCamera)
+        } else if kind == WKMediaCaptureType::Microphone {
+            (&[Capability::Microphone], Text::PermissionMicrophone)
+        } else {
+            (
+                &[Capability::Camera, Capability::Microphone],
+                Text::PermissionCameraAndMicrophone,
+            )
+        };
+        let saved: Vec<Option<Decision>> = capabilities
+            .iter()
+            .map(|capability| settings::media_permission(&site, *capability))
+            .collect();
+        match site_permissions::combined(&saved) {
+            Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
+            Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
+            None => {}
+        }
+        let Some(window) = self.ivars().window.get() else {
+            return decision_handler.call((WKPermissionDecision::Deny,));
+        };
+        let capabilities = capabilities.to_vec();
+        let question = text(question).replace("{site}", &site);
+        let can_remember = self.ivars().mode == BrowsingMode::Standard;
+        page_dialogs::show_permission_request(
+            window,
+            &question,
+            can_remember,
+            move |allowed, remember| {
+                let decision = if allowed {
+                    Decision::Allow
+                } else {
+                    Decision::Deny
+                };
+                if remember {
+                    for capability in &capabilities {
+                        settings::set_media_permission(&site, *capability, Some(decision));
+                    }
+                }
+                let answer = if allowed {
+                    WKPermissionDecision::Grant
+                } else {
+                    WKPermissionDecision::Deny
+                };
+                decision_handler.call((answer,));
+            },
+            self.mtm(),
+        );
     }
 
     // MARK: Zoom

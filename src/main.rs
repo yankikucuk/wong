@@ -23,6 +23,7 @@
 //! - `session`: open windows and tabs saved at quit (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 //! - `settings_window`: the Settings window (⌘,).
+//! - `site_permissions`: remembered camera/microphone answers (tested).
 //! - `zoom`: page zoom steps (pure, tested).
 
 mod address_input;
@@ -40,6 +41,7 @@ mod reader;
 mod session;
 mod settings;
 mod settings_window;
+mod site_permissions;
 mod tab_list;
 mod web_view_configuration;
 mod zoom;

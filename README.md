@@ -101,6 +101,15 @@ ready" note covers the tab, and pages load as soon as protection is ready,
 never before. After that, launches are instant. With protection turned off
 nothing is compiled.
 
+## Camera and microphone
+
+When a site asks for the camera or microphone, wong asks you first (after
+macOS's own one-time permission for the app), naming the site. "Remember my
+decision" stores the answer for that site; private windows never store
+answers. Remembered answers are listed in Settings and can be forgotten.
+Location requests are always refused: WebKit offers them on macOS only
+through private interfaces, which wong does not use.
+
 ## Settings
 
 **wong > Settings…** (⌘,) holds the tab layout and language, tracker and
@@ -208,10 +217,13 @@ src/
   session.rs                 windows and tabs saved at quit (tested)
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window
+  site_permissions.rs        remembered camera/microphone answers (tested)
   zoom.rs                    page zoom steps (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)
+packaging/wong.entitlements  hardened runtime: camera and microphone
+packaging/*.lproj/           camera/microphone prompt texts (en, tr)
 scripts/
   bundle.sh                  build, sign, notarize, make the DMG
   update-filter-lists.sh     refresh the bundled lists before a release

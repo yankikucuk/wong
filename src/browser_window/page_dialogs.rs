@@ -109,3 +109,32 @@ fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) ->
     ));
     alert
 }
+
+/// Asks whether a site may use the camera and/or microphone. `done`
+/// receives the answer and whether to remember it; `can_remember` is false
+/// in private windows, which never store answers.
+pub fn show_permission_request(
+    window: &NSWindow,
+    question: &str,
+    can_remember: bool,
+    done: impl Fn(bool, bool) + 'static,
+    mtm: MainThreadMarker,
+) {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(question));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionDeny)));
+    alert.setShowsSuppressionButton(can_remember);
+    let suppression = alert.suppressionButton();
+    if let Some(button) = &suppression {
+        button.setTitle(&NSString::from_str(text(Text::PermissionRemember)));
+    }
+    let completion = RcBlock::new(move |response: NSModalResponse| {
+        let remember = can_remember
+            && suppression
+                .as_ref()
+                .is_some_and(|button| button.state() == objc2_app_kit::NSControlStateValueOn);
+        done(response == NSAlertFirstButtonReturn, remember);
+    });
+    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+}

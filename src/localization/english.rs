@@ -188,6 +188,22 @@ pub fn text(key: Text) -> &'static str {
 
         Text::MenuReopenClosedTab => "Reopen Closed Tab",
 
+        Text::PermissionCamera => "{site} wants to use your camera.",
+        Text::PermissionMicrophone => "{site} wants to use your microphone.",
+        Text::PermissionCameraAndMicrophone => "{site} wants to use your camera and microphone.",
+        Text::PermissionAllow => "Allow",
+        Text::PermissionDeny => "Don't Allow",
+        Text::PermissionRemember => "Remember my decision for this site",
+        Text::SettingsSitePermissions => "Camera and microphone:",
+        Text::SettingsCamera => "Camera",
+        Text::SettingsMicrophone => "Microphone",
+        Text::SettingsAllowed => "allowed",
+        Text::SettingsDenied => "not allowed",
+        Text::SettingsForget => "Forget",
+        Text::SettingsSitePermissionsNote => {
+            "Sites ask each time unless you chose to remember. Location requests are always refused."
+        }
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

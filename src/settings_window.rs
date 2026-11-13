@@ -29,6 +29,7 @@ use objc2_web_kit::WKWebsiteDataStore;
 use crate::browser_window::BrowserWindowController;
 use crate::localization::{Language, Text, text};
 use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
+use crate::site_permissions::{Capability, Decision};
 
 const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
@@ -85,6 +86,17 @@ define_class!(
         fn protection_toggled(&self, sender: &NSButton) {
             let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
             BrowserWindowController::set_protection_enabled(enabled, self.mtm());
+            self.rebuild();
+        }
+
+        /// "Forget" next to a remembered camera/microphone answer; the tag
+        /// indexes the current list.
+        #[unsafe(method(forgetSitePermission:))]
+        fn forget_site_permission(&self, sender: &NSButton) {
+            let entries = settings::media_permissions();
+            if let Some(entry) = usize::try_from(sender.tag()).ok().and_then(|index| entries.get(index)) {
+                settings::set_media_permission(&entry.site, entry.capability, None);
+            }
             self.rebuild();
         }
 
@@ -290,10 +302,59 @@ impl SettingsWindowController {
                 (Text::SettingsProtection, protection),
                 (Text::SettingsHistory, history),
                 (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
+                (
+                    Text::SettingsSitePermissions,
+                    self.site_permissions_list(mtm),
+                ),
                 (Text::SettingsWebsiteData, website_data),
             ],
             mtm,
         )
+    }
+
+    /// One row per remembered camera/microphone answer, each with "Forget".
+    fn site_permissions_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let entries = settings::media_permissions();
+        let mut rows: Vec<Retained<NSView>> = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let capability = text(match entry.capability {
+                    Capability::Camera => Text::SettingsCamera,
+                    Capability::Microphone => Text::SettingsMicrophone,
+                });
+                let decision = text(match entry.decision {
+                    Decision::Allow => Text::SettingsAllowed,
+                    Decision::Deny => Text::SettingsDenied,
+                });
+                let description = format!("{} — {capability}: {decision}", entry.site);
+                let label = NSTextField::labelWithString(&NSString::from_str(&description), mtm);
+                let forget = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &NSString::from_str(text(Text::SettingsForget)),
+                        Some(self),
+                        Some(sel!(forgetSitePermission:)),
+                        mtm,
+                    )
+                };
+                forget.setTag(index as isize);
+                forget.setControlSize(objc2_app_kit::NSControlSize::Small);
+                let row = NSStackView::new(mtm);
+                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+                row.setSpacing(10.0);
+                row.addArrangedSubview(&label);
+                row.addArrangedSubview(&forget);
+                Retained::into_super(row)
+            })
+            .collect();
+        if rows.is_empty() {
+            let empty =
+                NSTextField::labelWithString(&NSString::from_str(text(Text::SettingsNoSites)), mtm);
+            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            rows.push(into_view(empty));
+        }
+        rows.push(note(Text::SettingsSitePermissionsNote, mtm));
+        stacked(rows, mtm)
     }
 
     /// One row per site with protection off, each with a "Turn On" button.

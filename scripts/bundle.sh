@@ -35,6 +35,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/wong "$APP/Contents/MacOS/wong"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" packaging/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
+cp -R packaging/en.lproj packaging/tr.lproj "$APP/Contents/Resources/"
 
 step "Making AppIcon.icns from assets/app-icon.png"
 WORK=$(mktemp -d)
@@ -69,7 +70,8 @@ esac
 echo "Signing with: $IDENTITY"
 
 step "Signing the app (hardened runtime)"
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+codesign --force --options runtime --timestamp \
+    --entitlements packaging/wong.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 
 step "Creating the disk image"

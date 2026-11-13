@@ -236,6 +236,20 @@ pub enum Text {
     // Printing
     MenuPrint,
     MenuExportPDF,
+    // Site permissions
+    PermissionCamera,
+    PermissionMicrophone,
+    PermissionCameraAndMicrophone,
+    PermissionAllow,
+    PermissionDeny,
+    PermissionRemember,
+    SettingsSitePermissions,
+    SettingsCamera,
+    SettingsMicrophone,
+    SettingsAllowed,
+    SettingsDenied,
+    SettingsForget,
+    SettingsSitePermissionsNote,
     // Tabs
     NewTabTitle,
     CloseTab,
