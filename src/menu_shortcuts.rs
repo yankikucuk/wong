@@ -3,7 +3,11 @@
 //!
 //! `main_menu::install` builds the menu bar with the built-in shortcuts and
 //! then calls [`apply`], which remembers each command's built-in shortcut
-//! and puts the user's choice on the item. Because every keyboard command
+//! and puts the user's choice on the item. Items the user did not change
+//! are never rewritten: macOS adapts built-in shortcuts to the keyboard
+//! layout (⌘, reads ⌘Ö on a Turkish keyboard), and writing the adapted key
+//! back would adapt it twice. Shortcuts the user recorded are exact keys of
+//! their keyboard, so adaptation is turned off for them. Because every keyboard command
 //! in wong is a menu item, changing the item's key equivalent is all it
 //! takes; AppKit handles the key.
 //!
@@ -13,7 +17,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use objc2::sel;
+use objc2::{Message, sel};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -36,6 +40,8 @@ pub struct Entry {
     pub current: Option<Shortcut>,
     /// The user changed it.
     pub changed: bool,
+    /// The menu would run it now (validated like an open menu).
+    pub enabled: bool,
 }
 
 /// Remembers the built-in shortcuts of `menu_bar` and applies the user's.
@@ -43,17 +49,30 @@ pub fn apply(menu_bar: &NSMenu) {
     let overrides = settings::shortcut_overrides();
     visit_bar(menu_bar, &mut |item, _| {
         let command = command_of(item);
+        // Recorded right after `main_menu` built the item, before AppKit
+        // adapts it to the keyboard layout.
         let built_in = BUILT_IN.with_borrow_mut(|built_in| {
             built_in
                 .entry(command.clone())
                 .or_insert_with(|| shortcut_of(item))
                 .clone()
         });
-        let wanted = match overrides.get(&command) {
-            Some(changed) => changed.clone(),
-            None => built_in,
-        };
-        set_item_shortcut(item, wanted.as_ref());
+        match overrides.get(&command) {
+            Some(changed) => {
+                // The user pressed these keys on their own keyboard: AppKit
+                // must not adapt them again.
+                item.setAllowsAutomaticKeyEquivalentLocalization(false);
+                set_item_shortcut(item, changed.as_ref());
+            }
+            // Items the user never changed are left exactly as built, so
+            // AppKit's keyboard adaptation is not applied twice. An item
+            // changed earlier (adaptation turned off) goes back.
+            None if !item.allowsAutomaticKeyEquivalentLocalization() => {
+                item.setAllowsAutomaticKeyEquivalentLocalization(true);
+                set_item_shortcut(item, built_in.as_ref());
+            }
+            None => {}
+        }
     });
 }
 
@@ -69,6 +88,8 @@ pub fn entries(mtm: MainThreadMarker) -> Vec<Entry> {
             continue;
         };
         let menu_name = menu.title().to_string();
+        // Asks the responders which items apply now, as opening it would.
+        menu.update();
         visit(&menu, "", &mut |item, path| {
             let command = command_of(item);
             entries.push(Entry {
@@ -76,6 +97,7 @@ pub fn entries(mtm: MainThreadMarker) -> Vec<Entry> {
                 menu: menu_name.clone(),
                 title: path.to_string(),
                 current: shortcut_of(item),
+                enabled: item.isEnabled(),
                 command,
             });
         });
@@ -90,6 +112,40 @@ pub fn set(command: &str, shortcut: Option<Shortcut>, mtm: MainThreadMarker) {
     overrides.set(command, shortcut, built_in.as_ref());
     settings::set_shortcut_overrides(&overrides);
     reapply(mtm);
+}
+
+/// Runs `command` as if its menu item was chosen (the command palette).
+/// Returns whether it ran.
+pub fn perform(command: &str, mtm: MainThreadMarker) -> bool {
+    let Some(menu_bar) = NSApplication::sharedApplication(mtm).mainMenu() else {
+        return false;
+    };
+    let mut found: Option<(objc2::rc::Retained<NSMenu>, isize)> = None;
+    visit_menus(&menu_bar, &mut |menu, index, item| {
+        if found.is_none() && is_editable(item) && command_of(item) == command {
+            found = Some((menu.retain(), index));
+        }
+    });
+    let Some((menu, index)) = found else {
+        return false;
+    };
+    menu.update();
+    let enabled = menu.itemAtIndex(index).is_some_and(|item| item.isEnabled());
+    if enabled {
+        menu.performActionForItemAtIndex(index);
+    }
+    enabled
+}
+
+/// Calls `action` with every item below `menu`, its menu and index.
+fn visit_menus(menu: &NSMenu, action: &mut dyn FnMut(&NSMenu, isize, &NSMenuItem)) {
+    for (index, item) in menu.itemArray().iter().enumerate() {
+        if let Some(submenu) = item.submenu() {
+            visit_menus(&submenu, action);
+        } else {
+            action(menu, index as isize, &item);
+        }
+    }
 }
 
 /// One command back to its built-in shortcut.

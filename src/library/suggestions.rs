@@ -15,12 +15,17 @@ use super::{Library, LibraryResult};
 /// Rows read from each source before ranking.
 const CANDIDATE_LIMIT: i64 = 200;
 
-/// A page the address field can offer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A page (or, from `command_palette`, a menu command) the address field
+/// can offer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Suggestion {
     pub url: String,
     pub title: String,
     pub is_bookmark: bool,
+    /// A menu command to run instead of a page to open (decision 42).
+    pub command: Option<String>,
+    /// The line under the title for commands: menu and shortcut.
+    pub detail: String,
 }
 
 /// What ranking needs to know about a candidate.
@@ -87,7 +92,7 @@ impl Library {
                     suggestion: Suggestion {
                         url: row.get(0)?,
                         title: row.get(1)?,
-                        is_bookmark: false,
+                        ..Suggestion::default()
                     },
                     visit_count: row.get(2)?,
                     last_visited_at: row.get(3)?,
@@ -126,6 +131,7 @@ impl Library {
                     url,
                     title: title.clone(),
                     is_bookmark: true,
+                    ..Suggestion::default()
                 },
                 visit_count: 0,
                 last_visited_at: 0,

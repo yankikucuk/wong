@@ -627,11 +627,11 @@ define_class!(
         /// A row of the suggestion list was clicked; its tag is the index.
         #[unsafe(method(pickSuggestion:))]
         fn pick_suggestion(&self, sender: &NSButton) {
-            let url = usize::try_from(sender.tag()).ok().and_then(|index| {
-                self.ivars().suggestions.borrow().as_ref()?.item(index).map(|item| item.url.clone())
+            let item = usize::try_from(sender.tag()).ok().and_then(|index| {
+                self.ivars().suggestions.borrow().as_ref()?.item(index).cloned()
             });
-            if let Some(url) = url {
-                self.open_from_address_field(&url);
+            if let Some(item) = item {
+                self.choose_suggestion(&item);
             }
         }
 
@@ -2882,7 +2882,9 @@ impl BrowserWindowController {
             return;
         };
         let typed = field.stringValue().to_string();
-        let items = library::with_library(|library| {
+        // Matching menu commands first (decision 42), then pages.
+        let mut items = self.command_suggestions(&typed);
+        let pages = library::with_library(|library| {
             library.suggestions(
                 &typed,
                 library::now(),
@@ -2890,9 +2892,56 @@ impl BrowserWindowController {
             )
         })
         .unwrap_or_default();
+        items.extend(pages);
+        items.truncate(address_suggestions::MAXIMUM_SUGGESTIONS);
         if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
             suggestions.show(items, field, window, self);
         }
+    }
+
+    /// Menu commands matching what was typed, as suggestions.
+    fn command_suggestions(&self, typed: &str) -> Vec<library::Suggestion> {
+        let entries: Vec<crate::menu_shortcuts::Entry> = crate::menu_shortcuts::entries(self.mtm())
+            .into_iter()
+            .filter(|entry| entry.enabled)
+            .collect();
+        let titles: Vec<String> = entries.iter().map(|entry| entry.title.clone()).collect();
+        crate::command_palette::best_matches(typed, &titles)
+            .into_iter()
+            .map(|index| {
+                let entry = &entries[index];
+                let shortcut = entry
+                    .current
+                    .as_ref()
+                    .map(|shortcut| format!("  {}", shortcut.display()))
+                    .unwrap_or_default();
+                library::Suggestion {
+                    title: entry.title.clone(),
+                    detail: format!("{}{shortcut}", entry.menu),
+                    command: Some(entry.command.clone()),
+                    ..library::Suggestion::default()
+                }
+            })
+            .collect()
+    }
+
+    /// A suggestion was chosen: a page opens, a command runs (with the
+    /// address field put back and the page focused, so the command acts
+    /// on the window as a menu would).
+    fn choose_suggestion(&self, item: &library::Suggestion) {
+        let Some(command) = &item.command else {
+            self.open_from_address_field(&item.url);
+            return;
+        };
+        self.hide_suggestions();
+        self.close_address_palette();
+        self.refresh_address_field();
+        if let (Some(window), Some(web_view)) =
+            (self.ivars().window.get(), self.selected_web_view())
+        {
+            window.makeFirstResponder(Some(&web_view));
+        }
+        crate::menu_shortcuts::perform(command, self.mtm());
     }
 
     fn hide_suggestions(&self) {
@@ -2924,9 +2973,9 @@ impl BrowserWindowController {
                 .suggestions
                 .borrow()
                 .as_ref()
-                .and_then(|list| list.selected().map(|item| item.url.clone()));
-            if let Some(url) = chosen {
-                self.open_from_address_field(&url);
+                .and_then(|list| list.selected().cloned());
+            if let Some(item) = chosen {
+                self.choose_suggestion(&item);
                 return true;
             }
             return false;

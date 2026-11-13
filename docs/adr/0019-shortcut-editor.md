@@ -31,6 +31,11 @@ owner.
   cancels, a shortcut that is not allowed beeps. A shortcut another
   command has is moved only after the user confirms; that command is then
   left without one.
-- **Shown keys follow the keyboard.** macOS adapts some key equivalents to
-  the keyboard layout (⌘, shows as ⌘Ö on a Turkish keyboard); the list
-  shows what the menu shows.
+- **Shown keys follow the keyboard.** macOS adapts built-in key
+  equivalents to the keyboard layout (⌘, reads ⌘Ö and ⌘+ reads ⌘: on a
+  Turkish keyboard); the list shows what the menu shows. Items the user
+  did not change are therefore never written back: the first version
+  rewrote every item with the adapted key, which risked adapting it twice
+  (fixed while building the command palette, ADR 0022). Recorded shortcuts
+  are exact keys of the user's keyboard, so adaptation is turned off for
+  those items, and turned back on when they are reset.

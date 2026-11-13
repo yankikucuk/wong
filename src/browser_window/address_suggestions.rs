@@ -190,7 +190,9 @@ fn make_row(
         .constraintEqualToConstant(ROW_HEIGHT)
         .setActive(true);
 
-    let symbol = if item.is_bookmark {
+    let symbol = if item.command.is_some() {
+        "command"
+    } else if item.is_bookmark {
         "star.fill"
     } else {
         "clock"
@@ -221,7 +223,13 @@ fn make_row(
         &item.title
     };
     let title = label(title_text, 13.0, true, &text_color, mtm);
-    let address = label(&item.url, 11.5, false, &detail_color, mtm);
+    // Commands show their menu and shortcut where pages show the address.
+    let detail = if item.command.is_some() {
+        &item.detail
+    } else {
+        &item.url
+    };
+    let address = label(detail, 11.5, false, &detail_color, mtm);
     let texts = NSStackView::new(mtm);
     texts.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     texts.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);

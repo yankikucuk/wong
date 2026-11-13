@@ -47,6 +47,11 @@ default) is removed at launch.
   history under the field; ↑ ↓ pick one, Enter opens it, Esc closes the
   list. Addresses that start with what you typed come first, then
   bookmarks, then pages you visit often.
+- **Commands from the address field:** typing part of a menu command's
+  name ("split", "zoom in", "yeni klasor") lists the matching commands,
+  with their shortcuts, above the page suggestions; choosing one runs it
+  as the menu would. Words match from their start, case and Turkish
+  letters aside; input that looks like an address lists no commands.
 - **Sidebar:** in the sidebar layout, top-level bookmarks and folders are
   listed under the tabs; a folder opens as a menu.
 - `wong://history` and `wong://bookmarks` are wong's own pages for searching
@@ -460,6 +465,7 @@ src/
   settings_window.rs         the Settings window and its panes' rows
   settings_panes.rs          the Settings panes and their toolbar items (tested)
   shortcuts.rs               the user's keyboard shortcuts: model and rules (tested)
+  command_palette.rs         which menu commands match typed text (tested)
   menu_shortcuts.rs          puts them on the menu bar; lists menu commands
   site_permissions.rs        remembered camera/microphone answers (tested)
   zoom.rs                    page zoom steps (tested)
@@ -498,6 +504,7 @@ docs/adr/                    architecture decisions
 - [0019: Shortcut editor](docs/adr/0019-shortcut-editor.md)
 - [0020: GitHub sign-in for live folders](docs/adr/0020-github-sign-in.md)
 - [0021: Essentials](docs/adr/0021-essentials.md)
+- [0022: Commands from the address field](docs/adr/0022-command-palette.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
