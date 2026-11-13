@@ -420,6 +420,9 @@ pub struct TabSidebar {
     pub workspace_switcher: Retained<NSStackView>,
     /// Holds the media card when a hidden tab plays sound (decision 39).
     pub media_slot: Retained<NSStackView>,
+    /// The tab list's scroll view (up-down swipes are handed to it by
+    /// `workspace_swipe`).
+    pub scroll: Retained<NSScrollView>,
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
@@ -498,6 +501,9 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     scroll.setDrawsBackground(false);
     scroll.setHasVerticalScroller(true);
     scroll.setAutohidesScrollers(true);
+    // Nothing scrolls sideways here; without the rubber band, sideways
+    // swipes go on to the sidebar root (workspace switching).
+    scroll.setHorizontalScrollElasticity(objc2_app_kit::NSScrollElasticity::None);
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
     scroll.setDocumentView(Some(&document));
 
@@ -639,6 +645,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         workspace_title,
         workspace_switcher,
         media_slot,
+        scroll,
     }
 }
 

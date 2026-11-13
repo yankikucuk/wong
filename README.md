@@ -94,7 +94,8 @@ and ⌃⌘] / ⌃⌘[ for the next and previous workspace. A tab's menu moves it
 another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
 workspaces. A workspace can have a colour (New / Edit Workspace),
-which tints the window while it is shown.
+which tints the window while it is shown. Swipe sideways with two
+fingers over the sidebar to move to the next or previous workspace.
 
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another
@@ -341,6 +342,7 @@ src/
     sidebar_controls.rs      the sidebar layout's single toolbar
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     workspace_tabs.rs        a window's workspaces: switching, waiting tabs
+    workspace_swipe.rs       two-finger swipes over the sidebar
     split_view.rs            up to four tabs side by side
     glance.rs                link previews over the page (⌥-click)
     address_suggestions.rs   glass suggestion list under the address field

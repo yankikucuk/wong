@@ -40,6 +40,7 @@ mod tab_views;
 mod toolbar;
 mod waiting_view;
 mod window_layout;
+mod workspace_swipe;
 mod workspace_tabs;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -164,6 +165,8 @@ pub struct BrowserWindowState {
     tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
+    /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
+    swipe: RefCell<workspace_swipe::Swipe>,
     /// Sleeping tabs and idle times (`tab_sleeping`).
     sleep: RefCell<tab_sleeping::SleepBook>,
     /// A link previewed over the page (⌥-click); see `glance`.
@@ -1508,6 +1511,7 @@ impl BrowserWindowController {
             recent_tabs: RefCell::new(Vec::new()),
             tab_switcher: RefCell::new(None),
             sleep: RefCell::new(tab_sleeping::SleepBook::default()),
+            swipe: RefCell::new(workspace_swipe::Swipe::default()),
             media: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
@@ -1565,6 +1569,7 @@ impl BrowserWindowController {
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
 
         tab_switcher::install_monitor();
+        workspace_swipe::install_monitor();
         let card = page_card::PageCard::new(mtm);
         let page_container = card.content.clone();
         let sidebar = tab_views::make_tab_sidebar(self, mtm);
