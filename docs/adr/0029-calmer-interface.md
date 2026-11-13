@@ -151,3 +151,10 @@ immediate reveal.
   that scrolls (web apps), seen through a capturing scroll listener.
 - **Window corner radius** stays a measured constant: AppKit offers no
   public way to read it.
+
+## Tab strip from two tabs (decision 45)
+
+With tabs on top, the strip shows only once the window has two tabs, as
+Safari does; a single page needs no tab, and the page moves up into the
+freed space. Closing back to one tab hides it again
+(`refresh_tab_strip_visibility`, which focus mode uses too).

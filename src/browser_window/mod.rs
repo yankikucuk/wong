@@ -3751,6 +3751,7 @@ impl BrowserWindowController {
                         mtm,
                     );
                     self.reveal_new_rows(&strip.stack);
+                    self.refresh_tab_strip_visibility();
                 }
             }
             TabLayout::Sidebar => {
@@ -4438,6 +4439,21 @@ impl BrowserWindowController {
             None => field.setStringValue(&NSString::from_str(&address)),
         }
         self.refresh_address_shield();
+    }
+
+    /// With tabs on top, the strip shows only from two tabs on, as in
+    /// Safari: a single page needs no tab (decision 45). Focus mode hides it
+    /// too.
+    pub(super) fn refresh_tab_strip_visibility(&self) {
+        let ivars = self.ivars();
+        let Some(strip) = ivars.tab_strip.get() else {
+            return;
+        };
+        let single = ivars.tabs.borrow().len() < 2;
+        let hidden = self.is_focus_mode() || single;
+        if strip.accessory.isHidden() != hidden {
+            strip.accessory.setHidden(hidden);
+        }
     }
 
     /// The shown workspace's colour for selections and outlines (decision

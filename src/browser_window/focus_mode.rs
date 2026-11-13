@@ -51,9 +51,7 @@ impl BrowserWindowController {
                 // The title bar keeps a material band otherwise; the top
                 // layout draws it, the sidebar layout already does not.
                 window.setTitlebarAppearsTransparent(on);
-                if let Some(strip) = ivars.tab_strip.get() {
-                    strip.accessory.setHidden(on);
-                }
+                self.refresh_tab_strip_visibility();
             }
         }
         window_layout.set_focus(on, ivars.layout.get(), window);

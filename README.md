@@ -80,7 +80,7 @@ Pages sit on a rounded card a few points in from the window edges, its
 corners following the window's; a faint shade along its top shows when
 the page is scrolled. Tabs
 are in the sidebar by default; **View > Tabs on Top** switches to a tab
-strip under a toolbar. In the sidebar layout there is no toolbar: back,
+strip under a toolbar, shown only once there are two tabs, as in Safari. In the sidebar layout there is no toolbar: back,
 forward and reload share one capsule next to the window buttons, the
 reader button appears on the right only for pages that read like
 articles, the address field (with the tracker shield inside it) sits
