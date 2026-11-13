@@ -20,6 +20,7 @@ use objc2_foundation::{MainThreadMarker, NSNotification};
 
 use crate::browser_window::BrowserWindowController;
 use crate::content_blocking;
+use crate::downloads;
 use crate::internal_pages;
 use crate::localization::{self, Language};
 use crate::main_menu;
@@ -48,6 +49,7 @@ define_class!(
             // loads unprotected. Cached rules are ready within milliseconds;
             // only the first launch after an update compiles for a few
             // seconds.
+            downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
             content_blocking::prepare(mtm, move || {
                 BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
                 NSApplication::sharedApplication(mtm).activate();

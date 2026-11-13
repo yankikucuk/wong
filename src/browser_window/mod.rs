@@ -25,6 +25,7 @@ mod tab_views;
 mod toolbar;
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
 
@@ -33,7 +34,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSControl, NSControlTextEditingDelegate, NSMenuItem,
+    NSBackingStoreType, NSBeep, NSButton, NSControl, NSControlTextEditingDelegate, NSMenuItem,
     NSSplitViewController, NSSplitViewItem, NSTextField, NSTextFieldDelegate, NSTextView,
     NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation, NSView,
     NSViewController, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
@@ -45,17 +46,19 @@ use objc2_foundation::{
     NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKDownload, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKUIDelegate, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use crate::address_input;
 use crate::content_blocking;
+use crate::downloads;
 use crate::internal_pages;
 use crate::library;
 use crate::library_dialogs;
 use crate::localization::{Text, text};
+use crate::reader;
 use crate::settings::{self, TabLayout};
 use crate::tab_list::{AfterClose, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
@@ -105,6 +108,13 @@ pub struct BrowserWindowState {
     tab_strip: OnceCell<TabStrip>,
     page_container: OnceCell<Retained<NSView>>,
     address_field: OnceCell<Retained<NSTextField>>,
+    /// Recreated with the toolbar; present while downloads exist.
+    downloads_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
+    /// Tabs showing the reader view, keyed by web view address, with the
+    /// article's original URL. `pending` holds tabs whose reader page is
+    /// loading; the commit moves them to `active`.
+    reader_pending: RefCell<HashMap<usize, Retained<NSURL>>>,
+    reader_active: RefCell<HashMap<usize, Retained<NSURL>>>,
     /// Top-level bookmarks the sidebar shows, looked up by the row tag.
     sidebar_bookmarks: RefCell<Vec<library::BookmarkNode>>,
     /// The list under the address field while typing.
@@ -151,12 +161,12 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads())
         }
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads())
         }
     }
 
@@ -197,8 +207,36 @@ define_class!(
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn web_view_did_commit_navigation(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+        fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.update_reader_state_on_commit(web_view);
             self.schedule_refresh();
+        }
+
+        /// Responses the tab cannot show, or that ask to be saved, become
+        /// downloads.
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn web_view_decide_response_policy(
+            &self,
+            _web_view: &WKWebView,
+            response: &WKNavigationResponse,
+            decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            let policy = if should_download(response) {
+                WKNavigationResponsePolicy::Download
+            } else {
+                WKNavigationResponsePolicy::Allow
+            };
+            decision_handler.call((policy,));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
+            downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
+            downloads::attach(download, unsafe { web_view.URL() }, self.mtm());
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -404,9 +442,42 @@ define_class!(
             library_dialogs::show_add_bookmark_sheet(window, &tab_title(&web_view), &url, self.mtm());
         }
 
+        /// View > Show Reader (⇧⌘R) and the toolbar button.
+        #[unsafe(method(toggleReader:))]
+        fn toggle_reader(&self, _sender: Option<&AnyObject>) {
+            self.toggle_reader_for_selected_tab();
+        }
+
+        /// Downloads menu: a finished download, shown in Finder.
+        #[unsafe(method(revealDownload:))]
+        fn reveal_download(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                downloads::reveal(index, self.mtm());
+            }
+        }
+
+        /// Downloads menu: stop a running download.
+        #[unsafe(method(cancelDownload:))]
+        fn cancel_download(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                downloads::cancel(index, self.mtm());
+            }
+        }
+
+        #[unsafe(method(showDownloadsFolder:))]
+        fn show_downloads_folder(&self, _sender: Option<&AnyObject>) {
+            downloads::show_downloads_folder();
+        }
+
+        #[unsafe(method(clearDownloads:))]
+        fn clear_downloads(&self, _sender: Option<&AnyObject>) {
+            downloads::clear_finished(self.mtm());
+        }
+
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            self.update_reader_menu_title(item);
             self.can_perform(item.action())
         }
 
@@ -475,6 +546,9 @@ impl BrowserWindowController {
             protection_item: RefCell::new(None),
             suggestions: RefCell::new(None),
             sidebar_bookmarks: RefCell::new(Vec::new()),
+            downloads_item: RefCell::new(None),
+            reader_pending: RefCell::new(HashMap::new()),
+            reader_active: RefCell::new(HashMap::new()),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -808,6 +882,77 @@ impl BrowserWindowController {
         }
     }
 
+    // MARK: Reader
+
+    fn shows_reader(&self, web_view: &WKWebView) -> bool {
+        self.ivars()
+            .reader_active
+            .borrow()
+            .contains_key(&web_view_key(web_view))
+    }
+
+    fn toggle_reader_for_selected_tab(&self) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let key = web_view_key(&web_view);
+        let original = self.ivars().reader_active.borrow_mut().remove(&key);
+        if let Some(original) = original {
+            reader::hide(&web_view, &original);
+            return;
+        }
+        let Some(original) = (unsafe { web_view.URL() }) else {
+            return;
+        };
+        let controller = self.retain();
+        reader::show(
+            &web_view,
+            self.mtm(),
+            move || {
+                controller
+                    .ivars()
+                    .reader_pending
+                    .borrow_mut()
+                    .insert(key, original.clone());
+            },
+            || NSBeep(),
+        );
+    }
+
+    /// "Show Reader" turns into "Hide Reader" while the tab shows it.
+    fn update_reader_menu_title(&self, item: &NSMenuItem) {
+        if item.action() != Some(sel!(toggleReader:)) {
+            return;
+        }
+        let showing = self
+            .selected_web_view()
+            .is_some_and(|web_view| self.shows_reader(&web_view));
+        let title = if showing {
+            Text::MenuHideReader
+        } else {
+            Text::MenuShowReader
+        };
+        item.setTitle(&NSString::from_str(text(title)));
+    }
+
+    /// A reader page that just committed becomes active; any other commit
+    /// in a reader tab means the user left the reader.
+    fn update_reader_state_on_commit(&self, web_view: &WKWebView) {
+        let key = web_view_key(web_view);
+        let pending = self.ivars().reader_pending.borrow_mut().remove(&key);
+        match pending {
+            Some(original) => {
+                self.ivars()
+                    .reader_active
+                    .borrow_mut()
+                    .insert(key, original);
+            }
+            None => {
+                self.ivars().reader_active.borrow_mut().remove(&key);
+            }
+        }
+    }
+
     // MARK: Address field suggestions
 
     /// Loads `url` in the selected tab, closes the suggestions and hands
@@ -936,6 +1081,10 @@ impl BrowserWindowController {
             content_blocking::configure_for_host(&controller, host.as_deref());
         }
 
+        if unsafe { action.shouldPerformDownload() } {
+            return WKNavigationActionPolicy::Download;
+        }
+
         if opens_in_background_tab(action) {
             let tab = self.make_tab(None);
             unsafe { tab.loadRequest(&request) };
@@ -971,7 +1120,7 @@ impl BrowserWindowController {
     /// Adds a finished page load to the history. Private windows and wong's
     /// own pages are never recorded.
     fn record_visit(&self, web_view: &WKWebView) {
-        if self.ivars().mode == BrowsingMode::Private {
+        if self.ivars().mode == BrowsingMode::Private || self.shows_reader(web_view) {
             return;
         }
         let Some(url) = web_page_url(web_view) else {
@@ -1015,6 +1164,8 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.canGoBack() })
         } else if action == sel!(goForward:) {
             selected.is_some_and(|web_view| unsafe { web_view.canGoForward() })
+        } else if action == sel!(toggleReader:) {
+            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(addBookmark:) {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
@@ -1093,11 +1244,47 @@ impl BrowserWindowController {
         self.refresh_address_field();
         self.refresh_window_title();
         self.refresh_protection_item();
+        self.refresh_downloads_item();
+    }
+
+    fn refresh_downloads_item(&self) {
+        let Some(item) = self.ivars().downloads_item.borrow().clone() else {
+            return;
+        };
+        let summaries = downloads::summaries(self.mtm());
+        toolbar::update_downloads_item(&item, &summaries, self, self.mtm());
+    }
+
+    fn shows_downloads(&self) -> bool {
+        !downloads::summaries(self.mtm()).is_empty()
+    }
+
+    /// Called by the download manager after every change and while files
+    /// download. Rebuilds the toolbar when the downloads button has to
+    /// appear or disappear; otherwise only refreshes its menu.
+    pub fn downloads_did_change() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            let has_button = controller.ivars().downloads_item.borrow().is_some();
+            if has_button == controller.shows_downloads() {
+                controller.refresh_downloads_item();
+            } else {
+                // The toolbar delegate recreates the button if needed.
+                *controller.ivars().downloads_item.borrow_mut() = None;
+                controller.apply_layout(controller.ivars().layout.get());
+            }
+        }
     }
 
     /// Creates toolbar items for the toolbar delegate. The protection item is
     /// kept so `refresh_now` can update its symbol and menu.
     fn make_toolbar_item(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
+        if identifier.to_string() == toolbar::DOWNLOADS {
+            let item = toolbar::make_downloads_item(identifier, self.mtm());
+            *self.ivars().downloads_item.borrow_mut() = Some(item.clone());
+            self.refresh_downloads_item();
+            return Some(Retained::into_super(item));
+        }
         if identifier.to_string() == toolbar::PROTECTION {
             let item = toolbar::make_protection_item(identifier, self.mtm());
             *self.ivars().protection_item.borrow_mut() = Some(item.clone());
@@ -1207,6 +1394,30 @@ fn tab_title(web_view: &WKWebView) -> String {
     title
         .or_else(address)
         .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
+}
+
+/// Identifies a tab's web view in the reader maps.
+fn web_view_key(web_view: &WKWebView) -> usize {
+    web_view as *const WKWebView as usize
+}
+
+/// A response becomes a download when the tab cannot display its type or
+/// the server asks for it to be saved (`Content-Disposition: attachment`).
+fn should_download(response: &WKNavigationResponse) -> bool {
+    if !unsafe { response.canShowMIMEType() } {
+        return true;
+    }
+    let http = unsafe { response.response() }
+        .downcast::<objc2_foundation::NSHTTPURLResponse>()
+        .ok();
+    http.and_then(|http| http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
+        .is_some_and(|value| {
+            value
+                .to_string()
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("attachment")
+        })
 }
 
 /// The page's address when it is a website (http or https); `None` for

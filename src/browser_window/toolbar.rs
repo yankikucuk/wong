@@ -26,6 +26,8 @@ pub const RELOAD: &str = "wong.toolbar.reload";
 pub const ADDRESS: &str = "wong.toolbar.address";
 pub const NEW_TAB: &str = "wong.toolbar.new-tab";
 pub const PROTECTION: &str = "wong.toolbar.protection";
+pub const READER: &str = "wong.toolbar.reader";
+pub const DOWNLOADS: &str = "wong.toolbar.downloads";
 
 /// Creates a toolbar for `layout` whose items are supplied by `delegate`.
 pub fn make_toolbar(
@@ -48,8 +50,9 @@ pub fn make_toolbar(
     toolbar
 }
 
-/// Item identifiers from left to right for `layout`.
-pub fn item_identifiers(layout: TabLayout) -> Retained<NSArray<NSString>> {
+/// Item identifiers from left to right for `layout`. The downloads button
+/// only appears once something was downloaded this session.
+pub fn item_identifiers(layout: TabLayout, show_downloads: bool) -> Retained<NSArray<NSString>> {
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     let mut identifiers = Vec::new();
     if layout == TabLayout::Sidebar {
@@ -63,10 +66,13 @@ pub fn item_identifiers(layout: TabLayout) -> Retained<NSArray<NSString>> {
         NSString::from_str(RELOAD),
         flexible_space.clone(),
         NSString::from_str(ADDRESS),
+        NSString::from_str(READER),
         flexible_space,
-        NSString::from_str(PROTECTION),
-        NSString::from_str(NEW_TAB),
     ]);
+    if show_downloads {
+        identifiers.push(NSString::from_str(DOWNLOADS));
+    }
+    identifiers.extend([NSString::from_str(PROTECTION), NSString::from_str(NEW_TAB)]);
     NSArray::from_retained_slice(&identifiers)
 }
 
@@ -150,6 +156,98 @@ pub fn update_protection_item(
     item.setMenu(&menu);
 }
 
+/// The downloads button: a menu listing this session's downloads.
+pub fn make_downloads_item(
+    identifier: &NSString,
+    mtm: MainThreadMarker,
+) -> Retained<NSMenuToolbarItem> {
+    let item = NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
+    item.setShowsIndicator(false);
+    item.setBordered(true);
+    let label = NSString::from_str(text(Text::ToolbarDownloads));
+    item.setLabel(&label);
+    item.setToolTip(Some(&label));
+    item.setImage(
+        NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str("arrow.down.circle"),
+            Some(&label),
+        )
+        .as_deref(),
+    );
+    item
+}
+
+/// Refills the downloads menu: one row per download (finished ones reveal
+/// the file in Finder, running ones offer Cancel), then folder and clear.
+pub fn update_downloads_item(
+    item: &NSMenuToolbarItem,
+    downloads: &[crate::downloads::DownloadSummary],
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) {
+    use crate::downloads::DownloadState;
+
+    let menu = NSMenu::new(mtm);
+    menu.setAutoenablesItems(false);
+    for (index, download) in downloads.iter().enumerate() {
+        let name = if download.file_name.is_empty() {
+            text(Text::DownloadPreparing)
+        } else {
+            &download.file_name
+        };
+        let entry = NSMenuItem::new(mtm);
+        entry.setTag(index as isize);
+        match download.state {
+            DownloadState::Finished => {
+                entry.setTitle(&NSString::from_str(name));
+                unsafe {
+                    entry.setTarget(Some(target));
+                    entry.setAction(Some(sel!(revealDownload:)));
+                }
+            }
+            DownloadState::Failed => {
+                entry.setTitle(&NSString::from_str(&format!(
+                    "{name} — {}",
+                    text(Text::DownloadFailed)
+                )));
+                entry.setEnabled(false);
+            }
+            DownloadState::InProgress { fraction } => {
+                let progress = fraction.map_or_else(
+                    || "…".to_string(),
+                    |fraction| format!("{:.0}%", fraction * 100.0),
+                );
+                entry.setTitle(&NSString::from_str(&format!("{name} — {progress}")));
+                let actions = NSMenu::new(mtm);
+                let cancel = NSMenuItem::new(mtm);
+                cancel.setTitle(&NSString::from_str(text(Text::DownloadCancel)));
+                cancel.setTag(index as isize);
+                unsafe {
+                    cancel.setTarget(Some(target));
+                    cancel.setAction(Some(sel!(cancelDownload:)));
+                }
+                actions.addItem(&cancel);
+                entry.setSubmenu(Some(&actions));
+            }
+        }
+        menu.addItem(&entry);
+    }
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    for (title, action) in [
+        (Text::DownloadsShowFolder, sel!(showDownloadsFolder:)),
+        (Text::DownloadsClear, sel!(clearDownloads:)),
+    ] {
+        let entry = NSMenuItem::new(mtm);
+        entry.setTitle(&NSString::from_str(text(title)));
+        unsafe {
+            entry.setTarget(Some(target));
+            entry.setAction(Some(action));
+        }
+        menu.addItem(&entry);
+    }
+    item.setMenu(&menu);
+}
+
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit
 /// provides itself (spaces, sidebar toggle) and for the protection item,
 /// which the window controller creates with [`make_protection_item`].
@@ -183,6 +281,13 @@ pub fn make_item(
             target,
         ),
         NEW_TAB => configure_button(&item, "plus", Text::ToolbarNewTab, sel!(newTab:), target),
+        READER => configure_button(
+            &item,
+            "doc.plaintext",
+            Text::ToolbarReader,
+            sel!(toggleReader:),
+            target,
+        ),
         ADDRESS => {
             item.setLabel(&NSString::from_str(text(Text::ToolbarAddress)));
             item.setView(address_field.map(|field| &***field));

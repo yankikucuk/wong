@@ -9,8 +9,22 @@ shortcuts.
 
 Status: early. Tabs (on top or in a sidebar, your choice), address field,
 back / forward / reload, private windows, English and Turkish interface.
-built-in tracker and ad blocking, history and bookmarks. Downloads and reader
-mode are planned for v1.
+built-in tracker and ad blocking, history and bookmarks, downloads and a
+reader view.
+
+## Downloads
+
+Files are saved to `~/Downloads` and never overwrite an existing file. Each
+one is marked with the macOS quarantine attribute, so Gatekeeper checks
+downloaded apps before they open. The toolbar's downloads button lists this
+session's downloads; the list is not kept after quitting.
+
+## Reader view
+
+**View > Show Reader** (⇧⌘R) or the page button next to the address field
+shows the article alone, in the system serif, light or dark like macOS. It
+uses Mozilla's Readability (Apache-2.0, `src/reader/vendor/`), run where the
+page's own scripts cannot reach it; the reader page itself runs no scripts.
 
 ## History and bookmarks
 
@@ -103,6 +117,7 @@ cargo fmt                    # format
 | ⇧⌘N | New private window |
 | ⌘L | Focus the address field |
 | ⌘R | Reload |
+| ⇧⌘R | Show or hide the reader view |
 | ⌘[ / ⌘] | Back / forward |
 | ⇧⌘W | Close window |
 
@@ -129,6 +144,11 @@ src/
   internal_pages/            wong://history and wong://bookmarks
     routes.rs                request routing and api/ (tested)
     assets/                  the pages' HTML, CSS and JavaScript
+  downloads/                 saving files, quarantine, the downloads list
+    file_names.rs            safe, unique destination names (tested)
+  reader/                    reader view
+    page.rs                  reader page HTML (tested)
+    vendor/                  Mozilla Readability 0.6.0 and its licence
   localization/              interface strings, one file per language (tested)
   settings.rs                preferences in NSUserDefaults
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
@@ -146,3 +166,9 @@ docs/adr/                    architecture decisions
 - [0003: Localization in Rust](docs/adr/0003-localization-in-rust.md)
 - [0004: Bundled tracker and ad blocking](docs/adr/0004-bundled-content-blocking.md)
 - [0005: History, bookmarks and wong:// pages](docs/adr/0005-library-and-internal-pages.md)
+- [0006: Downloads and reader view](docs/adr/0006-downloads-and-reader.md)
+
+## Third-party components
+
+- EasyList and EasyPrivacy, CC BY-SA 3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
+- Mozilla Readability 0.6.0, Apache-2.0 — see [`src/reader/vendor/LICENSE.md`](src/reader/vendor/LICENSE.md).

@@ -101,6 +101,16 @@ pub fn text(key: Text) -> &'static str {
         Text::BookmarksPageDeleteFolderConfirm => "Delete this folder and everything in it?",
         Text::PageDelete => "Delete",
 
+        Text::ToolbarReader => "Reader",
+        Text::MenuShowReader => "Show Reader",
+        Text::MenuHideReader => "Hide Reader",
+        Text::ToolbarDownloads => "Downloads",
+        Text::DownloadPreparing => "Preparing…",
+        Text::DownloadFailed => "Failed",
+        Text::DownloadCancel => "Cancel Download",
+        Text::DownloadsShowFolder => "Show Downloads Folder",
+        Text::DownloadsClear => "Clear List",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

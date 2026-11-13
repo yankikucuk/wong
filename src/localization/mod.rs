@@ -161,6 +161,16 @@ pub enum Text {
     BookmarksPageRename,
     BookmarksPageDeleteFolderConfirm,
     PageDelete,
+    // Reader and downloads
+    ToolbarReader,
+    MenuShowReader,
+    MenuHideReader,
+    ToolbarDownloads,
+    DownloadPreparing,
+    DownloadFailed,
+    DownloadCancel,
+    DownloadsShowFolder,
+    DownloadsClear,
     // Tabs
     NewTabTitle,
     CloseTab,

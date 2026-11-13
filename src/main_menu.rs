@@ -170,6 +170,14 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuReloadPage, sel!(reloadPage:), "r", mtm));
+    // Same shortcut as Safari's Reader.
+    menu.addItem(&item_with_modifiers(
+        Text::MenuShowReader,
+        sel!(toggleReader:),
+        "r",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item_with_modifiers(
         Text::MenuEnterFullScreen,

@@ -1,0 +1,132 @@
+/*
+ * Reader view: one calm column of text in the system serif, following the
+ * system light or dark appearance.
+ */
+
+:root {
+  color-scheme: light dark;
+  --paper: #fbfaf7;
+  --ink: #1f1e1c;
+  --ink-soft: #6b6862;
+  --rule: rgba(0, 0, 0, 0.1);
+  --link: #0a5bd3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1b1b1d;
+    --ink: #e9e7e2;
+    --ink-soft: #a19e97;
+    --rule: rgba(255, 255, 255, 0.12);
+    --link: #6ca8ff;
+  }
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 20px/1.65 ui-serif, "New York", Georgia, serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+article {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 64px 28px 96px;
+}
+
+header {
+  margin-bottom: 40px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--rule);
+}
+
+h1 {
+  margin: 0 0 12px;
+  font: 700 38px/1.18 ui-serif, "New York", Georgia, serif;
+  letter-spacing: -0.015em;
+}
+
+.meta {
+  margin: 0;
+  color: var(--ink-soft);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+h2,
+h3,
+h4 {
+  margin: 1.8em 0 0.6em;
+  line-height: 1.25;
+}
+
+p,
+ul,
+ol,
+blockquote,
+pre,
+figure {
+  margin: 0 0 1.2em;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+img,
+video,
+figure {
+  max-width: 100%;
+  height: auto;
+}
+
+img {
+  border-radius: 10px;
+}
+
+figcaption {
+  margin-top: 8px;
+  color: var(--ink-soft);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+blockquote {
+  margin-left: 24px;
+  margin-right: 24px;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+pre,
+code {
+  font: 15px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--rule);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+
+td,
+th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rule);
+}

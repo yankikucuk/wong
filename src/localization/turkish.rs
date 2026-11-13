@@ -100,6 +100,16 @@ pub fn text(key: Text) -> &'static str {
         Text::BookmarksPageDeleteFolderConfirm => "Bu klasör ve içindeki her şey silinsin mi?",
         Text::PageDelete => "Sil",
 
+        Text::ToolbarReader => "Okuma Modu",
+        Text::MenuShowReader => "Okuma Modunu Göster",
+        Text::MenuHideReader => "Okuma Modunu Gizle",
+        Text::ToolbarDownloads => "İndirmeler",
+        Text::DownloadPreparing => "Hazırlanıyor…",
+        Text::DownloadFailed => "Başarısız",
+        Text::DownloadCancel => "İndirmeyi Durdur",
+        Text::DownloadsShowFolder => "İndirilenler Klasörünü Göster",
+        Text::DownloadsClear => "Listeyi Temizle",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

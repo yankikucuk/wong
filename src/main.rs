@@ -17,6 +17,8 @@
 //! - `library`: history and bookmarks in a local SQLite database (tested).
 //! - `library_menus`, `library_dialogs`: History/Bookmarks menus and dialogs.
 //! - `internal_pages`: the `wong://history` and `wong://bookmarks` pages.
+//! - `downloads`: saving files to ~/Downloads with quarantine.
+//! - `reader`: reader view built on Mozilla Readability.
 //! - `localization`: interface strings per language (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 
@@ -24,12 +26,14 @@ mod address_input;
 mod app_delegate;
 mod browser_window;
 mod content_blocking;
+mod downloads;
 mod internal_pages;
 mod library;
 mod library_dialogs;
 mod library_menus;
 mod localization;
 mod main_menu;
+mod reader;
 mod settings;
 mod tab_list;
 mod web_view_configuration;
