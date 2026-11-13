@@ -349,6 +349,8 @@ fn one_per_site(
     let mut seen = std::collections::HashSet::new();
     visits
         .iter()
+        // Sites only: local files stay out of the new tab page's list.
+        .filter(|visit| visit.url.starts_with("https://") || visit.url.starts_with("http://"))
         .filter(|visit| seen.insert(crate::model::address_input::display_form(&visit.url)))
         .take(limit)
         .cloned()

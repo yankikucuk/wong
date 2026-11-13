@@ -61,7 +61,7 @@ impl BrowserWindowController {
         };
         let mtm = self.mtm();
         let web_view = self.make_tab(None);
-        unsafe { web_view.loadRequest(request) };
+        super::load_request(&web_view, request);
         let overlay = build_overlay(&web_view, self, mtm);
         container.addSubview(&overlay);
         for constraint in fill(&overlay, container) {

@@ -120,6 +120,7 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    menu.addItem(&item(Text::MenuOpenFile, sel!(openFile:), "o", mtm));
     menu.addItem(&item(
         Text::MenuOpenLocation,
         sel!(focusAddressField:),

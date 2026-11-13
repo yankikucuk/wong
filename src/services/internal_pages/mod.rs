@@ -36,6 +36,16 @@ pub const FOCUS_ADDRESS_URL: &str = "wong://action/focus-address";
 /// 45); never loaded, the window answers it.
 pub const IMPORT_BOOKMARKS_URL: &str = "wong://action/import-bookmarks";
 
+/// A link on the "can't show this file" page (decision 48): opens the
+/// tab's local file in the app macOS uses for it. Never loaded.
+pub const OPEN_IN_DEFAULT_APP_URL: &str = "wong://action/open-in-default-app";
+
+/// Whether `url` asks to open the tab's file in its default app.
+pub fn is_open_in_default_app(url: &NSURL) -> bool {
+    url.absoluteString()
+        .is_some_and(|address| address.to_string() == OPEN_IN_DEFAULT_APP_URL)
+}
+
 /// Whether `url` asks to import bookmarks.
 pub fn is_import_bookmarks(url: &NSURL) -> bool {
     url.absoluteString()

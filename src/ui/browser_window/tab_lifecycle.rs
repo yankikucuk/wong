@@ -48,6 +48,7 @@ impl BrowserWindowController {
                 tab_audio::install(configuration, mtm);
                 site_style_views::install(configuration, mtm);
                 page_scroll::install(configuration, mtm);
+                json_viewer::install(configuration, mtm);
                 configuration
             }
             None => {
@@ -59,6 +60,8 @@ impl BrowserWindowController {
                 // Boosts and Zaps (decision 39).
                 site_style_views::install(&own_configuration, mtm);
                 page_scroll::install(&own_configuration, mtm);
+                // Readable JSON pages and files (decision 48).
+                json_viewer::install(&own_configuration, mtm);
                 // Web extensions run in standard windows only.
                 if self.ivars().mode == BrowsingMode::Standard {
                     extensions::attach(&own_configuration);
@@ -255,7 +258,7 @@ impl BrowserWindowController {
         self.ivars()
             .trusted_internal_load
             .set(internal_pages::is_internal_url(&url));
-        unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        load_url(&web_view, &url);
     }
 
     // MARK: Pinned and muted tabs

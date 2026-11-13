@@ -18,6 +18,7 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuNewWindow => "Yeni Pencere",
         Text::MenuNewPrivateWindow => "Yeni Gizli Pencere",
         Text::MenuOpenLocation => "Konum Aç…",
+        Text::MenuOpenFile => "Dosya Aç…",
         Text::MenuCloseTab => "Sekmeyi Kapat",
         Text::MenuCloseWindow => "Pencereyi Kapat",
 
@@ -170,6 +171,11 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ErrorGenericTitle => "Bu sayfa açılamadı",
         Text::ErrorGenericDetail => "{site} açılırken bir sorun oluştu.",
+        Text::ErrorFileTitle => "wong bu dosyayı gösteremiyor",
+        Text::ErrorFileDetail => {
+            "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde. macOS'un bu dosya için kullandığı uygulama onu açabilir."
+        }
+        Text::ErrorOpenInDefaultApp => "Varsayılan Uygulamada Aç",
         Text::ErrorRetry => "Tekrar Dene",
         Text::MenuStop => "Durdur",
 
@@ -234,6 +240,13 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsAutoplayNote => {
             "Yeni sekmelerde geçerli olur. Sessiz önizlemeler oynamaya devam eder."
         }
+        Text::SettingsJson => "JSON:",
+        Text::SettingsFormatJson => "JSON'u düzenli göster",
+        Text::SettingsFormatJsonNote => {
+            "Sitelerden ve dosyalardan gelen JSON okunur bir ağaç olarak gösterilir. Ham, özgün metni gösterir."
+        }
+        Text::JsonFormatted => "Biçimli",
+        Text::JsonRaw => "Ham",
 
         Text::MenuImportBookmarks => "Yer İmlerini İçe Aktar…",
         Text::MenuExportBookmarks => "Yer İmlerini Dışa Aktar…",

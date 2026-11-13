@@ -51,12 +51,20 @@ Things found but not fixed yet. Each entry says how it was found.
   folder and around it, but moving a folder means moving its tabs. Folders
   also show only in the sidebar layout. Found 2026-11-13 while building
   folders (ADR 0016).
-- **wong does not open local files.** Links to `file:` addresses from
-  other apps (Open With, the Dock) are ignored and wong no longer offers
-  itself for HTML files: they used to become a search that sent the file's
-  path to the search engine. Opening local files properly (read access
-  limited to the file, kept out of the address field and the session) is
-  waiting for the owner's decision. Found 2026-11-13 (decision 46 audit).
+- **A local page can only reach files in its own folder.** wong grants
+  read access to the opened file's folder (ADR 0031), so pictures or
+  style sheets in a parent folder (`../style.css`) do not load, and links
+  to files elsewhere do not open from the page. Open them with File >
+  Open File… instead. Noted 2026-11-13 (decision 48).
+- **AVI and MKV do not play.** macOS has no decoders for them (DivX and
+  Xvid, the Matroska container); the tab offers the file's default app.
+  Playing them would need a bundled decoder library such as FFmpeg, which
+  is the owner's call (ADR 0031). The "Open in Default App" button was not
+  pressed in testing because it launches another app on the owner's Mac.
+  Noted 2026-11-13 (decision 48).
+- **A sleeping local file tab loses its back and forward history.** When
+  it wakes it loads the file afresh, because a restored history does not
+  grant read access again. Noted 2026-11-13 (decision 48).
 - **The start page's search field shows through the floating address
   bar.** ⌘T on the start page opens the floating address bar over the
   page's own search field (on purpose, ADR 0029), but the glass lets the

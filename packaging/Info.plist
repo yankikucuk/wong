@@ -61,5 +61,34 @@
             </array>
         </dict>
     </array>
+    <!-- Files wong can show (decision 48): web pages, JSON, text, PDF,
+         images, audio and video. Offered in Open With; never the default
+         app for them. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Web page or document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.html</string>
+                <string>public.xhtml</string>
+                <string>public.json</string>
+                <string>public.plain-text</string>
+                <string>com.adobe.pdf</string>
+                <!-- Every image type: JPEG, PNG, HEIC, JPEG XL, AVIF, WebP,
+                     GIF, TIFF, BMP and SVG; WebKit decodes them. -->
+                <string>public.image</string>
+                <!-- Audio and video: MP4, MOV, M4A, MP3, FLAC, WAV, Ogg and
+                     WebM play; AVI and MKV get a page that offers their
+                     default app (ADR 0031). -->
+                <string>public.audiovisual-content</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

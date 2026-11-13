@@ -133,6 +133,13 @@ define_class!(
         }
 
         /// "Don't start videos with sound" checkbox.
+        /// Settings > Websites > JSON (decision 48); applies from the next
+        /// page load.
+        #[unsafe(method(formatJsonToggled:))]
+        fn format_json_toggled(&self, sender: &NSButton) {
+            settings::set_format_json(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
             settings::set_block_autoplay_with_sound(sender.state() == objc2_app_kit::NSControlStateValueOn);
@@ -529,6 +536,7 @@ impl SettingsWindowController {
             ],
             Pane::Websites => vec![
                 (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
+                (Text::SettingsJson, self.format_json_checkbox(mtm)),
                 (Text::SettingsLocation, self.location_popup(mtm)),
                 (
                     Text::SettingsSitePermissions,

@@ -53,6 +53,7 @@ define_class!(
                 // Finder passes "-psn_..." to apps started by double-click
                 // on older systems; it is not an address.
                 .filter(|argument| !argument.starts_with("-psn_"))
+                .map(|argument| absolute_if_file(&argument))
                 .collect();
             downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
             change_notices::set_handler(forward_change);
@@ -87,23 +88,14 @@ define_class!(
             save_session();
         }
 
-        /// Links opened from other apps when wong is the default browser.
+        /// Links opened from other apps when wong is the default browser,
+        /// and files opened with wong from Finder or the Dock (decision 48).
         /// They open as tabs in the frontmost window, or a new window.
-        ///
-        /// Local files are ignored: wong does not open them yet, and passing
-        /// a `file:` address on would turn it into a search and send the
-        /// file's path to the search engine (decision 46 audit).
+        /// `file:` addresses always open as files, never as a search
+        /// (`address_input::resolve`).
         #[unsafe(method(application:openURLs:))]
         fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
-            let addresses: Vec<String> = urls
-                .iter()
-                .filter(|url| !url.isFileURL())
-                .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
-                .collect();
-            if addresses.is_empty() {
-                return;
-            }
-            BrowserWindowController::open_in_front_window(&addresses, self.mtm());
+            open_urls(&urls.to_vec(), self.mtm());
         }
 
         /// Clicking the Dock icon with every window closed opens a new one,
@@ -130,6 +122,18 @@ define_class!(
         #[unsafe(method(newWindow:))]
         fn new_window(&self, _sender: Option<&AnyObject>) {
             BrowserWindowController::open(BrowsingMode::Standard, &[], self.mtm());
+        }
+
+        /// File > Open File… (⌘O): local files, each in its own tab.
+        #[unsafe(method(openFile:))]
+        fn open_file(&self, _sender: Option<&AnyObject>) {
+            let panel = objc2_app_kit::NSOpenPanel::openPanel(self.mtm());
+            panel.setCanChooseFiles(true);
+            panel.setCanChooseDirectories(false);
+            panel.setAllowsMultipleSelection(true);
+            if panel.runModal() == objc2_app_kit::NSModalResponseOK {
+                open_urls(&panel.URLs().to_vec(), self.mtm());
+            }
         }
 
         /// File > New Private Window (⇧⌘N).
@@ -369,4 +373,28 @@ fn forward_change(change: Change) {
         Change::LiveFolders => BrowserWindowController::live_folders_changed(),
         Change::Account => crate::ui::settings_window::refresh_if_created(),
     }
+}
+
+/// Opens `urls` as tabs in the front window (or a new one).
+fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
+    let addresses: Vec<String> = urls
+        .iter()
+        .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
+        .collect();
+    if !addresses.is_empty() {
+        BrowserWindowController::open_in_front_window(&addresses, mtm);
+    }
+}
+
+/// A launch argument naming an existing file (`wong notes.html`) becomes
+/// its absolute path, which the address field rules open as a file; any
+/// other argument is kept as typed.
+fn absolute_if_file(argument: &str) -> String {
+    let path = std::path::Path::new(argument);
+    if !path.is_file() {
+        return argument.to_string();
+    }
+    std::fs::canonicalize(path)
+        .map(|absolute| absolute.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| argument.to_string())
 }

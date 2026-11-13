@@ -13,6 +13,23 @@ private windows, English and Turkish interface, built-in tracker and ad
 blocking, history and bookmarks, downloads, a reader view and web
 extensions.
 
+## Local files, JSON, images and media
+
+**File > Open File…** (⌘O), Finder's Open With, dropping on the Dock icon,
+`wong notes.html` in a terminal, or typing a path (`/…`, `~/…`) or a
+`file://` address opens local files in tabs. A local web page loads its
+pictures and style sheets from its own folder, never from elsewhere on
+the disk.
+
+JSON pages and files are shown as a readable tree with Formatted and Raw
+buttons; Settings > Websites > JSON turns it off.
+
+Images (PNG, JPEG, HEIC, JPEG XL, AVIF, GIF, TIFF, BMP, SVG) show, and
+audio and video in MP4, MOV, M4A, MP3, FLAC, WAV, Ogg and WebM play, both
+as files and inside pages. AVI and MKV need decoders macOS does not have;
+for those the tab says so and offers to open the file in its default app.
+See [ADR 0031](docs/adr/0031-local-files-json-and-media.md).
+
 ## Downloads
 
 Files are saved to `~/Downloads` and never overwrite an existing file. Each
@@ -286,8 +303,9 @@ that still needs translating.
   from.
 - Clearing history also forgets recently closed tabs, and deleted history
   is overwritten in the database rather than left in free space.
-- wong does not open local files: links to `file:` addresses from other
-  apps are ignored, so a file's path never ends up in a search.
+- Local files are never turned into a search: a typed path or a file
+  opened from Finder always opens as a file, and a local page may read
+  only its own folder.
 - Default search engine is DuckDuckGo; Settings > General offers
   Startpage, Brave Search, Kagi and Ecosia.
 - The user agent matches Safari, so wong users blend into the largest crowd
@@ -363,8 +381,9 @@ toolbar:
 - **Tabs:** top or sidebar layout, when idle tabs go to sleep, and which
   sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
-  by default; muted previews still play), whether sites may ask for your
-  location, and remembered camera, microphone and location answers.
+  by default; muted previews still play), whether JSON is shown formatted
+  (on by default), whether sites may ask for your location, and
+  remembered camera, microphone and location answers.
 - **Privacy:** tracker and ad blocking, the sites where protection is off,
   how long history is kept (one day to forever, 30 days by default), the
   addresses live folders fetch, and a button that removes all website data
@@ -508,6 +527,9 @@ src/
       tab_lifecycle.rs       creating, showing and closing tabs; pin, mute
       tab_icons.rs           loading site icons for tabs
       navigation.rs          where navigations go, visits, failures, loading
+      local_files.rs         loading local files with folder-only read access
+      json_viewer.rs         the JSON viewer and its setting
+      assets/json_viewer.js  the viewer itself, in its own content world
       page_requests.rs       camera, microphone, location, logins, uploads
       page_security.rs       insecure pages and the security badge
       page_zoom.rs           page zoom per site
@@ -620,6 +642,7 @@ docs/adr/                    architecture decisions
 - [0028: Welcome tour](docs/adr/0028-welcome-tour.md)
 - [0029: Calmer interface](docs/adr/0029-calmer-interface.md)
 - [0030: Architecture layers and design system](docs/adr/0030-architecture-and-design-system.md)
+- [0031: Local files, the JSON viewer, images and media](docs/adr/0031-local-files-json-and-media.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

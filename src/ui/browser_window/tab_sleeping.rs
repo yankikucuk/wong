@@ -16,7 +16,7 @@ use std::time::Instant;
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSString, NSURL, NSURLRequest};
+use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
@@ -132,10 +132,11 @@ impl BrowserWindowController {
             .remove(&page_key(web_view));
         let Some(info) = info else { return };
         match (info.history, info.url) {
+            // A local file needs its read access granted again, which a
+            // restored history does not do; it loads afresh instead.
+            (_, Some(url)) if url.isFileURL() => super::load_url(web_view, &url),
             (Some(history), _) => unsafe { web_view.setInteractionState(Some(&history)) },
-            (None, Some(url)) => unsafe {
-                web_view.loadRequest(&NSURLRequest::requestWithURL(&url));
-            },
+            (None, Some(url)) => super::load_url(web_view, &url),
             (None, None) => {}
         }
     }

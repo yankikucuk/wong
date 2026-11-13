@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use objc2::DefinedClass;
 use objc2::rc::Retained;
-use objc2_foundation::{NSString, NSURL, NSURLRequest};
+use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, page_key};
@@ -167,7 +167,7 @@ impl BrowserWindowController {
             return;
         };
         if let Some(url) = NSURL::URLWithString(&NSString::from_str(&home)) {
-            unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+            super::load_url(&web_view, &url);
         }
     }
 

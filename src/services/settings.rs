@@ -21,6 +21,7 @@ const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
+const FORMAT_JSON_KEY: &str = "FormatJSON";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -309,6 +310,15 @@ pub fn block_autoplay_with_sound() -> bool {
 
 pub fn set_block_autoplay_with_sound(block: bool) {
     write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
+}
+
+/// Whether JSON pages are shown formatted (decision 48; on by default).
+pub fn format_json() -> bool {
+    read_string(FORMAT_JSON_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_format_json(format: bool) {
+    write_string(FORMAT_JSON_KEY, Some(if format { "on" } else { "off" }));
 }
 
 /// The engine the address field searches with (DuckDuckGo by default).

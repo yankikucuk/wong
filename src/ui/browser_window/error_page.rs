@@ -22,6 +22,8 @@ pub enum FailureKind {
     TimedOut,
     InsecureConnection,
     BlockedByProtection,
+    /// A local file in a format WebKit cannot show or play (decision 48).
+    UnsupportedFile,
     Other,
 }
 
@@ -66,6 +68,7 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
         FailureKind::TimedOut => (Text::ErrorTimeoutTitle, Text::ErrorTimeoutDetail),
         FailureKind::InsecureConnection => (Text::ErrorSecureTitle, Text::ErrorSecureDetail),
         FailureKind::BlockedByProtection => (Text::ErrorBlockedTitle, Text::ErrorBlockedDetail),
+        FailureKind::UnsupportedFile => (Text::ErrorFileTitle, Text::ErrorFileDetail),
         FailureKind::Other => (Text::ErrorGenericTitle, Text::ErrorGenericDetail),
     };
     let explanation = text(explanation).replace("{site}", host);
@@ -76,6 +79,13 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
     };
     let retry = if kind == FailureKind::BlockedByProtection {
         String::new()
+    } else if kind == FailureKind::UnsupportedFile {
+        // Trying again would fail the same way; the file's own app can.
+        format!(
+            r#"<a class="retry" href="{}">{}</a>"#,
+            crate::services::internal_pages::OPEN_IN_DEFAULT_APP_URL,
+            escape_html(text(Text::ErrorOpenInDefaultApp))
+        )
     } else {
         format!(
             r#"<a class="retry" href="{}">{}</a>"#,
@@ -198,6 +208,18 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("&quot;&gt;&lt;script&gt;"));
+    }
+
+    #[test]
+    fn unsupported_files_offer_their_default_app() {
+        let html = render(
+            FailureKind::UnsupportedFile,
+            "file:///Users/a/film.mkv",
+            "film.mkv",
+            "",
+        );
+        assert!(html.contains("wong://action/open-in-default-app"));
+        assert!(html.contains("film.mkv"));
     }
 
     #[test]

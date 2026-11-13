@@ -1,5 +1,5 @@
-//! The Websites pane: autoplay, location, remembered permissions and
-//! site looks (Boosts and Zaps).
+//! The Websites pane: autoplay, the JSON viewer, location, remembered
+//! permissions and site looks (Boosts and Zaps).
 
 use super::*;
 
@@ -21,6 +21,27 @@ impl SettingsWindowController {
         });
         stacked(
             vec![into_view(checkbox), note(Text::SettingsAutoplayNote, mtm)],
+            mtm,
+        )
+    }
+
+    /// Whether JSON pages and files are shown formatted (decision 48).
+    pub(super) fn format_json_checkbox(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let checkbox = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsFormatJson)),
+                Some(self),
+                Some(sel!(formatJsonToggled:)),
+                mtm,
+            )
+        };
+        checkbox.setState(if settings::format_json() {
+            objc2_app_kit::NSControlStateValueOn
+        } else {
+            objc2_app_kit::NSControlStateValueOff
+        });
+        stacked(
+            vec![into_view(checkbox), note(Text::SettingsFormatJsonNote, mtm)],
             mtm,
         )
     }

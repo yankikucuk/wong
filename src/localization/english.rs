@@ -17,6 +17,7 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuNewWindow => "New Window",
         Text::MenuNewPrivateWindow => "New Private Window",
         Text::MenuOpenLocation => "Open Location…",
+        Text::MenuOpenFile => "Open File…",
         Text::MenuCloseTab => "Close Tab",
         Text::MenuCloseWindow => "Close Window",
 
@@ -167,6 +168,11 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ErrorGenericTitle => "Can't open this page",
         Text::ErrorGenericDetail => "Something went wrong while opening {site}.",
+        Text::ErrorFileTitle => "wong can't show this file",
+        Text::ErrorFileDetail => {
+            "{site} is in a format wong can't show or play. The app macOS uses for it can open it."
+        }
+        Text::ErrorOpenInDefaultApp => "Open in Default App",
         Text::ErrorRetry => "Try Again",
         Text::MenuStop => "Stop",
 
@@ -229,6 +235,13 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsAutoplay => "Autoplay:",
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
         Text::SettingsAutoplayNote => "Applies to new tabs. Muted previews still play.",
+        Text::SettingsJson => "JSON:",
+        Text::SettingsFormatJson => "Show JSON formatted",
+        Text::SettingsFormatJsonNote => {
+            "JSON from websites and files is shown as a readable tree. Raw shows the original text."
+        }
+        Text::JsonFormatted => "Formatted",
+        Text::JsonRaw => "Raw",
 
         Text::MenuImportBookmarks => "Import Bookmarks…",
         Text::MenuExportBookmarks => "Export Bookmarks…",

@@ -57,6 +57,7 @@ mod folder_actions;
 mod folder_views;
 mod library_panel;
 mod live_folder_views;
+mod local_files;
 mod navigation;
 mod page_requests;
 mod page_security;
@@ -75,6 +76,7 @@ mod window_setup;
 pub use live_folder_views::remove_live_folder;
 pub use site_style_views::styles_changed;
 mod glance;
+mod json_viewer;
 mod media_card;
 mod motion;
 mod page_card;
@@ -148,6 +150,7 @@ use crate::ui::dialogs::workspace_dialogs;
 use crate::ui::extensions;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
+use self::local_files::{load_request, load_url};
 use self::tab_views::{TabSidebar, TabStrip, TabSummary};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{self, space, symbol_size, type_size};
@@ -507,10 +510,24 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
         fn web_view_decide_response_policy(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             response: &WKNavigationResponse,
             decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
+            // A local file WebKit cannot show is not copied into Downloads
+            // as a web download would be; the tab explains it instead.
+            let local_file = unsafe { response.response() }
+                .URL()
+                .filter(|url| url.isFileURL());
+            let shown = unsafe { response.canShowMIMEType() }
+                && !unsafe { response.response() }
+                    .MIMEType()
+                    .is_some_and(|mime| local_files::is_unplayable_media(&mime.to_string()));
+            if let (Some(file), false) = (local_file, shown) {
+                decision_handler.call((WKNavigationResponsePolicy::Cancel,));
+                self.show_unsupported_file(web_view, &file);
+                return;
+            }
             let policy = if should_download(response) {
                 WKNavigationResponsePolicy::Download
             } else {
@@ -896,9 +913,7 @@ define_class!(
                 // An error page is retried by loading the address that failed.
                 let failed = self.ivars().error_pages.borrow().original(&web_view);
                 match failed {
-                    Some(address) => unsafe {
-                        web_view.loadRequest(&NSURLRequest::requestWithURL(&address));
-                    },
+                    Some(address) => load_url(&web_view, &address),
                     None => unsafe {
                         web_view.reload();
                     },
@@ -1849,10 +1864,16 @@ fn tab_title(web_view: &WKWebView) -> String {
     let title = unsafe { web_view.title() }
         .map(|title| title.to_string())
         .filter(|title| !title.trim().is_empty());
+    // A site's host, or a local file's name (JSON and images have no
+    // title of their own).
     let address = || {
-        unsafe { web_view.URL() }
-            .and_then(|url| url.host())
-            .map(|host| host.to_string())
+        let url = unsafe { web_view.URL() }?;
+        if url.isFileURL() {
+            return url
+                .absoluteString()
+                .map(|address| address_input::display_form(&address.to_string()));
+        }
+        url.host().map(|host| host.to_string())
     };
     // A tab waiting for protection is named after the site it will open.
     let waiting_for = || {

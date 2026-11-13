@@ -5,13 +5,18 @@
 //! Safari's unified field: anything that looks like an address is opened,
 //! everything else becomes a search on the chosen engine (DuckDuckGo by
 //! default, decisions 7 and 32 in the project rules).
+//!
+//! Local files open too (decision 48): `file://` addresses, and paths that
+//! start with `/` or `~/`, which become `file://` addresses. They are never
+//! turned into a search, so a file's path is not sent anywhere.
 
 use crate::model::search_engine::SearchEngine;
 
-/// Schemes the address field opens as-is (`wong://` is wong's own pages). Other schemes (`javascript:`,
-/// `file:`, custom app schemes) are deliberately treated as search text so a
-/// pasted string can never run script or reach local files by accident.
-const ALLOWED_SCHEMES: [&str; 4] = ["https://", "http://", "about:", "wong://"];
+/// Schemes the address field opens as-is (`wong://` is wong's own pages,
+/// `file://` local files). Other schemes (`javascript:`, custom app
+/// schemes) are deliberately treated as search text so a pasted string can
+/// never run script.
+const ALLOWED_SCHEMES: [&str; 5] = ["https://", "http://", "about:", "wong://", "file://"];
 
 /// Resolves address field input into the URL string the web view should load.
 ///
@@ -23,9 +28,18 @@ const ALLOWED_SCHEMES: [&str; 4] = ["https://", "http://", "about:", "wong://"];
 /// "rust ownership rules" -> "https://duckduckgo.com/?q=rust%20ownership%20rules"
 /// ```
 pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
+    let home = std::env::var("HOME").ok();
+    resolve_with_home(input, engine, home.as_deref())
+}
+
+/// `resolve`, with the home folder `~/` stands for passed in (tests).
+fn resolve_with_home(input: &str, engine: SearchEngine, home: Option<&str>) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return None;
+    }
+    if let Some(path) = local_path(trimmed, home) {
+        return Some(file_address(&path));
     }
 
     let lowercase = trimmed.to_ascii_lowercase();
@@ -51,11 +65,39 @@ pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
     Some(engine.search_url(trimmed))
 }
 
+/// The absolute path a typed `/path` or `~/path` means, if it is one.
+fn local_path(input: &str, home: Option<&str>) -> Option<String> {
+    if input.starts_with('/') && !input.starts_with("//") {
+        return Some(input.to_string());
+    }
+    let rest = input.strip_prefix("~/")?;
+    let home = home?.trim_end_matches('/');
+    Some(format!("{home}/{rest}"))
+}
+
+/// A `file://` address for an absolute `path`, with every byte outside
+/// RFC 3986's unreserved set and `/` percent-encoded.
+pub fn file_address(path: &str) -> String {
+    let encoded: String = path
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect();
+    format!("file://{encoded}")
+}
+
 /// Whether `input` would open as an address rather than become a search
 /// (the same rules as `resolve`). The address field skips command
 /// suggestions for addresses.
 pub fn looks_like_address(input: &str) -> bool {
     let trimmed = input.trim();
+    if trimmed.starts_with('/') || trimmed.starts_with("~/") {
+        return true;
+    }
     if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
         return false;
     }
@@ -126,6 +168,9 @@ fn looks_like_domain(host_with_port: &str) -> bool {
 /// "www.", everything else (wong's own pages, `about:`) in full. Clicking
 /// the field shows the full address again.
 pub fn display_form(address: &str) -> String {
+    if let Some(path) = address.strip_prefix("file://") {
+        return file_name(path);
+    }
     let Some(rest) = address
         .strip_prefix("https://")
         .or_else(|| address.strip_prefix("http://"))
@@ -144,6 +189,42 @@ pub fn display_form(address: &str) -> String {
         address.to_string()
     } else {
         host.to_string()
+    }
+}
+
+/// The last part of a `file://` address's path, percent-decoded: what the
+/// address field shows for a local file.
+fn file_name(path: &str) -> String {
+    let last = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    let bytes = last.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = bytes.get(index + 1..index + 3).and_then(|pair| {
+            std::str::from_utf8(pair)
+                .ok()
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        });
+        match (bytes[index], hex) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    let name = String::from_utf8_lossy(&decoded).into_owned();
+    if name.is_empty() {
+        "/".to_string()
+    } else {
+        name
     }
 }
 
@@ -243,8 +324,39 @@ mod tests {
     fn dangerous_schemes_are_searched_not_opened() {
         let resolved = resolve("javascript:alert(1)").unwrap();
         assert!(resolved.starts_with(SEARCH_URL_PREFIX));
-        let resolved = resolve("file:///etc/passwd").unwrap();
-        assert!(resolved.starts_with(SEARCH_URL_PREFIX));
+    }
+
+    #[test]
+    fn local_files_open_and_are_never_searched() {
+        let engine = SearchEngine::DuckDuckGo;
+        assert_eq!(
+            resolve("file:///Users/a/notes.html"),
+            Some("file:///Users/a/notes.html".into())
+        );
+        assert_eq!(
+            resolve_with_home("/Users/a/My Notes/ü.json", engine, None),
+            Some("file:///Users/a/My%20Notes/%C3%BC.json".into())
+        );
+        assert_eq!(
+            resolve_with_home("~/Desktop/a.html", engine, Some("/Users/a/")),
+            Some("file:///Users/a/Desktop/a.html".into())
+        );
+        // Without a home folder `~/` cannot be a path, and stays a search.
+        assert!(
+            resolve_with_home("~/x", engine, None)
+                .unwrap()
+                .starts_with(SEARCH_URL_PREFIX)
+        );
+        assert!(looks_like_address("/tmp/a.json"));
+    }
+
+    #[test]
+    fn local_files_show_their_name() {
+        assert_eq!(
+            display_form("file:///Users/a/My%20Notes/%C3%BC.json"),
+            "ü.json"
+        );
+        assert_eq!(display_form("file:///"), "/");
     }
 
     #[test]

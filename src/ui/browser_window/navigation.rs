@@ -133,6 +133,36 @@ impl BrowserWindowController {
         unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&failing)) };
     }
 
+    /// Explains in `web_view` that the local `file` cannot be shown, with a
+    /// button that opens it in its default app (decision 48).
+    pub(super) fn show_unsupported_file(&self, web_view: &WKWebView, file: &NSURL) {
+        let address = file
+            .absoluteString()
+            .map(|address| address.to_string())
+            .unwrap_or_default();
+        let name = address_input::display_form(&address);
+        let html = error_page::render(
+            error_page::FailureKind::UnsupportedFile,
+            &address,
+            &name,
+            "",
+        );
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .mark_pending(web_view, file.retain());
+        unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(file)) };
+    }
+
+    /// The "Open in Default App" button: hands the tab's local file to the
+    /// app macOS uses for it. Only a file wong failed to show qualifies.
+    fn open_failed_file_in_default_app(&self, web_view: &WKWebView) {
+        let file = self.ivars().error_pages.borrow().original(web_view);
+        if let Some(file) = file.filter(|file| file.isFileURL()) {
+            objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&file);
+        }
+    }
+
     /// Updates the progress bar and the Reload/Stop button for the selected
     /// tab. Called often while a page loads, so it touches nothing else.
     /// A web view's progress or loading state changed. Background tabs are
@@ -230,6 +260,17 @@ impl BrowserWindowController {
         let request = unsafe { action.request() };
         let destination = request.URL();
 
+        // The "can't show this file" page's button (decision 48). It is
+        // checked before the internal page rule because that page has the
+        // file's address, not a wong:// one.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_open_in_default_app)
+        {
+            self.open_failed_file_in_default_app(web_view);
+            return WKNavigationActionPolicy::Cancel;
+        }
+
         if destination
             .as_deref()
             .is_some_and(internal_pages::is_internal_url)
@@ -300,7 +341,7 @@ impl BrowserWindowController {
 
         if opens_in_background_tab(action) {
             let tab = self.make_tab(None);
-            unsafe { tab.loadRequest(&request) };
+            load_request(&tab, &request);
             self.ivars()
                 .tabs
                 .borrow_mut()
