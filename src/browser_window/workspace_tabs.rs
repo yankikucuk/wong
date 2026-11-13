@@ -300,6 +300,7 @@ impl BrowserWindowController {
                     muted: audio.is_muted(page_key(tab)),
                     split: split.len() > 1
                         && split.iter().any(|member| std::ptr::eq(&**member, &**tab)),
+                    title: self.custom_title(tab),
                 })
             })
             .collect();

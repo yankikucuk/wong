@@ -264,6 +264,7 @@ pub fn text(key: Text) -> &'static str {
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
         Text::MenuPinTab => "Pin Tab",
+        Text::MenuRenameTab => "Rename Tab",
         Text::MenuCopyAddress => "Copy Address",
         Text::MenuCopyAddressMarkdown => "Copy Address as Markdown",
         Text::MenuScreenshot => "Save Screenshot…",

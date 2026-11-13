@@ -314,6 +314,7 @@ pub enum Text {
     ClearDataCache,
     ClearDataDownloads,
     MenuPinTab,
+    MenuRenameTab,
     // Page tools (decision 39)
     MenuCopyAddress,
     MenuCopyAddressMarkdown,

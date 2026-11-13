@@ -32,6 +32,7 @@ mod printing;
 mod sidebar_controls;
 mod split_view;
 mod tab_audio;
+mod tab_rename;
 mod tab_views;
 mod toolbar;
 mod waiting_view;
@@ -151,6 +152,9 @@ pub struct BrowserWindowState {
     split_group: RefCell<Vec<Retained<WKWebView>>>,
     /// The web views last placed on the card, in order (`split_view`).
     placed_web_views: RefCell<Vec<Retained<WKWebView>>>,
+    /// Names users gave tabs, and the open rename field (`tab_rename`).
+    custom_titles: RefCell<tab_rename::CustomTitles>,
+    renaming: RefCell<Option<tab_rename::Renaming>>,
     /// A link previewed over the page (⌥-click); see `glance`.
     glance: RefCell<Option<glance::Glance>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
@@ -272,6 +276,11 @@ define_class!(
 
         #[unsafe(method(controlTextDidEndEditing:))]
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
+            if self.notification_is_rename_field(notification) {
+                // Enter or leaving the field keeps the name.
+                self.finish_renaming(true);
+                return;
+            }
             if !self.is_find_field(notification) {
                 self.hide_suggestions();
                 // Decided on the next pass: focusing the field again (⌘L
@@ -300,7 +309,9 @@ define_class!(
                 .find_bar
                 .get()
                 .is_some_and(|bar| ptr::eq(&**bar.field as &NSControl, control));
-            if in_find_field {
+            if self.is_rename_field(control) {
+                self.handle_rename_field_command(command)
+            } else if in_find_field {
                 self.handle_find_field_command(command)
             } else if self.handle_address_field_command(command) {
                 true
@@ -959,6 +970,29 @@ define_class!(
             self.move_tab_to_workspace(index, &id.to_string());
         }
 
+        /// Double-click on a tab's title: rename it in place.
+        #[unsafe(method(renameTabFromButton:))]
+        fn rename_tab_from_button(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.start_renaming(index, sender);
+            }
+        }
+
+        /// Tab menu > Rename Tab; the tag is the tab index.
+        #[unsafe(method(renameTabFromMenu:))]
+        fn rename_tab_from_menu(&self, sender: &NSMenuItem) {
+            let Ok(index) = usize::try_from(sender.tag()) else { return };
+            if let Some(button) = self.tab_title_button(index) {
+                self.start_renaming(index, &button);
+            }
+        }
+
+        /// The rename field's action (Enter, or leaving it).
+        #[unsafe(method(finishTabRename:))]
+        fn finish_tab_rename(&self, _sender: Option<&AnyObject>) {
+            self.finish_renaming(true);
+        }
+
         /// Glance: the dimmed area or the Close button.
         #[unsafe(method(closeGlance:))]
         fn close_glance_action(&self, _sender: Option<&AnyObject>) {
@@ -1213,6 +1247,9 @@ impl BrowserWindowController {
                     .borrow_mut()
                     .set_muted(page_key(web_view), true);
             }
+            if !tab.title.is_empty() {
+                self.set_custom_title(web_view, &tab.title);
+            }
         }
         self.schedule_refresh();
     }
@@ -1401,6 +1438,8 @@ impl BrowserWindowController {
             split_group: RefCell::new(Vec::new()),
             placed_web_views: RefCell::new(Vec::new()),
             glance: RefCell::new(None),
+            custom_titles: RefCell::new(std::collections::HashMap::new()),
+            renaming: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1849,6 +1888,7 @@ impl BrowserWindowController {
     fn release_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         self.forget_in_split(web_view);
+        self.forget_custom_title(web_view);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_closed(web_view, false);
         }
@@ -2915,7 +2955,7 @@ impl BrowserWindowController {
             tabs.iter()
                 .enumerate()
                 .map(|(index, web_view)| {
-                    let title = tab_title(web_view);
+                    let title = self.display_title(web_view);
                     let host = unsafe { web_view.URL() }
                         .and_then(|url| url.host())
                         .map(|host| host.to_string());
@@ -2935,7 +2975,11 @@ impl BrowserWindowController {
         };
 
         let mtm = self.mtm();
+        // Rebuilding the tab list would remove the rename field under the
+        // typing; the list catches up when renaming ends.
+        let rebuild_tabs = !self.is_renaming();
         match ivars.layout.get() {
+            _ if !rebuild_tabs => {}
             TabLayout::Top => {
                 if let Some(strip) = ivars.tab_strip.get() {
                     tab_views::rebuild(
@@ -3647,7 +3691,7 @@ impl BrowserWindowController {
         };
         let page_title = self
             .selected_web_view()
-            .map(|web_view| tab_title(&web_view))
+            .map(|web_view| self.display_title(&web_view))
             .unwrap_or_else(|| text(Text::NewTabTitle).to_string());
         let title = match self.ivars().mode {
             BrowsingMode::Standard => page_title,
@@ -3715,6 +3759,50 @@ fn copy_to_clipboard(text: &str) {
             &NSString::from_str(text),
             objc2_app_kit::NSPasteboardTypeString,
         );
+    }
+}
+
+impl BrowserWindowController {
+    /// The title button of the tab at `index` in the shown tab list.
+    fn tab_title_button(&self, index: usize) -> Option<Retained<NSButton>> {
+        let ivars = self.ivars();
+        let roots: Vec<Retained<NSView>> = match ivars.layout.get() {
+            TabLayout::Top => ivars
+                .tab_strip
+                .get()
+                .map(|strip| Retained::into_super(strip.stack.clone()))
+                .into_iter()
+                .collect(),
+            TabLayout::Sidebar => ivars
+                .sidebar
+                .get()
+                .map(|sidebar| {
+                    vec![
+                        Retained::into_super(sidebar.stack.clone()),
+                        Retained::into_super(sidebar.pinned_grid.clone()),
+                    ]
+                })
+                .unwrap_or_default(),
+        };
+        roots
+            .iter()
+            .find_map(|root| tab_views::find_title_button(root, index))
+    }
+
+    /// Esc in the rename field gives up the new name.
+    fn handle_rename_field_command(&self, command: Sel) -> bool {
+        let cancel = command == sel!(cancelOperation:);
+        if cancel {
+            self.finish_renaming(false);
+        }
+        cancel
+    }
+
+    fn notification_is_rename_field(&self, notification: &NSNotification) -> bool {
+        notification
+            .object()
+            .and_then(|object| object.downcast::<NSView>().ok())
+            .is_some_and(|view| self.is_rename_field(&view))
     }
 }
 

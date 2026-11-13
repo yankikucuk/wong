@@ -223,6 +223,12 @@ define_class!(
                 Some(menu) if control => {
                     objc2_app_kit::NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
                 }
+                // Double-click renames the tab (decision 39).
+                _ if event.clickCount() == 2 => {
+                    if let Some(target) = self.target() {
+                        let _: () = unsafe { msg_send![&*target, renameTabFromButton: self] };
+                    }
+                }
                 _ => self.track_click_or_drag(event),
             }
         }
@@ -313,6 +319,21 @@ impl TabTitleButton {
         }
         None
     }
+}
+
+/// The tab title button with tag `index` somewhere inside `root`.
+pub fn find_title_button(root: &NSView, index: usize) -> Option<Retained<NSButton>> {
+    for child in root.subviews().iter() {
+        if let Some(button) = child.downcast_ref::<TabTitleButton>()
+            && button.tag() == index as isize
+        {
+            return Some(Retained::into_super(button.retain()));
+        }
+        if let Some(found) = find_title_button(&child, index) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// Where a dragged pill lands: the number of other pills before the drop
@@ -1177,6 +1198,19 @@ fn tab_menu(
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
         menu.addItem(&item);
+    }
+    {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuRenameTab)),
+                Some(sel!(renameTabFromMenu:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
     }
     if tab.can_split {
         let item = unsafe {

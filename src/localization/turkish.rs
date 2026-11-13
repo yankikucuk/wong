@@ -269,6 +269,7 @@ pub fn text(key: Text) -> &'static str {
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
         Text::MenuPinTab => "Sekmeyi Sabitle",
+        Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuCopyAddress => "Adresi Kopyala",
         Text::MenuCopyAddressMarkdown => "Adresi Markdown Olarak Kopyala",
         Text::MenuScreenshot => "Ekran Görüntüsünü Kaydet…",

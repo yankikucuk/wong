@@ -119,7 +119,9 @@ it comes back with the session.
 
 ## Tabs
 
-Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
+Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
+in its menu) to give it your own name; an empty name goes back to the page
+title, and names are kept with the session. ⇧⌘T reopens recently closed tabs (kept in memory
 only). wong saves the open windows and their tab addresses to
 `~/Library/Application Support/wong/session.json` when it quits, and every
 30 seconds while it runs if something changed, so a crash loses at most
