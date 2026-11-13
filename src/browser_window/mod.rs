@@ -29,6 +29,7 @@ mod page_dialogs;
 mod page_overrides;
 mod printing;
 mod sidebar_controls;
+mod split_view;
 mod tab_audio;
 mod tab_views;
 mod toolbar;
@@ -145,6 +146,8 @@ pub struct BrowserWindowState {
     workspace: RefCell<String>,
     /// The tabs of this window's other workspaces; see `workspace_tabs`.
     waiting_workspaces: RefCell<Vec<workspace_tabs::WaitingWorkspace>>,
+    /// Tabs shown side by side (decision 37); see `split_view`.
+    split_group: RefCell<Vec<Retained<WKWebView>>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
     /// Hide Sidebar).
     sidebar_shown: Cell<bool>,
@@ -948,6 +951,20 @@ define_class!(
             self.move_tab_to_workspace(index, &id.to_string());
         }
 
+        /// Tab menu > Open in Split View; the tag is the tab index.
+        #[unsafe(method(openTabInSplitView:))]
+        fn open_tab_in_split_view(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.open_in_split_view(index);
+            }
+        }
+
+        /// View > Close Split View.
+        #[unsafe(method(closeSplitView:))]
+        fn close_split_view_action(&self, _sender: Option<&AnyObject>) {
+            self.close_split_view();
+        }
+
         /// Compact mode: the pointer reached the window's left edge.
         #[unsafe(method(revealCompactSidebar:))]
         fn reveal_compact_sidebar(&self, _sender: Option<&AnyObject>) {
@@ -1278,6 +1295,7 @@ impl BrowserWindowController {
             window_layout: OnceCell::new(),
             workspace: RefCell::new(String::new()),
             waiting_workspaces: RefCell::new(Vec::new()),
+            split_group: RefCell::new(Vec::new()),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1679,39 +1697,15 @@ impl BrowserWindowController {
             if ivars.mode == BrowsingMode::Standard {
                 extensions::tab_activated(&selected, self);
             }
-            // Swap web views only; the waiting note stays on top.
-            for subview in container.subviews().iter() {
-                if subview.downcast_ref::<WKWebView>().is_some() {
-                    subview.removeFromSuperview();
-                }
-            }
-            match ivars.waiting_view.get() {
-                Some(waiting) => container.addSubview_positioned_relativeTo(
-                    &selected,
-                    objc2_app_kit::NSWindowOrderingMode::Below,
-                    Some(&waiting.root),
-                ),
-                None => container.addSubview(&selected),
-            }
-            // The page fills the card; `window_layout` keeps the card below
-            // the toolbar and tab strip.
-            for constraint in [
-                selected
-                    .topAnchor()
-                    .constraintEqualToAnchor(&container.topAnchor()),
-                selected
-                    .leadingAnchor()
-                    .constraintEqualToAnchor(&container.leadingAnchor()),
-                selected
-                    .trailingAnchor()
-                    .constraintEqualToAnchor(&container.trailingAnchor()),
-                selected
-                    .bottomAnchor()
-                    .constraintEqualToAnchor(&container.bottomAnchor()),
-            ] {
-                constraint.setActive(true);
-            }
         }
+        // The selected tab alone, or its split group; the waiting note
+        // stays on top. The page fills the card; `window_layout` keeps the
+        // card below the toolbar and tab strip.
+        let waiting_note = ivars
+            .waiting_view
+            .get()
+            .map(|waiting| -> &NSView { &waiting.root });
+        self.place_web_views(container, &self.shown_web_views(), waiting_note);
 
         // Show this tab's address before the field may take focus: once it
         // is being edited, refreshing leaves the text alone, and switching
@@ -1734,6 +1728,7 @@ impl BrowserWindowController {
     /// web view is released.
     fn release_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
+        self.forget_in_split(web_view);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_closed(web_view, false);
         }
@@ -2735,6 +2730,8 @@ impl BrowserWindowController {
             self.ivars().mode == BrowsingMode::Standard
         } else if action == sel!(deleteWorkspace:) {
             self.ivars().mode == BrowsingMode::Standard && settings::workspaces().list.len() > 1
+        } else if action == sel!(closeSplitView:) {
+            self.shown_web_views().len() > 1
         } else if action == sel!(toggleCompactSidebar:) {
             self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
@@ -2793,7 +2790,9 @@ impl BrowserWindowController {
                     TabSummary {
                         badge: tab_views::pinned_badge(host.as_deref(), &title),
                         title,
-                        is_selected: Some(index) == selected,
+                        // Every pane of a shown split view looks selected.
+                        is_selected: Some(index) == selected || self.is_in_shown_split(web_view),
+                        can_split: self.can_split_with(index),
                         is_pinned: tabs.is_pinned(index),
                         audio: audio.indicator(page_key(web_view)),
                         icon: host.as_deref().and_then(|host| self.site_icon(host)),

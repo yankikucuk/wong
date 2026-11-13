@@ -271,6 +271,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuNextWorkspace => "Next Workspace",
         Text::MenuPreviousWorkspace => "Previous Workspace",
         Text::MenuMoveToWorkspace => "Move to Workspace",
+        Text::MenuOpenInSplitView => "Open in Split View",
+        Text::MenuCloseSplitView => "Close Split View",
         Text::WorkspaceNewTitle => "New Workspace",
         Text::WorkspaceEditTitle => "Edit Workspace",
         Text::WorkspaceName => "Name:",

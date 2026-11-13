@@ -276,6 +276,8 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuNextWorkspace => "Sonraki Çalışma Alanı",
         Text::MenuPreviousWorkspace => "Önceki Çalışma Alanı",
         Text::MenuMoveToWorkspace => "Çalışma Alanına Taşı",
+        Text::MenuOpenInSplitView => "Bölünmüş Görünümde Aç",
+        Text::MenuCloseSplitView => "Bölünmüş Görünümü Kapat",
         Text::WorkspaceNewTitle => "Yeni Çalışma Alanı",
         Text::WorkspaceEditTitle => "Çalışma Alanını Düzenle",
         Text::WorkspaceName => "Ad:",

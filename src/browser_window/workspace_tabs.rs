@@ -85,6 +85,8 @@ impl BrowserWindowController {
         if let Some(bar) = ivars.find_bar.get() {
             bar.hide();
         }
+        // A split view belongs to the tabs on screen; it ends here.
+        self.forget_split_view();
 
         let current_tabs = std::mem::take(&mut *ivars.tabs.borrow_mut());
         let current_id = ivars.workspace.replace(id.to_string());

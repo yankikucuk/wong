@@ -209,6 +209,12 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    menu.addItem(&item(
+        Text::MenuCloseSplitView,
+        sel!(closeSplitView:),
+        "",
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item_with_modifiers(
         Text::MenuEnterFullScreen,

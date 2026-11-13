@@ -95,6 +95,13 @@ another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
 workspaces.
 
+## Split view
+
+Right-click a tab and choose **Open in Split View** to show it next to the
+current tab; up to four tabs fit (four as a 2×2 grid). Click a pane to work
+in it; it is outlined, and the address field follows it. **View > Close
+Split View** shows one tab again.
+
 ## Tabs
 
 Drag a tab to reorder it. ⇧⌘T reopens recently closed tabs (kept in memory
@@ -296,6 +303,7 @@ src/
     sidebar_controls.rs      the sidebar layout's single toolbar
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     workspace_tabs.rs        a window's workspaces: switching, waiting tabs
+    split_view.rs            up to four tabs side by side
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
@@ -360,6 +368,7 @@ docs/adr/                    architecture decisions
 - [0010: Phase 10 additions](docs/adr/0010-phase-10-additions.md)
 - [0011: Design round inspired by Zen Browser](docs/adr/0011-design-round.md)
 - [0012: Workspaces](docs/adr/0012-workspaces.md)
+- [0013: Split view](docs/adr/0013-split-view.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

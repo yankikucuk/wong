@@ -146,6 +146,9 @@ pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
     pub is_pinned: bool,
+    /// Whether the tab menu offers Open in Split View (not the selected
+    /// tab, not already in its group, group not full).
+    pub can_split: bool,
     /// The site's initial, shown instead of the title on compact pinned
     /// tabs without a site icon (see `pinned_badge`).
     pub badge: String,
@@ -1132,6 +1135,19 @@ fn tab_menu(
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
         menu.addItem(&item);
+    }
+    if tab.can_split {
+        let item = unsafe {
+            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
+                objc2_app_kit::NSMenuItem::alloc(mtm),
+                &NSString::from_str(text(Text::MenuOpenInSplitView)),
+                Some(sel!(openTabInSplitView:)),
+                &NSString::new(),
+            )
+        };
+        unsafe { item.setTarget(Some(target)) };
+        item.setTag(index as isize);
+        menu.insertItem_atIndex(&item, 2);
     }
     if let Some(move_menu) = move_menu {
         // Above the separator, after Pin and Mute.

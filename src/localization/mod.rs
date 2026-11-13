@@ -322,6 +322,8 @@ pub enum Text {
     MenuNextWorkspace,
     MenuPreviousWorkspace,
     MenuMoveToWorkspace,
+    MenuOpenInSplitView,
+    MenuCloseSplitView,
     WorkspaceNewTitle,
     WorkspaceEditTitle,
     WorkspaceName,
