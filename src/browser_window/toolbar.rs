@@ -25,7 +25,6 @@ pub const FORWARD: &str = "wong.toolbar.forward";
 pub const RELOAD: &str = "wong.toolbar.reload";
 pub const ADDRESS: &str = "wong.toolbar.address";
 pub const NEW_TAB: &str = "wong.toolbar.new-tab";
-pub const PROTECTION: &str = "wong.toolbar.protection";
 pub const READER: &str = "wong.toolbar.reader";
 pub const DOWNLOADS: &str = "wong.toolbar.downloads";
 
@@ -84,7 +83,8 @@ pub fn item_identifiers(
             crate::extensions::TOOLBAR_IDENTIFIER_PREFIX
         ))
     }));
-    identifiers.extend([NSString::from_str(PROTECTION), NSString::from_str(NEW_TAB)]);
+    // The shield lives in the address field (decision 43).
+    identifiers.push(NSString::from_str(NEW_TAB));
     NSArray::from_retained_slice(&identifiers)
 }
 
@@ -96,20 +96,8 @@ pub struct ProtectionStatus {
     pub disabled_for_site: bool,
 }
 
-/// The shield button with a menu: status line and the per-site switch.
-/// Its contents are filled by [`update_protection_item`].
-pub fn make_protection_item(
-    identifier: &NSString,
-    mtm: MainThreadMarker,
-) -> Retained<NSMenuToolbarItem> {
-    let item = NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
-    item.setShowsIndicator(false);
-    item.setBordered(true);
-    item
-}
-
 /// The shield's symbol, its status line and its menu (status line and the
-/// per-site switch), shared by the toolbar item and the sidebar button.
+/// per-site switch), for the shield badge in the address field.
 pub struct ProtectionLook {
     pub symbol: &'static str,
     pub headline: Text,
@@ -185,27 +173,6 @@ pub fn protection_look(
         headline,
         menu,
     }
-}
-
-/// Refreshes the shield symbol, label and menu of the protection item.
-pub fn update_protection_item(
-    item: &NSMenuToolbarItem,
-    status: &ProtectionStatus,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) {
-    let look = protection_look(status, target, mtm);
-    let label = NSString::from_str(text(Text::ToolbarProtection));
-    item.setLabel(&label);
-    item.setToolTip(Some(&NSString::from_str(text(look.headline))));
-    item.setImage(
-        NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(look.symbol),
-            Some(&label),
-        )
-        .as_deref(),
-    );
-    item.setMenu(&look.menu);
 }
 
 /// The downloads button: a menu listing this session's downloads.
@@ -311,8 +278,7 @@ pub fn downloads_menu(
 }
 
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit
-/// provides itself (spaces, sidebar toggle) and for the protection item,
-/// which the window controller creates with [`make_protection_item`].
+/// provides itself (spaces, sidebar toggle).
 pub fn make_item(
     identifier: &NSString,
     target: &AnyObject,

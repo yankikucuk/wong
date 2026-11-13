@@ -31,6 +31,7 @@ mod folder_actions;
 mod folder_views;
 mod library_panel;
 mod live_folder_views;
+mod reader_detection;
 mod share_actions;
 mod site_panel;
 mod site_style_views;
@@ -193,6 +194,10 @@ pub struct BrowserWindowState {
     library_panel: RefCell<Option<library_panel::LibraryPanel>>,
     /// The site information popover, while open (`site_panel`).
     site_panel: RefCell<Option<Retained<objc2_app_kit::NSPopover>>>,
+    /// Tabs whose page reads like an article (`reader_detection`).
+    readable_pages: RefCell<std::collections::HashSet<usize>>,
+    /// The shield badge inside the address field (decision 43).
+    address_shield: OnceCell<Retained<NSButton>>,
     /// The tab the sidebar's media card shows (`media_card`).
     media: RefCell<Option<media_card::MediaSession>>,
     /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
@@ -247,7 +252,6 @@ pub struct BrowserWindowState {
     /// The list under the address field while typing.
     suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
     /// Recreated with the toolbar; see `toolbar_item`.
-    protection_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
     /// Which tabs are muted or playing sound, and their reporting frames.
     tab_audio: RefCell<tab_audio::TabAudio<Retained<objc2_web_kit::WKFrameInfo>>>,
 }
@@ -429,6 +433,7 @@ define_class!(
             self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
+            self.forget_readable(web_view);
             // Boosts and Zaps as they are now (`site_style_views`).
             site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
             self.schedule_refresh();
@@ -489,6 +494,7 @@ define_class!(
             self.record_visit(web_view);
             self.check_insecure_password_field(web_view);
             self.load_site_icon(web_view);
+            self.check_readable(web_view);
             site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
             self.report_tab_changed(web_view);
             self.schedule_refresh();
@@ -1898,6 +1904,8 @@ impl BrowserWindowController {
             theme_panel: RefCell::new(None),
             library_panel: RefCell::new(None),
             site_panel: RefCell::new(None),
+            readable_pages: RefCell::new(std::collections::HashSet::new()),
+            address_shield: OnceCell::new(),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1908,7 +1916,6 @@ impl BrowserWindowController {
             sidebar_downloads_button: RefCell::new(None),
             waiting_view: OnceCell::new(),
             address_field: OnceCell::new(),
-            protection_item: RefCell::new(None),
             suggestions: RefCell::new(None),
             sidebar_bookmarks: RefCell::new(Vec::new()),
             downloads_item: RefCell::new(None),
@@ -2060,8 +2067,20 @@ impl BrowserWindowController {
     }
 
     fn make_address_field(&self, mtm: MainThreadMarker) -> Retained<NSTextField> {
-        // Shows the site only until focused (decision 43).
-        let field = address_field::as_text_field(address_field::AddressField::new(mtm));
+        // Shows the site only until focused, with the shield inside
+        // (decision 43).
+        let custom = address_field::AddressField::new(mtm);
+        let shield = sidebar_controls::icon_button(
+            "shield",
+            Text::ToolbarProtection,
+            sel!(showButtonMenu:),
+            self,
+            mtm,
+        );
+        shield.setBordered(false);
+        custom.set_badge(&shield);
+        let _ = self.ivars().address_shield.set(shield);
+        let field = address_field::as_text_field(custom);
         field.setBezelStyle(objc2_app_kit::NSTextFieldBezelStyle::RoundedBezel);
         field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
         unsafe {
@@ -2362,6 +2381,7 @@ impl BrowserWindowController {
         self.forget_sleep(web_view);
         self.forget_folder_membership(web_view);
         self.forget_pinned_state(web_view);
+        self.forget_readable(web_view);
         self.ivars()
             .recent_tabs
             .borrow_mut()
@@ -3640,7 +3660,7 @@ impl BrowserWindowController {
 
         self.refresh_address_field();
         self.refresh_window_title();
-        self.refresh_protection_item();
+        self.refresh_address_shield();
         self.refresh_downloads_item();
         self.refresh_reader_item();
         self.refresh_sidebar_controls();
@@ -4070,6 +4090,7 @@ impl BrowserWindowController {
             return;
         };
         let (symbol, tip) = reader_look(self.selected_shows_reader());
+        item.setHidden(!self.offers_reader());
         let tip = NSString::from_str(text(tip));
         item.setToolTip(Some(&tip));
         item.setImage(
@@ -4143,25 +4164,12 @@ impl BrowserWindowController {
             self.refresh_downloads_item();
             return Some(Retained::into_super(item));
         }
-        if identifier.to_string() == toolbar::PROTECTION {
-            let item = toolbar::make_protection_item(identifier, self.mtm());
-            *self.ivars().protection_item.borrow_mut() = Some(item.clone());
-            self.refresh_protection_item();
-            return Some(Retained::into_super(item));
-        }
         let address_view = self
             .ivars()
             .address_container
             .get()
             .map(|container| &***container);
         toolbar::make_item(identifier, self, address_view, self.mtm())
-    }
-
-    fn refresh_protection_item(&self) {
-        let Some(item) = self.ivars().protection_item.borrow().clone() else {
-            return;
-        };
-        toolbar::update_protection_item(&item, &self.protection_status(), self, self.mtm());
     }
 
     /// The protection state for the selected tab's site.
@@ -4255,10 +4263,8 @@ impl BrowserWindowController {
             button.setEnabled(self.can_perform(button.action()));
         }
 
-        let look = toolbar::protection_look(&self.protection_status(), self, mtm);
-        sidebar_controls::set_symbol(&controls.protection, look.symbol, text(look.headline));
-        // SAFETY: the menu is a plain NSMenu owned by the button from now on.
-        unsafe { controls.protection.setMenu(Some(&look.menu)) };
+        // Only pages that read like articles offer the reader (decision 43).
+        controls.reader.setHidden(!self.offers_reader());
 
         if let Some(button) = ivars.sidebar_downloads_button.borrow().as_ref() {
             let summaries = downloads::summaries(mtm);
@@ -4304,6 +4310,19 @@ impl BrowserWindowController {
             Some(address_field) => address_field.set_address(&address),
             None => field.setStringValue(&NSString::from_str(&address)),
         }
+        self.refresh_address_shield();
+    }
+
+    /// The shield badge in the address field: the protection state's
+    /// symbol and its menu.
+    fn refresh_address_shield(&self) {
+        let Some(shield) = self.ivars().address_shield.get() else {
+            return;
+        };
+        let look = toolbar::protection_look(&self.protection_status(), self, self.mtm());
+        sidebar_controls::set_symbol(shield, look.symbol, text(look.headline));
+        // SAFETY: the menu is a plain NSMenu owned by the button from now on.
+        unsafe { shield.setMenu(Some(&look.menu)) };
     }
 
     fn refresh_window_title(&self) {

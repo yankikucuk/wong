@@ -26,3 +26,21 @@ a new window already has the field focused, so ⌘L swaps the editor's text
 when it still holds the short form; and `selectText:` ends editing and
 starts it again at once, so shortening waits for the next run loop pass
 and only happens if nothing is editing then.
+
+## 2. Fewer, grouped controls
+
+- Back, forward and reload sit on one capsule of glass in the sidebar
+  (`sidebar_controls::glass_group`); in the top layout AppKit already
+  groups adjacent toolbar items on glass.
+- The reader button shows only when the page reads like an article
+  (`reader_detection.rs`): after each load, a script in WebKit's client
+  world scores visible paragraphs, `<pre>` blocks and articles over 140
+  characters the way Mozilla's `isProbablyReaderable` does (threshold 20),
+  skipping comment, footer, sidebar and navigation blocks. While the
+  reader view is open the button stays. example.com counts as readable
+  (its five long paragraphs pass the threshold); DuckDuckGo's home page
+  does not.
+- The shield moved into the address field as a borderless badge at its
+  trailing edge, with the same menu; it hides while the field is edited.
+  The toolbar's separate shield item and the sidebar's shield button are
+  gone.

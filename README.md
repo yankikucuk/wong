@@ -78,9 +78,10 @@ explains why and offers Try Again instead of staying blank.
 Pages sit on a rounded card a few points in from the window edges. Tabs
 are in the sidebar by default; **View > Tabs on Top** switches to a tab
 strip under a toolbar. In the sidebar layout there is no toolbar: back,
-forward, reload, reader and the tracker shield sit next to the window
-buttons, the address field below them, downloads and extensions at the
-bottom. Drag the sidebar's right edge to resize it.
+forward and reload share one capsule next to the window buttons, the
+reader button appears on the right only for pages that read like
+articles, the address field (with the tracker shield inside it) sits
+below them, downloads and extensions at the bottom. Drag the sidebar's right edge to resize it.
 
 - **Compact mode:** **View > Show or Hide Sidebar** (⇧⌘L) hides the
   sidebar and the page fills the window. Move the pointer to the left edge
@@ -252,8 +253,8 @@ that still needs translating.
   folders you add yourself (see Tabs), which wong fetches every 30 minutes
   without cookies; Settings > Privacy lists every such address.
 - Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
-  lists, applied by WebKit before a request leaves the page. The shield in
-  the toolbar shows the state and turns protection off for one site when a
+  lists, applied by WebKit before a request leaves the page. The shield inside
+  the address field shows the state and turns protection off for one site when a
   site misbehaves. The lists ship with the app and are never downloaded by
   the browser (see [`filter-lists/README.md`](filter-lists/README.md) for
   sources and licence). Blocking is on by default and can be turned off
@@ -456,6 +457,7 @@ src/
     sidebar_controls.rs      the sidebar layout's single toolbar
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     address_field.rs         the address field: site only until focused
+    reader_detection.rs      whether a page reads like an article
     workspace_tabs.rs        a window's workspaces: switching, waiting tabs
     workspace_swipe.rs       two-finger swipes over the sidebar
     split_view.rs            up to four tabs side by side

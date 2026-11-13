@@ -5,8 +5,10 @@
 //! up to the top of the window and the controls live in the sidebar.
 //!
 //! - The navigation row sits beside the window buttons: back, forward and
-//!   reload (or stop) on the left, the reader button and the shield on the
-//!   right.
+//!   reload (or stop) together on one piece of glass on the left (decision
+//!   43, Apple's grouping of related toolbar controls), and the reader
+//!   button on the right, shown only for pages that read like articles.
+//!   The shield lives in the address field.
 //! - The address row holds only the address field (moved here from the
 //!   toolbar when the layout changes), so it gets the full sidebar width.
 //! - The accessory row at the bottom holds the downloads button (only once
@@ -18,7 +20,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::sel;
+use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlSize, NSImage, NSImageSymbolConfiguration,
     NSLayoutAttribute, NSStackView, NSStackViewGravity, NSUserInterfaceLayoutOrientation,
@@ -40,7 +42,6 @@ pub struct SidebarControls {
     /// Receives the address field container.
     pub address_row: Retained<NSStackView>,
     pub reader: Retained<NSButton>,
-    pub protection: Retained<NSButton>,
     /// Downloads and extension buttons; refilled by the window controller.
     pub accessory_row: Retained<NSStackView>,
 }
@@ -76,21 +77,13 @@ impl SidebarControls {
             target,
             mtm,
         );
-        let protection = icon_button(
-            "shield",
-            Text::ToolbarProtection,
-            sel!(showButtonMenu:),
-            target,
-            mtm,
-        );
         let navigation_row = row(mtm);
         navigation_row.setSpacing(2.0);
-        for button in [&back, &forward, &reload] {
-            navigation_row.addView_inGravity(button, NSStackViewGravity::Leading);
-        }
-        for button in [&reader, &protection] {
-            navigation_row.addView_inGravity(button, NSStackViewGravity::Trailing);
-        }
+        navigation_row.addView_inGravity(
+            &glass_group(&[&back, &forward, &reload], mtm),
+            NSStackViewGravity::Leading,
+        );
+        navigation_row.addView_inGravity(&reader, NSStackViewGravity::Trailing);
 
         let address_row = row(mtm);
 
@@ -104,7 +97,6 @@ impl SidebarControls {
             reload,
             address_row,
             reader,
-            protection,
             accessory_row,
         }
     }
@@ -168,4 +160,27 @@ fn row(mtm: MainThreadMarker) -> Retained<NSStackView> {
     stack.setAlignment(NSLayoutAttribute::CenterY);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     stack
+}
+
+/// Buttons side by side on one capsule of glass.
+fn glass_group(buttons: &[&NSButton], mtm: MainThreadMarker) -> Retained<objc2_app_kit::NSView> {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    stack.setSpacing(0.0);
+    stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+        top: 0.0,
+        left: 4.0,
+        bottom: 0.0,
+        right: 4.0,
+    });
+    for button in buttons {
+        stack.addArrangedSubview(button);
+    }
+    let glass = objc2_app_kit::NSGlassEffectView::initWithFrame(
+        objc2_app_kit::NSGlassEffectView::alloc(mtm),
+        objc2_foundation::NSRect::ZERO,
+    );
+    glass.setCornerRadius(BUTTON_SIZE / 2.0 + 2.0);
+    glass.setContentView(Some(&stack));
+    Retained::into_super(glass)
 }

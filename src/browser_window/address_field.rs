@@ -10,7 +10,7 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{NSResponder, NSTextAlignment, NSTextField, NSView};
 use objc2_foundation::{MainThreadMarker, NSNotification, NSString};
 
@@ -25,6 +25,9 @@ pub struct AddressFieldIvars {
     /// an editor" alone would let a page update shorten the text under the
     /// user.
     editing: Cell<bool>,
+    /// The shield badge at the field's trailing edge (hidden while
+    /// editing, so long addresses have room).
+    badge: RefCell<Option<Retained<NSView>>>,
 }
 
 define_class!(
@@ -105,12 +108,35 @@ impl AddressField {
             Some(_) => {}
         }
         self.setAlignment(NSTextAlignment::Left);
+        if let Some(badge) = self.ivars().badge.borrow().as_ref() {
+            badge.setHidden(true);
+        }
     }
 
     fn show_short_form(&self) {
         let full = self.ivars().full.borrow().clone();
         self.setStringValue(&NSString::from_str(&display_form(&full)));
         self.setAlignment(NSTextAlignment::Center);
+        if let Some(badge) = self.ivars().badge.borrow().as_ref() {
+            badge.setHidden(false);
+        }
+    }
+
+    /// Puts `badge` inside the field at its trailing edge.
+    pub fn set_badge(&self, badge: &NSView) {
+        badge.setTranslatesAutoresizingMaskIntoConstraints(false);
+        self.addSubview(badge);
+        for constraint in [
+            badge
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&self.trailingAnchor(), -4.0),
+            badge
+                .centerYAnchor()
+                .constraintEqualToAnchor(&self.centerYAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+        *self.ivars().badge.borrow_mut() = Some(badge.retain());
     }
 }
 
