@@ -40,6 +40,8 @@ use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_styles::{ADJUSTMENT_RANGE, Boost, BoostFont, SiteStyles};
 use crate::services::settings;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, type_size};
 
 const CONTENT_WORLD_NAME: &str = "wong-site-styles";
 const ZAP_SCRIPT: &str = include_str!("assets/zap.js");
@@ -292,12 +294,12 @@ fn boost_editor(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(10.0);
+    stack.setSpacing(space::MEDIUM);
     stack.setEdgeInsets(NSEdgeInsets {
-        top: 16.0,
-        left: 16.0,
-        bottom: 16.0,
-        right: 16.0,
+        top: space::LARGE,
+        left: space::LARGE,
+        bottom: space::LARGE,
+        right: space::LARGE,
     });
     let title = NSTextField::labelWithString(
         &NSString::from_str(&text(Text::BoostTitle).replace("{site}", site)),
@@ -390,7 +392,7 @@ fn boost_editor(
     stack.addArrangedSubview(&css);
     let note =
         NSTextField::wrappingLabelWithString(&NSString::from_str(text(Text::BoostNote)), mtm);
-    note.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    note.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
     note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
     note.setPreferredMaxLayoutWidth(EDITOR_WIDTH - 32.0);
     stack.addArrangedSubview(&note);
@@ -427,7 +429,7 @@ fn boost_editor(
 fn labelled(label: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(8.0);
+    row.setSpacing(space::SMALL);
     let name = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
     name.widthAnchor()
         .constraintEqualToConstant(82.0)

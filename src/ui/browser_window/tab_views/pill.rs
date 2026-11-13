@@ -462,7 +462,12 @@ pub(super) fn make_pill(
         // Icon right before the text, not at the far edge.
         title.setImageHugsTitle(true);
     } else if tab.is_pinned && !horizontal {
-        title.setImage(Some(&symbol_image("pin.fill", 9.0, mtm)));
+        title.setImage(Some(&controls::symbol_image(
+            "pin.fill",
+            symbol_size::EXTRA_SMALL,
+            Weight::Semibold,
+            None,
+        )));
         title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     }
     title.setBordered(false);
@@ -476,11 +481,11 @@ pub(super) fn make_pill(
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     }
     let weight = if tab.is_selected {
-        unsafe { NSFontWeightMedium }
+        Weight::Medium
     } else {
-        unsafe { NSFontWeightRegular }
+        Weight::Regular
     };
-    title.setFont(Some(&NSFont::systemFontOfSize_weight(
+    title.setFont(Some(&controls::font(
         crate::ui::browser_window::sidebar_metrics::TITLE_SIZE,
         weight,
     )));
@@ -506,7 +511,7 @@ pub(super) fn make_pill(
 
     let close = unsafe {
         NSButton::buttonWithImage_target_action(
-            &symbol_image("xmark", 9.0, mtm),
+            &controls::symbol_image("xmark", symbol_size::EXTRA_SMALL, Weight::Semibold, None),
             Some(target),
             Some(sel!(closeTabFromButton:)),
             mtm,
@@ -533,7 +538,7 @@ pub(super) fn make_pill(
     // Fill (not the default gravity areas) so the title stretches and the
     // close button sits at the trailing edge.
     row.setDistribution(NSStackViewDistribution::Fill);
-    row.setSpacing(4.0);
+    row.setSpacing(space::EXTRA_SMALL);
     let side_inset = if compact { 4.0 } else { 10.0 };
     row.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
@@ -576,7 +581,7 @@ pub(super) fn speaker_button(
     };
     let button = unsafe {
         NSButton::buttonWithImage_target_action(
-            &symbol_image(symbol, 10.0, mtm),
+            &controls::symbol_image(symbol, symbol_size::SMALL, Weight::Semibold, None),
             Some(target),
             Some(sel!(toggleMuteFromTab:)),
             mtm,

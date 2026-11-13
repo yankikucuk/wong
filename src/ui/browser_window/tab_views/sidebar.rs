@@ -7,7 +7,7 @@ use super::*;
 pub(super) const NEW_TAB_INSET: f64 = 8.0;
 
 /// Space between the sidebar edges and its rows.
-pub(super) const SIDEBAR_PADDING: f64 = 10.0;
+pub(super) const SIDEBAR_PADDING: f64 = crate::ui::browser_window::sidebar_metrics::SIDE_PADDING;
 
 /// Room for the close, minimise and zoom buttons at the top left, until
 /// the window controller measures the real buttons (`align_navigation_row`).
@@ -55,9 +55,9 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
 
     let bookmarks_heading =
         NSTextField::labelWithString(&NSString::from_str(text(Text::MenuBookmarks)), mtm);
-    bookmarks_heading.setFont(Some(&NSFont::systemFontOfSize_weight(
+    bookmarks_heading.setFont(Some(&controls::font(
         crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-        unsafe { NSFontWeightSemibold },
+        Weight::Semibold,
     )));
     bookmarks_heading.setTextColor(Some(&NSColor::tertiaryLabelColor()));
 
@@ -68,7 +68,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     // Lines the heading and rows up with the tab titles.
     bookmarks_stack.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 10.0,
+        left: SIDEBAR_PADDING,
         bottom: 0.0,
         right: 0.0,
     });
@@ -77,13 +77,13 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
 
     let pinned_grid = NSStackView::new(mtm);
     pinned_grid.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    pinned_grid.setSpacing(6.0);
+    pinned_grid.setSpacing(space::SMALL);
     pinned_grid.setHidden(true);
 
     let workspace_title = NSTextField::labelWithString(&NSString::new(), mtm);
-    workspace_title.setFont(Some(&NSFont::systemFontOfSize_weight(
+    workspace_title.setFont(Some(&controls::font(
         crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-        unsafe { NSFontWeightSemibold },
+        Weight::Semibold,
     )));
     workspace_title.setTextColor(Some(&NSColor::secondaryLabelColor()));
     workspace_title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -92,7 +92,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     content.setAlignment(NSLayoutAttribute::Leading);
-    content.setSpacing(6.0);
+    content.setSpacing(space::SMALL);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     content.addArrangedSubview(&workspace_title);
     content.setCustomSpacing_afterView(8.0, &workspace_title);
@@ -131,7 +131,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     let new_tab_button = unsafe {
         NSButton::buttonWithTitle_image_target_action(
             &NSString::from_str(text(Text::MenuNewTab)),
-            &symbol_image("plus", 12.0, mtm),
+            &controls::symbol_image("plus", symbol_size::SMALL, Weight::Semibold, None),
             Some(target),
             Some(sel!(newTab:)),
             mtm,
@@ -166,7 +166,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     let controls = crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, mtm);
     let workspace_switcher = NSStackView::new(mtm);
     workspace_switcher.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    workspace_switcher.setSpacing(4.0);
+    workspace_switcher.setSpacing(space::EXTRA_SMALL);
     workspace_switcher.setTranslatesAutoresizingMaskIntoConstraints(false);
     root.addSubview(&workspace_switcher);
     let media_slot = NSStackView::new(mtm);
@@ -221,7 +221,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&workspace_switcher.centerYAnchor()),
         scroll
             .topAnchor()
-            .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), 10.0),
+            .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), space::SMALL),
         scroll
             .leadingAnchor()
             .constraintEqualToAnchor(&root.leadingAnchor()),
@@ -265,7 +265,7 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&document.bottomAnchor()),
         content
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&document.leadingAnchor(), 10.0),
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
         content
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&document.trailingAnchor(), -10.0),
@@ -327,7 +327,12 @@ pub fn rebuild_workspaces(
         let is_shown = workspace.id == shown;
         let button = unsafe {
             NSButton::buttonWithImage_target_action(
-                &symbol_image(&workspace.symbol, 12.0, mtm),
+                &controls::symbol_image(
+                    &workspace.symbol,
+                    symbol_size::SMALL,
+                    Weight::Semibold,
+                    None,
+                ),
                 Some(target),
                 Some(sel!(switchWorkspaceFromButton:)),
                 mtm,
@@ -357,7 +362,7 @@ pub fn rebuild_workspaces(
     }
     let add = unsafe {
         NSButton::buttonWithImage_target_action(
-            &symbol_image("plus", 11.0, mtm),
+            &controls::symbol_image("plus", symbol_size::SMALL, Weight::Semibold, None),
             Some(target),
             Some(sel!(newWorkspace:)),
             mtm,
@@ -389,9 +394,9 @@ pub(super) fn workspace_heading(
     unsafe {
         heading.addAttribute_value_range(
             objc2_app_kit::NSFontAttributeName,
-            &NSFont::systemFontOfSize_weight(
+            &controls::font(
                 crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-                NSFontWeightSemibold,
+                Weight::Semibold,
             ),
             whole,
         );
@@ -462,7 +467,7 @@ pub fn rebuild_bookmarks(
         let button = unsafe {
             NSButton::buttonWithTitle_image_target_action(
                 &NSString::from_str(&node.title),
-                &symbol_image(symbol, 11.0, mtm),
+                &controls::symbol_image(symbol, symbol_size::SMALL, Weight::Semibold, None),
                 Some(target),
                 Some(sel!(openSidebarBookmark:)),
                 mtm,
@@ -472,8 +477,9 @@ pub fn rebuild_bookmarks(
         button.setTag(node.id as isize);
         button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         button.setAlignment(NSTextAlignment::Left);
-        button.setFont(Some(&NSFont::systemFontOfSize(
+        button.setFont(Some(&controls::font(
             crate::ui::browser_window::sidebar_metrics::ENTRY_SIZE,
+            Weight::Regular,
         )));
         button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
         if let Some(cell) = button.cell() {
@@ -570,7 +576,7 @@ pub fn rebuild_pinned_grid(
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setDistribution(NSStackViewDistribution::FillEqually);
-        row.setSpacing(6.0);
+        row.setSpacing(space::SMALL);
         for (column, tab) in row_tabs.iter().enumerate() {
             let index = row_number * PINNED_GRID_COLUMNS + column;
             row.addArrangedSubview(&make_pill(tab, index, PillStyle::PinnedTile, target, mtm));

@@ -17,21 +17,23 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSEvent, NSEventMask, NSGlassEffectView, NSImage,
-    NSLayoutConstraint, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSColor, NSEvent, NSEventMask, NSLayoutConstraint, NSStackView,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSRect, NSSize, NSString, NSURLRequest};
+use objc2_foundation::{MainThreadMarker, NSSize, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
 use super::page_card::fill;
 use super::{BrowserWindowController, OPEN_WINDOWS};
 use crate::localization::{Text, text};
+use crate::ui::design::controls::{self};
+use crate::ui::design::{control_size, radius, space, symbol_size};
 
 /// Space around the preview card inside the page; the left side leaves
 /// room for the buttons.
 const INSET: f64 = 28.0;
 const INSET_LEADING: f64 = 64.0;
-const CORNER_RADIUS: f64 = 10.0;
+const CORNER_RADIUS: f64 = radius::CARD;
 /// Esc.
 const ESCAPE_KEY_CODE: u16 = 53;
 
@@ -196,7 +198,7 @@ fn build_overlay(
 
     let buttons = NSStackView::new(mtm);
     buttons.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    buttons.setSpacing(4.0);
+    buttons.setSpacing(space::EXTRA_SMALL);
     for (symbol, label, action) in [
         ("xmark", Text::GlanceClose, sel!(closeGlance:)),
         (
@@ -212,8 +214,7 @@ fn build_overlay(
     ] {
         buttons.addArrangedSubview(&glance_button(symbol, label, action, target, mtm));
     }
-    let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
-    glass.setCornerRadius(18.0);
+    let glass = controls::glass_surface(radius::capsule(control_size::ICON_BUTTON), mtm);
     glass.setContentView(Some(&buttons));
     glass.setTranslatesAutoresizingMaskIntoConstraints(false);
 
@@ -251,20 +252,15 @@ fn glance_button(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSButton> {
-    let label = NSString::from_str(text(label));
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
-        Some(&label),
-    )
-    .expect("SF Symbols ship with macOS");
     let button =
-        unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };
-    button.setBordered(false);
-    button.setToolTip(Some(&label));
-    button.setAccessibilityLabel(Some(&label));
+        controls::symbol_button(symbol, symbol_size::LARGE, text(label), action, target, mtm);
     for constraint in [
-        button.widthAnchor().constraintEqualToConstant(32.0),
-        button.heightAnchor().constraintEqualToConstant(32.0),
+        button
+            .widthAnchor()
+            .constraintEqualToConstant(control_size::ICON_BUTTON),
+        button
+            .heightAnchor()
+            .constraintEqualToConstant(control_size::ICON_BUTTON),
     ] {
         constraint.setActive(true);
     }

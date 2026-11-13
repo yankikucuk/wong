@@ -14,13 +14,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSColor, NSFont, NSGlassEffectView, NSImage, NSSearchField, NSStackView, NSTextField,
+    NSButton, NSColor, NSGlassEffectView, NSSearchField, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 
 use crate::localization::{Text, text};
+use crate::ui::design::controls::{self};
+use crate::ui::design::{radius, space, symbol_size, type_size};
 
 const SEARCH_FIELD_WIDTH: f64 = 220.0;
 
@@ -51,12 +53,24 @@ impl FindBar {
         field.setSendsSearchStringImmediately(false);
         field.setSendsWholeSearchString(true);
 
-        let status = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        status.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-        status.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        let status = controls::secondary_label("", type_size::CAPTION, mtm);
 
-        let previous = symbol_button("chevron.up", sel!(findPrevious:), target, mtm);
-        let next = symbol_button("chevron.down", sel!(findNext:), target, mtm);
+        let previous = controls::symbol_button(
+            "chevron.up",
+            symbol_size::MEDIUM,
+            text(Text::MenuFindPrevious),
+            sel!(findPrevious:),
+            target,
+            mtm,
+        );
+        let next = controls::symbol_button(
+            "chevron.down",
+            symbol_size::MEDIUM,
+            text(Text::MenuFindNext),
+            sel!(findNext:),
+            target,
+            mtm,
+        );
         let done = unsafe {
             NSButton::buttonWithTitle_target_action(
                 &NSString::from_str(""),
@@ -69,19 +83,18 @@ impl FindBar {
 
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(6.0);
+        row.setSpacing(space::SMALL);
         row.setEdgeInsets(NSEdgeInsets {
-            top: 6.0,
-            left: 10.0,
-            bottom: 6.0,
-            right: 10.0,
+            top: space::SMALL,
+            left: space::MEDIUM,
+            bottom: space::SMALL,
+            right: space::MEDIUM,
         });
         for view in [&*field as &NSView, &status, &previous, &next, &done] {
             row.addArrangedSubview(view);
         }
 
-        let root = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
-        root.setCornerRadius(14.0);
+        let root = controls::glass_surface(radius::PANEL, mtm);
         // Pages are often white; tinting the glass with the window colour
         // keeps the controls readable over any page.
         root.setTintColor(Some(&NSColor::windowBackgroundColor()));
@@ -154,21 +167,4 @@ impl FindBar {
             );
         }
     }
-}
-
-fn symbol_button(
-    symbol: &str,
-    action: objc2::runtime::Sel,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSButton> {
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
-        None,
-    )
-    .expect("SF Symbols ship with macOS");
-    let button =
-        unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };
-    button.setBordered(false);
-    button
 }

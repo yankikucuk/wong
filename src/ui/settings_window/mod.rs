@@ -49,6 +49,8 @@ use crate::model::site_permissions::{Capability, Decision};
 use crate::services::default_browser::DefaultBrowserState;
 use crate::services::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
@@ -492,7 +494,7 @@ impl SettingsWindowController {
         let content = NSStackView::new(mtm);
         content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         content.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        content.setSpacing(14.0);
+        content.setSpacing(space::MEDIUM);
         content.setEdgeInsets(objc2_foundation::NSEdgeInsets {
             top: CONTENT_INSET,
             left: CONTENT_INSET,

@@ -60,7 +60,7 @@ pub(super) fn stacked(views: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Re
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(6.0);
+    stack.setSpacing(space::SMALL);
     for view in &views {
         stack.addArrangedSubview(view);
     }
@@ -69,7 +69,7 @@ pub(super) fn stacked(views: Vec<Retained<NSView>>, mtm: MainThreadMarker) -> Re
 
 pub(super) fn note(content: Text, mtm: MainThreadMarker) -> Retained<NSView> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text(content)), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
     label.setTextColor(Some(&NSColor::secondaryLabelColor()));
     label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
     into_view(label)

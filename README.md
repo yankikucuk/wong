@@ -557,6 +557,9 @@ src/
     welcome_window.rs        the first-launch tour
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)
+    design/                  the design system (ADR 0030)
+      tokens.rs              spacing, radii, type sizes (tested against the CSS)
+      controls.rs            shared buttons, labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs

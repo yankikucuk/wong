@@ -21,6 +21,7 @@ use crate::model::workspace_themes::{
     MAXIMUM_COLORS, MAXIMUM_INTENSITY, MINIMUM_INTENSITY, PRESETS, Theme, parse_hex, to_hex,
 };
 use crate::services::settings;
+use crate::ui::design::space;
 
 const SWATCH_SIZE: f64 = 44.0;
 const PRESETS_PER_ROW: usize = 4;
@@ -161,18 +162,18 @@ fn theme_controls(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(12.0);
+    stack.setSpacing(space::MEDIUM);
     stack.setEdgeInsets(NSEdgeInsets {
-        top: 16.0,
-        left: 16.0,
-        bottom: 16.0,
-        right: 16.0,
+        top: space::LARGE,
+        left: space::LARGE,
+        bottom: space::LARGE,
+        right: space::LARGE,
     });
     for row_presets in PRESETS.chunks(PRESETS_PER_ROW).enumerate() {
         let (row_number, presets) = row_presets;
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(10.0);
+        row.setSpacing(space::SMALL);
         for (column, preset) in presets.iter().enumerate() {
             let button = unsafe {
                 NSButton::buttonWithImage_target_action(
@@ -206,7 +207,7 @@ fn theme_controls(
 
     let wells_row = NSStackView::new(mtm);
     wells_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    wells_row.setSpacing(8.0);
+    wells_row.setSpacing(space::SMALL);
     let mut wells = Vec::new();
     for index in 0..MAXIMUM_COLORS {
         let well = NSColorWell::colorWellWithStyle(NSColorWellStyle::Default, mtm);
@@ -351,7 +352,7 @@ fn swatch(colors: &[&str], _mtm: MainThreadMarker) -> Retained<NSImage> {
 fn labelled(label: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(8.0);
+    row.setSpacing(space::SMALL);
     let name = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
     row.addArrangedSubview(&name);
     row.addArrangedSubview(control);

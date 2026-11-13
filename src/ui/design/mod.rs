@@ -1,0 +1,20 @@
+//! wong's design system: the one set of sizes, corner radii, type sizes
+//! and shared controls every window uses (project decision 46, ADR 0030).
+//!
+//! - `tokens`: spacing on a 4/8 point grid, corner radii concentric with
+//!   the window, the type scale and symbol sizes. The internal pages'
+//!   style sheet declares the same values as CSS custom properties, and a
+//!   test keeps the two in step.
+//! - `controls`: builders for the controls that repeat across windows:
+//!   symbol buttons with a tooltip and a spoken label, labels in the type
+//!   scale, glass surfaces.
+//!
+//! New interface code takes its numbers from here. A component may keep a
+//! named constant of its own (a panel's width, say) when the value only
+//! makes sense for that component, but spacing, radii and type sizes come
+//! from the tokens.
+
+pub mod controls;
+pub mod tokens;
+
+pub use tokens::{control_size, radius, space, symbol_size, type_size};

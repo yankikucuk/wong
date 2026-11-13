@@ -37,7 +37,7 @@ body {
 article {
   max-width: 680px;
   margin: 0 auto;
-  padding: 64px 28px 96px;
+  padding: 64px 24px 96px;
 }
 
 header {
@@ -91,7 +91,7 @@ figure {
 }
 
 img {
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 figcaption {
@@ -115,7 +115,7 @@ code {
 pre {
   overflow-x: auto;
   padding: 16px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--rule);
 }
 
@@ -127,6 +127,6 @@ table {
 
 td,
 th {
-  padding: 6px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--rule);
 }

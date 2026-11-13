@@ -1,6 +1,11 @@
 //! The sidebar's measurements (decision 43, item 3), on a 4 and 8 point
 //! grid so rows, gaps and indents line up from top to bottom. Every view
-//! of the sidebar's lists takes its sizes from here.
+//! of the sidebar's lists takes its sizes from here; spacing and type come
+//! from the design tokens (`ui::design`).
+
+use crate::ui::design::{space, type_size};
+/// Space between the sidebar's edges and its rows.
+pub const SIDE_PADDING: f64 = space::SMALL;
 
 /// A tab row in the sidebar list.
 pub const TAB_ROW_HEIGHT: f64 = 32.0;
@@ -12,13 +17,13 @@ pub const FOLDER_HEADER_HEIGHT: f64 = 28.0;
 pub const LIVE_HEADER_HEIGHT: f64 = 24.0;
 pub const LIVE_ENTRY_HEIGHT: f64 = 24.0;
 /// How far a folder's rows sit in from its header.
-pub const INDENT: f64 = 16.0;
+pub const INDENT: f64 = space::LARGE;
 /// Space between rows of one list.
-pub const ROW_GAP: f64 = 2.0;
+pub const ROW_GAP: f64 = space::HAIRLINE;
 /// Space between sections (live folders, pinned tiles, tabs).
-pub const SECTION_GAP: f64 = 8.0;
+pub const SECTION_GAP: f64 = space::SMALL;
 
 /// Type sizes: tab and folder titles, section headings, entries.
-pub const TITLE_SIZE: f64 = 13.0;
-pub const HEADING_SIZE: f64 = 11.0;
-pub const ENTRY_SIZE: f64 = 12.0;
+pub const TITLE_SIZE: f64 = type_size::BODY;
+pub const HEADING_SIZE: f64 = type_size::CAPTION;
+pub const ENTRY_SIZE: f64 = type_size::CALLOUT;

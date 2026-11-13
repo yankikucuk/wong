@@ -43,15 +43,14 @@ impl SettingsWindowController {
             name_row_button(&remove, Text::SettingsRemove, &route.domain);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(10.0);
+            row.setSpacing(space::SMALL);
             row.addArrangedSubview(&label);
             row.addArrangedSubview(&remove);
             rows.push(Retained::into_super(row));
         }
         if rows.is_empty() {
             let empty =
-                NSTextField::labelWithString(&NSString::from_str(text(Text::SettingsNoSites)), mtm);
-            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                controls::secondary_label(text(Text::SettingsNoSites), type_size::BODY, mtm);
             rows.push(into_view(empty));
         }
         rows.push(note(Text::SettingsSiteRoutesNote, mtm));

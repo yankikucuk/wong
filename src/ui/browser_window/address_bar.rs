@@ -169,8 +169,9 @@ impl BrowserWindowController {
             constraint.setActive(false);
         }
         palette.open(container);
-        field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(
+        field.setFont(Some(&controls::font(
             address_palette::FLOATING_FONT_SIZE,
+            Weight::Regular,
         )));
         field.setAlignment(objc2_app_kit::NSTextAlignment::Natural);
     }
@@ -191,9 +192,7 @@ impl BrowserWindowController {
         }
         palette.close();
         container.removeFromSuperview();
-        field.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(
-            objc2_app_kit::NSFont::systemFontSize(),
-        )));
+        field.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
         match ivars.layout.get() {
             TabLayout::Sidebar => {
                 if let Some(sidebar) = ivars.sidebar.get() {
@@ -342,7 +341,7 @@ impl BrowserWindowController {
             field.set_badge_wanted(on_web_page);
         }
         let look = toolbar::protection_look(&status, self, self.mtm());
-        sidebar_controls::set_symbol(shield, look.symbol, text(look.headline));
+        design::controls::set_symbol(shield, look.symbol, symbol_size::LARGE, text(look.headline));
         // SAFETY: the menu is a plain NSMenu owned by the button from now on.
         unsafe { shield.setMenu(Some(&look.menu)) };
     }

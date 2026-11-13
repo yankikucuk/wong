@@ -17,14 +17,16 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
-    NSImageView, NSLayoutConstraint, NSLineBreakMode, NSStackView, NSTextField,
+    NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSGlassEffectView,
+    NSImageView, NSLayoutConstraint, NSLineBreakMode, NSStackView,
     NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{radius, space, type_size};
 
 /// Most tabs the list shows.
 const MAXIMUM_ROWS: usize = 7;
@@ -145,12 +147,12 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        list.setSpacing(2.0);
+        list.setSpacing(space::HAIRLINE);
         list.setEdgeInsets(NSEdgeInsets {
-            top: 8.0,
-            left: 8.0,
-            bottom: 8.0,
-            right: 8.0,
+            top: space::SMALL,
+            left: space::SMALL,
+            bottom: space::SMALL,
+            right: space::SMALL,
         });
         for tab in tabs {
             let host = unsafe { tab.URL() }
@@ -163,7 +165,7 @@ impl BrowserWindowController {
                 mtm,
             ));
         }
-        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
+        let glass = controls::glass_surface(radius::OVERLAY, mtm);
         // The glass sizes its content view to itself, so the padding comes
         // from a container around the list rather than the list's insets.
         let padded = NSView::new(mtm);
@@ -172,7 +174,6 @@ impl BrowserWindowController {
         for constraint in super::page_card::fill(&list, &padded) {
             constraint.setActive(true);
         }
-        glass.setCornerRadius(18.0);
         glass.setContentView(Some(&padded));
         glass.setTranslatesAutoresizingMaskIntoConstraints(false);
         root.addSubview(&glass);
@@ -199,16 +200,16 @@ fn switcher_row(
 ) -> Retained<NSView> {
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(8.0);
+    row.setSpacing(space::SMALL);
     row.setEdgeInsets(NSEdgeInsets {
-        top: 6.0,
-        left: 10.0,
-        bottom: 6.0,
-        right: 10.0,
+        top: space::SMALL,
+        left: space::MEDIUM,
+        bottom: space::SMALL,
+        right: space::MEDIUM,
     });
     row.setWantsLayer(true);
     if let Some(layer) = row.layer() {
-        layer.setCornerRadius(8.0);
+        layer.setCornerRadius(radius::CONTROL);
     }
     if let Some(icon) = icon {
         let image = NSImageView::imageViewWithImage(icon, mtm);
@@ -222,8 +223,7 @@ fn switcher_row(
             .setActive(true);
         row.addArrangedSubview(&image);
     }
-    let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+    let label = controls::label(title, type_size::BODY, Weight::Regular, mtm);
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     row.addArrangedSubview(&label);
     row.widthAnchor()

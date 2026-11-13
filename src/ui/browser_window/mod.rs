@@ -148,6 +148,8 @@ use crate::ui::extensions;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 use self::tab_views::{TabSidebar, TabStrip, TabSummary};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{self, space, symbol_size, type_size};
 
 const INITIAL_WINDOW_SIZE: NSSize = NSSize::new(1280.0, 820.0);
 const MINIMUM_WINDOW_SIZE: NSSize = NSSize::new(640.0, 420.0);

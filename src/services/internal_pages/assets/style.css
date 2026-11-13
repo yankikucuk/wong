@@ -14,8 +14,30 @@
   --separator: rgba(0, 0, 0, 0.08);
   --accent: AccentColor;
   --danger: #d70015;
-  --radius-large: 14px;
-  --radius-small: 8px;
+
+  /*
+   * Design tokens, the same values as `ui::design::tokens` in the Rust
+   * code (ADR 0030; a test keeps them in step). Spacing is on a 4/8 point
+   * grid, radii are concentric with the window, type follows the macOS
+   * text styles.
+   */
+  --space-hairline: 2px;
+  --space-extra-small: 4px;
+  --space-small: 8px;
+  --space-medium: 12px;
+  --space-large: 16px;
+  --space-extra-large: 24px;
+  --space-huge: 32px;
+  --radius-overlay: 16px;
+  --radius-panel: 12px;
+  --radius-card: 8px;
+  --radius-control: 8px;
+  --radius-capsule: 999px;
+  --type-large-title: 26px;
+  --type-title-2: 17px;
+  --type-body: 13px;
+  --type-callout: 12px;
+  --type-caption: 11px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -39,7 +61,7 @@ body {
   margin: 0;
   background: var(--page-background);
   color: var(--text-primary);
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: var(--type-body)/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -52,22 +74,22 @@ main {
 header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
+  gap: var(--space-medium);
+  margin-bottom: var(--space-extra-large);
 }
 
 h1 {
   flex: 1;
   margin: 0;
-  font-size: 28px;
+  font-size: var(--type-large-title);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 h2 {
-  margin: 28px 4px 8px;
+  margin: var(--space-extra-large) var(--space-extra-small) var(--space-small);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--type-callout);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -79,8 +101,8 @@ input[type="text"] {
   color: inherit;
   background: var(--surface);
   border: 1px solid var(--separator);
-  border-radius: var(--radius-small);
-  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  padding: var(--space-extra-small) var(--space-small);
   outline: none;
 }
 
@@ -99,8 +121,8 @@ button {
   color: var(--text-primary);
   background: var(--surface);
   border: 1px solid var(--separator);
-  border-radius: var(--radius-small);
-  padding: 5px 12px;
+  border-radius: var(--radius-control);
+  padding: var(--space-extra-small) var(--space-medium);
   cursor: default;
 }
 
@@ -111,7 +133,7 @@ button:hover {
 /* A rounded card holding rows; the whole surface is one tint. */
 .list {
   background: var(--surface);
-  border-radius: var(--radius-large);
+  border-radius: var(--radius-panel);
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
@@ -119,9 +141,9 @@ button:hover {
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-medium);
   min-height: 44px;
-  padding: 6px 12px 6px 14px;
+  padding: var(--space-extra-small) var(--space-medium);
   border-top: 1px solid var(--separator);
   color: inherit;
   text-decoration: none;
@@ -142,9 +164,9 @@ button:hover {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   color: #ffffff;
-  font-size: 12px;
+  font-size: var(--type-callout);
   font-weight: 600;
 }
 
@@ -162,13 +184,13 @@ button:hover {
 
 .row-detail {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--type-callout);
 }
 
 .row-meta {
   flex: none;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--type-callout);
   font-variant-numeric: tabular-nums;
 }
 
@@ -182,7 +204,7 @@ button:hover {
   border: none;
   background: none;
   color: var(--text-secondary);
-  padding: 4px 6px;
+  padding: var(--space-extra-small) var(--space-small);
 }
 
 .row:hover .row-action,
@@ -225,32 +247,34 @@ body.start.private {
 }
 
 body.start main {
-  /* Six favourites to a row (100px each, 14px apart, 24px padding). */
+  /* Six favourites to a row (100px each, 12px apart, 24px padding);
+     too narrow for seven. */
   max-width: 740px;
   /* The search field sits where the floating address bar opens (120 points
      above the window's middle, `address_palette::ABOVE_CENTRE`), so a
-     click seems to wake the field in place. 23px is half its height. */
-  padding-top: max(48px, calc(50vh - 143px));
+     click seems to wake the field in place. 25px is half its height
+     (17px type at 1.45 line height, 12px padding, 1px border). */
+  padding-top: max(48px, calc(50vh - 145px));
 }
 
 body.start h2 {
-  margin: 36px 0 14px;
+  margin: var(--space-huge) 0 var(--space-medium);
   text-align: center;
 }
 
 .search-field {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-small);
   max-width: 520px;
   margin: 0 auto;
-  padding: 12px 18px;
-  border-radius: 999px;
+  padding: var(--space-medium) var(--space-large);
+  border-radius: var(--radius-capsule);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--separator);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
   color: var(--text-tertiary);
-  font-size: 15px;
+  font-size: var(--type-title-2);
   text-decoration: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -277,14 +301,14 @@ body.start h2 {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 18px 14px;
+  gap: var(--space-large) var(--space-medium);
 }
 
 .favourite {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-small);
   width: 100px;
   color: inherit;
   text-decoration: none;
@@ -295,12 +319,12 @@ body.start h2 {
   place-items: center;
   width: 64px;
   height: 64px;
-  border-radius: 18px;
+  border-radius: var(--radius-overlay);
   /* Each site keeps a quiet tone of its own (hue from its host). */
   background: hsl(var(--hue) 30% 90%);
   color: hsl(var(--hue) 35% 34%);
   border: 1px solid hsl(var(--hue) 25% 82%);
-  font-size: 26px;
+  font-size: var(--type-large-title);
   font-weight: 600;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -316,7 +340,7 @@ body.start h2 {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--type-callout);
   color: var(--text-secondary);
 }
 
@@ -325,19 +349,19 @@ body.start h2 {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-small);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px 5px 5px;
-  border-radius: 999px;
+  gap: var(--space-small);
+  padding: var(--space-extra-small) var(--space-medium) var(--space-extra-small) var(--space-extra-small);
+  border-radius: var(--radius-capsule);
   background: var(--surface);
   border: 1px solid var(--separator);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--type-callout);
   text-decoration: none;
   transition: border-color 0.15s ease;
 }
@@ -356,7 +380,7 @@ body.start h2 {
   border-radius: 50%;
   background: hsl(var(--hue) 30% 88%);
   color: hsl(var(--hue) 35% 32%);
-  font-size: 11px;
+  font-size: var(--type-caption);
   font-weight: 600;
 }
 
@@ -364,8 +388,8 @@ body.start h2 {
 .note {
   max-width: 420px;
   margin: 40px auto 0;
-  padding: 24px 28px;
-  border-radius: 20px;
+  padding: var(--space-extra-large);
+  border-radius: var(--radius-overlay);
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   border: 1px solid var(--separator);
   text-align: center;
@@ -382,8 +406,8 @@ body.start h2 {
 }
 
 .note h3 {
-  margin: 10px 0 6px;
-  font-size: 15px;
+  margin: var(--space-medium) 0 var(--space-small);
+  font-size: var(--type-title-2);
   font-weight: 600;
 }
 
@@ -394,9 +418,9 @@ body.start h2 {
 
 .note-action {
   display: inline-block;
-  margin-top: 16px;
-  padding: 7px 16px;
-  border-radius: 999px;
+  margin-top: var(--space-large);
+  padding: var(--space-small) var(--space-large);
+  border-radius: var(--radius-capsule);
   background: var(--accent);
   color: #ffffff;
   font-weight: 500;

@@ -37,15 +37,16 @@ use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 
 use super::page_card::fill;
 use crate::services::settings::{self, TabLayout};
+use crate::ui::design::{radius, space};
 
 /// Space between the card and the window edges.
-const MARGIN: f64 = 8.0;
+const MARGIN: f64 = space::SMALL;
 /// Space above the card under the top-tabs strip, which already separates
 /// the card from the toolbar.
-const MARGIN_UNDER_TAB_STRIP: f64 = 2.0;
+const MARGIN_UNDER_TAB_STRIP: f64 = space::HAIRLINE;
 /// Next to the sidebar half a margin is enough: the sidebar has its own
 /// inner padding.
-const MARGIN_BESIDE_SIDEBAR: f64 = 4.0;
+const MARGIN_BESIDE_SIDEBAR: f64 = space::EXTRA_SMALL;
 pub const SIDEBAR_MINIMUM_WIDTH: f64 = 240.0;
 pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 400.0;
 const SIDEBAR_DEFAULT_WIDTH: f64 = 260.0;
@@ -55,7 +56,7 @@ const HANDLE_WIDTH: f64 = 6.0;
 /// in compact mode.
 const REVEAL_EDGE_WIDTH: f64 = 8.0;
 /// Corner radius of the floating sidebar panel, matching the card.
-const PANEL_CORNER_RADIUS: f64 = super::page_card::CORNER_RADIUS;
+const PANEL_CORNER_RADIUS: f64 = radius::CARD;
 
 /// Where the sidebar is in the sidebar layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

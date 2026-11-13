@@ -10,13 +10,14 @@
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSFont, NSFontWeightSemibold, NSLayoutAttribute,
-    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSTextAlignment, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSBox, NSBoxType, NSColor, NSLayoutAttribute, NSProgressIndicator, NSProgressIndicatorStyle,
+    NSStackView, NSTextAlignment, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, type_size};
 
 const MESSAGE_WIDTH: f64 = 340.0;
 
@@ -34,10 +35,7 @@ impl WaitingView {
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
         spinner.setIndeterminate(true);
 
-        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        title.setFont(Some(&NSFont::systemFontOfSize_weight(17.0, unsafe {
-            NSFontWeightSemibold
-        })));
+        let title = controls::label("", type_size::TITLE_2, Weight::Semibold, mtm);
         title.setAlignment(NSTextAlignment::Center);
 
         let detail = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
@@ -48,7 +46,7 @@ impl WaitingView {
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         stack.setAlignment(NSLayoutAttribute::CenterX);
-        stack.setSpacing(10.0);
+        stack.setSpacing(space::MEDIUM);
         stack.addArrangedSubview(&spinner);
         stack.addArrangedSubview(&title);
         stack.addArrangedSubview(&detail);

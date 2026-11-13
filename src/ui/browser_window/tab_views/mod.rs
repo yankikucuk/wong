@@ -29,17 +29,17 @@ use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize, NSCursor,
-    NSEvent, NSEventMask, NSEventType, NSFont, NSFontWeightMedium, NSFontWeightRegular,
-    NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSScrollView, NSStackView,
-    NSStackViewDistribution, NSTextAlignment, NSTextField, NSTitlebarAccessoryViewController,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSEvent, NSEventMask, NSEventType, NSImage, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSLineBreakMode, NSScrollView, NSStackView, NSStackViewDistribution, NSTextAlignment,
+    NSTextField, NSTitlebarAccessoryViewController, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
 use super::tab_audio::AudioIndicator;
 use crate::localization::{Text, text};
 use crate::services::library::{BookmarkNode, NodeKind};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{radius, space, symbol_size};
 
 mod pill;
 mod sidebar;
@@ -56,7 +56,7 @@ const TAB_PILL_HEIGHT_TOP: f64 = 28.0;
 
 const TAB_PILL_HEIGHT_SIDEBAR: f64 = super::sidebar_metrics::TAB_ROW_HEIGHT;
 
-const TAB_CORNER_RADIUS: f64 = 8.0;
+const TAB_CORNER_RADIUS: f64 = radius::CONTROL;
 
 /// Width of a pinned tab in the top strip, without and with a speaker.
 const PINNED_PILL_WIDTH: f64 = 40.0;
@@ -158,22 +158,6 @@ impl FlippedView {
     pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
-}
-
-/// An SF Symbol at `point_size`, semibold, for compact controls.
-fn symbol_image(name: &str, point_size: f64, _mtm: MainThreadMarker) -> Retained<NSImage> {
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(name),
-        None,
-    )
-    .expect("SF Symbols ship with macOS");
-    let configuration =
-        NSImageSymbolConfiguration::configurationWithPointSize_weight(point_size, unsafe {
-            NSFontWeightSemibold
-        });
-    image
-        .imageWithSymbolConfiguration(&configuration)
-        .unwrap_or(image)
 }
 
 fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {

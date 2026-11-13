@@ -8,6 +8,7 @@
 //! scripts; "Try Again" is an ordinary link to the address.
 
 use crate::localization::{Text, text};
+use crate::ui::design::{space, type_size};
 
 /// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
 const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
@@ -90,7 +91,7 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>{title}</title>
-<style>{STYLE}</style>
+<style>{style}</style>
 </head>
 <body>
 <main>
@@ -102,28 +103,43 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 </body>
 </html>"#,
         title = escape_html(text(title)),
+        style = style(),
         explanation = escape_html(&explanation),
     )
 }
 
-const STYLE: &str = r#"
-:root { color-scheme: light dark; }
-body {
+/// The page's style sheet, built from the design tokens so the error page
+/// matches the internal pages (ADR 0030).
+fn style() -> String {
+    format!(
+        r#"
+:root {{ color-scheme: light dark; }}
+body {{
   margin: 0; min-height: 100vh; display: grid; place-items: center;
   background: #f6f6f8; color: #1d1d1f;
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
-}
-@media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #f5f5f7; } }
-main { max-width: 440px; padding: 24px; text-align: center; }
-h1 { margin: 0 0 10px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
-p { margin: 0 0 8px; color: #6e6e73; }
-@media (prefers-color-scheme: dark) { p { color: #a1a1a6; } }
-.detail { font-size: 12px; }
-.retry {
-  display: inline-block; margin-top: 14px; padding: 6px 16px; border-radius: 8px;
+  font: {body}px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}}
+@media (prefers-color-scheme: dark) {{ body {{ background: #1c1c1e; color: #f5f5f7; }} }}
+main {{ max-width: 440px; padding: {extra_large}px; text-align: center; }}
+h1 {{ margin: 0 0 {small}px; font-size: {title}px; font-weight: 600; letter-spacing: -0.01em; }}
+p {{ margin: 0 0 {small}px; color: #6e6e73; }}
+@media (prefers-color-scheme: dark) {{ p {{ color: #a1a1a6; }} }}
+.detail {{ font-size: {callout}px; }}
+.retry {{
+  display: inline-block; margin-top: {medium}px; padding: {small}px {large}px;
+  border-radius: 999px;
   background: AccentColor; color: AccentColorText; text-decoration: none; font-weight: 500;
+}}
+"#,
+        body = type_size::BODY,
+        title = type_size::LARGE_TITLE,
+        callout = type_size::CALLOUT,
+        small = space::SMALL,
+        medium = space::MEDIUM,
+        large = space::LARGE,
+        extra_large = space::EXTRA_LARGE,
+    )
 }
-"#;
 
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")

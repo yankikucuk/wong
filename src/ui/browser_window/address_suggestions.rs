@@ -11,14 +11,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSFont, NSFontWeightMedium,
-    NSGlassEffectView, NSImage, NSImageView, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSPanel, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage, NSImageView,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSPanel, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use crate::services::library::Suggestion;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{radius, space};
 
 /// Most suggestions shown at once.
 pub const MAXIMUM_SUGGESTIONS: usize = 6;
@@ -26,7 +27,7 @@ const ROW_HEIGHT: f64 = 44.0;
 const PANEL_PADDING: f64 = 6.0;
 const PANEL_GAP_BELOW_FIELD: f64 = 6.0;
 const PANEL_MINIMUM_WIDTH: f64 = 420.0;
-const PANEL_CORNER_RADIUS: f64 = 14.0;
+const PANEL_CORNER_RADIUS: f64 = radius::PANEL;
 
 /// The panel and what it currently lists.
 pub struct AddressSuggestions {
@@ -64,8 +65,7 @@ impl AddressSuggestions {
             right: PANEL_PADDING,
         });
 
-        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), frame);
-        glass.setCornerRadius(PANEL_CORNER_RADIUS);
+        let glass = controls::glass_surface(PANEL_CORNER_RADIUS, mtm);
         glass.setContentView(Some(&stack));
         panel.setContentView(Some(&glass));
 
@@ -174,7 +174,7 @@ fn make_row(
     let surface = NSBox::new(mtm);
     surface.setBoxType(NSBoxType::Custom);
     surface.setBorderWidth(0.0);
-    surface.setCornerRadius(9.0);
+    surface.setCornerRadius(radius::CONTROL);
     surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
     // The highlighted row is tinted as a whole.
@@ -233,18 +233,18 @@ fn make_row(
     let texts = NSStackView::new(mtm);
     texts.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     texts.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    texts.setSpacing(1.0);
+    texts.setSpacing(space::HAIRLINE);
     texts.addArrangedSubview(&title);
     texts.addArrangedSubview(&address);
 
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(10.0);
+    row.setSpacing(space::SMALL);
     row.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
-        left: 12.0,
+        left: space::MEDIUM,
         bottom: 0.0,
-        right: 12.0,
+        right: space::MEDIUM,
     });
     row.addArrangedSubview(&icon);
     row.addArrangedSubview(&texts);
@@ -290,9 +290,9 @@ fn label(
 ) -> Retained<NSTextField> {
     let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
     let font = if emphasised {
-        NSFont::systemFontOfSize_weight(size, unsafe { NSFontWeightMedium })
+        controls::font(size, Weight::Medium)
     } else {
-        NSFont::systemFontOfSize(size)
+        controls::font(size, Weight::Regular)
     };
     label.setFont(Some(&font));
     label.setTextColor(Some(color));

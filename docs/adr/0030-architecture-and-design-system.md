@@ -60,6 +60,37 @@ Files in `browser_window/` keep a flat folder: their names already group
 them (`tab_*`, `page_*`, `address_*`, `window_*`, `workspace_*`), and
 nesting them deeper would add paths without adding meaning.
 
+## Design system
+
+`ui/design/` is the one place the interface's numbers come from:
+
+- `tokens.rs`: spacing on a 4/8 point grid (`space::HAIRLINE` 2 up to
+  `space::HUGE` 32), corner radii concentric with the window
+  (`radius::WINDOW` 16 measured; `OVERLAY` 16, `PANEL` 12, `CARD` 8,
+  `CONTROL` 8, `capsule(height)`), the macOS text styles
+  (`type_size::LARGE_TITLE` 26, `TITLE_2` 17, `BODY` 13, `CALLOUT` 12,
+  `CAPTION` 11), SF Symbol sizes and the icon button size. Compile-time
+  assertions keep the radii shrinking from the window inwards.
+- `controls.rs`: `font`, `label`, `secondary_label`, `symbol_image`,
+  `symbol_button`, `icon_button`, `set_symbol` and `glass_surface`. Every
+  symbol button gets a tooltip and a spoken label from the same string,
+  which fixed the find bar's unlabeled arrows.
+
+When the tokens were introduced, values off the grid were moved onto it:
+6 → 8, 10 → 8 in rows and 12 in stacks, 14 → 12, 18 → 16; radii 9, 10 →
+8, 14 → 12, 18 → 16; type 14 and 15 → 13 and 17, 24 and 28 → 26. The
+sidebar's side padding went from 10 to 8 (`sidebar_metrics::SIDE_PADDING`).
+
+The internal pages' `style.css` declares the same values as custom
+properties (`--space-*`, `--radius-*`, `--type-*`), and a unit test fails
+when the two disagree. The error page builds its style sheet from the
+tokens directly. The reader keeps its own reading typography, with its
+spacing and radii on the same grid.
+
+Components may keep named constants for sizes that only make sense to
+them (a panel's width, a row's height), as long as they are on the grid.
+Toolbar and menu symbols stay unsized; AppKit scales those itself.
+
 ## Consequences
 
 - Moving the files kept their history (`git mv`); only paths changed.

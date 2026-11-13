@@ -35,7 +35,7 @@ impl SettingsWindowController {
             remove.setControlSize(objc2_app_kit::NSControlSize::Small);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(10.0);
+            row.setSpacing(space::SMALL);
             row.addArrangedSubview(&toggle);
             if extension.has_options {
                 let options = unsafe {

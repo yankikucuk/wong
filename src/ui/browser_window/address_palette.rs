@@ -9,10 +9,11 @@
 //! suggestions (which follow the field), Enter and Esc all keep working
 //! through the code that already handles the address field.
 
-use objc2::MainThreadOnly;
+use crate::ui::design::controls::{self};
+use crate::ui::design::{radius, type_size};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSGlassEffectView, NSLayoutConstraint, NSView};
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 
 /// Width of the panel when the page is wide enough.
 const PREFERRED_WIDTH: f64 = 640.0;
@@ -22,10 +23,10 @@ const SIDE_ROOM: f64 = 24.0;
 /// leave room for suggestions below it, low enough not to cover the top of
 /// the new tab page.
 const ABOVE_CENTRE: f64 = 120.0;
-const CORNER_RADIUS: f64 = 16.0;
+const CORNER_RADIUS: f64 = radius::OVERLAY;
 const PADDING: f64 = 10.0;
 /// Font size of the address while it floats.
-pub const FLOATING_FONT_SIZE: f64 = 17.0;
+pub const FLOATING_FONT_SIZE: f64 = type_size::TITLE_2;
 
 pub struct AddressPalette {
     glass: Retained<NSGlassEffectView>,
@@ -36,8 +37,7 @@ pub struct AddressPalette {
 impl AddressPalette {
     /// Builds the (hidden) palette inside `window_root`, placed over `card`.
     pub fn new(window_root: &NSView, card: &NSView, mtm: MainThreadMarker) -> AddressPalette {
-        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
-        glass.setCornerRadius(CORNER_RADIUS);
+        let glass = controls::glass_surface(CORNER_RADIUS, mtm);
         glass.setTranslatesAutoresizingMaskIntoConstraints(false);
         let holder = NSView::new(mtm);
         holder.setTranslatesAutoresizingMaskIntoConstraints(false);

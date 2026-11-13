@@ -51,3 +51,13 @@ Things found but not fixed yet. Each entry says how it was found.
   folder and around it, but moving a folder means moving its tabs. Folders
   also show only in the sidebar layout. Found 2026-11-13 while building
   folders (ADR 0016).
+- **The start page's search field shows through the floating address
+  bar.** ⌘T on the start page opens the floating address bar over the
+  page's own search field (on purpose, ADR 0029), but the glass lets the
+  page's placeholder show through, so two texts overlap. To be solved in
+  the UI/UX round, for example by hiding the page field while the bar is
+  open. Found 2026-11-13 while checking the design tokens (decision 46).
+- **Toolbar and menu symbols are sized by AppKit.** They keep
+  `NSImage::imageWithSystemSymbolName` without a point size, because
+  toolbars and menus scale their images themselves; only symbols in
+  wong's own views use `symbol_size` (ADR 0030). Noted 2026-11-13.

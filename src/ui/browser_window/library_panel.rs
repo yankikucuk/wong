@@ -17,16 +17,23 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSColor, NSFont, NSGlassEffectView, NSImage, NSLineBreakMode, NSScrollView,
-    NSSearchField, NSSegmentSwitchTracking, NSSegmentedControl, NSStackView, NSTextAlignment,
-    NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
+    NSButton, NSColor, NSFont, NSImage, NSLineBreakMode, NSScrollView, NSSearchField,
+    NSSegmentSwitchTracking, NSSegmentedControl, NSStackView, NSTextAlignment, NSTextField,
+    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
 
+use super::sidebar_metrics;
 use super::{BrowserWindowController, TabLayout};
 use crate::localization::{Text, text};
 use crate::services::downloads::{self, DownloadState};
 use crate::services::library::{self, BookmarkNode, NodeKind};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{radius, space, symbol_size, type_size};
+
+/// The panel covers the sidebar; its content starts below the window
+/// buttons' row, like the sidebar's own controls.
+const LIBRARY_TOP_INSET: f64 = 44.0;
 
 /// Most history entries listed.
 const HISTORY_LIMIT: usize = 60;
@@ -185,7 +192,7 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     let list = NSStackView::new(mtm);
     list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    list.setSpacing(2.0);
+    list.setSpacing(space::HAIRLINE);
     list.setTranslatesAutoresizingMaskIntoConstraints(false);
     let document = super::tab_views::FlippedView::new(mtm);
     document.addSubview(&list);
@@ -217,12 +224,12 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     content.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    content.setSpacing(10.0);
+    content.setSpacing(space::MEDIUM);
     content.setEdgeInsets(NSEdgeInsets {
-        top: 44.0,
-        left: 10.0,
-        bottom: 10.0,
-        right: 10.0,
+        top: LIBRARY_TOP_INSET,
+        left: sidebar_metrics::SIDE_PADDING,
+        bottom: sidebar_metrics::SIDE_PADDING,
+        right: sidebar_metrics::SIDE_PADDING,
     });
     content.addArrangedSubview(&header);
     content.addArrangedSubview(&search);
@@ -233,8 +240,7 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
             .setActive(true);
     }
 
-    let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
-    glass.setCornerRadius(12.0);
+    let glass = controls::glass_surface(radius::PANEL, mtm);
     glass.setContentView(Some(&content));
     glass.setTranslatesAutoresizingMaskIntoConstraints(false);
     LibraryPanel {
@@ -281,7 +287,9 @@ fn download_rows(target: &AnyObject, mtm: MainThreadMarker) -> Vec<Retained<NSVi
             let row = row(
                 &download.file_name,
                 &status,
-                preview.unwrap_or_else(|| symbol("doc")),
+                preview.unwrap_or_else(|| {
+                    controls::symbol_image("doc", symbol_size::MEDIUM, Weight::Regular, None)
+                }),
                 sel!(revealLibraryDownload:),
                 target,
                 mtm,
@@ -385,7 +393,7 @@ fn page_row(
     let row = row(
         title,
         detail,
-        symbol(symbol_name),
+        controls::symbol_image(symbol_name, symbol_size::MEDIUM, Weight::Regular, None),
         sel!(openLibraryPage:),
         target,
         mtm,
@@ -424,7 +432,7 @@ fn row(
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
     button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    button.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+    button.setFont(Some(&controls::font(type_size::CALLOUT, Weight::Regular)));
     if let Some(cell) = button.cell() {
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     }
@@ -435,13 +443,7 @@ fn row(
     Retained::into_super(Retained::into_super(button))
 }
 
-fn symbol(name: &str) -> Retained<NSImage> {
-    NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None)
-        .expect("SF Symbols ship with macOS")
-}
-
 fn empty_line(message: Text, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text(message)), mtm);
-    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    let label = controls::secondary_label(text(message), type_size::BODY, mtm);
     Retained::into_super(Retained::into_super(label))
 }

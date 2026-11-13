@@ -151,11 +151,11 @@ impl BrowserWindowController {
         };
         badge.setBordered(false);
         badge.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-        badge.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(11.0)));
+        badge.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
         badge.setHidden(true);
         let container = objc2_app_kit::NSStackView::new(mtm);
         container.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        container.setSpacing(6.0);
+        container.setSpacing(space::SMALL);
         container.addArrangedSubview(&badge);
         container.addArrangedSubview(&address_field);
         let _ = ivars.address_field.set(address_field);
@@ -236,9 +236,9 @@ impl BrowserWindowController {
         // Shows the site only until focused, with the shield inside
         // (decision 43).
         let custom = address_field::AddressField::new(mtm);
-        let shield = sidebar_controls::icon_button(
+        let shield = design::controls::icon_button(
             "shield",
-            Text::ToolbarProtection,
+            text(Text::ToolbarProtection),
             sel!(showButtonMenu:),
             self,
             mtm,

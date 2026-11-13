@@ -24,6 +24,8 @@ use super::{BrowserWindowController, BrowsingMode, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_permissions::{Capability, Decision};
 use crate::services::settings;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, type_size};
 
 const PANEL_WIDTH: f64 = 300.0;
 
@@ -183,12 +185,12 @@ fn site_panel(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(10.0);
+    stack.setSpacing(space::MEDIUM);
     stack.setEdgeInsets(NSEdgeInsets {
-        top: 16.0,
-        left: 16.0,
-        bottom: 16.0,
-        right: 16.0,
+        top: space::LARGE,
+        left: space::LARGE,
+        bottom: space::LARGE,
+        right: space::LARGE,
     });
     let title = NSTextField::labelWithString(&NSString::from_str(site), mtm);
     title.setFont(Some(&NSFont::boldSystemFontOfSize(14.0)));
@@ -316,7 +318,7 @@ fn heading(title: Text, mtm: MainThreadMarker) -> Retained<NSView> {
 
 fn grey(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
     label.setTextColor(Some(&NSColor::secondaryLabelColor()));
     label.setPreferredMaxLayoutWidth(PANEL_WIDTH - 32.0);
     Retained::into_super(Retained::into_super(label))
@@ -325,7 +327,7 @@ fn grey(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
 fn row(label: &str, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSStackView::new(mtm);
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(8.0);
+    row.setSpacing(space::SMALL);
     row.addArrangedSubview(&NSTextField::labelWithString(
         &NSString::from_str(label),
         mtm,

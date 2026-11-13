@@ -16,7 +16,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSFont, NSImage, NSLineBreakMode, NSMenu, NSMenuItem, NSStackView,
+    NSAccessibility, NSButton, NSImage, NSLineBreakMode, NSMenu, NSMenuItem, NSStackView,
     NSTextAlignment, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
@@ -24,6 +24,8 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 use crate::localization::{Text, text};
 
 use super::sidebar_metrics::{FOLDER_HEADER_HEIGHT, INDENT, TITLE_SIZE};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::space;
 
 /// What the tab list needs to know about a tab's folder.
 pub struct FolderSummary {
@@ -59,7 +61,7 @@ impl FolderStack {
         });
         let stack: Retained<Self> = unsafe { msg_send![super(this), init] };
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        stack.setSpacing(2.0);
+        stack.setSpacing(space::HAIRLINE);
         stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Trailing);
         stack.setEdgeInsets(NSEdgeInsets {
             top: 0.0,
@@ -90,9 +92,7 @@ pub fn folder_header(
     header.setBordered(false);
     header.setAlignment(NSTextAlignment::Left);
     // As large as tab titles, a little heavier: a folder holds tabs.
-    header.setFont(Some(&NSFont::systemFontOfSize_weight(TITLE_SIZE, unsafe {
-        objc2_app_kit::NSFontWeightSemibold
-    })));
+    header.setFont(Some(&controls::font(TITLE_SIZE, Weight::Semibold)));
     let symbol = if folder.collapsed {
         "folder"
     } else {

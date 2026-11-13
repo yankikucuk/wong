@@ -12,9 +12,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSFont, NSImage, NSLineBreakMode, NSMenu, NSStackView,
-    NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSColor, NSImage, NSLineBreakMode, NSMenu, NSStackView,
+    NSTextAlignment, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -27,6 +26,8 @@ use crate::localization::{Text, text};
 use crate::model::live_folders::{LiveFolder, Source};
 use crate::services::live_folder_fetch::{self, FetchState};
 use crate::services::settings;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, type_size};
 
 impl BrowserWindowController {
     /// Redraws the shown workspace's live folders at the top of the
@@ -156,7 +157,7 @@ fn live_folder_block(
 ) -> Retained<NSView> {
     let block = NSStackView::new(mtm);
     block.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    block.setSpacing(2.0);
+    block.setSpacing(space::HAIRLINE);
     block.setAlignment(objc2_app_kit::NSLayoutAttribute::Trailing);
     block.setTranslatesAutoresizingMaskIntoConstraints(false);
     let header = header(folder, target, mtm);
@@ -208,10 +209,7 @@ fn header(folder: &LiveFolder, target: &AnyObject, mtm: MainThreadMarker) -> Ret
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
     // Small and grey: live folders are a side section, not tabs.
-    button.setFont(Some(&NSFont::systemFontOfSize_weight(
-        HEADING_SIZE,
-        unsafe { objc2_app_kit::NSFontWeightSemibold },
-    )));
+    button.setFont(Some(&controls::font(HEADING_SIZE, Weight::Semibold)));
     button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
     if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(symbol_for(&folder.source)),
@@ -273,7 +271,7 @@ fn entry(
     };
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
-    button.setFont(Some(&NSFont::systemFontOfSize(ENTRY_SIZE)));
+    button.setFont(Some(&controls::font(ENTRY_SIZE, Weight::Regular)));
     let symbol = match source {
         Source::Feed { .. } => "doc.text",
         _ => symbol_for(source),
@@ -304,8 +302,7 @@ fn entry(
 
 /// A grey line in place of entries: loading, failed or empty.
 fn status(message: Text, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text(message)), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+    let label = controls::label(text(message), type_size::CAPTION, Weight::Regular, mtm);
     label.setTextColor(Some(&NSColor::tertiaryLabelColor()));
     label.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(label))

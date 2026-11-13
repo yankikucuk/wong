@@ -23,6 +23,7 @@ use objc2_web_kit::WKWebView;
 use super::tab_audio::{self, AudioIndicator};
 use super::{BrowserWindowController, page_key};
 use crate::localization::{Text, text};
+use crate::ui::design::{self, radius, space};
 
 /// The tab the card shows.
 pub struct MediaSession {
@@ -186,28 +187,28 @@ impl BrowserWindowController {
         } else {
             ("play.fill", Text::MediaPlay)
         };
-        let play_pause = super::sidebar_controls::icon_button(
+        let play_pause = design::controls::icon_button(
             symbol,
-            label,
+            text(label),
             sel!(toggleMediaFromCard:),
             self,
             mtm,
         );
-        let close = super::sidebar_controls::icon_button(
+        let close = design::controls::icon_button(
             "xmark",
-            Text::MediaClose,
+            text(Text::MediaClose),
             sel!(closeMediaCard:),
             self,
             mtm,
         );
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(2.0);
+        row.setSpacing(space::HAIRLINE);
         row.setEdgeInsets(NSEdgeInsets {
-            top: 4.0,
-            left: 8.0,
-            bottom: 4.0,
-            right: 4.0,
+            top: space::EXTRA_SMALL,
+            left: space::SMALL,
+            bottom: space::EXTRA_SMALL,
+            right: space::EXTRA_SMALL,
         });
         row.addArrangedSubview(&title);
         row.addArrangedSubview(&play_pause);
@@ -215,7 +216,7 @@ impl BrowserWindowController {
         let card = NSBox::new(mtm);
         card.setBoxType(NSBoxType::Custom);
         card.setBorderWidth(0.0);
-        card.setCornerRadius(10.0);
+        card.setCornerRadius(radius::CARD);
         card.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         card.setContentViewMargins(NSSize::new(0.0, 0.0));
         card.setFillColor(&NSColor::quaternarySystemFillColor());

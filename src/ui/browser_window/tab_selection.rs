@@ -19,6 +19,7 @@ use objc2_web_kit::WKWebView;
 
 use super::split_view::MAXIMUM_PANES;
 use super::{BrowserWindowController, page_key};
+use crate::ui::design::radius;
 
 impl BrowserWindowController {
     /// ⌘-click: the tab joins the selection or leaves it. The first
@@ -179,7 +180,7 @@ fn split_hint_view(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSView> 
     hint.setBoxType(NSBoxType::Custom);
     hint.setBorderWidth(2.0);
     hint.setBorderColor(&NSColor::controlAccentColor());
-    hint.setCornerRadius(10.0);
+    hint.setCornerRadius(radius::CONTROL);
     hint.setFillColor(&NSColor::controlAccentColor().colorWithAlphaComponent(0.15));
     hint.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     Retained::into_super(hint)

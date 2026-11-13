@@ -27,7 +27,7 @@ impl SettingsWindowController {
             name_row_button(&delete, Text::WorkspaceDelete, &container.name);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(6.0);
+            row.setSpacing(space::SMALL);
             row.addArrangedSubview(&dot);
             row.addArrangedSubview(&name);
             row.addArrangedSubview(&delete);

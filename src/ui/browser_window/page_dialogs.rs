@@ -17,6 +17,7 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKFrameInfo;
 
 use crate::localization::{Text, text};
+use crate::ui::design::space;
 
 const PROMPT_FIELD_WIDTH: f64 = 300.0;
 
@@ -192,7 +193,7 @@ pub fn show_login(
     password.setPlaceholderString(Some(&NSString::from_str(text(Text::AuthPassword))));
     let fields = NSStackView::new(mtm);
     fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    fields.setSpacing(8.0);
+    fields.setSpacing(space::SMALL);
     fields.addArrangedSubview(&user);
     fields.addArrangedSubview(&password);
     fields.setFrameSize(NSSize::new(PROMPT_FIELD_WIDTH, 56.0));

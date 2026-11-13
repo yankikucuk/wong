@@ -12,15 +12,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSFont, NSFontWeightBold, NSImage,
-    NSImageSymbolConfiguration, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-    NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSButton, NSColor, NSImage, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
 use crate::services::settings::{self, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{space, symbol_size, type_size};
 
 const WINDOW_WIDTH: f64 = 520.0;
 const WINDOW_HEIGHT: f64 = 420.0;
@@ -166,12 +167,12 @@ impl WelcomeController {
         let content = NSStackView::new(mtm);
         content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         content.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
-        content.setSpacing(18.0);
+        content.setSpacing(space::LARGE);
         content.setEdgeInsets(NSEdgeInsets {
-            top: 48.0,
-            left: 36.0,
-            bottom: 24.0,
-            right: 36.0,
+            top: space::HUGE + space::LARGE,
+            left: space::HUGE,
+            bottom: space::EXTRA_LARGE,
+            right: space::HUGE,
         });
         content.addArrangedSubview(&body);
         let spacer = NSView::new(mtm);
@@ -189,7 +190,7 @@ impl WelcomeController {
     fn navigation(&self, page: usize, mtm: MainThreadMarker) -> Retained<NSView> {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(10.0);
+        row.setSpacing(space::SMALL);
         let position = NSTextField::labelWithString(
             &NSString::from_str(
                 &text(Text::WelcomePageOf)
@@ -229,7 +230,7 @@ impl WelcomeController {
 
 fn intro_page(mtm: MainThreadMarker) -> Retained<NSView> {
     page(
-        Some(symbol("hand.wave", 48.0)),
+        Some(welcome_symbol("hand.wave", symbol_size::ILLUSTRATION)),
         Text::WelcomeTitle,
         Text::WelcomeIntro,
         Vec::new(),
@@ -241,7 +242,7 @@ fn layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
     let current = settings::tab_layout();
     let cards = NSStackView::new(mtm);
     cards.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    cards.setSpacing(16.0);
+    cards.setSpacing(space::LARGE);
     for (tag, layout, symbol_name, label) in [
         (0, TabLayout::Sidebar, "sidebar.left", Text::WelcomeSidebar),
         (
@@ -254,7 +255,7 @@ fn layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
         let card = unsafe {
             NSButton::buttonWithTitle_image_target_action(
                 &NSString::from_str(text(label)),
-                &symbol(symbol_name, 40.0),
+                &welcome_symbol(symbol_name, symbol_size::ILLUSTRATION),
                 Some(target),
                 Some(sel!(welcomeChooseLayout:)),
                 mtm,
@@ -315,7 +316,10 @@ fn bring_over_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView
         extras.push(Retained::into_super(Retained::into_super(note)));
     }
     page(
-        Some(symbol("square.and.arrow.down", 44.0)),
+        Some(welcome_symbol(
+            "square.and.arrow.down",
+            symbol_size::ILLUSTRATION,
+        )),
         Text::WelcomeBringTitle,
         Text::WelcomeBringBody,
         extras,
@@ -327,7 +331,7 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
     let tips = NSStackView::new(mtm);
     tips.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     tips.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    tips.setSpacing(10.0);
+    tips.setSpacing(space::MEDIUM);
     for (symbol_name, tip) in [
         ("square.stack.3d.up", Text::WelcomeTipWorkspaces),
         ("star.square.on.square", Text::WelcomeTipEssentials),
@@ -337,8 +341,11 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
     ] {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(10.0);
-        let icon = objc2_app_kit::NSImageView::imageViewWithImage(&symbol(symbol_name, 18.0), mtm);
+        row.setSpacing(space::SMALL);
+        let icon = objc2_app_kit::NSImageView::imageViewWithImage(
+            &welcome_symbol(symbol_name, symbol_size::EXTRA_LARGE),
+            mtm,
+        );
         icon.setContentTintColor(Some(&NSColor::controlAccentColor()));
         icon.widthAnchor()
             .constraintEqualToConstant(26.0)
@@ -369,16 +376,13 @@ fn page(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
-    stack.setSpacing(12.0);
+    stack.setSpacing(space::MEDIUM);
     if let Some(picture) = picture {
         let view = objc2_app_kit::NSImageView::imageViewWithImage(&picture, mtm);
         view.setContentTintColor(Some(&NSColor::controlAccentColor()));
         stack.addArrangedSubview(&view);
     }
-    let heading = NSTextField::labelWithString(&NSString::from_str(text(title)), mtm);
-    heading.setFont(Some(&NSFont::systemFontOfSize_weight(24.0, unsafe {
-        NSFontWeightBold
-    })));
+    let heading = controls::label(text(title), type_size::LARGE_TITLE, Weight::Bold, mtm);
     stack.addArrangedSubview(&heading);
     let paragraph = NSTextField::wrappingLabelWithString(&NSString::from_str(text(body)), mtm);
     paragraph.setAlignment(objc2_app_kit::NSTextAlignment::Center);
@@ -408,17 +412,7 @@ fn button(
     Retained::into_super(Retained::into_super(button))
 }
 
-fn symbol(name: &str, size: f64) -> Retained<NSImage> {
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(name),
-        None,
-    )
-    .expect("SF Symbols ship with macOS");
-    let configuration =
-        NSImageSymbolConfiguration::configurationWithPointSize_weight(size, unsafe {
-            objc2_app_kit::NSFontWeightRegular
-        });
-    image
-        .imageWithSymbolConfiguration(&configuration)
-        .unwrap_or(image)
+/// A decorative symbol: the text next to it says what it shows.
+fn welcome_symbol(name: &str, point_size: f64) -> Retained<NSImage> {
+    controls::symbol_image(name, point_size, Weight::Regular, None)
 }

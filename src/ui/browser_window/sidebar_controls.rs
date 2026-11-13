@@ -19,20 +19,16 @@
 //! controller refreshes their symbols and enabled state with the toolbar's.
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
-use objc2::{MainThreadOnly, sel};
+use objc2::runtime::AnyObject;
+use objc2::sel;
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSControlSize, NSImage, NSImageSymbolConfiguration,
-    NSLayoutAttribute, NSStackView, NSStackViewGravity, NSUserInterfaceLayoutOrientation,
+    NSButton, NSLayoutAttribute, NSStackView, NSStackViewGravity, NSUserInterfaceLayoutOrientation,
 };
-use objc2_foundation::{MainThreadMarker, NSString};
+use objc2_foundation::MainThreadMarker;
 
 use crate::localization::{Text, text};
-
-/// Point size of the control symbols, a little larger than tab text.
-const SYMBOL_POINT_SIZE: f64 = 14.0;
-/// Width and height of every icon button, so rows line up.
-pub const BUTTON_SIZE: f64 = 28.0;
+use crate::ui::design::controls::{self};
+use crate::ui::design::{self, control_size, radius, space};
 
 pub struct SidebarControls {
     pub navigation_row: Retained<NSStackView>,
@@ -48,37 +44,37 @@ pub struct SidebarControls {
 
 impl SidebarControls {
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> SidebarControls {
-        let back = icon_button(
+        let back = design::controls::icon_button(
             "chevron.left",
-            Text::ToolbarBack,
+            text(Text::ToolbarBack),
             sel!(goBack:),
             target,
             mtm,
         );
-        let forward = icon_button(
+        let forward = design::controls::icon_button(
             "chevron.right",
-            Text::ToolbarForward,
+            text(Text::ToolbarForward),
             sel!(goForward:),
             target,
             mtm,
         );
-        let reload = icon_button(
+        let reload = design::controls::icon_button(
             "arrow.clockwise",
-            Text::ToolbarReload,
+            text(Text::ToolbarReload),
             sel!(reloadPage:),
             target,
             mtm,
         );
 
-        let reader = icon_button(
+        let reader = design::controls::icon_button(
             "doc.plaintext",
-            Text::ToolbarReader,
+            text(Text::ToolbarReader),
             sel!(toggleReader:),
             target,
             mtm,
         );
         let navigation_row = row(mtm);
-        navigation_row.setSpacing(2.0);
+        navigation_row.setSpacing(space::HAIRLINE);
         navigation_row.addView_inGravity(
             &glass_group(&[&back, &forward, &reload], mtm),
             NSStackViewGravity::Leading,
@@ -88,7 +84,7 @@ impl SidebarControls {
         let address_row = row(mtm);
 
         let accessory_row = row(mtm);
-        accessory_row.setSpacing(2.0);
+        accessory_row.setSpacing(space::HAIRLINE);
 
         SidebarControls {
             navigation_row,
@@ -100,58 +96,6 @@ impl SidebarControls {
             accessory_row,
         }
     }
-}
-
-/// A borderless symbol button with a tooltip and a spoken label.
-pub fn icon_button(
-    symbol: &str,
-    label: Text,
-    action: Sel,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSButton> {
-    let button = unsafe {
-        NSButton::buttonWithImage_target_action(
-            &symbol_image(symbol, text(label)),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
-    button.setBordered(false);
-    button.setControlSize(NSControlSize::Large);
-    button.setToolTip(Some(&NSString::from_str(text(label))));
-    button.setAccessibilityLabel(Some(&NSString::from_str(text(label))));
-    button.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for constraint in [
-        button.widthAnchor().constraintEqualToConstant(BUTTON_SIZE),
-        button.heightAnchor().constraintEqualToConstant(BUTTON_SIZE),
-    ] {
-        constraint.setActive(true);
-    }
-    button
-}
-
-/// Changes a button's symbol and its tooltip and spoken label together.
-pub fn set_symbol(button: &NSButton, symbol: &str, label: &str) {
-    button.setImage(Some(&symbol_image(symbol, label)));
-    button.setToolTip(Some(&NSString::from_str(label)));
-    button.setAccessibilityLabel(Some(&NSString::from_str(label)));
-}
-
-fn symbol_image(symbol: &str, label: &str) -> Retained<NSImage> {
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
-        Some(&NSString::from_str(label)),
-    )
-    .expect("SF Symbols ship with macOS");
-    let configuration =
-        NSImageSymbolConfiguration::configurationWithPointSize_weight(SYMBOL_POINT_SIZE, unsafe {
-            objc2_app_kit::NSFontWeightRegular
-        });
-    image
-        .imageWithSymbolConfiguration(&configuration)
-        .unwrap_or(image)
 }
 
 fn row(mtm: MainThreadMarker) -> Retained<NSStackView> {
@@ -169,18 +113,14 @@ fn glass_group(buttons: &[&NSButton], mtm: MainThreadMarker) -> Retained<objc2_a
     stack.setSpacing(0.0);
     stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
         top: 0.0,
-        left: 4.0,
+        left: space::EXTRA_SMALL,
         bottom: 0.0,
-        right: 4.0,
+        right: space::EXTRA_SMALL,
     });
     for button in buttons {
         stack.addArrangedSubview(button);
     }
-    let glass = objc2_app_kit::NSGlassEffectView::initWithFrame(
-        objc2_app_kit::NSGlassEffectView::alloc(mtm),
-        objc2_foundation::NSRect::ZERO,
-    );
-    glass.setCornerRadius(BUTTON_SIZE / 2.0 + 2.0);
+    let glass = controls::glass_surface(radius::capsule(control_size::ICON_BUTTON) + 2.0, mtm);
     glass.setContentView(Some(&stack));
     Retained::into_super(glass)
 }

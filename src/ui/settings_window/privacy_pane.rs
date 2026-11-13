@@ -186,7 +186,7 @@ impl SettingsWindowController {
             name_row_button(&remove, Text::SettingsRemove, &folder.name);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(6.0);
+            row.setSpacing(space::SMALL);
             row.addArrangedSubview(&label);
             row.addArrangedSubview(&remove);
             rows.push(Retained::into_super(row));
@@ -199,8 +199,7 @@ impl SettingsWindowController {
         let sites = settings::protection_disabled_sites();
         if sites.is_empty() {
             let empty =
-                NSTextField::labelWithString(&NSString::from_str(text(Text::SettingsNoSites)), mtm);
-            empty.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                controls::secondary_label(text(Text::SettingsNoSites), type_size::BODY, mtm);
             return into_view(empty);
         }
         let rows: Vec<Retained<NSView>> = sites
@@ -221,7 +220,7 @@ impl SettingsWindowController {
                 turn_on.setControlSize(objc2_app_kit::NSControlSize::Small);
                 let row = NSStackView::new(mtm);
                 row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                row.setSpacing(10.0);
+                row.setSpacing(space::SMALL);
                 row.addArrangedSubview(&name);
                 row.addArrangedSubview(&turn_on);
                 Retained::into_super(row)

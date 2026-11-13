@@ -14,6 +14,7 @@ use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NS
 use crate::localization::{Text, text};
 use crate::services::browsing_data::{self, ClearChoices};
 use crate::services::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
+use crate::ui::design::space;
 
 const DIALOG_CONTROL_WIDTH: f64 = 260.0;
 const DIALOG_LABEL_WIDTH: f64 = 70.0;
@@ -111,7 +112,7 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(6.0);
+    stack.setSpacing(space::SMALL);
     stack.addArrangedSubview(&popup);
     stack.setCustomSpacing_afterView(12.0, &popup);
     for box_view in [&history, &cookies, &cache, &downloads] {
@@ -190,7 +191,7 @@ fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
 pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setSpacing(8.0);
+    stack.setSpacing(space::SMALL);
     for (label, control) in rows {
         let label = NSTextField::labelWithString(&NSString::from_str(text(*label)), mtm);
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
@@ -204,7 +205,7 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
             .setActive(true);
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(8.0);
+        row.setSpacing(space::SMALL);
         row.addArrangedSubview(&label);
         row.addArrangedSubview(control);
         stack.addArrangedSubview(&row);

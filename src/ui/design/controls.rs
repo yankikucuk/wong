@@ -1,0 +1,154 @@
+//! Builders for controls that repeat across windows, so each looks and
+//! behaves the same everywhere: every symbol button has a tooltip and a
+//! spoken label, labels use the type scale, glass uses the radii.
+
+use objc2::MainThreadOnly;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Sel};
+use objc2_app_kit::{
+    NSAccessibility, NSButton, NSColor, NSControlSize, NSFont, NSFontWeight, NSFontWeightBold,
+    NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSGlassEffectView, NSImage,
+    NSImageSymbolConfiguration, NSTextField,
+};
+use objc2_foundation::{MainThreadMarker, NSRect, NSString};
+
+use super::tokens::{control_size, symbol_size};
+/// Font weights the interface uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
+}
+
+impl Weight {
+    fn font_weight(self) -> NSFontWeight {
+        unsafe {
+            match self {
+                Weight::Regular => NSFontWeightRegular,
+                Weight::Medium => NSFontWeightMedium,
+                Weight::Semibold => NSFontWeightSemibold,
+                Weight::Bold => NSFontWeightBold,
+            }
+        }
+    }
+}
+
+/// The system font at `size` (one of `type_size`) and `weight`.
+pub fn font(size: f64, weight: Weight) -> Retained<NSFont> {
+    NSFont::systemFontOfSize_weight(size, weight.font_weight())
+}
+
+/// An SF Symbol at `point_size` (one of `symbol_size`). `label` is what
+/// VoiceOver says for the image; pass `None` when the control around it
+/// carries the label.
+pub fn symbol_image(
+    name: &str,
+    point_size: f64,
+    weight: Weight,
+    label: Option<&str>,
+) -> Retained<NSImage> {
+    let description = label.map(NSString::from_str);
+    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        description.as_deref(),
+    )
+    .expect("SF Symbols ship with macOS");
+    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        point_size,
+        weight.font_weight(),
+    );
+    image
+        .imageWithSymbolConfiguration(&configuration)
+        .unwrap_or(image)
+}
+
+/// A borderless button showing `symbol`, with `label` as its tooltip and
+/// spoken label.
+pub fn symbol_button(
+    symbol: &str,
+    point_size: f64,
+    label: &str,
+    action: Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
+    let image = symbol_image(symbol, point_size, Weight::Regular, Some(label));
+    let button =
+        unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };
+    button.setBordered(false);
+    set_label(&button, label);
+    button
+}
+
+/// A square, borderless icon button of `control_size::ICON_BUTTON`, with a
+/// `symbol_size::LARGE` symbol: the toolbar and sidebar controls, so rows
+/// of them line up.
+pub fn icon_button(
+    symbol: &str,
+    label: &str,
+    action: Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
+    let button = symbol_button(symbol, symbol_size::LARGE, label, action, target, mtm);
+    button.setControlSize(NSControlSize::Large);
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for constraint in [
+        button
+            .widthAnchor()
+            .constraintEqualToConstant(control_size::ICON_BUTTON),
+        button
+            .heightAnchor()
+            .constraintEqualToConstant(control_size::ICON_BUTTON),
+    ] {
+        constraint.setActive(true);
+    }
+    button
+}
+
+/// Changes a symbol button's symbol together with its tooltip and spoken
+/// label.
+pub fn set_symbol(button: &NSButton, symbol: &str, point_size: f64, label: &str) {
+    button.setImage(Some(&symbol_image(
+        symbol,
+        point_size,
+        Weight::Regular,
+        Some(label),
+    )));
+    set_label(button, label);
+}
+
+fn set_label(button: &NSButton, label: &str) {
+    let label = NSString::from_str(label);
+    button.setToolTip(Some(&label));
+    button.setAccessibilityLabel(Some(&label));
+}
+
+/// A non-editable label in the type scale.
+pub fn label(
+    content: &str,
+    size: f64,
+    weight: Weight,
+    mtm: MainThreadMarker,
+) -> Retained<NSTextField> {
+    let label = NSTextField::labelWithString(&NSString::from_str(content), mtm);
+    label.setFont(Some(&font(size, weight)));
+    label
+}
+
+/// A label in the secondary text colour, for notes and empty states.
+pub fn secondary_label(content: &str, size: f64, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let label = label(content, size, Weight::Regular, mtm);
+    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label
+}
+
+/// A piece of Liquid Glass rounded by `corner_radius` (one of `radius`).
+/// The caller sets its content view.
+pub fn glass_surface(corner_radius: f64, mtm: MainThreadMarker) -> Retained<NSGlassEffectView> {
+    let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
+    glass.setCornerRadius(corner_radius);
+    glass
+}

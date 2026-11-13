@@ -55,7 +55,7 @@ impl SettingsWindowController {
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        list.setSpacing(2.0);
+        list.setSpacing(space::HAIRLINE);
         let recording = self
             .ivars()
             .recording
@@ -112,7 +112,7 @@ impl SettingsWindowController {
             name_row_button(&button, Text::SettingsShortcutChange, &entry.title);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(6.0);
+            row.setSpacing(space::SMALL);
             row.addArrangedSubview(&title);
             row.addArrangedSubview(&button);
             if entry.changed {

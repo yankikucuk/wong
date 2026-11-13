@@ -10,19 +10,14 @@
 //! shadow, `content` (inside it, same size) clips the web view, the waiting
 //! note, the loading line and the find bar.
 
+use crate::ui::design::radius;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSLayoutConstraint, NSView};
 use objc2_foundation::{MainThreadMarker, NSSize};
 
-/// The window's own corner radius on macOS 26 and 27, measured from
-/// captures (35 pixels at 2x, the continuous curve reaching a little past
-/// the radius). AppKit does not publish it.
-const WINDOW_CORNER_RADIUS: f64 = 16.0;
-/// How far the card sits in from the window edges (`window_layout`).
-const CARD_INSET: f64 = 8.0;
 /// Concentric with the window's corner (decision 43): the card's curve is
-/// the window's, moved in by the inset, as Apple's guidelines ask.
-pub const CORNER_RADIUS: f64 = WINDOW_CORNER_RADIUS - CARD_INSET;
+/// the window's, moved in by the card's inset (`radius::CARD`).
+pub const CORNER_RADIUS: f64 = radius::CARD;
 
 pub struct PageCard {
     /// The card as placed in the window; draws the shadow.

@@ -103,9 +103,9 @@ impl BrowserWindowController {
         }
         ivars.extension_buttons.borrow_mut().clear();
         let downloads_button = self.shows_downloads().then(|| {
-            sidebar_controls::icon_button(
+            design::controls::icon_button(
                 "arrow.down.circle",
-                Text::ToolbarDownloads,
+                text(Text::ToolbarDownloads),
                 sel!(showButtonMenu:),
                 self,
                 self.mtm(),
@@ -135,17 +135,23 @@ impl BrowserWindowController {
         let controls = &sidebar.controls;
         let mtm = self.mtm();
 
-        sidebar_controls::set_symbol(&controls.back, "chevron.left", text(Text::ToolbarBack));
-        sidebar_controls::set_symbol(
+        design::controls::set_symbol(
+            &controls.back,
+            "chevron.left",
+            symbol_size::LARGE,
+            text(Text::ToolbarBack),
+        );
+        design::controls::set_symbol(
             &controls.forward,
             "chevron.right",
+            symbol_size::LARGE,
             text(Text::ToolbarForward),
         );
         let (symbol, label, action) = reload_look(self.selected_is_loading());
-        sidebar_controls::set_symbol(&controls.reload, symbol, text(label));
+        design::controls::set_symbol(&controls.reload, symbol, symbol_size::LARGE, text(label));
         unsafe { controls.reload.setAction(Some(action)) };
         let (symbol, label) = reader_look(self.selected_shows_reader());
-        sidebar_controls::set_symbol(&controls.reader, symbol, text(label));
+        design::controls::set_symbol(&controls.reader, symbol, symbol_size::LARGE, text(label));
         for button in [
             &controls.back,
             &controls.forward,
