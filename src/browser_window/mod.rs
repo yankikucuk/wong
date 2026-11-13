@@ -66,6 +66,7 @@ use crate::reader;
 use crate::settings::{self, TabLayout};
 use crate::tab_list::{AfterClose, TabList};
 use crate::web_view_configuration::{self, BrowsingMode};
+use crate::zoom;
 
 use self::tab_views::{TabSidebar, TabStrip, TabSummary};
 
@@ -246,6 +247,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view);
+            self.apply_saved_zoom(web_view);
             self.schedule_refresh();
         }
 
@@ -582,6 +584,24 @@ define_class!(
         #[unsafe(method(turnProtectionOn:))]
         fn turn_protection_on(&self, _sender: Option<&AnyObject>) {
             Self::set_protection_enabled(true, self.mtm());
+        }
+
+        /// View > Zoom In (⌘+).
+        #[unsafe(method(zoomIn:))]
+        fn zoom_in_action(&self, _sender: Option<&AnyObject>) {
+            self.change_zoom(zoom::zoom_in);
+        }
+
+        /// View > Zoom Out (⌘−).
+        #[unsafe(method(zoomOut:))]
+        fn zoom_out_action(&self, _sender: Option<&AnyObject>) {
+            self.change_zoom(zoom::zoom_out);
+        }
+
+        /// View > Actual Size (⌘0).
+        #[unsafe(method(actualSize:))]
+        fn actual_size_action(&self, _sender: Option<&AnyObject>) {
+            self.change_zoom(|_| zoom::ACTUAL_SIZE);
         }
 
         /// Edit > Find… (⌘F): shows the find bar with its text selected.
@@ -1240,6 +1260,33 @@ impl BrowserWindowController {
             .error_pages
             .borrow_mut()
             .navigation_committed(web_view);
+    }
+
+    // MARK: Zoom
+
+    /// Applies `step` to the selected tab's zoom and remembers the result
+    /// for its site (standard windows only).
+    fn change_zoom(&self, step: impl Fn(f64) -> f64) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let level = step(unsafe { web_view.pageZoom() });
+        unsafe { web_view.setPageZoom(level) };
+        if self.ivars().mode == BrowsingMode::Standard
+            && let Some(site) = site_of(&web_view)
+        {
+            settings::set_page_zoom(&site, level);
+        }
+    }
+
+    /// Restores the saved zoom when a tab arrives on a site.
+    fn apply_saved_zoom(&self, web_view: &WKWebView) {
+        let level = site_of(web_view)
+            .and_then(|site| settings::page_zoom(&site))
+            .map_or(zoom::ACTUAL_SIZE, zoom::sanitize);
+        if (unsafe { web_view.pageZoom() } - level).abs() > f64::EPSILON {
+            unsafe { web_view.setPageZoom(level) };
+        }
     }
 
     // MARK: Find in page

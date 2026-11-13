@@ -179,6 +179,10 @@ pub fn text(key: Text) -> &'static str {
         Text::FindDone => "Done",
         Text::FindNotFound => "Not found",
 
+        Text::MenuZoomIn => "Zoom In",
+        Text::MenuZoomOut => "Zoom Out",
+        Text::MenuActualSize => "Actual Size",
+
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
     }

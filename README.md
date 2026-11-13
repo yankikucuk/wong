@@ -157,6 +157,7 @@ and says the app runs on this Mac only. Bundle identifier:
 | ⌘L | Focus the address field |
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
+| ⌘+ / ⌘− / ⌘0 | Zoom in / out / actual size (remembered per site) |
 | ⌘R | Reload |
 | ⌘. | Stop loading |
 | ⇧⌘R | Show or hide the reader view |
@@ -199,6 +200,7 @@ src/
   localization/              interface strings, one file per language (tested)
   settings.rs                preferences in NSUserDefaults
   settings_window.rs         the Settings window
+  zoom.rs                    page zoom steps (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)

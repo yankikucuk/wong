@@ -228,6 +228,10 @@ pub enum Text {
     FindPlaceholder,
     FindDone,
     FindNotFound,
+    // Page zoom
+    MenuZoomIn,
+    MenuZoomOut,
+    MenuActualSize,
     // Tabs
     NewTabTitle,
     CloseTab,

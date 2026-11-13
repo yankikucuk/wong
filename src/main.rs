@@ -22,6 +22,7 @@
 //! - `localization`: interface strings per language (pure, tested).
 //! - `settings`: user preferences in `NSUserDefaults`.
 //! - `settings_window`: the Settings window (⌘,).
+//! - `zoom`: page zoom steps (pure, tested).
 
 mod address_input;
 mod app_delegate;
@@ -39,6 +40,7 @@ mod settings;
 mod settings_window;
 mod tab_list;
 mod web_view_configuration;
+mod zoom;
 
 use objc2::AllocAnyThread;
 use objc2::runtime::ProtocolObject;

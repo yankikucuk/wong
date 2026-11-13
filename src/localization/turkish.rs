@@ -180,6 +180,10 @@ pub fn text(key: Text) -> &'static str {
         Text::FindDone => "Bitti",
         Text::FindNotFound => "Bulunamadı",
 
+        Text::MenuZoomIn => "Yakınlaştır",
+        Text::MenuZoomOut => "Uzaklaştır",
+        Text::MenuActualSize => "Gerçek Boyut",
+
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",
     }

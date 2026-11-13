@@ -182,6 +182,15 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuReloadPage, sel!(reloadPage:), "r", mtm));
     menu.addItem(&item(Text::MenuStop, sel!(stopLoading:), ".", mtm));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    menu.addItem(&item(Text::MenuActualSize, sel!(actualSize:), "0", mtm));
+    menu.addItem(&item(Text::MenuZoomIn, sel!(zoomIn:), "+", mtm));
+    // ⌘= zooms in too, as in Safari (no Shift needed on most layouts).
+    let zoom_in_equals = item(Text::MenuZoomIn, sel!(zoomIn:), "=", mtm);
+    zoom_in_equals.setHidden(true);
+    zoom_in_equals.setAllowsKeyEquivalentWhenHidden(true);
+    menu.addItem(&zoom_in_equals);
+    menu.addItem(&item(Text::MenuZoomOut, sel!(zoomOut:), "-", mtm));
     // Same shortcut as Safari's Reader.
     menu.addItem(&item_with_modifiers(
         Text::MenuShowReader,

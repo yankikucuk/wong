@@ -4,7 +4,8 @@
 //! Values are stored as short strings so they stay readable with
 //! `defaults read` and survive enum reordering.
 
-use objc2_foundation::{NSArray, NSLocale, NSString, NSUserDefaults};
+use objc2::rc::Retained;
+use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
 
@@ -13,6 +14,7 @@ const LANGUAGE_KEY: &str = "Language";
 const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
 const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
 const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
+const PAGE_ZOOM_KEY: &str = "PageZoom";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +147,50 @@ pub fn set_protection_enabled(enabled: bool) {
         PROTECTION_ENABLED_KEY,
         Some(if enabled { "on" } else { "off" }),
     );
+}
+
+/// The zoom level saved for `site`, if the user changed it there.
+pub fn page_zoom(site: &str) -> Option<f64> {
+    let saved = NSUserDefaults::standardUserDefaults()
+        .dictionaryForKey(&NSString::from_str(PAGE_ZOOM_KEY))?;
+    let value = saved.objectForKey(&NSString::from_str(site))?;
+    let value = value.downcast_ref::<NSString>()?.to_string();
+    value.parse().ok()
+}
+
+/// Saves `level` for `site`; actual size removes the entry.
+pub fn set_page_zoom(site: &str, level: f64) {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(PAGE_ZOOM_KEY);
+    let mut entries: Vec<(String, String)> = defaults
+        .dictionaryForKey(&key)
+        .map(|saved| {
+            saved
+                .allKeys()
+                .iter()
+                .filter_map(|name| {
+                    let value = saved.objectForKey(&name)?;
+                    let value = value.downcast_ref::<NSString>()?.to_string();
+                    Some((name.to_string(), value))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    entries.retain(|(name, _)| name != site);
+    if (level - crate::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
+        entries.push((site.to_string(), format!("{level}")));
+    }
+    let names: Vec<Retained<NSString>> = entries
+        .iter()
+        .map(|(name, _)| NSString::from_str(name))
+        .collect();
+    let values: Vec<Retained<NSString>> = entries
+        .iter()
+        .map(|(_, value)| NSString::from_str(value))
+        .collect();
+    let name_references: Vec<&NSString> = names.iter().map(|name| &**name).collect();
+    let dictionary = NSDictionary::from_retained_objects(&name_references, &values);
+    unsafe { defaults.setObject_forKey(Some(&dictionary), &key) };
 }
 
 /// Whether the user turned tracker and ad blocking off for `site` (a key
