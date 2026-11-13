@@ -95,6 +95,13 @@ another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
 workspaces.
 
+## Glance
+
+⌥-click a link to preview it over the current page without opening a tab.
+Beside the preview: Close, **Open as Tab** (keeps the page) and **Open in
+Split View**. Click the dimmed page or press Esc to close it. (In Safari
+⌥-click downloads a link; wong follows Zen here.)
+
 ## Split view
 
 Right-click a tab and choose **Open in Split View** to show it next to the
@@ -304,6 +311,7 @@ src/
     address_palette.rs       the floating address bar (⌘L, ⌘T)
     workspace_tabs.rs        a window's workspaces: switching, waiting tabs
     split_view.rs            up to four tabs side by side
+    glance.rs                link previews over the page (⌥-click)
     address_suggestions.rs   glass suggestion list under the address field
     page_dialogs.rs          JavaScript alert, confirm and prompt as sheets
     page_overrides.rs        tabs showing a generated page (reader, error)
@@ -369,6 +377,7 @@ docs/adr/                    architecture decisions
 - [0011: Design round inspired by Zen Browser](docs/adr/0011-design-round.md)
 - [0012: Workspaces](docs/adr/0012-workspaces.md)
 - [0013: Split view](docs/adr/0013-split-view.md)
+- [0014: Glance](docs/adr/0014-glance.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

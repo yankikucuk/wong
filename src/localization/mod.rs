@@ -324,6 +324,8 @@ pub enum Text {
     MenuMoveToWorkspace,
     MenuOpenInSplitView,
     MenuCloseSplitView,
+    GlanceClose,
+    GlanceOpenAsTab,
     WorkspaceNewTitle,
     WorkspaceEditTitle,
     WorkspaceName,

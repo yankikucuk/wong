@@ -24,6 +24,7 @@ mod address_palette;
 mod address_suggestions;
 mod error_page;
 mod find_bar;
+mod glance;
 mod page_card;
 mod page_dialogs;
 mod page_overrides;
@@ -148,6 +149,8 @@ pub struct BrowserWindowState {
     waiting_workspaces: RefCell<Vec<workspace_tabs::WaitingWorkspace>>,
     /// Tabs shown side by side (decision 37); see `split_view`.
     split_group: RefCell<Vec<Retained<WKWebView>>>,
+    /// A link previewed over the page (⌥-click); see `glance`.
+    glance: RefCell<Option<glance::Glance>>,
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
     /// Hide Sidebar).
     sidebar_shown: Cell<bool>,
@@ -951,6 +954,24 @@ define_class!(
             self.move_tab_to_workspace(index, &id.to_string());
         }
 
+        /// Glance: the dimmed area or the Close button.
+        #[unsafe(method(closeGlance:))]
+        fn close_glance_action(&self, _sender: Option<&AnyObject>) {
+            self.close_glance();
+        }
+
+        /// Glance: Open as Tab.
+        #[unsafe(method(expandGlance:))]
+        fn expand_glance_action(&self, _sender: Option<&AnyObject>) {
+            self.expand_glance();
+        }
+
+        /// Glance: Open in Split View.
+        #[unsafe(method(splitGlance:))]
+        fn split_glance_action(&self, _sender: Option<&AnyObject>) {
+            self.split_glance();
+        }
+
         /// Tab menu > Open in Split View; the tag is the tab index.
         #[unsafe(method(openTabInSplitView:))]
         fn open_tab_in_split_view(&self, sender: &NSMenuItem) {
@@ -1296,6 +1317,7 @@ impl BrowserWindowController {
             workspace: RefCell::new(String::new()),
             waiting_workspaces: RefCell::new(Vec::new()),
             split_group: RefCell::new(Vec::new()),
+            glance: RefCell::new(None),
             address_palette: OnceCell::new(),
             site_icons: RefCell::new(std::collections::HashMap::new()),
             sidebar_shown: Cell::new(true),
@@ -1682,6 +1704,8 @@ impl BrowserWindowController {
 
     /// Puts the selected tab's web view into the page container.
     fn show_selected_tab(&self) {
+        // A preview belongs to the tab it was opened from.
+        self.close_glance_if_tab_changed();
         let ivars = self.ivars();
         let (Some(container), Some(selected)) =
             (ivars.page_container.get(), self.selected_web_view())
@@ -2507,6 +2531,11 @@ impl BrowserWindowController {
 
         if unsafe { action.shouldPerformDownload() } {
             return WKNavigationActionPolicy::Download;
+        }
+
+        if opens_glance(action) {
+            self.open_glance(&request);
+            return WKNavigationActionPolicy::Cancel;
         }
 
         if opens_in_background_tab(action) {
@@ -3552,6 +3581,9 @@ impl BrowserWindowController {
             self.release_web_view(web_view);
         }
         self.release_waiting_workspaces();
+        if let Some(glance) = self.ivars().glance.borrow_mut().take() {
+            self.release_web_view(&glance.web_view);
+        }
         if let Some(window) = self.ivars().window.get() {
             if let Some(toolbar) = window.toolbar() {
                 toolbar.setDelegate(None);
@@ -3665,6 +3697,15 @@ fn site_of(web_view: &WKWebView) -> Option<String> {
 /// A navigation of the tab's top-level page (not an iframe).
 fn is_main_frame_navigation(action: &WKNavigationAction) -> bool {
     unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() })
+}
+
+/// ⌥-click on a link (Zen's Glance trigger; see `glance`).
+fn opens_glance(action: &WKNavigationAction) -> bool {
+    let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
+    let flags = unsafe { action.modifierFlags() };
+    is_link
+        && flags.contains(objc2_app_kit::NSEventModifierFlags::Option)
+        && !flags.contains(objc2_app_kit::NSEventModifierFlags::Command)
 }
 
 /// ⌘-click or middle-click on a link.
