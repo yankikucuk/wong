@@ -28,6 +28,7 @@ const START_FAVOURITES_KEY: &str = "StartShowsFavourites";
 const START_RECENT_KEY: &str = "StartShowsRecent";
 const SETTINGS_PANE_KEY: &str = "SettingsPane";
 const LIBRARY_SECTION_KEY: &str = "LibrarySection";
+const CONTROL_TAB_ORDER_KEY: &str = "ControlTabOrder";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
@@ -379,6 +380,19 @@ pub fn last_library_section() -> usize {
 
 pub fn set_last_library_section(index: usize) {
     write_string(LIBRARY_SECTION_KEY, Some(&index.to_string()));
+}
+
+/// Whether ⌃Tab steps through tabs in their order instead of the most
+/// recently used first (decision 50; recently used by default).
+pub fn control_tab_in_tab_order() -> bool {
+    read_string(CONTROL_TAB_ORDER_KEY).is_some_and(|value| value == "tabs")
+}
+
+pub fn set_control_tab_in_tab_order(in_order: bool) {
+    write_string(
+        CONTROL_TAB_ORDER_KEY,
+        Some(if in_order { "tabs" } else { "recent" }),
+    );
 }
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).

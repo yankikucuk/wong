@@ -442,12 +442,21 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 |----------|--------|
 | ⌘T | New tab |
 | ⌘W | Close tab (the window closes with its last tab; pinned tabs stay) |
+| ⌥⌘W | Close the other tabs (pinned tabs stay) |
 | ⇧⌘T | Reopen the last closed tab |
-| ⇧⌘] / ⇧⌘[ | Next / previous tab |
+| ⇧⌘] / ⇧⌘[, ⌥⌘→ / ⌥⌘← | Next / previous tab |
+| ⌃⇧⇞ / ⌃⇧⇟ | Move the tab left / right |
+| ⇧⌘A | Search open tabs (the address bar with `@`) |
+| ⌘K | Commands (the address bar with `>`) |
+| ⌃M | Mute or unmute the tab |
 | ⌘1 … ⌘8 / ⌘9 | Go to tab 1 … 8 / the last tab |
 | ⇧⌘L | Show or hide the sidebar (hidden: compact mode) |
 | ⌃⌘] / ⌃⌘[ | Next / previous workspace |
-| ⌃Tab / ⌃⇧Tab | Recently used tabs (hold ⌃, press Tab, let go to switch) |
+| ⌃1 … ⌃9 | Go to workspace 1 … 9 |
+| ⌃⇧= | Split view with the previous tab |
+| ⌃⇧] / ⌃⇧[ | Next / previous pane in split view |
+| ⌃⇧− | Close split view |
+| ⌃Tab / ⌃⇧Tab | Recently used tabs (hold ⌃, press Tab, let go to switch); Settings > Tabs can make it go in tab order |
 | ⇧⌘C / ⌥⇧⌘C | Copy the page address / as a Markdown link |
 | ⇧⌘S | Save a screenshot of the visible page (File menu: whole page too) |
 | ⌘D | Add bookmark |
@@ -459,11 +468,15 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
-| ⌘L | Focus the address field |
+| ⌘L | Focus the address field (⌘↩ in its list opens in a new tab) |
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
+| ⌘E | Find the text selected on the page |
 | ⌘+ / ⌘− / ⌘0 | Zoom in / out / actual size (remembered per site) |
 | ⌘R | Reload |
+| ⌥⌘R | Reload from origin, without the cache |
+| ⇧⌘H | Start page |
+| ⌘O | Open a local file |
 | ⌘. | Stop loading |
 | ⇧⌘R | Show or hide the reader view |
 | ⌘[ / ⌘] | Back / forward |

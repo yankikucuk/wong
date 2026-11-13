@@ -121,6 +121,12 @@ define_class!(
             BrowserWindowController::apply_settings_to_all_windows();
         }
 
+        /// Settings > Tabs > ⌃Tab (decision 50).
+        #[unsafe(method(controlTabOrderChanged:))]
+        fn control_tab_order_changed(&self, sender: &NSPopUpButton) {
+            settings::set_control_tab_in_tab_order(sender.indexOfSelectedItem() == 1);
+        }
+
         /// Settings > Tabs > Hiding the sidebar (decision 50).
         #[unsafe(method(sidebarHidingChanged:))]
         fn sidebar_hiding_changed(&self, sender: &NSPopUpButton) {
@@ -557,6 +563,7 @@ impl SettingsWindowController {
                 (Text::SettingsTabLayout, self.tab_layout_popup(mtm)),
                 (Text::SettingsDensity, self.density_popup(mtm)),
                 (Text::SettingsHideSidebar, self.sidebar_hiding_popup(mtm)),
+                (Text::SettingsControlTab, self.control_tab_popup(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
                 (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
             ],

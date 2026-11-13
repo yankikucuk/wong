@@ -47,6 +47,19 @@ pub struct TabSwitcher {
 }
 
 impl BrowserWindowController {
+    /// ⌃Tab in tab order: the next (or previous) tab, without the list.
+    pub(super) fn step_in_tab_order(&self, backwards: bool) {
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            if backwards {
+                tabs.select_previous();
+            } else {
+                tabs.select_next();
+            }
+        }
+        self.show_selected_tab();
+    }
+
     /// Moves `web_view` to the front of the recently-used order.
     pub(super) fn note_tab_shown(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
@@ -294,7 +307,13 @@ pub fn install_monitor() {
         let control = flags.contains(NSEventModifierFlags::Control);
         match event_ref.r#type() {
             NSEventType::KeyDown if control && event_ref.keyCode() == TAB_KEY_CODE => {
-                controller.step_tab_switcher(flags.contains(NSEventModifierFlags::Shift));
+                let backwards = flags.contains(NSEventModifierFlags::Shift);
+                if crate::services::settings::control_tab_in_tab_order() {
+                    // Tab order (Settings > Tabs, decision 50): like ⇧⌘] / ⇧⌘[.
+                    controller.step_in_tab_order(backwards);
+                } else {
+                    controller.step_tab_switcher(backwards);
+                }
                 std::ptr::null_mut()
             }
             NSEventType::KeyDown

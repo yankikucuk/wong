@@ -49,6 +49,21 @@ impl SettingsWindowController {
         into_view(popup)
     }
 
+    /// What ⌃Tab steps through: recently used tabs (the list) or tabs in
+    /// order (decision 50).
+    pub(super) fn control_tab_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let popup = self.popup(
+            &[
+                text(Text::SettingsControlTabRecent),
+                text(Text::SettingsControlTabOrder),
+            ],
+            usize::from(settings::control_tab_in_tab_order()),
+            sel!(controlTabOrderChanged:),
+            mtm,
+        );
+        into_view(popup)
+    }
+
     /// Site routing (decision 39): "site → workspace" with Remove, or a
     /// note on how to add one.
     pub(super) fn site_routes_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {

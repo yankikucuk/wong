@@ -36,6 +36,29 @@ impl BrowserWindowController {
             self.hide_suggestions();
             return;
         }
+        // "@ text": open tabs only (Search Tabs); "> text": commands only
+        // (Commands). Decision 50.
+        if let Some(rest) = typed
+            .trim_start()
+            .strip_prefix(keyboard_commands::TAB_SCOPE)
+        {
+            let mut tabs = self.open_tab_suggestions(rest.trim());
+            tabs.truncate(suggestion_list::MAXIMUM_ROWS);
+            if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
+                suggestions.show(tabs, field, window, self);
+            }
+            return;
+        }
+        if let Some(rest) = typed
+            .trim_start()
+            .strip_prefix(keyboard_commands::COMMAND_SCOPE)
+        {
+            let commands = self.command_suggestions(rest.trim());
+            if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
+                suggestions.show(commands, field, window, self);
+            }
+            return;
+        }
         // The Return action, open tabs, pages, commands (decision 50).
         let pages: Vec<library::Suggestion> = library::with_library(|library| {
             library.suggestions(&typed, library::now(), suggestion_list::MAXIMUM_ROWS)

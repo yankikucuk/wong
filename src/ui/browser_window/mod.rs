@@ -77,6 +77,7 @@ pub use live_folder_views::remove_live_folder;
 pub use site_style_views::styles_changed;
 mod glance;
 mod json_viewer;
+mod keyboard_commands;
 mod media_card;
 mod motion;
 mod page_card;
@@ -884,6 +885,80 @@ define_class!(
             if let Ok(index) = usize::try_from(sender.tag()) {
                 self.close_tab_at(index);
             }
+        }
+
+        /// File > Close Other Tabs (⌥⌘W).
+        #[unsafe(method(closeOtherTabs:))]
+        fn close_other_tabs_action(&self, _sender: Option<&AnyObject>) {
+            self.close_other_tabs();
+        }
+
+        /// Window > Move Tab Left (⌃⇧⇞).
+        #[unsafe(method(moveTabLeft:))]
+        fn move_tab_left(&self, _sender: Option<&AnyObject>) {
+            self.move_selected_tab(-1);
+        }
+
+        /// Window > Move Tab Right (⌃⇧⇟).
+        #[unsafe(method(moveTabRight:))]
+        fn move_tab_right(&self, _sender: Option<&AnyObject>) {
+            self.move_selected_tab(1);
+        }
+
+        /// Window > Search Tabs… (⇧⌘A).
+        #[unsafe(method(searchTabs:))]
+        fn search_tabs(&self, _sender: Option<&AnyObject>) {
+            self.open_scoped_address_bar(keyboard_commands::TAB_SCOPE);
+        }
+
+        /// View > Commands… (⌘K).
+        #[unsafe(method(showCommands:))]
+        fn show_commands(&self, _sender: Option<&AnyObject>) {
+            self.open_scoped_address_bar(keyboard_commands::COMMAND_SCOPE);
+        }
+
+        /// Edit > Use Selection for Find (⌘E).
+        #[unsafe(method(useSelectionForFind:))]
+        fn use_selection_for_find_action(&self, _sender: Option<&AnyObject>) {
+            self.use_selection_for_find();
+        }
+
+        /// View > Reload From Origin (⌥⌘R).
+        #[unsafe(method(reloadFromOrigin:))]
+        fn reload_from_origin_action(&self, _sender: Option<&AnyObject>) {
+            self.reload_from_origin();
+        }
+
+        /// View > Start Page (⇧⌘H).
+        #[unsafe(method(goToStartPage:))]
+        fn go_to_start_page_action(&self, _sender: Option<&AnyObject>) {
+            self.go_to_start_page();
+        }
+
+        /// ⌃1…⌃9: a workspace by its place; the item's tag is the number.
+        #[unsafe(method(selectWorkspaceByNumber:))]
+        fn select_workspace_by_number(&self, sender: &NSMenuItem) {
+            if let Ok(number) = usize::try_from(sender.tag()) {
+                self.select_workspace_number(number);
+            }
+        }
+
+        /// View > Split With Previous Tab (⌃⇧=).
+        #[unsafe(method(splitWithPreviousTab:))]
+        fn split_with_previous_tab_action(&self, _sender: Option<&AnyObject>) {
+            self.split_with_previous_tab();
+        }
+
+        /// View > Next Pane (⌃⇧]).
+        #[unsafe(method(focusNextPane:))]
+        fn focus_next_pane(&self, _sender: Option<&AnyObject>) {
+            self.focus_neighbour_pane(1);
+        }
+
+        /// View > Previous Pane (⌃⇧[).
+        #[unsafe(method(focusPreviousPane:))]
+        fn focus_previous_pane(&self, _sender: Option<&AnyObject>) {
+            self.focus_neighbour_pane(-1);
         }
 
         /// Window > Show Next Tab (⇧⌘]).

@@ -68,8 +68,18 @@ impl BrowserWindowController {
             self.shown_web_views().len() > 1
         } else if action == sel!(toggleCompactSidebar:) {
             self.ivars().layout.get() == TabLayout::Sidebar
-        } else if action == sel!(selectNextTab:) || action == sel!(selectPreviousTab:) {
+        } else if action == sel!(selectNextTab:)
+            || action == sel!(selectPreviousTab:)
+            || action == sel!(closeOtherTabs:)
+            || action == sel!(moveTabLeft:)
+            || action == sel!(moveTabRight:)
+            || action == sel!(splitWithPreviousTab:)
+        {
             self.ivars().tabs.borrow().len() > 1
+        } else if action == sel!(focusNextPane:) || action == sel!(focusPreviousPane:) {
+            self.shown_web_views().len() > 1
+        } else if action == sel!(selectWorkspaceByNumber:) {
+            self.ivars().mode == BrowsingMode::Standard
         } else {
             true
         }

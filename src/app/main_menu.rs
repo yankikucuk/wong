@@ -146,6 +146,13 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
     menu.addItem(&item_with_modifiers(
+        Text::MenuCloseOtherTabs,
+        sel!(closeOtherTabs:),
+        "w",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
         Text::MenuReopenClosedTab,
         sel!(reopenClosedTab:),
         "t",
@@ -205,6 +212,12 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         mtm,
     ));
+    menu.addItem(&item(
+        Text::MenuUseSelectionForFind,
+        sel!(useSelectionForFind:),
+        "e",
+        mtm,
+    ));
     menu
 }
 
@@ -227,6 +240,24 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuReloadPage, sel!(reloadPage:), "r", mtm));
+    // Shown in place of Reload while ⌥ is held, as in Safari.
+    let from_origin = item_with_modifiers(
+        Text::MenuReloadFromOrigin,
+        sel!(reloadFromOrigin:),
+        "r",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    );
+    from_origin.setAlternate(true);
+    menu.addItem(&from_origin);
+    menu.addItem(&item_with_modifiers(
+        Text::MenuStartPage,
+        sel!(goToStartPage:),
+        "h",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        mtm,
+    ));
+    menu.addItem(&item(Text::MenuCommands, sel!(showCommands:), "k", mtm));
     menu.addItem(&item(Text::MenuStop, sel!(stopLoading:), ".", mtm));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuActualSize, sel!(actualSize:), "0", mtm));
@@ -273,10 +304,34 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "",
         mtm,
     ));
-    menu.addItem(&item(
+    // ⌃⇧ for split view, as in Arc (decision 50).
+    let control_shift = NSEventModifierFlags::Control | NSEventModifierFlags::Shift;
+    menu.addItem(&item_with_modifiers(
+        Text::MenuSplitWithPreviousTab,
+        sel!(splitWithPreviousTab:),
+        "=",
+        control_shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuNextPane,
+        sel!(focusNextPane:),
+        "]",
+        control_shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuPreviousPane,
+        sel!(focusPreviousPane:),
+        "[",
+        control_shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
         Text::MenuCloseSplitView,
         sel!(closeSplitView:),
-        "",
+        "-",
+        control_shift,
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -374,6 +429,40 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         shift_command,
         mtm,
     ));
+    // Chrome's ⌥⌘→ / ⌥⌘← as well, hidden so the menu stays short.
+    let option_command = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
+    for (action, arrow) in [
+        (sel!(selectNextTab:), "\u{F703}"),
+        (sel!(selectPreviousTab:), "\u{F702}"),
+    ] {
+        let alias = plain_item("", action, arrow, mtm);
+        alias.setKeyEquivalentModifierMask(option_command);
+        alias.setHidden(true);
+        alias.setAllowsKeyEquivalentWhenHidden(true);
+        menu.addItem(&alias);
+    }
+    menu.addItem(&item_with_modifiers(
+        Text::MenuSearchTabs,
+        sel!(searchTabs:),
+        "a",
+        shift_command,
+        mtm,
+    ));
+    let control_shift = NSEventModifierFlags::Control | NSEventModifierFlags::Shift;
+    menu.addItem(&item_with_modifiers(
+        Text::MenuMoveTabLeft,
+        sel!(moveTabLeft:),
+        "\u{F72C}",
+        control_shift,
+        mtm,
+    ));
+    menu.addItem(&item_with_modifiers(
+        Text::MenuMoveTabRight,
+        sel!(moveTabRight:),
+        "\u{F72D}",
+        control_shift,
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     // Workspaces (decision 37). ⌃⌘] and ⌃⌘[ mirror the tab shortcuts.
     menu.addItem(&item(Text::MenuNewWorkspace, sel!(newWorkspace:), "", mtm));
@@ -431,10 +520,12 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "",
         mtm,
     ));
-    menu.addItem(&item(
+    // ⌃M, as in Firefox.
+    menu.addItem(&item_with_modifiers(
         Text::MenuMuteTab,
         sel!(toggleMuteSelectedTab:),
-        "",
+        "m",
+        NSEventModifierFlags::Control,
         mtm,
     ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -442,6 +533,15 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     // the menu stays short; the shortcuts still work.
     for number in 1..=9 {
         let shortcut = plain_item("", sel!(selectTabByNumber:), &number.to_string(), mtm);
+        shortcut.setTag(number);
+        shortcut.setHidden(true);
+        shortcut.setAllowsKeyEquivalentWhenHidden(true);
+        menu.addItem(&shortcut);
+    }
+    // ⌃1…⌃9 show a workspace by its place (as in Arc). Hidden too.
+    for number in 1..=9 {
+        let shortcut = plain_item("", sel!(selectWorkspaceByNumber:), &number.to_string(), mtm);
+        shortcut.setKeyEquivalentModifierMask(NSEventModifierFlags::Control);
         shortcut.setTag(number);
         shortcut.setHidden(true);
         shortcut.setAllowsKeyEquivalentWhenHidden(true);

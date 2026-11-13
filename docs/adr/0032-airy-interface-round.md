@@ -139,3 +139,19 @@ common complaint about Zen and Firefox).
 - **Welcome tour:** three cards (welcome and tab layout; bringing
   bookmarks over and the default browser; three shortcuts: ⌘T/⌘L, ⌃Tab,
   ⌥-click), with Skip on every card but the last.
+
+## 8. Default shortcuts
+
+New commands with Safari- and Chrome-compatible defaults (the README's
+table lists them all): Close Other Tabs ⌥⌘W; ⌥⌘→ / ⌥⌘← as hidden aliases
+of next / previous tab; Move Tab Left / Right ⌃⇧⇞ / ⌃⇧⇟; Search Tabs ⇧⌘A
+and Commands ⌘K, which open the address bar with `@` (open tabs only) or
+`>` (commands only) typed, prefixes anyone can also type; Mute ⌃M; Use
+Selection for Find ⌘E; Reload From Origin ⌥⌘R, the ⌥ alternate of Reload;
+Start Page ⇧⌘H; ⌃1…⌃9 for workspaces (hidden); split view on ⌃⇧ as in Arc
+(Split With Previous Tab ⌃⇧=, Next / Previous Pane ⌃⇧] / ⌃⇧[, Close Split
+View ⌃⇧−). Settings > Tabs > ⌃Tab chooses recently used tabs (the list,
+default) or tabs in order.
+
+Picture in picture (Firefox's ⌥⇧⌘]) is left out: WebKit refuses it in
+third-party macOS apps (see KNOWN-ISSUES).
