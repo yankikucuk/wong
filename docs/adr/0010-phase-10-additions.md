@@ -89,3 +89,23 @@ inside `#if TARGET_OS_IPHONE` and does not exist on macOS; enabling it on
 the Mac takes a private `WKPreferences` key. wong uses public API only
 (ADR 0001), so picture-in-picture waits for a public macOS switch and is
 listed in `KNOWN-ISSUES.md`.
+
+## Default browser button (10f)
+
+- **Where.** Settings > General > Default browser shows which app opens
+  web links and a "Make wong the Default Browser" button.
+- **Default means both schemes.** wong counts as the default only when it
+  handles both `http` and `https` (`NSWorkspace
+  URLForApplicationToOpenURL:`); if they go to different apps, both names
+  are shown and the button stays available.
+- **Never silent.** The button calls `setDefaultApplicationAtURL:
+  toOpenURLsWithScheme:` for both schemes; macOS then asks the user to
+  confirm, and Settings refreshes once macOS answers. wong never sets
+  itself as the default on its own, at launch or anywhere else.
+- **Only the installed app.** A bare binary (`cargo run`) cannot be
+  registered with Launch Services, so the button is disabled there with
+  a note. The bundle's `Info.plist` already declares the http/https URL
+  types macOS needs.
+- **Tested logic, untried click.** The state rules are unit tested. The
+  real button has not been pressed during development, because it would
+  change the owner's default browser; that first press is the owner's.

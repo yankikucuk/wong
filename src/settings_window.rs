@@ -2,7 +2,8 @@
 //!
 //! Two sections in one window, laid out as label/control rows:
 //!
-//! - General: tab layout, interface language.
+//! - General: tab layout, interface language, search engine, autoplay,
+//!   extensions and the default browser.
 //! - Privacy: history retention, sites with protection turned off, removing
 //!   all website data.
 //!
@@ -27,6 +28,7 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSiz
 use objc2_web_kit::WKWebsiteDataStore;
 
 use crate::browser_window::BrowserWindowController;
+use crate::default_browser::DefaultBrowserState;
 use crate::localization::{Language, Text, text};
 use crate::search_engine::SearchEngine;
 use crate::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
@@ -128,7 +130,6 @@ define_class!(
             self.rebuild();
         }
 
-        /// "Remove" next to an extension; its identifier is the extension id.
         /// "Options…" next to an extension; its identifier is the extension id.
         #[unsafe(method(openExtensionOptions:))]
         fn open_extension_options(&self, sender: &NSButton) {
@@ -136,6 +137,7 @@ define_class!(
             crate::extensions::open_options(&id, self.mtm());
         }
 
+        /// "Remove" next to an extension; its identifier is the extension id.
         #[unsafe(method(removeExtension:))]
         fn remove_extension(&self, sender: &NSButton) {
             let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
@@ -163,6 +165,13 @@ define_class!(
                 BrowserWindowController::apply_settings_to_all_windows();
             }
             self.rebuild();
+        }
+
+        /// "Make wong the Default Browser". macOS asks the user to confirm;
+        /// the window shows the new state once macOS answers.
+        #[unsafe(method(makeDefaultBrowser:))]
+        fn make_default_browser(&self, _sender: Option<&AnyObject>) {
+            crate::default_browser::make_default(refresh_if_created);
         }
 
         /// "Remove All Website Data…": confirms, then clears cookies, caches
@@ -305,9 +314,42 @@ impl SettingsWindowController {
                 (Text::SettingsLanguage, into_view(language)),
                 (Text::SettingsSearchEngine, into_view(search_engine)),
                 (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
+                (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
             ],
             mtm,
         )
+    }
+
+    /// The current default browser and the button that makes wong the
+    /// default, disabled when it would change nothing.
+    fn default_browser_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let state = crate::default_browser::current_state();
+        let status = match &state {
+            DefaultBrowserState::IsDefault => text(Text::SettingsIsDefault).to_string(),
+            DefaultBrowserState::Other(name) => {
+                text(Text::SettingsDefaultIsOther).replace("{name}", name)
+            }
+            DefaultBrowserState::NoneSet => text(Text::SettingsDefaultNoneSet).to_string(),
+            DefaultBrowserState::NotInstalled => {
+                text(Text::SettingsDefaultNotInstalled).to_string()
+            }
+        };
+        let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&status), mtm);
+        label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
+        let button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(text(Text::SettingsMakeDefault)),
+                Some(self),
+                Some(sel!(makeDefaultBrowser:)),
+                mtm,
+            )
+        };
+        button.setEnabled(state.can_make_default());
+        let mut rows = vec![into_view(label), into_view(button)];
+        if state.can_make_default() {
+            rows.push(note(Text::SettingsDefaultNote, mtm));
+        }
+        stacked(rows, mtm)
     }
 
     /// "Don't start videos with sound by themselves" with its note.

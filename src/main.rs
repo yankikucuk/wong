@@ -33,6 +33,7 @@ mod app_delegate;
 mod browser_window;
 mod browsing_data;
 mod content_blocking;
+mod default_browser;
 mod downloads;
 mod extensions;
 mod internal_pages;

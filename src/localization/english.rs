@@ -274,5 +274,14 @@ pub fn text(key: Text) -> &'static str {
         Text::ClearDataCookies => "Cookies and website data (signs you out of sites)",
         Text::ClearDataCache => "Cached files",
         Text::ClearDataDownloads => "Downloads list (the files stay)",
+        Text::SettingsDefaultBrowser => "Default browser:",
+        Text::SettingsMakeDefault => "Make wong the Default Browser",
+        Text::SettingsIsDefault => "wong is your default browser.",
+        Text::SettingsDefaultIsOther => "Links open in {name}.",
+        Text::SettingsDefaultNoneSet => "No app is set to open web links.",
+        Text::SettingsDefaultNotInstalled => {
+            "Only the installed wong.app can become the default browser."
+        }
+        Text::SettingsDefaultNote => "macOS asks you to confirm the change.",
     }
 }

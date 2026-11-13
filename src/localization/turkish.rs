@@ -279,5 +279,14 @@ pub fn text(key: Text) -> &'static str {
         Text::ClearDataCookies => "Çerezler ve site verileri (sitelerden çıkış yapılır)",
         Text::ClearDataCache => "Önbellekteki dosyalar",
         Text::ClearDataDownloads => "İndirilenler listesi (dosyalar kalır)",
+        Text::SettingsDefaultBrowser => "Varsayılan tarayıcı:",
+        Text::SettingsMakeDefault => "wong'u Varsayılan Tarayıcı Yap",
+        Text::SettingsIsDefault => "Varsayılan tarayıcın wong.",
+        Text::SettingsDefaultIsOther => "Bağlantılar {name} ile açılıyor.",
+        Text::SettingsDefaultNoneSet => "Web bağlantılarını açacak bir uygulama seçilmemiş.",
+        Text::SettingsDefaultNotInstalled => {
+            "Yalnızca yüklü wong.app varsayılan tarayıcı olabilir."
+        }
+        Text::SettingsDefaultNote => "macOS bu değişikliği onaylamanı ister.",
     }
 }

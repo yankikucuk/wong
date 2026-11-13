@@ -300,6 +300,14 @@ pub enum Text {
     // Tabs
     NewTabTitle,
     CloseTab,
+    SettingsDefaultBrowser,
+    SettingsMakeDefault,
+    SettingsIsDefault,
+    /// Contains `{name}`.
+    SettingsDefaultIsOther,
+    SettingsDefaultNoneSet,
+    SettingsDefaultNotInstalled,
+    SettingsDefaultNote,
     ClearHistoryLastWeek,
     ClearDataHistory,
     ClearDataCookies,

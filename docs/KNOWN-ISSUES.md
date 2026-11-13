@@ -35,3 +35,8 @@ Things found but not fixed yet. Each entry says how it was found.
   it is a private preference, which wong does not use (ADR 0010). Found
   2026-11-13 with a local test page; revisit when a macOS SDK makes the
   setting public.
+- **"Make wong the Default Browser" not pressed yet.** The state shown in
+  Settings and the rules behind the button are unit tested, but the button
+  was never pressed during development because it would change the
+  owner's default browser. To try it, open the packaged wong.app, press it
+  in Settings > General and confirm macOS's question. Added 2026-11-13.

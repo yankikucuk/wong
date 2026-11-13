@@ -178,8 +178,11 @@ engine, whether videos may start with sound by themselves (blocked by
 default; muted previews still play), tracker and ad blocking on or off, how long
 history is kept (one day to forever, 30 days by default), the sites where
 protection is off, whether sites may ask for your location, remembered
-camera, microphone and location answers, the installed extensions, and a
-button that removes all website data (cookies, caches, site storage).
+camera, microphone and location answers, the installed extensions, a
+button that removes all website data (cookies, caches, site storage), and
+which app opens web links, with a button that makes wong the default
+browser (macOS asks you to confirm; only the installed wong.app can be
+chosen).
 
 ## Requirements
 
@@ -266,6 +269,7 @@ src/
   tab_list.rs                tab order, pinned tabs and selection rules (tested)
   web_view_configuration.rs  privacy settings for every web view
   address_input.rs           typed text -> URL or DuckDuckGo search (tested)
+  default_browser.rs         the default browser state and button (tested)
   content_blocking/          tracker and ad blocking: list loading, per-site switch
     filter_converter.rs      Adblock Plus -> WebKit rules (tested)
   library/                   history, bookmarks, suggestions in SQLite (tested)
