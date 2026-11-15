@@ -96,7 +96,11 @@ used up by that one question and dropped at the next commit.
 
 **The symbol in the address field.** An http page that was let through
 shows the warning triangle (decision 56d) as before. The explanation
-page shows it too, since its address is the http one.
+page does not: its address is the http one, but nothing was loaded from
+there, and the triangle says that what is read and typed on the page
+travels unencrypted. The same holds for every page wong shows in place
+of an http address that failed (`model::connection_warning`,
+`PageOrigin`). At first the explanation page showed the triangle too.
 
 **Measured (2026-11-15, development build unless said otherwise).**
 
@@ -371,3 +375,22 @@ changed by a temporary hook that calls the same code), tabs in
 workspaces that are not shown, sleeping tabs after they wake, and how
 wong's own pages look while a minimum is set: the new tab page was
 opened, but the address palette covered it in the capture.
+
+## Small fixes after the first five features
+
+- **The warning triangle only where something was loaded.** See "The
+  symbol in the address field" above.
+- **"Open in Default App" is answered like the other action links.**
+  The link on the "can't show this file" page
+  (`wong://action/open-in-default-app`) was answered for any navigation
+  to that address in a tab showing such a page. It is now answered only
+  as a click on a link, made in the frame of the same tab, while that
+  tab shows the explanation page: the rule "Open Anyway" and "Show
+  Certificate" already had. What it could do was small (open the tab's
+  own unsupported file in its app), but a page has no business
+  triggering it.
+- **Dialog forms are as high as their rows.** The label and control rows
+  wong puts into alerts (`library_dialogs::form`) were given 30 points a
+  row, which a third field did not fit in; the search engine dialog
+  corrected the height itself, the live folder and workspace dialogs did
+  not. The form now takes the height its rows ask for.

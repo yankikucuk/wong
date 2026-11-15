@@ -417,3 +417,12 @@ Performance:
   WebKit gives a window a page opened its opener's preferences, so
   when one of the two shows a `wong://` page the other loses the
   minimum until its next page. Noted 2026-11-15.
+- **The guard on "Open in Default App" was not tried.** The link is now
+  answered only as a click on the explanation page in its own tab, like
+  "Open Anyway" (ADR 0036). That a page navigating to the action address
+  gets nothing is by code and review; the button itself was not pressed,
+  because it launches another app. The dialog forms sized from their
+  rows were seen for two rows (Add Bookmark) and three (Add a search
+  engine), opened by a temporary hook; the live folder, workspace and
+  container dialogs use the same form and were not opened. Noted
+  2026-11-15.

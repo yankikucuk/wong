@@ -4,11 +4,11 @@
 //! `model::search_engine`.
 
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn};
-use objc2_foundation::{MainThreadMarker, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::search_engine::EngineProblem;
-use crate::ui::design::{dialog, space};
+use crate::ui::design::dialog;
 use crate::ui::dialogs::library_dialogs::form;
 
 /// How wide the fields are (`library_dialogs::form` gives every control
@@ -60,11 +60,6 @@ pub fn ask(
         ],
         mtm,
     );
-    // The shared form reckons 30 points a row, which three fields with
-    // the gaps between them do not fit in.
-    let rows = 3.0;
-    let height = rows * dialog::FIELD_HEIGHT + (rows - 1.0) * space::SMALL;
-    accessory.setFrameSize(NSSize::new(accessory.frame().size.width, height));
     alert.setAccessoryView(Some(&accessory));
     alert.window().setInitialFirstResponder(Some(&name.input));
     if alert.runModal() != NSAlertFirstButtonReturn {

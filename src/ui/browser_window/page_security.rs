@@ -5,7 +5,7 @@
 //! Objective-C methods.
 
 use super::*;
-use crate::model::connection_warning::connection_warning;
+use crate::model::connection_warning::{ConnectionWarning, PageOrigin, connection_warning};
 
 /// Answers `true` once the page has a password field: at once when one is
 /// already there, otherwise when one is added or an existing field is
@@ -30,25 +30,53 @@ return new Promise((resolve) => {
   });
 });"#;
 
-/// Whether `web_view` shows a page that came over plain http.
-fn is_plain_http(web_view: &WKWebView) -> bool {
-    let scheme = unsafe { web_view.URL() }
-        .and_then(|url| url.scheme())
-        .map(|scheme| scheme.to_string());
-    connection_warning(scheme.as_deref(), false).is_some()
-}
-
 impl BrowserWindowController {
     // MARK: Insecure pages
-    /// The selected tab's web view when it shows a page over plain http.
-    pub(super) fn selected_page_is_insecure(&self) -> Option<Retained<WKWebView>> {
-        let web_view = self.selected_web_view()?;
-        is_plain_http(&web_view).then_some(web_view)
+    /// Where the page `web_view` shows came from: the site, or wong
+    /// itself when the tab explains a load that failed or was refused
+    /// (also while that explanation is on its way into the tab).
+    fn page_origin(&self, web_view: &WKWebView) -> PageOrigin {
+        let explains_a_failure = self
+            .ivars()
+            .error_pages
+            .borrow()
+            .is_marked(page_key(web_view));
+        if explains_a_failure {
+            PageOrigin::Explanation
+        } else {
+            PageOrigin::Site
+        }
     }
 
-    /// Shows the warning symbol inside the address field on http pages
-    /// (decision 56d); the stronger form when the page has a password
-    /// field. Nothing is shown outside the field and no words beside it.
+    /// The warning for the page `web_view` shows, if it gets one.
+    fn warning_for(&self, web_view: &WKWebView) -> Option<ConnectionWarning> {
+        let has_password_field = self
+            .ivars()
+            .password_pages
+            .borrow()
+            .contains(&page_key(web_view));
+        let scheme = unsafe { web_view.URL() }
+            .and_then(|url| url.scheme())
+            .map(|scheme| scheme.to_string());
+        connection_warning(
+            scheme.as_deref(),
+            self.page_origin(web_view),
+            has_password_field,
+        )
+    }
+
+    /// The selected tab's web view when it shows a page that came over
+    /// plain http.
+    pub(super) fn selected_page_is_insecure(&self) -> Option<Retained<WKWebView>> {
+        let web_view = self.selected_web_view()?;
+        self.warning_for(&web_view).is_some().then_some(web_view)
+    }
+
+    /// Shows the warning symbol inside the address field on pages that
+    /// came over http (decision 56d); the stronger form when the page has
+    /// a password field. Nothing is shown outside the field and no words
+    /// beside it. A page wong shows in place of an http site that was
+    /// not loaded gets no symbol.
     pub(super) fn refresh_insecure_warning(&self) {
         let Some(field) = self.ivars().address_field.get() else {
             return;
@@ -56,17 +84,9 @@ impl BrowserWindowController {
         let Some(field) = field.downcast_ref::<address_field::AddressField>() else {
             return;
         };
-        let warning = self.selected_web_view().and_then(|web_view| {
-            let has_password_field = self
-                .ivars()
-                .password_pages
-                .borrow()
-                .contains(&page_key(&web_view));
-            let scheme = unsafe { web_view.URL() }
-                .and_then(|url| url.scheme())
-                .map(|scheme| scheme.to_string());
-            connection_warning(scheme.as_deref(), has_password_field)
-        });
+        let warning = self
+            .selected_web_view()
+            .and_then(|web_view| self.warning_for(&web_view));
         field.show_warning(warning);
     }
 
@@ -75,7 +95,7 @@ impl BrowserWindowController {
     pub(super) fn check_insecure_password_field(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         self.ivars().password_pages.borrow_mut().remove(&key);
-        if !is_plain_http(web_view) {
+        if self.warning_for(web_view).is_none() {
             return;
         }
         let controller = self.retain();

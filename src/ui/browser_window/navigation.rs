@@ -303,8 +303,15 @@ impl BrowserWindowController {
     }
 
     /// The "Open in Default App" button: hands the tab's local file to the
-    /// app macOS uses for it. Only a file wong failed to show qualifies.
-    fn open_failed_file_in_default_app(&self, web_view: &WKWebView) {
+    /// app macOS uses for it. Only a file wong failed to show qualifies,
+    /// and only a click on the link of the explanation page the tab
+    /// itself shows: a page cannot send a tab to the action address to
+    /// have a file opened in another app, and neither can a page in
+    /// another tab.
+    fn open_failed_file_in_default_app(&self, web_view: &WKWebView, action: &WKNavigationAction) {
+        if !self.is_click_in_own_error_page(web_view, action) {
+            return;
+        }
         let file = self
             .ivars()
             .error_pages
@@ -452,8 +459,8 @@ impl BrowserWindowController {
     }
 
     /// Whether `action` is a click on a link of the error page that
-    /// `web_view` itself shows, in the selected tab: the only way the
-    /// action links of wong's error pages are answered.
+    /// `web_view` itself shows: the only way the action links of wong's
+    /// error pages are answered.
     fn is_click_in_own_error_page(
         &self,
         web_view: &WKWebView,
@@ -517,7 +524,7 @@ impl BrowserWindowController {
             .as_deref()
             .is_some_and(internal_pages::is_open_in_default_app)
         {
-            self.open_failed_file_in_default_app(web_view);
+            self.open_failed_file_in_default_app(web_view, action);
             return WKNavigationActionPolicy::Cancel;
         }
 

@@ -178,6 +178,9 @@ fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
 }
 
 /// Label/control rows stacked vertically, sized for an alert accessory.
+/// An alert lays its accessory view out by its frame, so the form's frame
+/// is set from what its rows need: forms of two rows and of three, with
+/// fields or with a pop-up, all get the room they ask for.
 pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -200,10 +203,9 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
         row.addArrangedSubview(control);
         stack.addArrangedSubview(&row);
     }
-    let height = rows.len() as f64 * 30.0;
     stack.setFrameSize(NSSize::new(
-        DIALOG_LABEL_WIDTH + DIALOG_CONTROL_WIDTH + 8.0,
-        height,
+        DIALOG_LABEL_WIDTH + space::SMALL + DIALOG_CONTROL_WIDTH,
+        stack.fittingSize().height,
     ));
     Retained::into_super(stack)
 }

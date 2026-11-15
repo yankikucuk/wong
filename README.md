@@ -512,6 +512,8 @@ The rule is the same in the packaged app and in a development build. See
 
 Pages loaded over plain `http://` show a warning triangle inside the
 address field, at its leading edge, where a secure page shows nothing.
+A page wong shows instead of an http site (the explanation above, or a
+failed load) shows none: nothing was loaded over http.
 There is no text beside it and nothing outside the field; "Not Secure" is
 the symbol's tooltip and what VoiceOver says. The triangle is outlined and
 quiet on an ordinary page and turns filled and red when the page has a
