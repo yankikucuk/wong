@@ -16,8 +16,7 @@ impl BrowserWindowController {
         kind: WKMediaCaptureType,
         decision_handler: block2::RcBlock<dyn Fn(WKPermissionDecision)>,
     ) {
-        let host = unsafe { origin.host() }.to_string();
-        let site = content_blocking::site_key(&host);
+        let asking = AskingPage::of(origin);
         let (capabilities, question): (&[Capability], Text) = if kind == WKMediaCaptureType::Camera
         {
             (&[Capability::Camera], Text::PermissionCamera)
@@ -31,7 +30,7 @@ impl BrowserWindowController {
         };
         let saved: Vec<Option<Decision>> = capabilities
             .iter()
-            .map(|capability| settings::media_permission(&site, *capability))
+            .map(|capability| asking.saved_answer(*capability))
             .collect();
         match site_permissions::combined(&saved) {
             Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
@@ -42,12 +41,12 @@ impl BrowserWindowController {
             return decision_handler.call((WKPermissionDecision::Deny,));
         };
         let capabilities = capabilities.to_vec();
-        let question = text(question).replace("{site}", &site);
-        let can_remember = self.ivars().mode == BrowsingMode::Standard;
+        let question = text(question).replace("{site}", &asking.name);
+        let remember = self.remember_choice(&asking, page_dialogs::RememberChoice::Offered);
         page_dialogs::show_permission_request(
             window,
             &question,
-            can_remember,
+            remember,
             move |allowed, remember| {
                 let decision = if allowed {
                     Decision::Allow
@@ -56,7 +55,7 @@ impl BrowserWindowController {
                 };
                 if remember {
                     for capability in &capabilities {
-                        settings::set_media_permission(&site, *capability, Some(decision));
+                        asking.remember(*capability, decision);
                     }
                 }
                 let answer = if allowed {
@@ -80,8 +79,8 @@ impl BrowserWindowController {
         if !settings::location_requests_allowed() {
             return decision_handler.call((WKPermissionDecision::Deny,));
         }
-        let site = content_blocking::site_key(&unsafe { origin.host() }.to_string());
-        match settings::media_permission(&site, Capability::Location) {
+        let asking = AskingPage::of(origin);
+        match asking.saved_answer(Capability::Location) {
             Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
             Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
             None => {}
@@ -89,12 +88,12 @@ impl BrowserWindowController {
         let Some(window) = self.ivars().window.get() else {
             return decision_handler.call((WKPermissionDecision::Deny,));
         };
-        let question = text(Text::PermissionLocation).replace("{site}", &site);
-        let can_remember = self.ivars().mode == BrowsingMode::Standard;
+        let question = text(Text::PermissionLocation).replace("{site}", &asking.name);
+        let remember = self.remember_choice(&asking, page_dialogs::RememberChoice::Offered);
         page_dialogs::show_permission_request(
             window,
             &question,
-            can_remember,
+            remember,
             move |allowed, remember| {
                 if remember {
                     let decision = if allowed {
@@ -102,7 +101,7 @@ impl BrowserWindowController {
                     } else {
                         Decision::Deny
                     };
-                    settings::set_media_permission(&site, Capability::Location, Some(decision));
+                    asking.remember(Capability::Location, decision);
                 }
                 let answer = if allowed {
                     WKPermissionDecision::Grant
@@ -110,6 +109,72 @@ impl BrowserWindowController {
                     WKPermissionDecision::Deny
                 };
                 decision_handler.call((answer,));
+            },
+            self.mtm(),
+        );
+    }
+
+    /// Whether an answer for `asking` may be remembered: never in private
+    /// windows, never for pages without a web origin; otherwise `offered`.
+    fn remember_choice(
+        &self,
+        asking: &AskingPage,
+        offered: page_dialogs::RememberChoice,
+    ) -> page_dialogs::RememberChoice {
+        if self.ivars().mode == BrowsingMode::Standard && asking.origin.is_some() {
+            offered
+        } else {
+            page_dialogs::RememberChoice::Unavailable
+        }
+    }
+
+    // MARK: Downloads
+    /// Decides whether a download WebKit is about to start may go ahead
+    /// (decision 53b) and tells `done`. The site's remembered answer is
+    /// used when there is one; otherwise the user is asked, with "remember"
+    /// already ticked so a site asks once. While a question is open, other
+    /// downloads from this window are refused rather than stacked up as
+    /// more questions.
+    ///
+    /// The site asked about is the page the tab shows; for a tab that shows
+    /// no website yet (a typed address, a link opened in a new tab) it is
+    /// the site the file comes from.
+    pub(super) fn ask_before_download(
+        &self,
+        web_view: &WKWebView,
+        file: Option<&NSURL>,
+        done: impl Fn(bool) + 'static,
+    ) {
+        let asking = AskingPage::starting_download(web_view, file);
+        match asking.saved_answer(Capability::Downloads) {
+            Some(Decision::Allow) => return done(true),
+            Some(Decision::Deny) => return done(false),
+            None => {}
+        }
+        let Some(window) = self.ivars().window.get() else {
+            return done(false);
+        };
+        if self.ivars().download_question_open.replace(true) {
+            return done(false);
+        }
+        let question = text(Text::PermissionDownloads).replace("{site}", &asking.name);
+        let remember = self.remember_choice(&asking, page_dialogs::RememberChoice::Ticked);
+        let controller = self.retain();
+        page_dialogs::show_permission_request(
+            window,
+            &question,
+            remember,
+            move |allowed, remember| {
+                controller.ivars().download_question_open.set(false);
+                if remember {
+                    let decision = if allowed {
+                        Decision::Allow
+                    } else {
+                        Decision::Deny
+                    };
+                    asking.remember(Capability::Downloads, decision);
+                }
+                done(allowed);
             },
             self.mtm(),
         );
@@ -213,6 +278,55 @@ impl BrowserWindowController {
             }
         });
         panel.beginSheetModalForWindow_completionHandler(window, &done);
+    }
+}
+
+/// The page behind a permission request: the origin its answers are kept
+/// for (decision 53c) and the name shown in the question.
+struct AskingPage {
+    /// `None` for pages that are not web origins (local files); those are
+    /// asked every time.
+    origin: Option<String>,
+    name: String,
+}
+
+impl AskingPage {
+    fn of(origin: &WKSecurityOrigin) -> AskingPage {
+        let (scheme, host, port) = unsafe { (origin.protocol(), origin.host(), origin.port()) };
+        let origin = site_permissions::origin(
+            &scheme.to_string(),
+            &host.to_string(),
+            u16::try_from(port).ok(),
+        );
+        AskingPage::named(origin)
+    }
+
+    /// The page a download is asked about: the one the tab shows, or the
+    /// file's own site when the tab shows no website yet.
+    fn starting_download(web_view: &WKWebView, file: Option<&NSURL>) -> AskingPage {
+        let shown_page = unsafe { web_view.backForwardList().currentItem() }
+            .map(|item| unsafe { item.URL() })
+            .and_then(|page| origin_of_url(&page));
+        let origin = shown_page.or_else(|| file.and_then(origin_of_url));
+        AskingPage::named(origin)
+    }
+
+    fn named(origin: Option<String>) -> AskingPage {
+        let name = match &origin {
+            Some(origin) => site_permissions::display_name(origin).to_string(),
+            None => text(Text::PermissionThisPage).to_string(),
+        };
+        AskingPage { origin, name }
+    }
+
+    fn saved_answer(&self, capability: Capability) -> Option<Decision> {
+        settings::media_permission(self.origin.as_deref()?, capability)
+    }
+
+    fn remember(&self, capability: Capability, decision: Decision) {
+        if let Some(origin) = &self.origin {
+            settings::set_media_permission(origin, capability, Some(decision));
+        }
     }
 }
 

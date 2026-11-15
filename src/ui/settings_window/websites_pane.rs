@@ -118,12 +118,14 @@ impl SettingsWindowController {
                     Capability::Camera => Text::SettingsCamera,
                     Capability::Microphone => Text::SettingsMicrophone,
                     Capability::Location => Text::SettingsLocationName,
+                    Capability::Downloads => Text::SettingsDownloadsName,
                 });
                 let decision = text(match entry.decision {
                     Decision::Allow => Text::SettingsAllowed,
                     Decision::Deny => Text::SettingsDenied,
                 });
-                let description = format!("{} — {capability}: {decision}", entry.site);
+                let site = crate::model::site_permissions::display_name(&entry.site);
+                let description = format!("{site} — {capability}: {decision}");
                 let label = NSTextField::labelWithString(&NSString::from_str(&description), mtm);
                 let forget = unsafe {
                     NSButton::buttonWithTitle_target_action(

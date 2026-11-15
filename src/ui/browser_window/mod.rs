@@ -304,6 +304,9 @@ pub struct BrowserWindowState {
     security_badge: OnceCell<Retained<NSButton>>,
     /// Insecure (http) pages found to contain a password field.
     password_pages: RefCell<std::collections::HashSet<usize>>,
+    /// Whether the "Allow downloads from this site?" question is on
+    /// screen; further downloads are refused until it is answered.
+    download_question_open: Cell<bool>,
     /// Web extension toolbar buttons by extension id (popups anchor here).
     extension_buttons: RefCell<std::collections::HashMap<String, Retained<NSButton>>>,
     /// Find in page (⌘F).
@@ -494,7 +497,19 @@ define_class!(
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
             let policy = self.decide_navigation(web_view, action);
-            decision_handler.call((policy,));
+            if policy != WKNavigationActionPolicy::Download {
+                return decision_handler.call((policy,));
+            }
+            // The site must be allowed to download first (decision 53b).
+            let decision_handler = decision_handler.copy();
+            let file = unsafe { action.request() }.URL();
+            self.ask_before_download(web_view, file.as_deref(), move |allowed| {
+                decision_handler.call((if allowed {
+                    WKNavigationActionPolicy::Download
+                } else {
+                    WKNavigationActionPolicy::Cancel
+                },));
+            });
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -535,12 +550,19 @@ define_class!(
                 self.show_unsupported_file(web_view, &file);
                 return;
             }
-            let policy = if should_download(response) {
-                WKNavigationResponsePolicy::Download
-            } else {
-                WKNavigationResponsePolicy::Allow
-            };
-            decision_handler.call((policy,));
+            if !should_download(response) {
+                return decision_handler.call((WKNavigationResponsePolicy::Allow,));
+            }
+            // The site must be allowed to download first (decision 53b).
+            let decision_handler = decision_handler.copy();
+            let file = unsafe { response.response() }.URL();
+            self.ask_before_download(web_view, file.as_deref(), move |allowed| {
+                decision_handler.call((if allowed {
+                    WKNavigationResponsePolicy::Download
+                } else {
+                    WKNavigationResponsePolicy::Cancel
+                },));
+            });
         }
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
@@ -2068,6 +2090,21 @@ fn web_page_url(web_view: &WKWebView) -> Option<String> {
 fn site_of(web_view: &WKWebView) -> Option<String> {
     let host = unsafe { web_view.URL() }?.host()?.to_string();
     Some(content_blocking::site_key(&host))
+}
+
+/// The origin of the tab's page as permission answers are kept for it
+/// (`site_permissions::origin`); `None` for local files and wong's pages.
+fn origin_of(web_view: &WKWebView) -> Option<String> {
+    let url = unsafe { web_view.URL() }?;
+    origin_of_url(&url)
+}
+
+/// The origin of `url` as permission answers are kept for it.
+fn origin_of_url(url: &NSURL) -> Option<String> {
+    let port = url
+        .port()
+        .and_then(|port| u16::try_from(port.integerValue()).ok());
+    site_permissions::origin(&url.scheme()?.to_string(), &url.host()?.to_string(), port)
 }
 
 /// A navigation of the tab's top-level page (not an iframe).

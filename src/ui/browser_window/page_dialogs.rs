@@ -114,16 +114,29 @@ fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) ->
     alert
 }
 
+/// The "Remember my decision for this site" box of a permission question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RememberChoice {
+    /// Not offered: private windows and pages without a web origin.
+    Unavailable,
+    /// Offered, unticked (camera, microphone, location).
+    Offered,
+    /// Offered and already ticked (downloads: asked once per site unless
+    /// the user unticks it).
+    Ticked,
+}
+
 /// Asks whether a site may use the camera and/or microphone. `done`
 /// receives the answer and whether to remember it; `can_remember` is false
 /// in private windows, which never store answers.
 pub fn show_permission_request(
     window: &NSWindow,
     question: &str,
-    can_remember: bool,
+    remember: RememberChoice,
     done: impl Fn(bool, bool) + 'static,
     mtm: MainThreadMarker,
 ) {
+    let can_remember = remember != RememberChoice::Unavailable;
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(question));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
@@ -132,6 +145,9 @@ pub fn show_permission_request(
     let suppression = alert.suppressionButton();
     if let Some(button) = &suppression {
         button.setTitle(&NSString::from_str(text(Text::PermissionRemember)));
+        if remember == RememberChoice::Ticked {
+            button.setState(objc2_app_kit::NSControlStateValueOn);
+        }
     }
     let completion = RcBlock::new(move |response: NSModalResponse| {
         let remember = can_remember

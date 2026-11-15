@@ -83,6 +83,7 @@ impl BrowserWindowController {
             address_container: OnceCell::new(),
             security_badge: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
+            download_question_open: Cell::new(false),
             reload_item: RefCell::new(None),
             tab_audio: RefCell::new(tab_audio::TabAudio::default()),
         });

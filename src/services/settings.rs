@@ -290,19 +290,29 @@ pub fn page_zoom(site: &str) -> Option<f64> {
         .and_then(|(_, value)| value.parse().ok())
 }
 
-/// The remembered camera/microphone answer for `site`.
-pub fn media_permission(site: &str, capability: Capability) -> Option<Decision> {
-    let wanted = site_permissions::key(site, capability);
-    read_string_map(MEDIA_PERMISSIONS_KEY)
+/// The stored permission answers. Entries from before answers were kept
+/// per origin (decision 53c) are rewritten the first time they are read.
+fn read_site_permissions() -> Vec<(String, String)> {
+    let (entries, changed) = site_permissions::migrated(read_string_map(MEDIA_PERMISSIONS_KEY));
+    if changed {
+        write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+    }
+    entries
+}
+
+/// The remembered answer for `origin` (`site_permissions::origin`).
+pub fn media_permission(origin: &str, capability: Capability) -> Option<Decision> {
+    let wanted = site_permissions::key(origin, capability);
+    read_site_permissions()
         .into_iter()
         .find(|(name, _)| *name == wanted)
         .and_then(|(_, value)| Decision::from_code(&value))
 }
 
 /// Remembers an answer, or forgets it with `None`.
-pub fn set_media_permission(site: &str, capability: Capability, decision: Option<Decision>) {
-    let wanted = site_permissions::key(site, capability);
-    let mut entries = read_string_map(MEDIA_PERMISSIONS_KEY);
+pub fn set_media_permission(origin: &str, capability: Capability, decision: Option<Decision>) {
+    let wanted = site_permissions::key(origin, capability);
+    let mut entries = read_site_permissions();
     entries.retain(|(name, _)| *name != wanted);
     if let Some(decision) = decision {
         entries.push((wanted, decision.code().to_string()));
@@ -430,7 +440,7 @@ pub fn set_location_requests_allowed(allowed: bool) {
 
 /// Every remembered camera/microphone answer, sorted by site.
 pub fn media_permissions() -> Vec<site_permissions::Entry> {
-    let mut entries: Vec<_> = read_string_map(MEDIA_PERMISSIONS_KEY)
+    let mut entries: Vec<_> = read_site_permissions()
         .iter()
         .filter_map(|(name, value)| site_permissions::parse_entry(name, value))
         .collect();

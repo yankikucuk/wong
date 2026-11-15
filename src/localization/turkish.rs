@@ -240,6 +240,10 @@ pub fn text(key: Text) -> &'static str {
         }
 
         Text::PermissionLocation => "{site} konumunu kullanmak istiyor.",
+        Text::PermissionThisPage => "Bu sayfa",
+        Text::PermissionDownloads => "{site} dosya indirebilsin mi?",
+        Text::SettingsDownloadsName => "İndirmeler",
+        Text::SiteDownloads => "İndirmeler",
         Text::SettingsLocation => "Konum:",
         Text::SettingsLocationDeny => "Her zaman reddet",
         Text::SettingsLocationAsk => "Sor",

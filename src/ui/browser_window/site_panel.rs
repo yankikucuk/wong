@@ -20,7 +20,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSArray, NSEdgeInsets, NSRect, NSString};
 use objc2_web_kit::{WKWebView, WKWebsiteDataRecord, WKWebsiteDataStore};
 
-use super::{BrowserWindowController, BrowsingMode, site_of};
+use super::{BrowserWindowController, BrowsingMode, origin_of, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_permissions::{Capability, Decision};
 use crate::services::settings;
@@ -75,9 +75,9 @@ impl BrowserWindowController {
     /// The panel's "Forget" next to a remembered answer; the identifier is
     /// the capability's code.
     pub(super) fn forget_site_answer(&self, code: &str) {
-        let Some(site) = self
+        let Some(origin) = self
             .selected_web_view()
-            .and_then(|web_view| site_of(&web_view))
+            .and_then(|web_view| origin_of(&web_view))
         else {
             return;
         };
@@ -85,7 +85,7 @@ impl BrowserWindowController {
             .into_iter()
             .find(|capability| capability.code() == code)
         {
-            settings::set_media_permission(&site, capability, None);
+            settings::set_media_permission(&origin, capability, None);
         }
         self.close_site_panel();
         self.show_site_panel();
@@ -226,8 +226,13 @@ fn site_panel(
 
     stack.addArrangedSubview(&heading(Text::SitePermissions, mtm));
     let mut any_answer = false;
+    // Answers belong to the page's origin (decision 53c), not the site.
+    let origin = origin_of(web_view);
     for capability in Capability::ALL {
-        let Some(decision) = settings::media_permission(site, capability) else {
+        let Some(decision) = origin
+            .as_deref()
+            .and_then(|origin| settings::media_permission(origin, capability))
+        else {
             continue;
         };
         any_answer = true;
@@ -237,6 +242,7 @@ fn site_panel(
                 Capability::Camera => Text::SiteCamera,
                 Capability::Microphone => Text::SiteMicrophone,
                 Capability::Location => Text::SiteLocation,
+                Capability::Downloads => Text::SiteDownloads,
             }),
             text(match decision {
                 Decision::Allow => Text::SiteAllowed,

@@ -301,6 +301,12 @@ pub enum Text {
     PermissionMicrophone,
     PermissionCameraAndMicrophone,
     PermissionLocation,
+    /// Stands in for the site name when a local file asks.
+    PermissionThisPage,
+    /// Asked the first time a site starts a download (decision 53b).
+    PermissionDownloads,
+    SettingsDownloadsName,
+    SiteDownloads,
     SettingsLocation,
     SettingsLocationDeny,
     SettingsLocationAsk,

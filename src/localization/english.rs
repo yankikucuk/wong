@@ -235,6 +235,10 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsSitePermissionsNote => "Sites ask each time unless you chose to remember.",
 
         Text::PermissionLocation => "{site} wants to use your location.",
+        Text::PermissionThisPage => "This page",
+        Text::PermissionDownloads => "Allow downloads from {site}?",
+        Text::SettingsDownloadsName => "Downloads",
+        Text::SiteDownloads => "Downloads",
         Text::SettingsLocation => "Location:",
         Text::SettingsLocationDeny => "Always refuse",
         Text::SettingsLocationAsk => "Ask",

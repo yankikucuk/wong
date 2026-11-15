@@ -1,16 +1,25 @@
-//! Remembered camera, microphone and location decisions per site (project
-//! decisions 30 and 31).
+//! Remembered camera, microphone, location and download decisions per
+//! site (project decisions 30, 31 and 53).
 //!
 //! When a page asks for the camera or microphone, wong asks the user; with
 //! "Remember my decision" the answer is stored here and reused for that
 //! site. Private windows never store answers. Location requests are refused
 //! unless the user switched location to "Ask" in Settings; then they work
 //! like camera requests (WebKit's public delegate for this is new in
-//! macOS 27).
+//! macOS 27). Downloads are asked about the first time a site starts one
+//! (decision 53b), so a page cannot fill the Downloads folder on its own.
 //!
-//! Entries are stored in `NSUserDefaults` as `"camera:example.com" =
-//! "allow"`, readable with `defaults read`. The parsing is pure Rust and
-//! tested; `settings` does the storing.
+//! Answers are kept per origin (scheme, host and port; decision 53c), the
+//! same boundary browsers use to keep sites apart: an answer given to
+//! `https://example.com` says nothing about `https://example.com:8443`
+//! or `https://www.example.com`.
+//!
+//! Entries are stored in `NSUserDefaults` as
+//! `"camera:https://example.com" = "allow"`, readable with `defaults
+//! read`. Entries from before decision 53c name a bare host
+//! (`"camera:example.com"`); [`migrated`] turns them into the https
+//! origin of that host. The parsing is pure Rust and tested; `settings`
+//! does the storing.
 
 /// Something a site can ask to use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,13 +27,16 @@ pub enum Capability {
     Camera,
     Microphone,
     Location,
+    /// Saving files into the Downloads folder.
+    Downloads,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 3] = [
+    pub const ALL: [Capability; 4] = [
         Capability::Camera,
         Capability::Microphone,
         Capability::Location,
+        Capability::Downloads,
     ];
 
     /// The capability's stable name (stored and used as an identifier).
@@ -33,6 +45,7 @@ impl Capability {
             Capability::Camera => "camera",
             Capability::Microphone => "microphone",
             Capability::Location => "location",
+            Capability::Downloads => "downloads",
         }
     }
 
@@ -70,14 +83,62 @@ impl Decision {
 /// One stored entry, as the Settings window lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The origin the answer is for (see [`origin`]).
     pub site: String,
     pub capability: Capability,
     pub decision: Decision,
 }
 
-/// The storage key for a site and capability.
-pub fn key(site: &str, capability: Capability) -> String {
-    format!("{}:{site}", capability.code())
+/// The origin of a page as answers are kept for it: `https://example.com`,
+/// with the port only when it is not the scheme's own (`:8443`). `None`
+/// for anything that is not a web origin (local files, internal pages):
+/// nothing is remembered for those.
+pub fn origin(scheme: &str, host: &str, port: Option<u16>) -> Option<String> {
+    let scheme = scheme.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    Some(match port {
+        Some(port) if port != 0 && port != default_port => format!("{scheme}://{host}:{port}"),
+        _ => format!("{scheme}://{host}"),
+    })
+}
+
+/// How an origin is named in questions and lists: without the scheme when
+/// it is https (`example.com:8443`), in full otherwise so plain http
+/// stands out.
+pub fn display_name(origin: &str) -> &str {
+    origin.strip_prefix("https://").unwrap_or(origin)
+}
+
+/// The storage key for an origin and capability.
+pub fn key(origin: &str, capability: Capability) -> String {
+    format!("{}:{origin}", capability.code())
+}
+
+/// Stored entries with every bare-host key from before decision 53c
+/// rewritten to that host's https origin, and whether anything changed.
+/// An https answer never widens what the old entry allowed: camera,
+/// microphone and location only ever worked on secure pages.
+pub fn migrated(entries: Vec<(String, String)>) -> (Vec<(String, String)>, bool) {
+    let mut changed = false;
+    let entries = entries
+        .into_iter()
+        .map(|(name, value)| match name.split_once(':') {
+            Some((capability, site)) if !site.contains("://") => {
+                changed = true;
+                (format!("{capability}:https://{site}"), value)
+            }
+            _ => (name, value),
+        })
+        .collect();
+    (entries, changed)
 }
 
 /// Reads one stored key/value pair; unknown entries are ignored.
@@ -113,16 +174,90 @@ mod tests {
 
     #[test]
     fn keys_round_trip() {
-        let entry = parse_entry(&key("meet.example.com", Capability::Camera), "allow").unwrap();
-        assert_eq!(entry.site, "meet.example.com");
+        let entry = parse_entry(
+            &key("https://meet.example.com", Capability::Camera),
+            "allow",
+        )
+        .unwrap();
+        assert_eq!(entry.site, "https://meet.example.com");
         assert_eq!(entry.capability, Capability::Camera);
         assert_eq!(entry.decision, Decision::Allow);
         assert_eq!(
-            parse_entry("location:example.com", "allow").map(|entry| entry.capability),
-            Some(Capability::Location)
+            parse_entry("location:https://example.com:8443", "allow").map(|entry| entry.site),
+            Some("https://example.com:8443".to_string())
         );
-        assert_eq!(parse_entry("speaker:example.com", "allow"), None);
-        assert_eq!(parse_entry("camera:example.com", "maybe"), None);
+        assert_eq!(
+            parse_entry("downloads:https://example.com", "deny").map(|entry| entry.capability),
+            Some(Capability::Downloads)
+        );
+        assert_eq!(parse_entry("speaker:https://example.com", "allow"), None);
+        assert_eq!(parse_entry("camera:https://example.com", "maybe"), None);
+    }
+
+    #[test]
+    fn origins_keep_scheme_host_and_unusual_ports_apart() {
+        assert_eq!(
+            origin("HTTPS", "Example.com.", Some(443)).as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(
+            origin("https", "example.com", None).as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(
+            origin("https", "example.com", Some(0)).as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(
+            origin("https", "example.com", Some(8443)).as_deref(),
+            Some("https://example.com:8443")
+        );
+        assert_eq!(
+            origin("http", "example.com", Some(80)).as_deref(),
+            Some("http://example.com")
+        );
+        assert_ne!(
+            origin("https", "www.example.com", None),
+            origin("https", "example.com", None)
+        );
+        assert_eq!(origin("file", "", None), None);
+        assert_eq!(origin("wong", "start", None), None);
+        assert_eq!(origin("https", "", None), None);
+    }
+
+    #[test]
+    fn display_names_drop_https_only() {
+        assert_eq!(display_name("https://example.com:8443"), "example.com:8443");
+        assert_eq!(display_name("http://example.com"), "http://example.com");
+    }
+
+    #[test]
+    fn bare_host_entries_become_https_origins_once() {
+        let stored = vec![
+            ("camera:example.com".to_string(), "allow".to_string()),
+            (
+                "location:https://maps.example".to_string(),
+                "deny".to_string(),
+            ),
+        ];
+        let (entries, changed) = migrated(stored);
+        assert!(changed);
+        assert_eq!(
+            entries,
+            vec![
+                (
+                    "camera:https://example.com".to_string(),
+                    "allow".to_string()
+                ),
+                (
+                    "location:https://maps.example".to_string(),
+                    "deny".to_string()
+                ),
+            ]
+        );
+        let (again, changed_again) = migrated(entries.clone());
+        assert!(!changed_again);
+        assert_eq!(again, entries);
     }
 
     #[test]
