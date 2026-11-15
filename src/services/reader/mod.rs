@@ -14,9 +14,10 @@ mod page;
 
 use block2::RcBlock;
 use objc2::Message;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{MainThreadMarker, NSError, NSString, NSURL};
-use objc2_web_kit::{WKContentWorld, WKWebView};
+use objc2_web_kit::{WKContentWorld, WKNavigation, WKWebView};
 
 const READABILITY_JS: &str = include_str!("vendor/Readability.js");
 
@@ -41,13 +42,14 @@ fn extraction_script() -> String {
 }
 
 /// Extracts the article of the page in `web_view` and, when there is one,
-/// shows it as the reader page. `on_shown` runs right before the reader
-/// page loads (so the caller can mark the tab); `on_failure` when the page
-/// has no article.
+/// shows it as the reader page. `on_shown` runs as soon as the reader
+/// page's load has started, with the navigation WebKit made for it (so
+/// the caller can mark the tab and recognise that navigation when it
+/// commits); `on_failure` when the page has no article.
 pub fn show(
     web_view: &WKWebView,
     mtm: MainThreadMarker,
-    on_shown: impl Fn() + 'static,
+    on_shown: impl Fn(Option<Retained<WKNavigation>>) + 'static,
     on_failure: impl Fn() + 'static,
 ) {
     let Some(base_url) = (unsafe { web_view.URL() }) else {
@@ -67,11 +69,11 @@ pub fn show(
                     .as_deref()
                     .is_some_and(|content| !content.trim().is_empty()) =>
             {
-                on_shown();
                 let html = page::render(&article);
-                unsafe {
+                let navigation = unsafe {
                     target.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&base_url))
                 };
+                on_shown(navigation);
             }
             _ => on_failure(),
         }

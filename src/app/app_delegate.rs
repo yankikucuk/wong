@@ -43,6 +43,33 @@ define_class!(
     unsafe impl NSObjectProtocol for AppDelegate {}
 
     unsafe impl NSApplicationDelegate for AppDelegate {
+        /// Everything a window relies on is set up here, before the first
+        /// window can exist. When a link in another app starts wong,
+        /// AppKit hands the link over (`application:openURLs:`) before
+        /// `applicationDidFinishLaunching:`; with the set-up there, that
+        /// window was built without the density, without the extension
+        /// controller, and with protection off its page was held for
+        /// ever (ADR 0035, F12).
+        #[unsafe(method(applicationWillFinishLaunching:))]
+        fn application_will_finish_launching(&self, _notification: &NSNotification) {
+            let mtm = self.mtm();
+            apply_density();
+            downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
+            change_notices::set_handler(forward_change);
+            // Windows open at once. Until the blocking rules are ready,
+            // page loads are held back (see `decide_navigation`), so no page
+            // loads unprotected. Cached rules are ready within milliseconds;
+            // the first launch after the lists change compiles for up to a
+            // minute while the shield says "starting".
+            // Deleted containers' data goes now, before any tab could be
+            // using their stores (decision 38).
+            crate::services::web_view_configuration::remove_deleted_container_stores(mtm);
+            content_blocking::start(mtm, BrowserWindowController::protection_ready);
+            crate::ui::extensions::start(mtm);
+            start_session_autosave();
+            start_tab_sleep_checks();
+        }
+
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn application_did_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
@@ -55,28 +82,29 @@ define_class!(
                 .filter(|argument| !argument.starts_with("-psn_"))
                 .map(|argument| absolute_if_file(&argument))
                 .collect();
-            apply_density();
-            downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
-            change_notices::set_handler(forward_change);
-            // The window opens at once. Until the blocking rules are ready,
-            // page loads are held back (see `decide_navigation`), so no page
-            // loads unprotected. Cached rules are ready within milliseconds;
-            // the first launch after the lists change compiles for up to a
-            // minute while the shield says "starting".
-            // Deleted containers' data goes now, before any tab could be
-            // using their stores (decision 38).
-            crate::services::web_view_configuration::remove_deleted_container_stores(mtm);
-            content_blocking::start(mtm, BrowserWindowController::protection_ready);
-            crate::ui::extensions::start(mtm);
             // Addresses given at launch win; otherwise the windows open at
             // the last quit come back.
-            start_session_autosave();
-            start_tab_sleep_checks();
             let saved = session_store::load(&session_store::default_path());
-            if initial_inputs.is_empty() && !saved.is_empty() {
-                BrowserWindowController::restore_session(&saved, mtm);
-            } else {
-                BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+            // A window that is open already shows the link that started
+            // wong.
+            let opened_by_a_link = BrowserWindowController::standard_windows();
+            match session::windows_at_launch(
+                !initial_inputs.is_empty(),
+                !saved.is_empty(),
+                !opened_by_a_link.is_empty(),
+            ) {
+                session::LaunchWindows::OpenAddresses | session::LaunchWindows::OpenEmpty => {
+                    BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
+                }
+                session::LaunchWindows::Restore => {
+                    BrowserWindowController::restore_session(&saved, mtm);
+                    // The link is what was asked for: its window goes
+                    // back in front of the restored ones.
+                    for window in &opened_by_a_link {
+                        window.bring_to_front();
+                    }
+                }
+                session::LaunchWindows::KeepOpen => {}
             }
             // Icons kept for bookmarks and tabs that are gone since the
             // last run are removed (decision 55); the windows are open, so

@@ -311,6 +311,40 @@ fn is_restorable(address: &str) -> bool {
         .any(|scheme| lower.starts_with(scheme))
 }
 
+/// Which windows a launch opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaunchWindows {
+    /// One window with the addresses given on the command line.
+    OpenAddresses,
+    /// The windows of the saved session.
+    Restore,
+    /// Nothing more: the window that is open already will do.
+    KeepOpen,
+    /// One window with a new tab.
+    OpenEmpty,
+}
+
+/// Decides which windows a launch opens. Addresses given on the command
+/// line win over the saved session, as before. `has_open_window` is true
+/// when a link in another app started wong and its window is open
+/// already: with nothing to restore, opening an empty window next to it
+/// was one window too many (ADR 0035, F12).
+pub fn windows_at_launch(
+    has_addresses: bool,
+    has_saved_session: bool,
+    has_open_window: bool,
+) -> LaunchWindows {
+    if has_addresses {
+        LaunchWindows::OpenAddresses
+    } else if has_saved_session {
+        LaunchWindows::Restore
+    } else if has_open_window {
+        LaunchWindows::KeepOpen
+    } else {
+        LaunchWindows::OpenEmpty
+    }
+}
+
 /// How often a running wong saves a changed session.
 pub const AUTOSAVE_INTERVAL_SECONDS: f64 = 30.0;
 
@@ -559,6 +593,18 @@ mod tests {
         let json = serde_json::to_string(&session).unwrap();
         let cleaned = serde_json::from_str::<Session>(&json).unwrap().sanitized();
         assert_eq!(cleaned, session);
+    }
+
+    #[test]
+    fn a_launch_opens_what_was_asked_for_and_no_window_too_many() {
+        use LaunchWindows::*;
+        assert_eq!(windows_at_launch(false, false, false), OpenEmpty);
+        assert_eq!(windows_at_launch(false, true, false), Restore);
+        assert_eq!(windows_at_launch(true, true, false), OpenAddresses);
+        assert_eq!(windows_at_launch(true, false, true), OpenAddresses);
+        // Started by a link in another app: its window is there already.
+        assert_eq!(windows_at_launch(false, false, true), KeepOpen);
+        assert_eq!(windows_at_launch(false, true, true), Restore);
     }
 
     #[test]

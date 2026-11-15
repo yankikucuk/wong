@@ -212,6 +212,11 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorTipLater => "Try again in a moment.",
         Text::ErrorTipOtherSites => "See whether other sites open.",
         Text::ErrorRetry => "Try Again",
+        Text::ErrorStoppedTitle => "This page stopped working",
+        Text::ErrorStoppedDetail => {
+            "The page on {site} ran into a problem and was stopped. Your other tabs are not affected. Reload the page to try again."
+        }
+        Text::ErrorReload => "Reload",
         Text::MenuStop => "Stop",
 
         Text::MenuFind => "Find…",

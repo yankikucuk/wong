@@ -305,12 +305,18 @@ impl BrowserWindowController {
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_closed(web_view, false);
         }
-        self.ivars().reader_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .reader_pages
+            .borrow_mut()
+            .forget(page_key(web_view));
         self.ivars()
             .password_pages
             .borrow_mut()
             .remove(&page_key(web_view));
-        self.ivars().error_pages.borrow_mut().forget(web_view);
+        self.ivars()
+            .error_pages
+            .borrow_mut()
+            .forget(page_key(web_view));
         self.ivars()
             .trusted_internal_loads
             .borrow_mut()

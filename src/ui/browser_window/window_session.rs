@@ -243,8 +243,13 @@ impl BrowserWindowController {
             .ivars()
             .reader_pages
             .borrow()
-            .original(web_view)
-            .or_else(|| self.ivars().error_pages.borrow().original(web_view));
+            .original(page_key(web_view))
+            .or_else(|| {
+                self.ivars()
+                    .error_pages
+                    .borrow()
+                    .original(page_key(web_view))
+            });
         original
             .or_else(|| {
                 self.page_url(web_view)
@@ -267,6 +272,13 @@ impl BrowserWindowController {
                 closed.remove(0);
             }
         });
+    }
+
+    /// Puts this window in front of the app's other windows.
+    pub fn bring_to_front(&self) {
+        if let Some(window) = self.ivars().window.get() {
+            window.makeKeyAndOrderFront(None);
+        }
     }
 
     /// Open standard windows (extensions never see private windows).

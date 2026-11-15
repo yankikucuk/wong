@@ -215,6 +215,11 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorTipLater => "Biraz sonra yeniden dene.",
         Text::ErrorTipOtherSites => "Başka sitelerin açılıp açılmadığına bak.",
         Text::ErrorRetry => "Tekrar Dene",
+        Text::ErrorStoppedTitle => "Bu sayfa çalışmayı durdurdu",
+        Text::ErrorStoppedDetail => {
+            "{site} sayfası bir sorunla karşılaştı ve durduruldu. Diğer sekmeleriniz etkilenmedi. Yeniden denemek için sayfayı yeniden yükleyin."
+        }
+        Text::ErrorReload => "Yeniden Yükle",
         Text::MenuStop => "Durdur",
 
         Text::MenuFind => "Bul…",

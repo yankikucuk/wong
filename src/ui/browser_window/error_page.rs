@@ -28,7 +28,33 @@ pub enum FailureKind {
     BlockedByProtection,
     /// A local file in a format WebKit cannot show or play (decision 48).
     UnsupportedFile,
+    /// The page was shown, and then its web content process ended (it
+    /// crashed, or the system stopped it for using too much memory).
+    PageStopped,
     Other,
+}
+
+/// What to do when the web content process of a tab's page has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessEndHandling {
+    /// Explain it in the tab, with a Reload button.
+    ShowPage,
+    /// Leave the tab as it is.
+    LeaveAsIs,
+}
+
+/// Decides what a tab shows after its page's process ended. The page is
+/// never loaded again by wong itself: a page that brings its process
+/// down every time would do so in a loop. For the same reason nothing is
+/// shown when the tab is already showing (or about to show) one of wong's
+/// own error pages: if even that page's process ends, another attempt
+/// would end the same way. A tab without a page has nothing to explain.
+pub fn after_process_ended(has_page: bool, shows_error_page: bool) -> ProcessEndHandling {
+    if has_page && !shows_error_page {
+        ProcessEndHandling::ShowPage
+    } else {
+        ProcessEndHandling::LeaveAsIs
+    }
 }
 
 /// What to do with a failed navigation.
@@ -80,6 +106,7 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
         }
         FailureKind::BlockedByProtection => (Text::ErrorBlockedTitle, Text::ErrorBlockedDetail),
         FailureKind::UnsupportedFile => (Text::ErrorFileTitle, Text::ErrorFileDetail),
+        FailureKind::PageStopped => (Text::ErrorStoppedTitle, Text::ErrorStoppedDetail),
         FailureKind::Other => (Text::ErrorGenericTitle, Text::ErrorGenericDetail),
     };
     let explanation = text(explanation).replace("{site}", host);
@@ -125,10 +152,17 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
             escape_html(text(Text::ErrorOpenInDefaultApp))
         )
     } else {
+        // The page did open before it stopped: loading it again is a
+        // reload, not another try.
+        let label = if kind == FailureKind::PageStopped {
+            Text::ErrorReload
+        } else {
+            Text::ErrorRetry
+        };
         format!(
             r#"<a class="retry" href="{}">{}</a>"#,
             escape_html(address),
-            escape_html(text(Text::ErrorRetry))
+            escape_html(text(label))
         )
     };
 
@@ -291,6 +325,53 @@ mod tests {
         );
         assert!(html.contains("old.example"));
         assert!(!html.contains(r#"class="retry""#));
+    }
+
+    #[test]
+    fn a_page_that_stopped_working_is_explained_with_a_reload_button() {
+        use crate::localization::{Language, text_in};
+        let html = render(
+            FailureKind::PageStopped,
+            "https://heavy.example/app",
+            "heavy.example",
+            "",
+        );
+        assert!(html.contains(text(Text::ErrorStoppedTitle)));
+        assert!(html.contains("heavy.example"));
+        assert!(html.contains(r#"<a class="retry" href="https://heavy.example/app">"#));
+        assert!(html.contains(text(Text::ErrorReload)));
+        // Nothing in the page loads the address by itself.
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("http-equiv=\"refresh\"") && !html.contains("<script"));
+        // Both languages have the words.
+        assert_eq!(
+            text_in(Language::English, Text::ErrorStoppedTitle),
+            "This page stopped working"
+        );
+        assert_eq!(
+            text_in(Language::Turkish, Text::ErrorStoppedTitle),
+            "Bu sayfa çalışmayı durdurdu"
+        );
+        assert!(text_in(Language::Turkish, Text::ErrorStoppedDetail).contains("{site}"));
+        assert!(text_in(Language::English, Text::ErrorStoppedDetail).contains("{site}"));
+    }
+
+    #[test]
+    fn a_stopped_page_is_explained_once_and_never_reloaded_in_a_loop() {
+        assert_eq!(
+            after_process_ended(true, false),
+            ProcessEndHandling::ShowPage
+        );
+        // The explanation's own process ended too: no further attempt.
+        assert_eq!(
+            after_process_ended(true, true),
+            ProcessEndHandling::LeaveAsIs
+        );
+        // A tab without a page (asleep, or still empty).
+        assert_eq!(
+            after_process_ended(false, false),
+            ProcessEndHandling::LeaveAsIs
+        );
     }
 
     #[test]

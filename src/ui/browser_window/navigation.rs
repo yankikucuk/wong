@@ -127,15 +127,25 @@ impl BrowserWindowController {
 
     /// Generated pages (reader, error) that just committed become active;
     /// any other commit means the tab moved on.
-    pub(super) fn update_page_overrides_on_commit(&self, web_view: &WKWebView) {
+    pub(super) fn update_page_overrides_on_commit(
+        &self,
+        web_view: &WKWebView,
+        committed: Option<&WKNavigation>,
+    ) {
+        let tab = page_key(web_view);
+        // Whether a generated page's own navigation is the one that
+        // committed.
+        let is_committed = |pending: &Retained<WKNavigation>| {
+            committed.is_some_and(|committed| ptr::eq(&**pending, committed))
+        };
         self.ivars()
             .reader_pages
             .borrow_mut()
-            .navigation_committed(web_view);
+            .navigation_committed(tab, is_committed);
         self.ivars()
             .error_pages
             .borrow_mut()
-            .navigation_committed(web_view);
+            .navigation_committed(tab, is_committed);
     }
 
     // MARK: Loading and errors
@@ -164,11 +174,57 @@ impl BrowserWindowController {
             .unwrap_or_else(|| address.clone());
         let detail = error.localizedDescription().to_string();
         let html = error_page::render(kind, &address, &host, &detail);
-        self.ivars()
-            .error_pages
-            .borrow_mut()
-            .mark_pending(web_view, failing.clone());
-        unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&failing)) };
+        self.show_generated_error_page(web_view, &html, &failing);
+    }
+
+    /// Loads an error page wong made into `web_view` and marks the tab:
+    /// `original` is the address the page stands for.
+    pub(super) fn show_generated_error_page(
+        &self,
+        web_view: &WKWebView,
+        html: &str,
+        original: &NSURL,
+    ) {
+        let navigation =
+            unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(html), Some(original)) };
+        self.ivars().error_pages.borrow_mut().mark_pending(
+            page_key(web_view),
+            original.retain(),
+            navigation,
+        );
+    }
+
+    /// The web content process of the page in `web_view` ended: it
+    /// crashed, or the system stopped it. The tab used to be left to
+    /// WebKit, which shows nothing. It now says what happened and offers
+    /// Reload; wong does not load the page again by itself
+    /// (`error_page::after_process_ended`).
+    pub(super) fn page_process_ended(&self, web_view: &WKWebView) {
+        let tab = page_key(web_view);
+        // The page's frames went with the process, and what they said
+        // about sound with them.
+        self.ivars().tab_audio.borrow_mut().page_changed(tab);
+        self.forget_readable(web_view);
+        let page = unsafe { web_view.URL() };
+        let shows_error_page = self.ivars().error_pages.borrow().is_marked(tab);
+        let handling = error_page::after_process_ended(page.is_some(), shows_error_page);
+        if let (error_page::ProcessEndHandling::ShowPage, Some(page)) = (handling, page) {
+            let address = page
+                .absoluteString()
+                .map(|address| address.to_string())
+                .unwrap_or_default();
+            let name = if page.isFileURL() {
+                address_input::display_form(&address)
+            } else {
+                page.host()
+                    .map(|host| host.to_string())
+                    .unwrap_or_else(|| address.clone())
+            };
+            let html =
+                error_page::render(error_page::FailureKind::PageStopped, &address, &name, "");
+            self.show_generated_error_page(web_view, &html, &page);
+        }
+        self.schedule_refresh();
     }
 
     /// Explains in `web_view` that the local `file` cannot be shown, with a
@@ -185,17 +241,17 @@ impl BrowserWindowController {
             &name,
             "",
         );
-        self.ivars()
-            .error_pages
-            .borrow_mut()
-            .mark_pending(web_view, file.retain());
-        unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(&html), Some(file)) };
+        self.show_generated_error_page(web_view, &html, file);
     }
 
     /// The "Open in Default App" button: hands the tab's local file to the
     /// app macOS uses for it. Only a file wong failed to show qualifies.
     fn open_failed_file_in_default_app(&self, web_view: &WKWebView) {
-        let file = self.ivars().error_pages.borrow().original(web_view);
+        let file = self
+            .ivars()
+            .error_pages
+            .borrow()
+            .original(page_key(web_view));
         if let Some(file) = file.filter(|file| file.isFileURL()) {
             objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&file);
         }
@@ -428,7 +484,11 @@ impl BrowserWindowController {
     pub(super) fn record_visit(&self, web_view: &WKWebView) {
         if self.ivars().mode == BrowsingMode::Private
             || self.shows_reader(web_view)
-            || self.ivars().error_pages.borrow().is_active(web_view)
+            || self
+                .ivars()
+                .error_pages
+                .borrow()
+                .is_active(page_key(web_view))
         {
             return;
         }

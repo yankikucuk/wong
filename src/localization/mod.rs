@@ -280,6 +280,10 @@ pub enum Text {
     ErrorGenericTitle,
     ErrorGenericDetail,
     ErrorRetry,
+    /// A page whose web content process ended (ADR 0035).
+    ErrorStoppedTitle,
+    ErrorStoppedDetail,
+    ErrorReload,
     SuggestSearchFor,
     SuggestGoTo,
     SuggestSwitchToTab,

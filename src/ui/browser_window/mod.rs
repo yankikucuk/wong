@@ -199,6 +199,11 @@ thread_local! {
     static OPEN_WINDOWS: RefCell<Vec<Retained<BrowserWindowController>>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The tabs of a window that show a page wong generated (the reader, an
+/// error page), each with the address it stands for and, while the page
+/// is on its way, the navigation that loads it (`page_overrides`).
+type GeneratedPages = page_overrides::PageOverrides<Retained<NSURL>, Retained<WKNavigation>>;
+
 /// Instance variables of `BrowserWindowController`. Views are created after
 /// the controller because they need it as target and delegate, hence
 /// `OnceCell`.
@@ -315,9 +320,9 @@ pub struct BrowserWindowState {
     /// Recreated with the toolbar; present while downloads exist.
     downloads_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Tabs showing the reader view, with the article's original address.
-    reader_pages: RefCell<page_overrides::PageOverrides>,
+    reader_pages: RefCell<GeneratedPages>,
     /// Tabs showing an error page, with the address that failed.
-    error_pages: RefCell<page_overrides::PageOverrides>,
+    error_pages: RefCell<GeneratedPages>,
     /// The address field with the "Not Secure" badge in front of it.
     address_container: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     /// Insecure (http) pages found to contain a password field.
@@ -542,8 +547,8 @@ define_class!(
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn web_view_did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            self.update_page_overrides_on_commit(web_view);
+        fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
+            self.update_page_overrides_on_commit(web_view, navigation);
             self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
@@ -628,6 +633,13 @@ define_class!(
             apply_blocking_for_shown_page(web_view);
             self.show_failure(web_view, error);
             self.schedule_refresh();
+        }
+
+        /// The page's web content process ended (a crash, or the system
+        /// took it down): the tab explains it and offers Reload.
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn web_view_process_did_terminate(&self, web_view: &WKWebView) {
+            self.page_process_ended(web_view);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -1105,7 +1117,7 @@ define_class!(
         fn reload_page(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.selected_web_view() {
                 // An error page is retried by loading the address that failed.
-                let failed = self.ivars().error_pages.borrow().original(&web_view);
+                let failed = self.ivars().error_pages.borrow().original(page_key(&web_view));
                 match failed {
                     Some(address) => load_url(&web_view, &address),
                     None => unsafe {

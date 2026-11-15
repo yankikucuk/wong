@@ -8,7 +8,10 @@ use super::*;
 impl BrowserWindowController {
     // MARK: Reader
     pub(super) fn shows_reader(&self, web_view: &WKWebView) -> bool {
-        self.ivars().reader_pages.borrow().is_active(web_view)
+        self.ivars()
+            .reader_pages
+            .borrow()
+            .is_active(page_key(web_view))
     }
 
     pub(super) fn toggle_reader_for_selected_tab(&self) {
@@ -19,7 +22,7 @@ impl BrowserWindowController {
             .ivars()
             .reader_pages
             .borrow_mut()
-            .take_active(&web_view);
+            .take_active(page_key(&web_view));
         if let Some(original) = original {
             reader::hide(&web_view, &original);
             return;
@@ -32,12 +35,12 @@ impl BrowserWindowController {
         reader::show(
             &web_view,
             self.mtm(),
-            move || {
-                controller
-                    .ivars()
-                    .reader_pages
-                    .borrow_mut()
-                    .mark_pending(&target, original.clone());
+            move |navigation| {
+                controller.ivars().reader_pages.borrow_mut().mark_pending(
+                    page_key(&target),
+                    original.clone(),
+                    navigation,
+                );
             },
             || NSBeep(),
         );

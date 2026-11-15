@@ -42,15 +42,16 @@ return await new Promise((resolve) => {
     });
   };
 
-  // A selector that finds this element again on the next visit: its id if
-  // it has a usable one, else a chain of tag:nth-of-type steps from the
-  // nearest ancestor with an id (or from <body>).
-  const selectorFor = (element) => {
-    const usableId = (node) => node.id && !/\d{4,}/.test(node.id);
-    if (usableId(element)) return `#${CSS.escape(element.id)}`;
+  // A chain of tag:nth-of-type steps that leads to `element`: from the
+  // nearest ancestor with a usable id when `useIds`, else from <body>.
+  // The walk goes all the way up. It used to stop after twelve steps and
+  // still start the chain at <body>, so the selector of an element deeper
+  // than that found nothing on the next visit, or another element.
+  const chainTo = (element, useIds) => {
+    const usableId = (node) => useIds && node.id && !/\d{4,}/.test(node.id);
     const steps = [];
     let node = element;
-    while (node && node !== document.body && node.parentElement && steps.length < 12) {
+    while (node && node !== document.body && node.parentElement) {
       if (usableId(node)) {
         steps.unshift(`#${CSS.escape(node.id)}`);
         return steps.join(" > ");
@@ -60,7 +61,27 @@ return await new Promise((resolve) => {
       steps.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag);
       node = node.parentElement;
     }
-    return `body > ${steps.join(" > ")}`;
+    // Reached <body>, or the top of a tree that is not under it.
+    return node === document.body ? `body > ${steps.join(" > ")}` : steps.join(" > ");
+  };
+
+  // Whether `selector` finds `element` and nothing else on this page.
+  const findsOnly = (selector, element) => {
+    try {
+      const found = document.querySelectorAll(selector);
+      return found.length === 1 && found[0] === element;
+    } catch (error) {
+      return false;
+    }
+  };
+
+  // A selector that finds this element again on the next visit: its id if
+  // it has a usable one, else a chain of tag:nth-of-type steps from the
+  // nearest ancestor with an id (or from <body>). An id that occurs twice
+  // on the page is not relied on: the chain then starts at <body>.
+  const selectorFor = (element) => {
+    const short = chainTo(element, true);
+    return findsOnly(short, element) ? short : chainTo(element, false);
   };
 
   const finish = (result) => {
