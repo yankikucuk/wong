@@ -501,6 +501,15 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         control_shift,
         mtm,
     ));
+    // The sidebar's "Clear" (decision 55): here so it is a command with a
+    // name, which the shortcut editor and the address bar can find. No
+    // default shortcut: it closes many tabs at once.
+    menu.addItem(&item(
+        Text::MenuClearTabs,
+        sel!(clearWorkspaceTabs:),
+        "",
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     // Workspaces (decision 37). ⌃⌘] and ⌃⌘[ mirror the tab shortcuts.
     menu.addItem(&item(Text::MenuNewWorkspace, sel!(newWorkspace:), "", mtm));

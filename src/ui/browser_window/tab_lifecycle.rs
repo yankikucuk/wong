@@ -146,6 +146,45 @@ impl BrowserWindowController {
         }
     }
 
+    /// What "Clear" would close now (`TabList::clear_plan`). `None` when
+    /// there is nothing to clear, and always in private windows: their
+    /// closed tabs are never remembered, so Clear could not be undone
+    /// there.
+    pub(super) fn clear_plan(&self) -> Option<ClearPlan> {
+        if self.ivars().mode == BrowsingMode::Private {
+            return None;
+        }
+        self.ivars()
+            .tabs
+            .borrow()
+            .clear_plan(|tab| self.address_to_keep(tab).is_none())
+    }
+
+    /// The sidebar's "Clear" and Window > Clear Tabs (decision 55): closes
+    /// the shown workspace's unpinned tabs without asking. Each one goes
+    /// through the normal close path, so Reopen Closed Tab brings them
+    /// back one by one, last closed first. Pinned tabs and Essentials
+    /// stay; when none would be left, a new tab opens first, because
+    /// closing a window's last tab closes the window.
+    pub(super) fn clear_workspace_tabs(&self) {
+        let Some(plan) = self.clear_plan() else {
+            return;
+        };
+        let targets: Vec<Retained<WKWebView>> = {
+            let tabs = self.ivars().tabs.borrow();
+            plan.close
+                .iter()
+                .filter_map(|index| tabs.get(*index).cloned())
+                .collect()
+        };
+        if plan.opens_new_tab {
+            self.open_new_tab(None);
+        }
+        for tab in targets {
+            self.close_web_view(&tab);
+        }
+    }
+
     /// Puts the selected tab's web view into the page container.
     pub(super) fn show_selected_tab(&self) {
         // A preview belongs to the tab it was opened from.

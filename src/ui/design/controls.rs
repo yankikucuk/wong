@@ -64,6 +64,31 @@ pub fn symbol_image(
         .unwrap_or(image)
 }
 
+/// An SF Symbol drawn in `color` whatever the control around it is tinted
+/// with, for a quiet glyph next to a title in another colour.
+pub fn tinted_symbol_image(
+    name: &str,
+    point_size: f64,
+    weight: Weight,
+    color: &NSColor,
+) -> Retained<NSImage> {
+    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        None,
+    )
+    .expect("SF Symbols ship with macOS");
+    let size = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        point_size,
+        weight.font_weight(),
+    );
+    let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(
+        &objc2_foundation::NSArray::from_slice(&[color]),
+    );
+    image
+        .imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&palette))
+        .unwrap_or(image)
+}
+
 /// A borderless button showing `symbol`, with `label` as its tooltip and
 /// spoken label.
 pub fn symbol_button(

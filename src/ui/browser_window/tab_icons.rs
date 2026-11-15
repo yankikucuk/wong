@@ -16,6 +16,14 @@ impl BrowserWindowController {
             .flatten()
     }
 
+    /// The icon of a bookmark's site, when this window has loaded it
+    /// (icons are kept in memory only; the cache on disk is a later step).
+    pub(super) fn bookmark_icon(&self, node: &library::BookmarkNode) -> Option<Retained<NSImage>> {
+        let address = node.url.as_deref()?;
+        let host = NSURL::URLWithString(&NSString::from_str(address))?.host()?;
+        self.site_icon(&host.to_string())
+    }
+
     /// Loads the icon of the page in `web_view` once per host: asks the page
     /// which icons it declares, picks one on the same site and loads that
     /// file through the page's own web view (see `site_icons`).

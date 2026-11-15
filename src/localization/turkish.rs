@@ -30,6 +30,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuSearchTabs => "Sekmelerde Ara…",
         Text::MenuMoveTabLeft => "Sekmeyi Sola Taşı",
         Text::MenuMoveTabRight => "Sekmeyi Sağa Taşı",
+        Text::MenuClearTabs => "Sekmeleri Temizle",
+        Text::SidebarClear => "Temizle",
+        Text::SidebarClearTip => {
+            "Bu çalışma alanının sabitlenmemiş sekmelerini kapatır. Kapatılan Sekmeyi Yeniden Aç geri getirir."
+        }
+        Text::SidebarWorkspaces => "Çalışma Alanları",
         Text::MenuLinkHints => "Klavyeyle Tıkla",
         Text::MenuFocusNextArea => "Odağı Sonraki Alana Taşı",
         Text::MenuFocusPreviousArea => "Odağı Önceki Alana Taşı",

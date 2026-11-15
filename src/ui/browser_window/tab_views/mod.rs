@@ -12,11 +12,12 @@
 //! others light up under the pointer, and the close button only shows on
 //! the selected tab and under the pointer (it keeps its space, so titles do
 //! not move). Tabs show the site's icon when one was loaded
-//! (`site_icons`).
+//! (`site_icons`); sidebar rows show a neutral placeholder until then.
 //!
 //! Pinned tabs (decision 35, 10c) are compact: in the top strip a narrow
-//! pill with the site's initial, in the sidebar a shorter row; neither has
-//! a close button. A speaker button appears on tabs playing sound and on
+//! pill with the site's initial, in the sidebar a tile in a grid of four
+//! columns (decision 55), the active one outlined in the accent; neither
+//! has a close button. A speaker button appears on tabs playing sound and on
 //! muted tabs. Right-click (or Control-click) on a tab opens its menu: pin,
 //! mute, close.
 //!
@@ -79,13 +80,21 @@ fn pinned_pill_height_sidebar() -> f64 {
 pub const PINNED_GRID_COLUMNS: usize = 4;
 
 fn pinned_tile_height() -> f64 {
-    crate::ui::design::density::pick(44.0, 36.0)
+    super::sidebar_metrics::pinned_tile_height()
 }
 
-const PINNED_TILE_ICON_SIZE: f64 = 20.0;
-
-/// Site icons in tab rows, in points.
+/// Site icons in tab rows, pinned tiles and bookmark rows, in points.
 const SITE_ICON_SIZE: f64 = 16.0;
+
+/// The outline of the active pinned tile, in the accent (decision 55).
+const ACTIVE_TILE_OUTLINE_WIDTH: f64 = 1.5;
+
+/// How strongly a sleeping tab's site icon is drawn.
+const SLEEPING_ICON_OPACITY: f64 = 0.55;
+
+/// The symbol a row shows while its site's icon is not in memory: neutral,
+/// so rows keep one line of icons and one of titles.
+const PLACEHOLDER_ICON_SYMBOL: &str = "globe";
 
 /// What one tab pill shows.
 #[derive(Clone)]
@@ -93,10 +102,11 @@ pub struct TabSummary {
     pub title: String,
     pub is_selected: bool,
     pub is_pinned: bool,
-    /// Shared by every workspace (decision 42); outlined in the grid.
+    /// Shared by every workspace (decision 42); the grid outlines it
+    /// with a hairline.
     pub is_essential: bool,
-    /// The shown workspace's colour, when it has one (decision 43).
-    pub accent: Option<Retained<NSColor>>,
+    /// The window's accent (decision 55): outlines the active pinned tile.
+    pub accent: Retained<NSColor>,
     /// A pinned tab away from the address it was pinned on.
     pub can_go_home: bool,
     /// Whether the menu offers Essentials (standard windows only).
@@ -166,6 +176,72 @@ impl FlippedView {
     pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![Self::alloc(mtm), init] }
     }
+}
+
+/// The icon a row shows for a site: its own icon at row size when one is
+/// in memory, else the neutral placeholder.
+fn row_icon(icon: Option<&Retained<NSImage>>) -> Retained<NSImage> {
+    match icon {
+        Some(icon) => {
+            icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
+            icon.clone()
+        }
+        None => quiet_row_symbol(PLACEHOLDER_ICON_SYMBOL),
+    }
+}
+
+/// A symbol in the secondary colour where a row's icon goes (the
+/// placeholder, a bookmark folder).
+fn quiet_row_symbol(name: &str) -> Retained<NSImage> {
+    icon_sized(&controls::tinted_symbol_image(
+        name,
+        symbol_size::MEDIUM,
+        Weight::Regular,
+        &colors::TEXT_SECONDARY.color(),
+    ))
+}
+
+/// `symbol` centred on a canvas as large as a site icon. Symbols differ
+/// in width, and a button starts its title right after its image, so
+/// without this the titles of rows with symbols and rows with icons would
+/// not line up.
+fn icon_sized(symbol: &NSImage) -> Retained<NSImage> {
+    let source = symbol.retain();
+    let draw = block2::RcBlock::new(move |bounds: objc2_foundation::NSRect| {
+        let size = source.size();
+        let centred = objc2_foundation::NSRect::new(
+            objc2_foundation::NSPoint::new(
+                bounds.origin.x + (bounds.size.width - size.width) / 2.0,
+                bounds.origin.y + (bounds.size.height - size.height) / 2.0,
+            ),
+            size,
+        );
+        source.drawInRect(centred);
+        objc2::runtime::Bool::YES
+    });
+    let canvas = NSImage::imageWithSize_flipped_drawingHandler(
+        NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE),
+        false,
+        &draw,
+    );
+    // A template symbol stays one, so the control around it tints it.
+    canvas.setTemplate(symbol.isTemplate());
+    canvas
+}
+
+/// `icon` drawn at `opacity`, for rows that are at rest (sleeping tabs).
+fn faded(icon: &NSImage, opacity: f64) -> Retained<NSImage> {
+    let source = icon.retain();
+    let draw = block2::RcBlock::new(move |bounds: objc2_foundation::NSRect| {
+        source.drawInRect_fromRect_operation_fraction(
+            bounds,
+            objc2_foundation::NSRect::ZERO,
+            objc2_app_kit::NSCompositingOperation::SourceOver,
+            opacity,
+        );
+        objc2::runtime::Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(icon.size(), false, &draw)
 }
 
 fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {

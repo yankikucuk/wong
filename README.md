@@ -78,7 +78,8 @@ default) is removed at launch.
   as the menu would. Words match from their start, case and Turkish
   letters aside; input that looks like an address lists no commands.
 - **Sidebar:** in the sidebar layout, top-level bookmarks and folders are
-  listed under the tabs; a folder opens as a menu.
+  listed under the tabs, each bookmark with its site's icon once a tab of
+  that site was open in the window; a folder opens as a menu.
 - `wong://history` and `wong://bookmarks` are wong's own pages for searching
   history and organising bookmarks (rename, delete, folders, drag to move).
   Websites cannot open them or read their data.
@@ -108,12 +109,29 @@ Pages sit on a rounded card a few points in from the window edges, its
 corners following the window's; a faint shade along its top shows when
 the page is scrolled. Tabs
 are in the sidebar by default; **View > Tabs on Top** switches to a tab
-strip under a toolbar, shown only once there are two tabs, as in Safari. In the sidebar layout there is no toolbar: back,
-forward and reload share one capsule next to the window buttons, the
-reader button appears on the right only for pages that read like
-articles, the address field (with the tracker shield inside it) sits
-below them. New Tab is the last row of the tab list; the footer is one
-line: downloads and extensions on the left, workspaces in the middle. Drag the sidebar's right edge to resize it.
+strip under a toolbar, shown only once there are two tabs, as in Safari.
+In the sidebar layout there is no toolbar. The sidebar has, from top to
+bottom:
+
+- a header row that never moves: the window buttons, then back, forward
+  and reload (back and forward are shown faintly while there is nowhere to
+  go), and the reader button at the far end, only for pages that read like
+  articles;
+- the address field, with the tracker shield inside it;
+- the pinned tabs as a grid of tiles, four to a row;
+- the workspace's name with **Clear** at its end, the workspace's tabs,
+  and New Tab as the last row;
+- the bookmarks, under a thin line;
+- a footer of one line: the library button (and extensions) on the left,
+  the workspaces in the middle, the downloads button on the right.
+
+Drag the sidebar's right edge to resize it.
+
+**Clear** (also **Window > Clear Tabs**) closes the unpinned tabs of the
+shown workspace at once, without asking. Pinned tabs and Essentials stay,
+and ⇧⌘T (Reopen Closed Tab) brings the closed tabs back one by one, up to
+the last hundred. Private windows have no Clear, because their closed tabs
+are never remembered.
 
 - **Focus mode:** **View > Focus Mode** (⇧⌘F) leaves only the page: no
   sidebar, toolbar, tab strip or window buttons, and the page runs to the
@@ -132,9 +150,11 @@ line: downloads and extensions on the left, workspaces in the middle. Drag the s
 
 ## Workspaces
 
-Workspaces keep tabs apart by purpose. The buttons at the bottom of the
-sidebar switch between them and **+** adds one (name and icon); right-click
-the current one to edit or delete it. The Window menu has the same commands
+Workspaces keep tabs apart by purpose. The marks in the middle of the
+sidebar's footer switch between them: a short bar for the shown workspace,
+a dot for each of the others (their names are the tooltips). Right-click a
+mark to add a workspace (name and icon), and the bar to edit or delete the
+shown one. The Window menu has the same commands
 and ⌃⌘] / ⌃⌘[ for the next and previous workspace. A tab's menu moves it to
 another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
@@ -147,9 +167,10 @@ of a single colour, like Zen's theme picker: pick one of the ready-made
 gradients or up to three colours of your own, and set how strongly it
 shows. No Theme goes back to the plain colour. The workspace's
 colour is also the window's one accent: the address field's outline and
-caret while you type, the Essentials' outline, the split view's focus line
-and the loading line. Selected tabs stay neutral. Without a colour the
-accent is a quiet blue.
+caret while you type, the outline of the pinned tile you are on, the
+shown workspace's bar in the footer, the split view's focus line and the
+loading line. Selected tabs stay neutral. Without a colour the accent is a
+quiet blue.
 
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another
@@ -219,8 +240,8 @@ playing sound stay awake; a tab's menu can also put it to sleep at once.
 
 **Essentials** are pinned tabs every workspace shares: choose Add to
 Essentials in a tab's menu and the tab stays at the front of the pinned
-grid whichever workspace you switch to (it is outlined in the accent
-colour). A pinned tab remembers the page it was pinned on; when it has
+grid whichever workspace you switch to (its tile has a thin outline). A
+pinned tab remembers the page it was pinned on; when it has
 wandered off, its menu offers **Back to Pinned Page**.
 
 In the sidebar, tabs can be kept in folders: a tab's menu has **Add to
@@ -273,7 +294,8 @@ one; links that ask for a new window open as a new tab.
 **Pinned tabs:** right-click a tab (or use the Window menu) and choose
 Pin Tab. Pinned tabs stay at the start of the tab list and are compact:
 the site's icon (or initial) in the top strip, tiles four to a row above
-the tab list in the sidebar. ⌘W does
+the tab list in the sidebar, where the tile of the tab you are on is
+outlined in the accent colour. ⌘W does
 not close a pinned tab; it shows the next unpinned tab instead (like
 Safari). Close Tab in the tab's menu still closes it.
 
@@ -524,7 +546,7 @@ src/
     library_menus.rs         live History and Bookmarks menus
     menu_shortcuts.rs        puts the user's shortcuts on the menu bar
   model/                     pure rules and data, no AppKit (tested)
-    tab_list.rs              tab order, pinned tabs and selection rules (tested)
+    tab_list.rs              tab order, pinned tabs, selection, Clear (tested)
     tab_folders.rs           which tab is in which folder (tested)
     live_folders.rs          live folder sources, feed and GitHub parsers (tested)
     site_styles.rs           per-site Boosts and Zaps as CSS (tested)
@@ -588,7 +610,7 @@ src/
       tab_views/             the tab views of both layouts
         pill.rs              the tab view both layouts share, its menu
         strip.rs             the top layout's tab strip
-        sidebar.rs           the sidebar's tab list, pinned tiles, bookmarks
+        sidebar.rs           the sidebar: pinned grid, tabs, bookmarks, footer
       tab_sleeping.rs        putting tabs to sleep and waking them
       media_card.rs          the sidebar card for sound in another tab
       tab_switcher.rs        the Control-Tab list of recently used tabs
@@ -610,7 +632,7 @@ src/
       window_layout.rs       background, sidebar, page card; compact mode
       page_card.rs           the rounded card pages are shown on
       page_scroll.rs         the soft top edge while a page is scrolled
-      sidebar_controls.rs    the sidebar layout's single toolbar
+      sidebar_controls.rs    the sidebar's header and footer buttons
       sidebar_metrics.rs     the sidebar's sizes on a 4/8 point grid
       motion.rs              gentle motion; honours Reduce Motion
       focus_mode.rs          focus mode: only the page

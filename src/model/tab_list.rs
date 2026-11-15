@@ -31,6 +31,17 @@ pub enum CloseShortcut {
     Stay,
 }
 
+/// What "Clear" does to a workspace's tabs (decision 55): it closes the
+/// unpinned ones and never leaves the window without a tab.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClearPlan {
+    /// Indices of the tabs to close, in list order.
+    pub close: Vec<usize>,
+    /// Whether a new tab has to open first, because no pinned tab would
+    /// be left and closing the last tab closes the window.
+    pub opens_new_tab: bool,
+}
+
 /// What closing a tab left behind.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AfterClose<T> {
@@ -254,6 +265,26 @@ impl<T> TabList<T> {
         Some(AfterClose::Closed(removed))
     }
 
+    /// What "Clear" would do now: close every unpinned tab. `None` when
+    /// there is nothing to clear, which is when no tab is unpinned or the
+    /// only unpinned tab is blank (`is_blank`: a tab with no page worth
+    /// reopening, such as the new tab page). Pinned tabs always stay.
+    pub fn clear_plan(&self, is_blank: impl Fn(&T) -> bool) -> Option<ClearPlan> {
+        let close: Vec<usize> = (self.pinned_count..self.items.len()).collect();
+        let nothing_to_clear = match close.as_slice() {
+            [] => true,
+            [only] => is_blank(&self.items[*only]),
+            _ => false,
+        };
+        if nothing_to_clear {
+            return None;
+        }
+        Some(ClearPlan {
+            close,
+            opens_new_tab: self.pinned_count == 0,
+        })
+    }
+
     /// Puts `items` first, pinned, in their order, keeping the selected tab
     /// selected (Essentials arriving from another workspace, decision 42).
     pub fn insert_pinned_front(&mut self, items: Vec<T>) {
@@ -275,6 +306,67 @@ impl<T> Default for TabList<T> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn clear_closes_the_unpinned_tabs_and_keeps_the_pinned_ones() {
+        let mut tabs = TabList::new();
+        for tab in ["pin", "a", "b", "c"] {
+            tabs.push_and_select(tab);
+        }
+        tabs.set_pinned(0, true);
+        assert_eq!(
+            tabs.clear_plan(|_| false),
+            Some(ClearPlan {
+                close: vec![1, 2, 3],
+                opens_new_tab: false,
+            })
+        );
+    }
+
+    #[test]
+    fn clear_opens_a_new_tab_when_no_pinned_tab_would_be_left() {
+        let mut tabs = TabList::new();
+        tabs.push_and_select("a");
+        tabs.push_and_select("b");
+        assert_eq!(
+            tabs.clear_plan(|_| false),
+            Some(ClearPlan {
+                close: vec![0, 1],
+                opens_new_tab: true,
+            })
+        );
+    }
+
+    #[test]
+    fn clear_has_nothing_to_do_without_unpinned_pages() {
+        let empty: TabList<&str> = TabList::new();
+        assert_eq!(empty.clear_plan(|_| false), None);
+
+        let mut only_pinned = TabList::new();
+        only_pinned.push_and_select("pin");
+        only_pinned.set_pinned(0, true);
+        assert_eq!(only_pinned.clear_plan(|_| false), None);
+
+        // One blank tab is what Clear would leave behind anyway.
+        let mut blank = TabList::new();
+        blank.push_and_select("");
+        assert_eq!(blank.clear_plan(|tab| tab.is_empty()), None);
+
+        // A blank tab among others is cleared with them.
+        blank.push_and_select("a");
+        assert_eq!(
+            blank.clear_plan(|tab| tab.is_empty()),
+            Some(ClearPlan {
+                close: vec![0, 1],
+                opens_new_tab: true,
+            })
+        );
+
+        // A single unpinned page is worth clearing.
+        let mut one = TabList::new();
+        one.push_and_select("a");
+        assert!(one.clear_plan(|tab| tab.is_empty()).is_some());
+    }
 
     #[test]
     fn essentials_arrive_pinned_in_front_without_moving_the_selection() {

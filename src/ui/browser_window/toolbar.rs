@@ -262,7 +262,11 @@ pub fn downloads_menu(
         }
         menu.addItem(&entry);
     }
-    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // The sidebar's button opens this menu before anything was downloaded
+    // too; a list that is empty needs no line under it.
+    if !downloads.is_empty() {
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
     for (title, action) in [
         (Text::DownloadsShowFolder, sel!(showDownloadsFolder:)),
         (Text::DownloadsClear, sel!(clearDownloads:)),

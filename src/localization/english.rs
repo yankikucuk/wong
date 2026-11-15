@@ -29,6 +29,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuSearchTabs => "Search Tabs…",
         Text::MenuMoveTabLeft => "Move Tab Left",
         Text::MenuMoveTabRight => "Move Tab Right",
+        Text::MenuClearTabs => "Clear Tabs",
+        Text::SidebarClear => "Clear",
+        Text::SidebarClearTip => {
+            "Close this workspace's unpinned tabs. Reopen Closed Tab brings them back."
+        }
+        Text::SidebarWorkspaces => "Workspaces",
         Text::MenuLinkHints => "Click with the Keyboard",
         Text::MenuFocusNextArea => "Move Focus to Next Area",
         Text::MenuFocusPreviousArea => "Move Focus to Previous Area",

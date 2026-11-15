@@ -291,9 +291,7 @@ impl BrowserWindowController {
     pub(super) fn apply_settings(&self) {
         self.apply_layout(settings::tab_layout());
         if let Some(sidebar) = self.ivars().sidebar.get() {
-            sidebar
-                .new_tab_button
-                .setTitle(&NSString::from_str(text(Text::MenuNewTab)));
+            sidebar.set_new_tab_title();
         }
     }
 

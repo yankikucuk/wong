@@ -37,6 +37,8 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(clearWorkspaceTabs:) {
+            self.clear_plan().is_some()
         } else if action == sel!(exportWorkspace:) {
             self.ivars().mode == BrowsingMode::Standard
         } else if action == sel!(exportSplitView:) {
@@ -157,7 +159,7 @@ impl BrowserWindowController {
                 Vec::new()
             });
         let multi_count = self.multi_selected_indices().len();
-        let accent = self.workspace_accent();
+        let accent = self.accent();
         self.tidy_folders();
         let folder_summaries = self.folder_summaries();
         // Folders are drawn by the sidebar list only.
@@ -258,6 +260,8 @@ impl BrowserWindowController {
                         sidebar,
                         &workspaces.list,
                         shown_workspace.as_deref(),
+                        &accent,
+                        self.clear_plan().is_some(),
                         self,
                         mtm,
                     );
@@ -295,6 +299,7 @@ impl BrowserWindowController {
                     tab_views::rebuild_bookmarks(
                         sidebar,
                         &ivars.sidebar_bookmarks.borrow(),
+                        &|node| self.bookmark_icon(node),
                         self,
                         mtm,
                     );

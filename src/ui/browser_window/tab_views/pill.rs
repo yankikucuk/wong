@@ -3,21 +3,38 @@
 
 use super::*;
 
+/// How a tab's surface shows that it is selected or under the pointer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SurfaceLook {
+    /// A row or a pill: clear, the field fill under the pointer, the
+    /// selected fill with a hairline when selected.
+    Row,
+    /// A tile of the pinned grid or the icon rail: always the field fill;
+    /// the active tile is outlined in the accent and its fill does not
+    /// change (decision 55).
+    Tile,
+}
+
 /// State of one tab row: whether it is the selected tab and its close
 /// button, which is only visible on the selected row and under the pointer.
 pub struct TabRowIvars {
     is_selected: std::cell::Cell<bool>,
+    look: SurfaceLook,
+    /// The window's accent, for the active tile's outline.
+    accent: Retained<NSColor>,
     /// The tab this row shows, for working out where a dragged tab lands.
     pub(in crate::ui::browser_window) tab_index: usize,
     close: std::cell::OnceCell<Retained<NSButton>>,
-    /// Essentials keep their own outline whatever the row's state.
+    /// Essentials (decision 42) are tiles with a hairline round them.
     is_essential: bool,
 }
 
 define_class!(
-    /// The surface of one tab: the neutral selected fill with a hairline
-    /// when selected (decision 55: selected rows carry no accent), the
-    /// field fill under the pointer, showing its close button only then.
+    /// The surface of one tab (see `SurfaceLook`): a row is the neutral
+    /// selected fill with a hairline when selected (decision 55: selected
+    /// rows carry no accent) and the field fill under the pointer, showing
+    /// its close button only then; a tile is outlined in the accent when
+    /// it is the active one.
     // SAFETY: NSBox allows subclassing; no Drop impl.
     #[unsafe(super(NSBox, NSView))]
     #[thread_kind = MainThreadOnly]
@@ -63,14 +80,17 @@ impl TabRow {
     fn new(
         is_selected: bool,
         tab_index: usize,
-        is_essential: bool,
+        look: SurfaceLook,
+        tab: &TabSummary,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TabRowIvars {
             is_selected: std::cell::Cell::new(is_selected),
+            look,
+            accent: tab.accent.clone(),
+            is_essential: tab.is_essential,
             tab_index,
             close: std::cell::OnceCell::new(),
-            is_essential,
         });
         let row: Retained<Self> = unsafe { msg_send![super(this), init] };
         row.show_hover(false);
@@ -83,22 +103,38 @@ impl TabRow {
     }
 
     fn show_hover(&self, hovered: bool) {
-        let selected = self.ivars().is_selected.get();
-        let fill = if selected {
-            colors::SELECTED_ROW.color()
-        } else if hovered {
-            colors::FIELD.color()
-        } else {
-            NSColor::clearColor()
+        let ivars = self.ivars();
+        let selected = ivars.is_selected.get();
+        let (fill, outline) = match ivars.look {
+            SurfaceLook::Row if selected => (
+                colors::SELECTED_ROW.color(),
+                Some((colors::HAIRLINE.color(), colors::HAIRLINE_WIDTH)),
+            ),
+            SurfaceLook::Row if hovered => (colors::FIELD.color(), None),
+            SurfaceLook::Row => (NSColor::clearColor(), None),
+            SurfaceLook::Tile => {
+                let fill = if hovered {
+                    colors::SELECTED_ROW.color()
+                } else {
+                    colors::FIELD.color()
+                };
+                let outline = if selected {
+                    Some((ivars.accent.clone(), ACTIVE_TILE_OUTLINE_WIDTH))
+                } else if ivars.is_essential {
+                    Some((colors::HAIRLINE.color(), colors::HAIRLINE_WIDTH))
+                } else {
+                    None
+                };
+                (fill, outline)
+            }
         };
         self.setFillColor(&fill);
-        if !self.ivars().is_essential {
-            self.setBorderColor(&colors::HAIRLINE.color());
-            self.setBorderWidth(if selected {
-                colors::HAIRLINE_WIDTH
-            } else {
-                0.0
-            });
+        match outline {
+            Some((color, width)) => {
+                self.setBorderColor(&color);
+                self.setBorderWidth(width);
+            }
+            None => self.setBorderWidth(0.0),
         }
         if let Some(close) = self.ivars().close.get() {
             close.setAlphaValue(if selected || hovered { 1.0 } else { 0.0 });
@@ -409,27 +445,27 @@ pub(super) fn make_pill(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
+    let look = if style == PillStyle::PinnedTile {
+        SurfaceLook::Tile
+    } else {
+        SurfaceLook::Row
+    };
     // Tabs selected together look selected too.
     let surface = TabRow::new(
         tab.is_selected || tab.selection_count > 1,
         index,
-        tab.is_essential,
+        look,
+        tab,
         mtm,
     );
     surface.setBoxType(NSBoxType::Custom);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
     surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    // Dynamic system colours follow light and dark mode automatically; the
-    // row picks its fill (selected, under the pointer, plain) itself.
+    // The colour tokens follow light and dark mode by themselves; the row
+    // picks its fill and outline (selected, under the pointer, plain)
+    // itself.
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
-    if tab.is_essential {
-        // Essentials (decision 42) are outlined all round in the accent
-        // colour, so they read as shared by every workspace.
-        surface.setBorderWidth(1.0);
-        let outline = tab.accent.clone().unwrap_or_else(|| colors::ACCENT.color());
-        surface.setBorderColor(&outline.colorWithAlphaComponent(0.6));
-    }
 
     // Centred text and compact content everywhere but the sidebar list.
     let horizontal = style != PillStyle::SidebarList;
@@ -457,7 +493,23 @@ pub(super) fn make_pill(
             .setActive(true);
     }
 
-    let shown_title = match (&tab.icon, compact) {
+    // A sidebar row always leads with an icon (the site's, or the neutral
+    // placeholder), so titles line up down the list. Elsewhere a tab
+    // without an icon shows its title or initial alone.
+    let icon = match (&tab.icon, style) {
+        (icon, PillStyle::SidebarList) => Some(row_icon(icon.as_ref())),
+        (Some(icon), _) => Some(row_icon(Some(icon))),
+        (None, _) => None,
+    };
+    // A sleeping tab keeps its icon, at rest like its title.
+    let icon = icon.map(|icon| {
+        if tab.is_sleeping {
+            faded(&icon, SLEEPING_ICON_OPACITY)
+        } else {
+            icon
+        }
+    });
+    let shown_title = match (&icon, compact) {
         // A compact pinned tab with an icon shows only the icon.
         (Some(_), true) => "",
         (None, true) => tab.badge.as_str(),
@@ -465,7 +517,7 @@ pub(super) fn make_pill(
     };
     // NSButton puts no gap between image and title; a leading space gives
     // the icon room to breathe. VoiceOver ignores it.
-    let shown_title = if tab.icon.is_some() && !compact {
+    let shown_title = if icon.is_some() && !compact {
         format!(" {shown_title}")
     } else {
         shown_title.to_string()
@@ -476,13 +528,7 @@ pub(super) fn make_pill(
         // VoiceOver reads the page title, not the initial.
         title.setAccessibilityLabel(Some(&NSString::from_str(&tab.title)));
     }
-    if let Some(icon) = &tab.icon {
-        let size = if style == PillStyle::PinnedTile {
-            PINNED_TILE_ICON_SIZE
-        } else {
-            SITE_ICON_SIZE
-        };
-        icon.setSize(NSSize::new(size, size));
+    if let Some(icon) = &icon {
         title.setImage(Some(icon));
         title.setImagePosition(if compact {
             objc2_app_kit::NSCellImagePosition::ImageOnly
@@ -491,14 +537,6 @@ pub(super) fn make_pill(
         });
         // Icon right before the text, not at the far edge.
         title.setImageHugsTitle(true);
-    } else if tab.is_pinned && !horizontal {
-        title.setImage(Some(&controls::symbol_image(
-            "pin.fill",
-            symbol_size::EXTRA_SMALL,
-            Weight::Semibold,
-            None,
-        )));
-        title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     }
     title.setBordered(false);
     title.setTag(index as isize);
@@ -519,12 +557,12 @@ pub(super) fn make_pill(
         crate::ui::browser_window::sidebar_metrics::TITLE_SIZE,
         weight,
     )));
-    let title_color = if tab.is_selected {
-        colors::TEXT_PRIMARY.color()
-    } else if tab.is_sleeping {
-        NSColor::tertiaryLabelColor()
-    } else {
+    // Sleeping tabs are at rest; every other title is primary, and the
+    // selected one is set apart by its fill and weight, not by colour.
+    let title_color = if tab.is_sleeping && !tab.is_selected {
         colors::TEXT_SECONDARY.color()
+    } else {
+        colors::TEXT_PRIMARY.color()
     };
     title.setContentTintColor(Some(&title_color));
     title.setToolTip(Some(&NSString::from_str(&tab.title)));
@@ -550,7 +588,7 @@ pub(super) fn make_pill(
     close.setBordered(false);
     close.setTag(index as isize);
     close.setControlSize(NSControlSize::Small);
-    close.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
+    close.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
     close.setToolTip(Some(&NSString::from_str(text(Text::CloseTab))));
     // Every tab has one; the spoken label names the tab it closes.
     close.setAccessibilityLabel(Some(&NSString::from_str(&format!(
@@ -569,12 +607,16 @@ pub(super) fn make_pill(
     // close button sits at the trailing edge.
     row.setDistribution(NSStackViewDistribution::Fill);
     row.setSpacing(space::EXTRA_SMALL);
-    let side_inset = if compact { 4.0 } else { 10.0 };
+    let side_inset = if compact {
+        space::EXTRA_SMALL
+    } else {
+        crate::ui::browser_window::sidebar_metrics::ROW_INSET
+    };
     row.setEdgeInsets(NSEdgeInsets {
         top: 0.0,
         left: side_inset,
         bottom: 0.0,
-        right: if compact { 4.0 } else { 8.0 },
+        right: side_inset,
     });
     row.addArrangedSubview(&title);
     if let Some(speaker) = speaker_button(tab, index, target, mtm) {
@@ -621,7 +663,7 @@ pub(super) fn speaker_button(
     button.setBordered(false);
     button.setTag(index as isize);
     button.setControlSize(NSControlSize::Small);
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
     button.setToolTip(Some(&NSString::from_str(&format!(
         "{} — {}",
         text(description),

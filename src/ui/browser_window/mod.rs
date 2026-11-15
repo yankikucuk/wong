@@ -137,7 +137,7 @@ use crate::localization::{Text, text};
 use crate::model::address_input;
 use crate::model::session;
 use crate::model::site_permissions::{self, Capability, Decision};
-use crate::model::tab_list::{AfterClose, CloseShortcut, TabList};
+use crate::model::tab_list::{AfterClose, ClearPlan, CloseShortcut, TabList};
 use crate::model::zoom;
 use crate::services::content_blocking;
 use crate::services::downloads;
@@ -169,8 +169,9 @@ const OBSERVED_KEY_PATHS: [&str; 4] = ["title", "URL", "estimatedProgress", "loa
 /// `buttonNumber` WebKit reports for the middle mouse button.
 const MIDDLE_MOUSE_BUTTON: isize = 2;
 
-/// How many closed tabs ⇧⌘T can bring back.
-const MAXIMUM_CLOSED_TABS: usize = 20;
+/// How many closed tabs ⇧⌘T can bring back. Enough for a workspace
+/// emptied with "Clear" (decision 55) to come back whole; 20 before.
+const MAXIMUM_CLOSED_TABS: usize = 100;
 
 thread_local! {
     /// Addresses of recently closed tabs in standard windows, newest last.
@@ -938,6 +939,12 @@ define_class!(
         }
 
         /// File > Close Other Tabs (⌥⌘W).
+        /// The sidebar's "Clear" and Window > Clear Tabs.
+        #[unsafe(method(clearWorkspaceTabs:))]
+        fn clear_workspace_tabs_action(&self, _sender: Option<&AnyObject>) {
+            self.clear_workspace_tabs();
+        }
+
         #[unsafe(method(closeOtherTabs:))]
         fn close_other_tabs_action(&self, _sender: Option<&AnyObject>) {
             self.close_other_tabs();

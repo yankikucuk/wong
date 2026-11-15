@@ -1,14 +1,24 @@
-//! The sidebar layout's tab list: pinned tiles, workspace heading,
-//! bookmarks and the scrolling list of tabs.
+//! The sidebar layout (decision 55, ADR 0034), from top to bottom:
+//!
+//! - a header row of fixed height: the window buttons and, beside them,
+//!   back, forward and reload (`sidebar_controls`);
+//! - the address field;
+//! - a scrolling list in three zones: the pinned grid (four columns), the
+//!   shown workspace's tabs under a label with "Clear" at its end and with
+//!   "New Tab" as a quiet last row, and the bookmarks under a hairline;
+//! - a one-line footer above a hairline: the library button, the
+//!   workspace switcher in the middle, the downloads button.
 
 use super::*;
-
-/// Where the New Tab row's symbol starts, matching tab titles.
-pub(super) const NEW_TAB_INSET: f64 = 8.0;
+use crate::ui::browser_window::sidebar_metrics::{
+    self, FOOTER_TOP_PADDING, HEADING_SIZE, PINNED_TILE_GAP, ROW_GAP, ROW_INSET, SECTION_GAP,
+    SECTION_LABEL_HEIGHT, TITLE_SIZE,
+};
+use crate::ui::design::control_size;
 
 /// Space between the sidebar edges and its rows.
 pub(super) fn sidebar_padding() -> f64 {
-    crate::ui::browser_window::sidebar_metrics::side_padding()
+    sidebar_metrics::side_padding()
 }
 
 /// Room for the close, minimise and zoom buttons at the top left, until
@@ -18,24 +28,40 @@ pub(super) const WINDOW_BUTTONS_WIDTH: f64 = 78.0;
 /// The window buttons' centre line below the top, until measured.
 pub(super) const NAVIGATION_ROW_CENTRE: f64 = 16.0;
 
-/// The sidebar layout's tab list: a scrolling vertical stack with a "New Tab"
-/// button underneath.
+/// The workspace switcher's marks: a dot per workspace, a short bar for
+/// the shown one, and the room around each that makes it easy to hit.
+const WORKSPACE_DOT: f64 = 6.0;
+const WORKSPACE_BAR_WIDTH: f64 = 16.0;
+const WORKSPACE_MARK_GAP: f64 = space::SMALL;
+/// How strongly the dots of the workspaces not shown are drawn.
+const WORKSPACE_DOT_OPACITY: f64 = 0.5;
+
+/// The sidebar layout's views.
 pub struct TabSidebar {
     pub root: Retained<NSView>,
     /// Pinned tabs as tiles, above the list; hidden when none are pinned.
     pub pinned_grid: Retained<NSStackView>,
+    /// The shown workspace's tabs (and its live folders above them).
     pub stack: Retained<NSStackView>,
     pub new_tab_button: Retained<NSButton>,
-    /// "Bookmarks" heading above the top-level bookmarks; hidden when there
-    /// are none.
-    pub bookmarks_heading: Retained<NSTextField>,
-    pub bookmarks_stack: Retained<NSStackView>,
-    /// Navigation, address and accessory rows (the single toolbar).
+    /// The label row above the tabs: the workspace's name and "Clear".
+    section_row: Retained<NSView>,
+    /// The shown workspace's name (decision 37) in that row.
+    workspace_title: Retained<NSTextField>,
+    /// "Clear" at the row's end: closes the workspace's unpinned tabs.
+    clear_button: Retained<NSButton>,
+    /// The hairline and "Bookmarks" label above the top-level bookmarks;
+    /// hidden when there are none.
+    bookmarks_divider: Retained<NSBox>,
+    bookmarks_heading_row: Retained<NSView>,
+    bookmarks_heading: Retained<NSTextField>,
+    bookmarks_stack: Retained<NSStackView>,
+    /// Navigation and address rows and the footer's buttons.
     pub controls: crate::ui::browser_window::sidebar_controls::SidebarControls,
-    /// The shown workspace's name, above the tabs (decision 37).
-    pub workspace_title: Retained<NSTextField>,
-    /// One button per workspace and "+", above New Tab.
-    pub workspace_switcher: Retained<NSStackView>,
+    /// One mark per workspace, in the middle of the footer.
+    workspace_switcher: Retained<NSStackView>,
+    /// The one-line footer under its hairline.
+    footer: Retained<NSView>,
     /// Holds the media card when a hidden tab plays sound (decision 39).
     pub media_slot: Retained<NSStackView>,
     /// The tab list's scroll view (up-down swipes are handed to it by
@@ -50,101 +76,133 @@ pub struct TabSidebar {
 
 impl TabSidebar {
     /// Shows the sidebar as the icon rail (decision 50) or in full: the
-    /// rail keeps only the tab icons (and New Tab's "+"); the address,
-    /// navigation, bookmarks, workspace and footer rows wait until the
-    /// sidebar is full again. The address is reached with ⌘L, which opens
-    /// the floating address bar.
+    /// rail keeps only the tab icons (and New Tab's "+"); the header,
+    /// address, labels, bookmarks and footer wait until the sidebar is
+    /// full again. The address is reached with ⌘L, which opens the
+    /// floating address bar. The labels and the bookmarks are hidden by
+    /// the next rebuild (`rebuild_workspaces`, `rebuild_bookmarks`), which
+    /// the caller schedules.
     pub fn set_rail(&self, on: bool) {
         self.rail.set(on);
         for view in [
             &*self.controls.navigation_row as &NSView,
             &self.controls.address_row,
-            &self.controls.accessory_row,
-            &self.workspace_title,
-            &self.workspace_switcher,
-            &self.bookmarks_stack,
             &self.media_slot,
+            &self.footer,
         ] {
             view.setHidden(on);
         }
-        let title = if on { "" } else { text(Text::MenuNewTab) };
-        self.new_tab_button.setTitle(&NSString::from_str(title));
-        self.new_tab_button.setToolTip(
-            on.then(|| NSString::from_str(text(Text::MenuNewTab)))
-                .as_deref(),
-        );
+        self.set_new_tab_title();
     }
+
+    /// The New Tab row's title in the current language; the rail shows the
+    /// "+" alone, with the title as its tooltip.
+    pub fn set_new_tab_title(&self) {
+        let name = text(Text::MenuNewTab);
+        let rail = self.rail.get();
+        let title = if rail {
+            String::new()
+        } else {
+            spaced_title(name)
+        };
+        self.new_tab_button.setTitle(&NSString::from_str(&title));
+        // Alone, the "+" sits in the middle like the rail's tab icons.
+        self.new_tab_button.setImagePosition(if rail {
+            objc2_app_kit::NSCellImagePosition::ImageOnly
+        } else {
+            objc2_app_kit::NSCellImagePosition::ImageLeading
+        });
+        self.new_tab_button
+            .setToolTip(rail.then(|| NSString::from_str(name)).as_deref());
+    }
+}
+
+/// A row's title after its icon. NSButton puts no gap between image and
+/// title; a leading space gives the icon room. VoiceOver ignores it.
+fn spaced_title(title: &str) -> String {
+    format!(" {title}")
 }
 
 pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
     let root = NSView::new(mtm);
     root.setFrameSize(NSSize::new(240.0, 600.0));
 
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setSpacing(crate::ui::browser_window::sidebar_metrics::ROW_GAP);
-    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-
-    let bookmarks_heading =
-        NSTextField::labelWithString(&NSString::from_str(text(Text::MenuBookmarks)), mtm);
-    bookmarks_heading.setFont(Some(&controls::font(
-        crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-        Weight::Semibold,
-    )));
-    bookmarks_heading.setTextColor(Some(&NSColor::tertiaryLabelColor()));
-
-    let bookmarks_stack = NSStackView::new(mtm);
-    bookmarks_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    bookmarks_stack.setAlignment(NSLayoutAttribute::Leading);
-    bookmarks_stack.setSpacing(0.0);
-    // Lines the heading and rows up with the tab titles.
-    bookmarks_stack.setEdgeInsets(NSEdgeInsets {
-        top: 0.0,
-        left: sidebar_padding(),
-        bottom: 0.0,
-        right: 0.0,
-    });
-    bookmarks_stack.addArrangedSubview(&bookmarks_heading);
-    bookmarks_stack.setCustomSpacing_afterView(4.0, &bookmarks_heading);
-
+    // Zone 1: pinned tabs, four tiles to a row.
     let pinned_grid = NSStackView::new(mtm);
     pinned_grid.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    pinned_grid.setSpacing(space::SMALL);
+    pinned_grid.setSpacing(PINNED_TILE_GAP);
     pinned_grid.setHidden(true);
 
-    let workspace_title = NSTextField::labelWithString(&NSString::new(), mtm);
-    workspace_title.setFont(Some(&controls::font(
-        crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-        Weight::Semibold,
-    )));
-    workspace_title.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    workspace_title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    // Zone 2: the workspace's label with "Clear", its tabs, New Tab.
+    let workspace_title = section_label("", mtm);
+    let clear_button = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str(text(Text::SidebarClear)),
+            Some(target),
+            Some(sel!(clearWorkspaceTabs:)),
+            mtm,
+        )
+    };
+    clear_button.setBordered(false);
+    clear_button.setFont(Some(&controls::font(HEADING_SIZE, Weight::Medium)));
+    clear_button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    let section_row = make_section_row(&workspace_title, Some(&clear_button), mtm);
 
-    // Workspace name, pinned tiles, tabs, then the bookmarks section.
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setSpacing(ROW_GAP);
+    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    // New Tab is the last row of the tab list (decision 43), as in Zen and
+    // Arc: quiet, in the secondary colour, its "+" where the icons are.
+    let new_tab_button = row_button(
+        text(Text::MenuNewTab),
+        &icon_sized(&controls::symbol_image(
+            "plus",
+            symbol_size::MEDIUM,
+            Weight::Regular,
+            None,
+        )),
+        sel!(newTab:),
+        target,
+        mtm,
+    );
+    new_tab_button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    // Otherwise VoiceOver reads the symbol's built-in English name ("add").
+    new_tab_button.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MenuNewTab))));
+    let new_tab_row = inset_row(&new_tab_button, mtm);
+
+    // Zone 3: bookmarks, under a hairline.
+    let bookmarks_divider = hairline(mtm);
+    let bookmarks_heading = section_label(text(Text::MenuBookmarks), mtm);
+    let bookmarks_heading_row = make_section_row(&bookmarks_heading, None, mtm);
+    let bookmarks_stack = NSStackView::new(mtm);
+    bookmarks_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    bookmarks_stack.setSpacing(ROW_GAP);
+
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    content.setAlignment(NSLayoutAttribute::Leading);
-    content.setSpacing(space::SMALL);
+    // Every part is as wide as the list except the hairline, which is
+    // inset on both sides and so sits in the middle.
+    content.setAlignment(NSLayoutAttribute::CenterX);
+    content.setSpacing(0.0);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
-    content.addArrangedSubview(&workspace_title);
-    content.setCustomSpacing_afterView(8.0, &workspace_title);
-    content.addArrangedSubview(&pinned_grid);
-    content.addArrangedSubview(&stack);
-    content.addArrangedSubview(&bookmarks_stack);
-    content.setCustomSpacing_afterView(12.0, &pinned_grid);
-    pinned_grid
-        .widthAnchor()
-        .constraintEqualToAnchor(&content.widthAnchor())
-        .setActive(true);
-    content.setCustomSpacing_afterView(18.0, &stack);
-    stack
-        .widthAnchor()
-        .constraintEqualToAnchor(&content.widthAnchor())
-        .setActive(true);
-    bookmarks_stack
-        .widthAnchor()
-        .constraintEqualToAnchor(&content.widthAnchor())
-        .setActive(true);
+    let parts: [(&NSView, f64, f64); 7] = [
+        (&pinned_grid, 0.0, SECTION_GAP),
+        (&section_row, 0.0, space::HAIRLINE),
+        (&stack, 0.0, ROW_GAP),
+        (&new_tab_row, 0.0, SECTION_GAP),
+        (&bookmarks_divider, 2.0 * ROW_INSET, SECTION_GAP),
+        (&bookmarks_heading_row, 0.0, space::HAIRLINE),
+        (&bookmarks_stack, 0.0, 0.0),
+    ];
+    for (part, inset, gap_below) in parts {
+        content.addArrangedSubview(part);
+        content.setCustomSpacing_afterView(gap_below, part);
+        part.widthAnchor()
+            .constraintEqualToAnchor_constant(&content.widthAnchor(), -inset)
+            .setActive(true);
+    }
 
     let document = FlippedView::new(mtm);
     document.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -160,60 +218,35 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
     scroll.setDocumentView(Some(&document));
 
-    let new_tab_button = unsafe {
-        NSButton::buttonWithTitle_image_target_action(
-            &NSString::from_str(text(Text::MenuNewTab)),
-            &controls::symbol_image("plus", symbol_size::SMALL, Weight::Semibold, None),
-            Some(target),
-            Some(sel!(newTab:)),
-            mtm,
-        )
-    };
-    new_tab_button.setBordered(false);
-    // Otherwise VoiceOver reads the symbol's built-in English name ("add").
-    new_tab_button.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MenuNewTab))));
-    new_tab_button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-    new_tab_button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    new_tab_button.setTranslatesAutoresizingMaskIntoConstraints(false);
-    // New Tab is the last row of the tab list (decision 43), as in Zen and
-    // Arc, which keeps the footer to one line.
-    // Its symbol lines up with the tabs' titles (a tab row's inner inset).
-    let new_tab_row = NSView::new(mtm);
-    new_tab_row.addSubview(&new_tab_button);
-    activate(
-        &[
-            new_tab_row.heightAnchor().constraintEqualToConstant(
-                crate::ui::browser_window::sidebar_metrics::tab_row_height(),
-            ),
-            new_tab_button
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&new_tab_row.leadingAnchor(), NEW_TAB_INSET),
-            new_tab_button
-                .centerYAnchor()
-                .constraintEqualToAnchor(&new_tab_row.centerYAnchor()),
-        ],
-    );
-    content.insertArrangedSubview_atIndex(&new_tab_row, 3);
-    content.setCustomSpacing_afterView(crate::ui::browser_window::sidebar_metrics::ROW_GAP, &stack);
-    content.setCustomSpacing_afterView(18.0, &new_tab_row);
-
     let controls = crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, mtm);
+
+    // The footer: one line under a hairline.
     let workspace_switcher = NSStackView::new(mtm);
     workspace_switcher.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    workspace_switcher.setSpacing(space::EXTRA_SMALL);
+    workspace_switcher.setSpacing(0.0);
     workspace_switcher.setTranslatesAutoresizingMaskIntoConstraints(false);
-    root.addSubview(&workspace_switcher);
+    workspace_switcher
+        .setAccessibilityLabel(Some(&NSString::from_str(text(Text::SidebarWorkspaces))));
+    let footer = NSView::new(mtm);
+    footer.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let footer_line = hairline(mtm);
+    footer.addSubview(&footer_line);
+    footer.addSubview(&controls.accessory_row);
+    footer.addSubview(&workspace_switcher);
+    footer.addSubview(&controls.downloads);
+
     let media_slot = NSStackView::new(mtm);
     media_slot.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     media_slot.setTranslatesAutoresizingMaskIntoConstraints(false);
-    root.addSubview(&media_slot);
+
     root.addSubview(&controls.navigation_row);
     root.addSubview(&controls.address_row);
-    root.addSubview(&controls.accessory_row);
     root.addSubview(&scroll);
+    root.addSubview(&media_slot);
+    root.addSubview(&footer);
 
     // The window has no toolbar in this layout: the navigation row shares
-    // the title bar with the window buttons, on their centre line and right
+    // the header with the window buttons, on their centre line and right
     // of them (decision 43; adjusted to the measured buttons).
     let navigation_centre = controls
         .navigation_row
@@ -223,6 +256,13 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         .navigation_row
         .leadingAnchor()
         .constraintEqualToAnchor_constant(&root.leadingAnchor(), WINDOW_BUTTONS_WIDTH);
+    // The switcher stays in the middle unless the buttons beside it need
+    // the room.
+    let switcher_centred = workspace_switcher
+        .centerXAnchor()
+        .constraintEqualToAnchor(&footer.centerXAnchor());
+    switcher_centred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+    let padding = sidebar_padding();
     let clip = scroll.contentView();
     activate(&[
         navigation_centre.clone(),
@@ -230,32 +270,24 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         controls
             .navigation_row
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -padding),
+        // The header's height is fixed, so the address field never moves,
+        // wherever the navigation row is measured to sit inside it.
         controls
             .address_row
             .topAnchor()
-            .constraintEqualToAnchor_constant(&controls.navigation_row.bottomAnchor(), 8.0),
+            .constraintEqualToAnchor_constant(&root.topAnchor(), sidebar_metrics::header_height()),
         controls
             .address_row
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), padding),
         controls
             .address_row
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
-        // One-line footer (decision 43): downloads and extensions on the
-        // left, workspaces in the middle.
-        controls
-            .accessory_row
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
-        controls
-            .accessory_row
-            .centerYAnchor()
-            .constraintEqualToAnchor(&workspace_switcher.centerYAnchor()),
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -padding),
         scroll
             .topAnchor()
-            .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), space::SMALL),
+            .constraintEqualToAnchor_constant(&controls.address_row.bottomAnchor(), SECTION_GAP),
         scroll
             .leadingAnchor()
             .constraintEqualToAnchor(&root.leadingAnchor()),
@@ -264,22 +296,76 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&root.trailingAnchor()),
         scroll
             .bottomAnchor()
-            .constraintEqualToAnchor_constant(&media_slot.topAnchor(), -6.0),
+            .constraintEqualToAnchor_constant(&media_slot.topAnchor(), -space::TIGHT),
         media_slot
             .bottomAnchor()
-            .constraintEqualToAnchor_constant(&workspace_switcher.topAnchor(), -6.0),
+            .constraintEqualToAnchor_constant(&footer.topAnchor(), -space::TIGHT),
         media_slot
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&root.leadingAnchor(), sidebar_padding()),
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), padding),
         media_slot
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -sidebar_padding()),
-        workspace_switcher
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -padding),
+        // One-line footer: library and extensions at the leading end,
+        // workspaces in the middle, downloads at the trailing end.
+        footer
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), padding),
+        footer
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -padding),
+        footer
             .bottomAnchor()
-            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -12.0),
-        workspace_switcher
+            .constraintEqualToAnchor_constant(&root.bottomAnchor(), -padding),
+        footer
+            .heightAnchor()
+            .constraintEqualToConstant(FOOTER_TOP_PADDING + control_size::icon_button()),
+        footer_line
+            .topAnchor()
+            .constraintEqualToAnchor(&footer.topAnchor()),
+        footer_line
+            .widthAnchor()
+            .constraintEqualToAnchor(&footer.widthAnchor()),
+        footer_line
             .centerXAnchor()
-            .constraintEqualToAnchor(&root.centerXAnchor()),
+            .constraintEqualToAnchor(&footer.centerXAnchor()),
+        controls
+            .accessory_row
+            .leadingAnchor()
+            .constraintEqualToAnchor(&footer.leadingAnchor()),
+        controls
+            .accessory_row
+            .bottomAnchor()
+            .constraintEqualToAnchor(&footer.bottomAnchor()),
+        controls
+            .accessory_row
+            .heightAnchor()
+            .constraintEqualToConstant(control_size::icon_button()),
+        switcher_centred,
+        workspace_switcher
+            .centerYAnchor()
+            .constraintEqualToAnchor(&controls.accessory_row.centerYAnchor()),
+        workspace_switcher
+            .leadingAnchor()
+            .constraintGreaterThanOrEqualToAnchor_constant(
+                &controls.accessory_row.trailingAnchor(),
+                space::EXTRA_SMALL,
+            ),
+        controls
+            .downloads
+            .trailingAnchor()
+            .constraintEqualToAnchor(&footer.trailingAnchor()),
+        controls
+            .downloads
+            .centerYAnchor()
+            .constraintEqualToAnchor(&controls.accessory_row.centerYAnchor()),
+        controls
+            .downloads
+            .leadingAnchor()
+            .constraintGreaterThanOrEqualToAnchor_constant(
+                &workspace_switcher.trailingAnchor(),
+                space::EXTRA_SMALL,
+            ),
         // The document view is as wide as the visible area and as tall as
         // its tabs.
         document
@@ -299,10 +385,10 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
             .constraintEqualToAnchor(&document.bottomAnchor()),
         content
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&document.leadingAnchor(), sidebar_padding()),
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), padding),
         content
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&document.trailingAnchor(), -10.0),
+            .constraintEqualToAnchor_constant(&document.trailingAnchor(), -padding),
     ]);
 
     TabSidebar {
@@ -310,11 +396,16 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
         pinned_grid,
         stack,
         new_tab_button,
+        section_row,
+        workspace_title,
+        clear_button,
+        bookmarks_divider,
+        bookmarks_heading_row,
         bookmarks_heading,
         bookmarks_stack,
         controls,
-        workspace_title,
         workspace_switcher,
+        footer,
         media_slot,
         scroll,
         navigation_centre,
@@ -323,14 +414,155 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     }
 }
 
-/// Refills the sidebar's workspace parts: the shown workspace's name above
-/// the tabs, and at the bottom one button per workspace (the shown one
-/// highlighted; right-click to edit or delete) plus "+". Private windows,
+/// A section's label: small, semibold, in the secondary colour.
+fn section_label(content: &str, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let label = controls::label(content, HEADING_SIZE, Weight::Semibold, mtm);
+    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    label
+}
+
+/// A section's label row: `label` where the rows' icons start and, when
+/// given, `action` at the row's end.
+fn make_section_row(
+    label: &NSTextField,
+    action: Option<&NSButton>,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    // A long name gives way to the action instead of pushing it out.
+    label.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    row.addSubview(label);
+    let mut constraints = vec![
+        row.heightAnchor()
+            .constraintEqualToConstant(SECTION_LABEL_HEIGHT),
+        label
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET),
+        label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+    ];
+    match action {
+        Some(action) => {
+            action.setTranslatesAutoresizingMaskIntoConstraints(false);
+            row.addSubview(action);
+            constraints.extend([
+                action
+                    .trailingAnchor()
+                    .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+                action
+                    .firstBaselineAnchor()
+                    .constraintEqualToAnchor(&label.firstBaselineAnchor()),
+                label
+                    .trailingAnchor()
+                    .constraintLessThanOrEqualToAnchor_constant(
+                        &action.leadingAnchor(),
+                        -space::SMALL,
+                    ),
+            ]);
+        }
+        None => constraints.push(
+            label
+                .trailingAnchor()
+                .constraintLessThanOrEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        ),
+    }
+    activate(&constraints);
+    row
+}
+
+/// A one-point line in the hairline colour.
+fn hairline(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Custom);
+    line.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+    line.setBorderWidth(0.0);
+    line.setFillColor(&colors::HAIRLINE.color());
+    line.setTranslatesAutoresizingMaskIntoConstraints(false);
+    line.heightAnchor()
+        .constraintEqualToConstant(colors::HAIRLINE_WIDTH)
+        .setActive(true);
+    line
+}
+
+/// A quiet row that is not a tab (New Tab, a bookmark): a borderless
+/// button with its image where the tabs' icons are and its title after it.
+fn row_button(
+    title: &str,
+    image: &NSImage,
+    action: objc2::runtime::Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
+    let button = unsafe {
+        NSButton::buttonWithTitle_image_target_action(
+            &NSString::from_str(&spaced_title(title)),
+            image,
+            Some(target),
+            Some(action),
+            mtm,
+        )
+    };
+    button.setBordered(false);
+    button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
+    button.setImageHugsTitle(true);
+    button.setAlignment(NSTextAlignment::Left);
+    button.setFont(Some(&controls::font(TITLE_SIZE, Weight::Regular)));
+    button.setContentTintColor(Some(&colors::TEXT_PRIMARY.color()));
+    if let Some(cell) = button.cell() {
+        cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    }
+    // The button fills its row and shortens a long title instead of
+    // widening the sidebar.
+    button.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    button
+}
+
+/// `button` in a row as high as a tab row, inset like the tabs' content,
+/// so the whole row is the click target.
+fn inset_row(button: &NSButton, mtm: MainThreadMarker) -> Retained<NSView> {
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    row.addSubview(button);
+    activate(&[
+        row.heightAnchor()
+            .constraintEqualToConstant(sidebar_metrics::tab_row_height()),
+        button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET),
+        button
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        button.topAnchor().constraintEqualToAnchor(&row.topAnchor()),
+        button
+            .bottomAnchor()
+            .constraintEqualToAnchor(&row.bottomAnchor()),
+    ]);
+    row
+}
+
+/// Refills the sidebar's workspace parts: the label row above the tabs
+/// (the shown workspace's name, and "Clear" when `can_clear`) and the
+/// switcher in the footer, one mark per workspace: a short bar in `accent`
+/// for the shown one, a dot for each of the others. A mark's menu adds a
+/// workspace; the shown one's also edits or deletes it. Private windows,
 /// which have no workspaces, get neither.
 pub fn rebuild_workspaces(
     sidebar: &TabSidebar,
     workspaces: &[crate::model::workspaces::Workspace],
     shown: Option<&str>,
+    accent: &Retained<NSColor>,
+    can_clear: bool,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
@@ -340,7 +572,7 @@ pub fn rebuild_workspaces(
         old.removeFromSuperview();
     }
     let Some(shown) = shown else {
-        sidebar.workspace_title.setHidden(true);
+        sidebar.section_row.setHidden(true);
         return;
     };
     let shown_workspace = workspaces.iter().find(|workspace| workspace.id == shown);
@@ -353,61 +585,67 @@ pub fn rebuild_workspaces(
     sidebar
         .workspace_title
         .setAttributedStringValue(&workspace_heading(title, container));
-    // One workspace without a container needs no heading.
-    sidebar
-        .workspace_title
-        .setHidden(workspaces.len() < 2 && container.is_none());
+    // The icon rail has no room for labels.
+    sidebar.section_row.setHidden(sidebar.rail.get());
+    let clear = &sidebar.clear_button;
+    clear.setTitle(&NSString::from_str(text(Text::SidebarClear)));
+    clear.setToolTip(Some(&NSString::from_str(text(Text::SidebarClearTip))));
+    clear.setHidden(!can_clear);
 
     for workspace in workspaces {
         let is_shown = workspace.id == shown;
+        let mark = if is_shown {
+            workspace_mark(accent.clone(), WORKSPACE_BAR_WIDTH, 1.0)
+        } else {
+            workspace_mark(
+                colors::TEXT_SECONDARY.color(),
+                WORKSPACE_DOT,
+                WORKSPACE_DOT_OPACITY,
+            )
+        };
         let button = unsafe {
             NSButton::buttonWithImage_target_action(
-                &controls::symbol_image(
-                    &workspace.symbol,
-                    symbol_size::SMALL,
-                    Weight::Semibold,
-                    None,
-                ),
+                &mark,
                 Some(target),
                 Some(sel!(switchWorkspaceFromButton:)),
                 mtm,
             )
         };
-        button.setBordered(is_shown);
-        button.setBezelStyle(objc2_app_kit::NSBezelStyle::Glass);
+        button.setBordered(false);
+        button.setTranslatesAutoresizingMaskIntoConstraints(false);
         objc2_app_kit::NSUserInterfaceItemIdentification::setIdentifier(
             &*button,
             Some(&NSString::from_str(&workspace.id)),
         );
         button.setToolTip(Some(&NSString::from_str(&workspace.name)));
         button.setAccessibilityLabel(Some(&NSString::from_str(&workspace.name)));
-        // A coloured workspace's icon is its colour (decision 39).
-        let tint = match (workspace.color.is_empty(), is_shown) {
-            (false, true) => crate::ui::dialogs::container_ui::color(&workspace.color),
-            (false, false) => crate::ui::dialogs::container_ui::color(&workspace.color)
-                .colorWithAlphaComponent(0.6),
-            (true, true) => NSColor::labelColor(),
-            (true, false) => NSColor::tertiaryLabelColor(),
-        };
-        button.setContentTintColor(Some(&tint));
-        if is_shown {
-            unsafe { button.setMenu(Some(&workspace_menu(target, mtm))) };
-        }
+        unsafe { button.setMenu(Some(&workspace_menu(is_shown, target, mtm))) };
+        activate(&[
+            button
+                .widthAnchor()
+                .constraintEqualToConstant(mark.size().width + WORKSPACE_MARK_GAP),
+            button
+                .heightAnchor()
+                .constraintEqualToConstant(control_size::icon_button()),
+        ]);
         switcher.addArrangedSubview(&button);
     }
-    let add = unsafe {
-        NSButton::buttonWithImage_target_action(
-            &controls::symbol_image("plus", symbol_size::SMALL, Weight::Semibold, None),
-            Some(target),
-            Some(sel!(newWorkspace:)),
-            mtm,
+}
+
+/// A workspace's mark in the switcher: a capsule `width` wide in `color`
+/// at `opacity` (a dot when it is as wide as it is high). Drawn when
+/// shown, so a colour token follows the appearance.
+fn workspace_mark(color: Retained<NSColor>, width: f64, opacity: f64) -> Retained<NSImage> {
+    let draw = block2::RcBlock::new(move |bounds: objc2_foundation::NSRect| {
+        color.colorWithAlphaComponent(opacity).setFill();
+        let radius = radius::capsule(bounds.size.height);
+        objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            bounds, radius, radius,
         )
-    };
-    add.setBordered(false);
-    add.setContentTintColor(Some(&NSColor::tertiaryLabelColor()));
-    add.setToolTip(Some(&NSString::from_str(text(Text::MenuNewWorkspace))));
-    add.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MenuNewWorkspace))));
-    switcher.addArrangedSubview(&add);
+        .fill();
+        objc2::runtime::Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(width, WORKSPACE_DOT), false, &draw)
 }
 
 /// "Name" or "Name  ●  Container", the dot in the container's colour.
@@ -429,15 +667,12 @@ pub(super) fn workspace_heading(
     unsafe {
         heading.addAttribute_value_range(
             objc2_app_kit::NSFontAttributeName,
-            &controls::font(
-                crate::ui::browser_window::sidebar_metrics::HEADING_SIZE,
-                Weight::Semibold,
-            ),
+            &controls::font(HEADING_SIZE, Weight::Semibold),
             whole,
         );
         heading.addAttribute_value_range(
             objc2_app_kit::NSForegroundColorAttributeName,
-            &NSColor::secondaryLabelColor(),
+            &colors::TEXT_SECONDARY.color(),
             whole,
         );
         if let Some(container) = container {
@@ -451,16 +686,29 @@ pub(super) fn workspace_heading(
     Retained::into_super(heading)
 }
 
-/// Right-click menu of the shown workspace's button: edit, delete.
+/// Right-click menu of a workspace's mark: New Workspace, and for the
+/// shown workspace (`is_shown`) Edit and Delete before it.
 pub(super) fn workspace_menu(
+    is_shown: bool,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<objc2_app_kit::NSMenu> {
     let menu = objc2_app_kit::NSMenu::new(mtm);
-    for (title, action) in [
+    let own = [
         (Text::MenuEditWorkspace, sel!(editWorkspace:)),
         (Text::MenuDeleteWorkspace, sel!(deleteWorkspace:)),
-    ] {
+    ];
+    let entries = own
+        .into_iter()
+        .filter(|_| is_shown)
+        .map(Some)
+        .chain(is_shown.then_some(None))
+        .chain([Some((Text::MenuNewWorkspace, sel!(newWorkspace:)))]);
+    for entry in entries {
+        let Some((title, action)) = entry else {
+            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
+            continue;
+        };
         let item = unsafe {
             objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
                 objc2_app_kit::NSMenuItem::alloc(mtm),
@@ -476,61 +724,48 @@ pub(super) fn workspace_menu(
 }
 
 /// Replaces the sidebar's bookmark rows with one per top-level bookmark or
-/// folder. Each row is a button whose tag is the node id; clicks go to the
-/// controller's `openSidebarBookmark:`.
+/// folder. A bookmark shows its site's icon when `icon_of` has one (icons
+/// are kept in memory per window) and the neutral placeholder otherwise; a
+/// folder shows a folder. Each row is a button whose tag is the node id;
+/// clicks go to the controller's `openSidebarBookmark:`.
 pub fn rebuild_bookmarks(
     sidebar: &TabSidebar,
     nodes: &[BookmarkNode],
+    icon_of: &dyn Fn(&BookmarkNode) -> Option<Retained<NSImage>>,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
     let stack = &sidebar.bookmarks_stack;
-    // The first arranged view is the heading; the rest are rows.
-    for old in stack.arrangedSubviews().iter().skip(1) {
+    for old in stack.arrangedSubviews().iter() {
         stack.removeArrangedSubview(&old);
         old.removeFromSuperview();
     }
-    sidebar.bookmarks_heading.setHidden(nodes.is_empty());
+    // The icon rail shows tabs only.
+    let hidden = nodes.is_empty() || sidebar.rail.get();
+    sidebar.bookmarks_divider.setHidden(hidden);
+    sidebar.bookmarks_heading_row.setHidden(hidden);
+    stack.setHidden(hidden);
     sidebar
         .bookmarks_heading
         .setStringValue(&NSString::from_str(text(Text::MenuBookmarks)));
+    if hidden {
+        return;
+    }
     for node in nodes {
-        let symbol = match node.kind {
-            NodeKind::Folder => "folder",
-            NodeKind::Bookmark => "star",
+        let image = match node.kind {
+            NodeKind::Folder => quiet_row_symbol("folder"),
+            NodeKind::Bookmark => row_icon(icon_of(node).as_ref()),
         };
-        let button = unsafe {
-            NSButton::buttonWithTitle_image_target_action(
-                &NSString::from_str(&node.title),
-                &controls::symbol_image(symbol, symbol_size::SMALL, Weight::Semibold, None),
-                Some(target),
-                Some(sel!(openSidebarBookmark:)),
-                mtm,
-            )
-        };
-        button.setBordered(false);
+        let button = row_button(&node.title, &image, sel!(openSidebarBookmark:), target, mtm);
         button.setTag(node.id as isize);
-        button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-        button.setAlignment(NSTextAlignment::Left);
-        button.setFont(Some(&controls::font(
-            crate::ui::browser_window::sidebar_metrics::ENTRY_SIZE,
-            Weight::Regular,
-        )));
-        button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        if let Some(cell) = button.cell() {
-            cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        }
+        button.setAccessibilityLabel(Some(&NSString::from_str(&node.title)));
         if let Some(url) = &node.url {
             button.setToolTip(Some(&NSString::from_str(url)));
         }
-        button
-            .heightAnchor()
-            .constraintEqualToConstant(26.0)
-            .setActive(true);
-        stack.addArrangedSubview(&button);
-        button
-            .widthAnchor()
-            .constraintEqualToAnchor_constant(&stack.widthAnchor(), -16.0)
+        let row = inset_row(&button, mtm);
+        stack.addArrangedSubview(&row);
+        row.widthAnchor()
+            .constraintEqualToAnchor(&stack.widthAnchor())
             .setActive(true);
     }
 }
@@ -637,7 +872,7 @@ pub fn rebuild_pinned_grid(
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setDistribution(NSStackViewDistribution::FillEqually);
-        row.setSpacing(space::SMALL);
+        row.setSpacing(PINNED_TILE_GAP);
         for (column, tab) in row_tabs.iter().enumerate() {
             let index = row_number * columns + column;
             row.addArrangedSubview(&make_pill(tab, index, PillStyle::PinnedTile, target, mtm));

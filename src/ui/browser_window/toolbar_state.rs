@@ -19,8 +19,8 @@ impl BrowserWindowController {
     }
 
     /// Called by the download manager after every change and while files
-    /// download. Rebuilds the toolbar when the downloads button has to
-    /// appear or disappear; otherwise only refreshes its menu.
+    /// download. Rebuilds the toolbar when its downloads button has to
+    /// appear or disappear; otherwise only refreshes the menus.
     pub fn downloads_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
@@ -29,19 +29,18 @@ impl BrowserWindowController {
             if controller.library_shows_downloads() {
                 controller.refresh_library();
             }
-            let has_button = controller.ivars().downloads_item.borrow().is_some()
-                || controller
-                    .ivars()
-                    .sidebar_downloads_button
-                    .borrow()
-                    .is_some();
-            if has_button == controller.shows_downloads() {
-                controller.refresh_downloads_item();
-                controller.refresh_sidebar_controls();
-            } else {
+            // The sidebar's downloads button is always there; the toolbar
+            // of the top layout has one only while downloads exist.
+            let toolbar_is_stale = controller.ivars().layout.get() == TabLayout::Top
+                && controller.ivars().downloads_item.borrow().is_some()
+                    != controller.shows_downloads();
+            if toolbar_is_stale {
                 // The toolbar delegate recreates the button if needed.
                 *controller.ivars().downloads_item.borrow_mut() = None;
-                controller.apply_layout(controller.ivars().layout.get());
+                controller.apply_layout(TabLayout::Top);
+            } else {
+                controller.refresh_downloads_item();
+                controller.refresh_sidebar_controls();
             }
         }
     }
@@ -85,7 +84,7 @@ impl BrowserWindowController {
 
     // MARK: Sidebar controls (single toolbar)
     /// Puts the address field into the sidebar's address row and refills
-    /// the accessory row (downloads, extensions).
+    /// the footer's leading end (the library button, then extensions).
     pub(super) fn install_sidebar_controls(&self) {
         let ivars = self.ivars();
         let (Some(sidebar), Some(container)) = (ivars.sidebar.get(), ivars.address_container.get())
@@ -102,23 +101,14 @@ impl BrowserWindowController {
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
 
-        for view in controls.accessory_row.arrangedSubviews().iter() {
+        // Everything after the library button is an extension's button.
+        for view in controls.accessory_row.arrangedSubviews().iter().skip(1) {
+            controls.accessory_row.removeArrangedSubview(&view);
             view.removeFromSuperview();
         }
         ivars.extension_buttons.borrow_mut().clear();
-        let downloads_button = self.shows_downloads().then(|| {
-            design::controls::icon_button(
-                "arrow.down.circle",
-                text(Text::ToolbarDownloads),
-                sel!(showButtonMenu:),
-                self,
-                self.mtm(),
-            )
-        });
-        if let Some(button) = &downloads_button {
-            controls.accessory_row.addArrangedSubview(button);
-        }
-        *ivars.sidebar_downloads_button.borrow_mut() = downloads_button;
+        // Where a download's symbol flies to (`download_animation`).
+        *ivars.sidebar_downloads_button.borrow_mut() = Some(controls.downloads.clone());
         for id in self.extension_ids() {
             if let Some(button) = self.make_extension_button(&id) {
                 controls.accessory_row.addArrangedSubview(&button);
@@ -156,6 +146,20 @@ impl BrowserWindowController {
         unsafe { controls.reload.setAction(Some(action)) };
         let (symbol, label) = reader_look(self.selected_shows_reader());
         design::controls::set_symbol(&controls.reader, symbol, symbol_size::LARGE, text(label));
+        // The footer's buttons keep their symbols; their labels follow
+        // the interface language.
+        design::controls::set_symbol(
+            &controls.library,
+            "books.vertical",
+            symbol_size::LARGE,
+            text(Text::MenuShowLibrary),
+        );
+        design::controls::set_symbol(
+            &controls.downloads,
+            "arrow.down.circle",
+            symbol_size::LARGE,
+            text(Text::ToolbarDownloads),
+        );
         for button in [
             &controls.back,
             &controls.forward,

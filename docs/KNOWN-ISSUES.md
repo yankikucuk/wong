@@ -70,6 +70,28 @@ Things found but not fixed yet. Each entry says how it was found.
   toolbars and menus scale their images themselves; only symbols in
   wong's own views use `symbol_size` (ADR 0030). Noted 2026-11-13.
 
+### From the Quiet Graphite round (decision 55, ADR 0034)
+
+- **The rebuilt sidebar was only looked at, not used.** Steps S2 and S3
+  were built while the owner was using the Mac, so nothing was clicked or
+  typed. Seen in window captures, dark and light: the header, the address
+  field, the pinned grid with the active tile, the tab and bookmark rows,
+  the footer, Compact density and the top layout. Not yet tried by hand:
+  **Clear** (button and Window > Clear Tabs) and Reopen Closed Tab after
+  it, the workspace marks' menus, rows and tiles under the pointer, the
+  icon rail, the floating sidebar of compact mode, the library and
+  downloads buttons, and the address field's accent outline and caret
+  while typing. Which tabs Clear closes is unit tested
+  (`model::tab_list`). Noted 2026-11-15.
+- **Bookmarks and sleeping tabs show a globe until their site was
+  loaded.** Site icons are kept in memory per window, so a bookmark's
+  icon appears once a tab of that site was open, and tabs restored asleep
+  have none until they wake. The icon cache on disk is step S5 of the
+  round. Noted 2026-11-15.
+- **Clear brings back at most 100 tabs.** Reopen Closed Tab keeps the
+  last 100 closed tabs (in memory only); a workspace with more loses the
+  oldest when cleared. Noted 2026-11-15.
+
 ### From the decision 46 audits (2026-11-13), not done yet
 
 The other privacy and security findings were closed on 2026-11-15 (ADR

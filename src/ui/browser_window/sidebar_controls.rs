@@ -1,19 +1,19 @@
 //! The single toolbar of the sidebar layout (project decision 36, design
-//! round inspired by Zen).
+//! round inspired by Zen; rearranged in decision 55).
 //!
 //! With tabs in the sidebar, the window has no toolbar: the page card runs
 //! up to the top of the window and the controls live in the sidebar.
 //!
-//! - The navigation row sits beside the window buttons: back, forward and
-//!   reload (or stop) together on one piece of glass on the left (decision
-//!   43, Apple's grouping of related toolbar controls), and the reader
-//!   button on the right, shown only for pages that read like articles.
-//!   The shield lives in the address field.
+//! - The navigation row shares the header with the window buttons: back,
+//!   forward and reload (or stop) right after them, and the reader button
+//!   at the far end, shown only for pages that read like articles. The
+//!   buttons sit directly on the window's ground (no glass), in the
+//!   secondary colour. The shield lives in the address field.
 //! - The address row holds only the address field (moved here from the
 //!   toolbar when the layout changes), so it gets the full sidebar width.
-//! - The accessory row at the bottom holds the downloads button (only once
-//!   something was downloaded) and one button per web extension; it is
-//!   rebuilt with the layout.
+//! - The footer has the library button and one button per web extension at
+//!   its leading end (`accessory_row`, refilled with the layout) and the
+//!   downloads button at its trailing end.
 //!
 //! Buttons call the same actions as the toolbar items, and the window
 //! controller refreshes their symbols and enabled state with the toolbar's.
@@ -28,8 +28,7 @@ use objc2_app_kit::{
 use objc2_foundation::MainThreadMarker;
 
 use crate::localization::{Text, text};
-use crate::ui::design::controls::{self};
-use crate::ui::design::{self, control_size, radius, space};
+use crate::ui::design::{self, colors, space};
 
 pub struct SidebarControls {
     pub navigation_row: Retained<NSStackView>,
@@ -39,37 +38,41 @@ pub struct SidebarControls {
     /// Receives the address field container.
     pub address_row: Retained<NSStackView>,
     pub reader: Retained<NSButton>,
-    /// Downloads and extension buttons; refilled by the window controller.
+    /// The footer's leading end: the library button, then extension
+    /// buttons; refilled by the window controller.
     pub accessory_row: Retained<NSStackView>,
+    /// Opens the library panel (View > Show Library).
+    pub library: Retained<NSButton>,
+    /// The footer's trailing end: this session's downloads as a menu.
+    pub downloads: Retained<NSButton>,
 }
 
 impl SidebarControls {
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> SidebarControls {
-        let back = design::controls::icon_button(
+        let back = quiet_icon_button(
             "chevron.left",
-            text(Text::ToolbarBack),
+            Text::ToolbarBack,
             sel!(goBack:),
             target,
             mtm,
         );
-        let forward = design::controls::icon_button(
+        let forward = quiet_icon_button(
             "chevron.right",
-            text(Text::ToolbarForward),
+            Text::ToolbarForward,
             sel!(goForward:),
             target,
             mtm,
         );
-        let reload = design::controls::icon_button(
+        let reload = quiet_icon_button(
             "arrow.clockwise",
-            text(Text::ToolbarReload),
+            Text::ToolbarReload,
             sel!(reloadPage:),
             target,
             mtm,
         );
-
-        let reader = design::controls::icon_button(
+        let reader = quiet_icon_button(
             "doc.plaintext",
-            text(Text::ToolbarReader),
+            Text::ToolbarReader,
             sel!(toggleReader:),
             target,
             mtm,
@@ -86,17 +89,30 @@ impl SidebarControls {
             }
         }
         let navigation_row = row(mtm);
-        navigation_row.setSpacing(space::HAIRLINE);
-        navigation_row.addView_inGravity(
-            &glass_group(&[&back, &forward, &reload], mtm),
-            NSStackViewGravity::Leading,
-        );
+        for button in [&back, &forward, &reload] {
+            navigation_row.addView_inGravity(button, NSStackViewGravity::Leading);
+        }
         navigation_row.addView_inGravity(&reader, NSStackViewGravity::Trailing);
 
         let address_row = row(mtm);
 
+        let library = quiet_icon_button(
+            "books.vertical",
+            Text::MenuShowLibrary,
+            sel!(toggleLibrary:),
+            target,
+            mtm,
+        );
+        let downloads = quiet_icon_button(
+            "arrow.down.circle",
+            Text::ToolbarDownloads,
+            sel!(showButtonMenu:),
+            target,
+            mtm,
+        );
         let accessory_row = row(mtm);
         accessory_row.setSpacing(space::HAIRLINE);
+        accessory_row.addArrangedSubview(&library);
 
         SidebarControls {
             navigation_row,
@@ -106,33 +122,31 @@ impl SidebarControls {
             address_row,
             reader,
             accessory_row,
+            library,
+            downloads,
         }
     }
+}
+
+/// An icon button in the secondary colour: the sidebar's controls stay
+/// quiet beside the site icons, the only colour there (decision 55).
+fn quiet_icon_button(
+    symbol: &str,
+    label: Text,
+    action: objc2::runtime::Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
+    let button = design::controls::icon_button(symbol, text(label), action, target, mtm);
+    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    button
 }
 
 fn row(mtm: MainThreadMarker) -> Retained<NSStackView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     stack.setAlignment(NSLayoutAttribute::CenterY);
+    stack.setSpacing(0.0);
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     stack
-}
-
-/// Buttons side by side on one capsule of glass.
-fn glass_group(buttons: &[&NSButton], mtm: MainThreadMarker) -> Retained<objc2_app_kit::NSView> {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    stack.setSpacing(0.0);
-    stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: 0.0,
-        left: space::EXTRA_SMALL,
-        bottom: 0.0,
-        right: space::EXTRA_SMALL,
-    });
-    for button in buttons {
-        stack.addArrangedSubview(button);
-    }
-    let glass = controls::glass_surface(radius::capsule(control_size::icon_button()) + 2.0, mtm);
-    glass.setContentView(Some(&stack));
-    Retained::into_super(glass)
 }

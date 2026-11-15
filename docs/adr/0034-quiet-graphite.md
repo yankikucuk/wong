@@ -110,3 +110,97 @@ colour and its hairline, and a workspace theme over the ground.
 - The split view's focus line and the loading line still use the accent,
   which is more than the three uses principle 4 names. They are not part
   of this step.
+
+## S3. Sidebar
+
+### What changed
+
+The sidebar is rebuilt as a header, the address field, three zones in one
+scrolling list and a footer (`tab_views/sidebar.rs`,
+`sidebar_controls.rs`; sizes in `sidebar_metrics.rs`).
+
+| Part | Size | Before |
+|---|---|---|
+| Header row | 44 high, fixed (40 in Compact) | as high as the navigation row made it |
+| Pinned tile | 40 high, radius 10, gap 6, four columns (34 in Compact) | 44, gap 8 |
+| Tab, New Tab and bookmark rows | 34 high (28 in Compact), icon 16, content inset 8 | tab rows 34, bookmark rows 26 |
+| Section label row | 24 high, 11 pt semibold | label only with two workspaces |
+| Footer | 8 above the buttons, one hairline | workspace pill and "+" |
+| Workspace mark | dot 6, bar 16 by 6 | glass button with the workspace's symbol |
+
+- **Header.** Back, forward and reload stand right after the window
+  buttons, directly on the window's ground: the glass capsule is gone and
+  the symbols are in the secondary colour. The row is still placed on the
+  measured window buttons (`align_navigation_row`), but the address field
+  no longer hangs under it: it starts at the header's fixed height, so it
+  is at the same place in every state.
+- **Pinned grid.** A tile is always the field fill. The active tile gets
+  a 1.5 pt outline in the accent and no other change. Essentials used to
+  be the tiles with the accent outline; since the accent now means "you
+  are here", an Essential has a hairline instead.
+- **Tabs.** A label row carries the workspace's name (and its container)
+  and **Clear**. Every row leads with a 16 pt icon: the site's when it is
+  in memory, else a neutral globe, so titles line up down the list.
+  Titles are primary; a sleeping tab's title is secondary and its icon is
+  drawn at 55%. The close button shows on the selected row and under the
+  pointer, as before. New Tab is the last row, in the secondary colour.
+- **Bookmarks.** Under a hairline and their own label, as rows like the
+  tabs. A bookmark shows its site's icon when this window has loaded it
+  and the neutral globe otherwise; the star is gone. Folders keep a
+  folder symbol.
+- **Footer.** One line above a hairline: the library button (View > Show
+  Library) and extension buttons at the leading end, the workspace
+  switcher in the middle, the downloads button at the trailing end. The
+  downloads button is always there now; before the first download its
+  menu offers the Downloads folder.
+- **Workspace switcher.** A short bar in the accent for the shown
+  workspace, a dot for each of the others; the name is the tooltip and
+  the spoken label. The "+" is gone: a mark's menu has New Workspace, and
+  the bar's menu also Edit and Delete.
+- **Clear.** `TabList::clear_plan` (pure, tested) says which tabs close:
+  every unpinned tab of the shown workspace. The window closes them
+  through the ordinary close path (`close_web_view`), so each goes to
+  the closed-tabs list and Reopen Closed Tab brings them back one by one.
+  When no pinned tab would be left, a new tab opens first, because
+  closing a window's last tab closes the window. There is nothing to
+  clear when the only unpinned tab is a blank one; the button hides then.
+  **Window > Clear Tabs** is the same command, so it has a name for the
+  address bar's commands and can be given a shortcut; it has none by
+  default. The closed-tabs list grew from 20 to 100 entries so that a
+  cleared workspace comes back whole.
+
+### Why
+
+The audit found the sidebar flat: tabs, New Tab and bookmarks had the same
+weight, bookmarks carried a star instead of the site's icon, the pinned
+tile stood alone, the footer read as unfinished, and the navigation group
+moved between states. Three zones with labels, one line of icons and one
+fixed header answer those findings. Site icons are the only colour, and
+the accent appears once in the list (the active tile) and once in the
+footer (the shown workspace).
+
+### What was measured
+
+Window captures without input, in both appearances, with a prepared
+session (five pinned tabs, two of them Essentials, four tabs): the grid
+wraps to a second row with tiles of equal width; the address field's top
+edge is at 44 pt in every capture; icons and titles share their lines;
+the active tile's outline takes a workspace's colour and otherwise the
+default accent; the footer shows one bar and one dot per other workspace.
+Compact density and the top layout were captured too.
+
+### What was not tried
+
+- Nothing was clicked or typed while this was built (the owner was using
+  the Mac). Clear, the marks' menus, hovering rows and tiles, the icon
+  rail and the floating sidebar of compact mode were not seen on screen;
+  `docs/KNOWN-ISSUES.md` lists them.
+- Private windows have no Clear: their closed tabs are never remembered,
+  so it could not be undone. They get their own look in step S5.
+- A sleeping tab restored from the session shows the neutral globe and
+  its site until it wakes; the icon cache on disk is step S5.
+- Rows that are not tabs (New Tab, bookmarks) do not light up under the
+  pointer.
+- The workspace's symbol is no longer shown in the sidebar; it remains in
+  the workspace dialogs.
+- The library panel still covers the sidebar as glass (step S6).
