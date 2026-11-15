@@ -43,6 +43,28 @@ pub fn score(query: &str, title: &str) -> Option<usize> {
     })
 }
 
+/// The commands offered when the commands list opens with nothing typed
+/// yet (decision 55): everyday ones, in this order, by menu action.
+const STARTING_COMMANDS: [&str; 8] = [
+    "newTab:",
+    "newPrivateWindow:",
+    "reopenClosedTab:",
+    "addBookmark:",
+    "toggleLibrary:",
+    "toggleReader:",
+    "showSiteInformation:",
+    "showSettings:",
+];
+
+/// Indices into `commands` (menu command keys, see `shortcuts::command_key`)
+/// of the starting commands that exist there, in their fixed order.
+pub fn starting_commands(commands: &[String]) -> Vec<usize> {
+    STARTING_COMMANDS
+        .iter()
+        .filter_map(|wanted| commands.iter().position(|command| command == wanted))
+        .collect()
+}
+
 /// Indices of the best matches among `titles`, best first, at most
 /// `MAXIMUM_COMMANDS`.
 pub fn best_matches(query: &str, titles: &[String]) -> Vec<usize> {
@@ -106,6 +128,18 @@ mod tests {
         assert!(score("yeni klas", "Yeni Klasör…").is_some());
         assert!(score("isim", "İsim Ver").is_some());
         assert!(score("ISIK", "ışık").is_some());
+    }
+
+    #[test]
+    fn an_empty_commands_list_starts_with_everyday_commands() {
+        let commands: Vec<String> = ["showSettings:", "zoomIn:", "newTab:", "toggleReader:"]
+            .iter()
+            .map(|command| command.to_string())
+            .collect();
+        // Fixed order, only what the menu has (a disabled command is left
+        // out by the caller, so it is simply missing here).
+        assert_eq!(starting_commands(&commands), vec![2, 3, 0]);
+        assert!(starting_commands(&[]).is_empty());
     }
 
     #[test]

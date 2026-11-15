@@ -74,7 +74,12 @@ impl BrowserWindowController {
             self.action_suggestion(&typed),
             self.open_tab_suggestions(&typed),
             pages,
-            self.command_suggestions(&typed),
+            // Everyday commands lead only the commands list itself.
+            if typed.trim().is_empty() {
+                Vec::new()
+            } else {
+                self.command_suggestions(&typed)
+            },
         );
         if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
             suggestions.show(items, field, window, self);
@@ -152,8 +157,15 @@ impl BrowserWindowController {
                 .filter(|entry| entry.enabled)
                 .collect()
         });
-        let titles: Vec<String> = entries.iter().map(|entry| entry.title.clone()).collect();
-        crate::model::command_palette::best_matches(typed, &titles)
+        let matches = if typed.is_empty() {
+            // Nothing typed yet: everyday commands instead of an empty list.
+            let commands: Vec<String> = entries.iter().map(|entry| entry.command.clone()).collect();
+            crate::model::command_palette::starting_commands(&commands)
+        } else {
+            let titles: Vec<String> = entries.iter().map(|entry| entry.title.clone()).collect();
+            crate::model::command_palette::best_matches(typed, &titles)
+        };
+        matches
             .into_iter()
             .map(|index| {
                 let entry = &entries[index];

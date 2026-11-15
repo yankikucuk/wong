@@ -171,6 +171,16 @@ define_class!(
             BrowserWindowController::open(BrowsingMode::Standard, &[url], self.mtm());
         }
 
+        /// File > Close Tab (⌘W) while a window without tabs is in front
+        /// (Settings, Welcome): closes that window, as ⌘W does everywhere
+        /// on the Mac.
+        #[unsafe(method(closeTab:))]
+        fn close_front_window(&self, sender: Option<&AnyObject>) {
+            if let Some(window) = NSApplication::sharedApplication(self.mtm()).keyWindow() {
+                window.performClose(sender);
+            }
+        }
+
         /// Help > Keyboard Shortcuts: Settings on the Shortcuts pane.
         #[unsafe(method(showKeyboardShortcuts:))]
         fn show_keyboard_shortcuts(&self, _sender: Option<&AnyObject>) {
@@ -387,6 +397,8 @@ fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
     let addresses: Vec<String> = urls
         .iter()
         .filter_map(|url| url.absoluteString().map(|address| address.to_string()))
+        // Addresses handed over by other apps never open wong's own pages.
+        .filter(|address| !internal_pages::is_internal_address(address))
         .collect();
     if !addresses.is_empty() {
         BrowserWindowController::open_in_front_window(&addresses, mtm);

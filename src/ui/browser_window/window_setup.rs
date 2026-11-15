@@ -84,6 +84,7 @@ impl BrowserWindowController {
             security_badge: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
             download_question_open: Cell::new(false),
+            navigation_alignment_due: Cell::new(false),
             reload_item: RefCell::new(None),
             tab_audio: RefCell::new(tab_audio::TabAudio::default()),
         });
@@ -383,6 +384,14 @@ impl BrowserWindowController {
             }
         }
         self.refresh_now();
+        // The window buttons move when the toolbar comes or goes, but only
+        // in the window's next layout pass; the navigation row is lined up
+        // with them again after it (it used to stay where the old toolbar
+        // had put them).
+        window.layoutIfNeeded();
+        self.align_navigation_row();
+        ivars.navigation_alignment_due.set(true);
+        self.schedule_refresh();
     }
 
     // MARK: Closing

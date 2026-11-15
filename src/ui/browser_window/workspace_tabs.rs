@@ -283,7 +283,7 @@ impl BrowserWindowController {
                 if let Some(url) = objc2_foundation::NSURL::URLWithString(
                     &objc2_foundation::NSString::from_str(&address),
                 ) {
-                    super::load_url(&moved, &url);
+                    self.load_on_wongs_behalf(&moved, &url);
                 }
                 tabs.insert_after_selected(moved, false);
             }

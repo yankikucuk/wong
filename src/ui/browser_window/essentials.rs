@@ -167,7 +167,7 @@ impl BrowserWindowController {
             return;
         };
         if let Some(url) = NSURL::URLWithString(&NSString::from_str(&home)) {
-            super::load_url(&web_view, &url);
+            self.load_on_wongs_behalf(&web_view, &url);
         }
     }
 

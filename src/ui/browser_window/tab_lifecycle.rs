@@ -259,15 +259,23 @@ impl BrowserWindowController {
         };
         // Loads started here come from the user (address field, menus,
         // launch arguments), so internal pages may open.
-        let tab = page_key(&web_view);
+        self.load_on_wongs_behalf(&web_view, &url);
+    }
+
+    /// Loads `url` in `web_view` when wong itself decided to (the address
+    /// field, menus, waking a sleeping tab, a pinned tab going home), so
+    /// an internal page may open there. Loads that a page asked for
+    /// (links, pop-ups, link hints) must use `load_url` instead.
+    pub(super) fn load_on_wongs_behalf(&self, web_view: &WKWebView, url: &NSURL) {
+        let tab = page_key(web_view);
         let mut trusted = self.ivars().trusted_internal_loads.borrow_mut();
-        if internal_pages::is_internal_url(&url) {
-            trusted.trust(tab, absolute_address(&url));
+        if internal_pages::is_internal_url(url) {
+            trusted.trust(tab, absolute_address(url));
         } else {
             trusted.forget(tab);
         }
         drop(trusted);
-        load_url(&web_view, &url);
+        load_url(web_view, url);
     }
 
     // MARK: Pinned and muted tabs

@@ -420,6 +420,10 @@ fn button(
             mtm,
         )
     };
+    // Esc ends the tour like Skip does.
+    if action == sel!(welcomeSkip:) {
+        button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    }
     Retained::into_super(Retained::into_super(button))
 }
 

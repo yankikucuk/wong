@@ -201,7 +201,9 @@
   };
   filter.addEventListener("input", applyFilter);
   document.addEventListener("keydown", (event) => {
-    if (event.metaKey && event.key.toLowerCase() === "f" && !tree.hidden) {
+    // Plain ⌘F only: ⇧⌘F (focus mode) and the others belong to the window.
+    const plainCommand = event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey;
+    if (plainCommand && event.key.toLowerCase() === "f" && !tree.hidden) {
       event.preventDefault();
       filter.focus();
     }

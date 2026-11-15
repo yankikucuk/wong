@@ -134,9 +134,9 @@ impl BrowserWindowController {
         match (info.history, info.url) {
             // A local file needs its read access granted again, which a
             // restored history does not do; it loads afresh instead.
-            (_, Some(url)) if url.isFileURL() => super::load_url(web_view, &url),
+            (_, Some(url)) if url.isFileURL() => self.load_on_wongs_behalf(web_view, &url),
             (Some(history), _) => unsafe { web_view.setInteractionState(Some(&history)) },
-            (None, Some(url)) => super::load_url(web_view, &url),
+            (None, Some(url)) => self.load_on_wongs_behalf(web_view, &url),
             (None, None) => {}
         }
     }

@@ -69,10 +69,6 @@ Things found but not fixed yet. Each entry says how it was found.
   `NSImage::imageWithSystemSymbolName` without a point size, because
   toolbars and menus scale their images themselves; only symbols in
   wong's own views use `symbol_size` (ADR 0030). Noted 2026-11-13.
-- **`wong wong://history/` on the command line opens an empty tab.**
-  Internal pages given as launch arguments are not loaded; menus, the
-  address field and shortcuts open them as usual. Found 2026-11-15 while
-  testing ADR 0033; the same happens without those changes.
 
 ### From the decision 46 audits (2026-11-13), not done yet
 

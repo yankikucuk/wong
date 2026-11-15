@@ -307,6 +307,9 @@ pub struct BrowserWindowState {
     /// Whether the "Allow downloads from this site?" question is on
     /// screen; further downloads are refused until it is answered.
     download_question_open: Cell<bool>,
+    /// Set when the layout changed: the next scheduled refresh lines the
+    /// sidebar's navigation row up with the window buttons once more.
+    navigation_alignment_due: Cell<bool>,
     /// Web extension toolbar buttons by extension id (popups anchor here).
     extension_buttons: RefCell<std::collections::HashMap<String, Retained<NSButton>>>,
     /// Find in page (⌘F).
@@ -755,6 +758,9 @@ define_class!(
         fn perform_scheduled_refresh(&self) {
             self.ivars().refresh_scheduled.set(false);
             self.refresh_now();
+            if self.ivars().navigation_alignment_due.replace(false) {
+                self.align_navigation_row();
+            }
         }
 
         /// Enter in the address field.
