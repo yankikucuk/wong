@@ -1,6 +1,11 @@
-//! The General pane: language, search engine and default browser.
+//! The General pane: language, search engine, the search engines the
+//! user added, and default browser.
 
 use super::*;
+
+/// Widest an added search engine's line gets, in points: what the
+/// control column leaves beside the "Remove" button.
+const CUSTOM_ENGINE_LABEL_WIDTH: f64 = 264.0;
 
 impl SettingsWindowController {
     pub(super) fn language_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
@@ -19,14 +24,16 @@ impl SettingsWindowController {
         into_view(self.popup(&languages, selected_language, sel!(languageChanged:), mtm))
     }
 
+    /// The default search engine: the built-in ones, then the ones the
+    /// user added. The pop-up's items are in the order of
+    /// `SearchEngines::choices`.
     pub(super) fn search_engine_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let engine_names: Vec<&str> = SearchEngine::ALL
+        let engines = settings::search_engines();
+        let choices = engines.choices();
+        let engine_names: Vec<&str> = choices.iter().map(|(_, name)| name.as_str()).collect();
+        let current_engine = choices
             .iter()
-            .map(|engine| engine.name())
-            .collect();
-        let current_engine = SearchEngine::ALL
-            .iter()
-            .position(|engine| *engine == settings::search_engine())
+            .position(|(code, _)| *code == engines.default_code())
             .unwrap_or(0);
         into_view(self.popup(
             &engine_names,
@@ -34,6 +41,73 @@ impl SettingsWindowController {
             sel!(searchEngineChanged:),
             mtm,
         ))
+    }
+
+    /// The search engines the user added (decision 57): name, keyword
+    /// and address of each with "Remove", and the button that adds one.
+    pub(super) fn custom_engines_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
+        for engine in settings::search_engines().custom() {
+            let description = match &engine.keyword {
+                Some(keyword) => format!("{} ({keyword}) — {}", engine.name, engine.address),
+                None => format!("{} — {}", engine.name, engine.address),
+            };
+            let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
+            // A long address is cut at its end, so the site it goes to
+            // stays readable; the tooltip has it all.
+            label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
+            label.setToolTip(Some(&NSString::from_str(&description)));
+            label
+                .widthAnchor()
+                .constraintLessThanOrEqualToConstant(CUSTOM_ENGINE_LABEL_WIDTH)
+                .setActive(true);
+            let (remove_chip, remove) =
+                self.row_button(text(Text::SettingsRemove), sel!(removeSearchEngine:), mtm);
+            remove.setIdentifier(Some(&NSString::from_str(&engine.name)));
+            name_row_button(&remove, Text::SettingsRemove, &engine.name);
+            let row = NSStackView::new(mtm);
+            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+            row.setSpacing(space::SMALL);
+            row.addArrangedSubview(&label);
+            row.addArrangedSubview(&remove_chip);
+            rows.push(Retained::into_super(row));
+        }
+        let (add_surface, _) = controls::push_button(
+            text(Text::SettingsAddSearchEngine),
+            false,
+            sel!(addSearchEngine:),
+            self,
+            mtm,
+        );
+        rows.push(add_surface);
+        rows.push(note(Text::SettingsSearchEnginesNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// "Add Search Engine…": asks for name, address and keyword until
+    /// they pass the check or the dialog is cancelled, then adds the
+    /// engine.
+    pub(super) fn add_search_engine(&self) {
+        let mut typed = crate::ui::dialogs::search_engine_dialog::TypedEngine::default();
+        let mut problem = None;
+        loop {
+            let Some(answer) =
+                crate::ui::dialogs::search_engine_dialog::ask(&typed, problem, self.mtm())
+            else {
+                return;
+            };
+            let mut engines = settings::search_engines();
+            match engines.add(&answer.name, &answer.address, &answer.keyword) {
+                Ok(()) => {
+                    settings::set_search_engines(&engines);
+                    return;
+                }
+                Err(found) => {
+                    problem = Some(found);
+                    typed = answer;
+                }
+            }
+        }
     }
 
     /// The current default browser and the button that makes wong the

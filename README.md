@@ -85,6 +85,13 @@ default) is removed at launch.
   the list. Addresses that start with what you typed come first, then
   bookmarks, then pages you visit often. Rows show the site's icon when
   the window has it, and their keys as small key labels.
+- **Search engines:** Settings > General > Add Search Engine… adds an
+  engine of your own: a name, an address with `%s` where the words go,
+  and optionally a keyword. The address must be `https://` and contain
+  `%s` exactly once, after the site's name. Typing the keyword, a space
+  and your words (`w tab sleeping`) searches with that engine; the first
+  row of the list names the engine Return will use. An added engine can
+  also be chosen as the default.
 - **Commands from the address field:** typing part of a menu command's
   name ("split", "zoom in", "yeni klasor") lists the matching commands,
   with their shortcuts, above the page suggestions; choosing one runs it
@@ -422,7 +429,10 @@ that still needs translating.
   opened from Finder always opens as a file, and a local page may read
   only its own folder.
 - Default search engine is DuckDuckGo; Settings > General offers
-  Startpage, Brave Search, Kagi and Ecosia.
+  Startpage, Brave Search, Kagi and Ecosia, and takes engines of your
+  own (see **History and bookmarks**, "Search engines"). wong asks an
+  engine for nothing by itself: no suggestions while you type, no icons.
+  An engine is contacted only when you search with it.
 - The user agent matches Safari, so wong users blend into the largest crowd
   instead of carrying a unique token.
 
@@ -542,8 +552,8 @@ but the last can be skipped. **wong > Welcome to wong…** shows it again.
 **wong > Settings…** (⌘,) has one pane per category, picked from the
 row of names at the top of the window:
 
-- **General:** interface language, search engine, and which app opens web
-  links, with a button that makes wong the default browser (macOS asks you
+- **General:** interface language, search engine, the search engines you
+  added (with their keywords), and which app opens web links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
@@ -647,7 +657,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
-| ⌘L | Focus the address field (⌘↩ in its list opens in a new tab) |
+| ⌘L | Focus the address field (⌘↩ in its list opens in a new tab; a search engine's keyword and a space before the words search with that engine) |
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
 | ⌘E | Find the text selected on the page |
@@ -689,7 +699,7 @@ src/
     address_input.rs         typed text -> URL or DuckDuckGo search (tested)
     certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
     https_only.rs            which plain http pages open, and "Open Anyway" hosts (tested)
-    search_engine.rs         address field search engines (tested)
+    search_engine.rs         built-in and added search engines, keywords, the checks (tested)
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
@@ -820,6 +830,7 @@ src/
       workspace_dialogs.rs   new / edit / delete workspace dialogs
       container_ui.rs        container colours, picker and dialogs
       library_dialogs.rs     Add Bookmark and Clear History dialogs
+      search_engine_dialog.rs  the dialog that adds a search engine
   localization/              interface strings, one file per language (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon

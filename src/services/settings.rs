@@ -8,7 +8,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
-use crate::model::search_engine::SearchEngine;
+use crate::model::search_engine::SearchEngines;
 use crate::model::site_permissions::{self, Capability, Decision};
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
@@ -21,6 +21,7 @@ const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const SITE_SETTINGS_KEY: &str = "SiteSettings";
+const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
@@ -437,15 +438,23 @@ pub fn set_format_json(format: bool) {
     write_string(FORMAT_JSON_KEY, Some(if format { "on" } else { "off" }));
 }
 
-/// The engine the address field searches with (DuckDuckGo by default).
-pub fn search_engine() -> SearchEngine {
-    read_string(SEARCH_ENGINE_KEY)
-        .and_then(|code| SearchEngine::from_code(&code))
-        .unwrap_or(SearchEngine::DEFAULT)
+/// The engines the address field searches with: the built-in ones, the
+/// ones the user added (decision 57) and the default among them
+/// (DuckDuckGo until the user picks another).
+pub fn search_engines() -> SearchEngines {
+    SearchEngines::from_stored(
+        read_string(SEARCH_ENGINE_KEY).as_deref(),
+        read_string(CUSTOM_SEARCH_ENGINES_KEY).as_deref(),
+    )
 }
 
-pub fn set_search_engine(engine: SearchEngine) {
-    write_string(SEARCH_ENGINE_KEY, Some(engine.code()));
+pub fn set_search_engines(engines: &SearchEngines) {
+    write_string(SEARCH_ENGINE_KEY, Some(&engines.default_code()));
+    if engines.custom().is_empty() {
+        write_string(CUSTOM_SEARCH_ENGINES_KEY, None);
+    } else {
+        write_string(CUSTOM_SEARCH_ENGINES_KEY, Some(&engines.custom_json()));
+    }
 }
 
 /// Whether sites may ask for the location (decision 31). Off by default:

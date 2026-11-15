@@ -274,3 +274,62 @@ Changing a setting while the page is open (the stored values were
 written before launch). Two tabs that share preferences because one
 opened the other, on different sites. A form result page. Sites in
 workspaces that are not shown.
+
+## Custom search engines with keywords
+
+**What it does.** Settings > General lists the search engines the user
+added and has **Add Search Engine…**: a name, an address with `%s`
+where the words go, and optionally a keyword. In the address field,
+`<keyword> <words>` searches with that engine; anything else goes to the
+default engine, which can be a built-in one or an added one. The first
+row of the suggestions ("Search for …") names the engine Return will
+use and shows the words without the keyword.
+
+**The checks (`model::search_engine::validated`).** An engine is added
+only when:
+
+- its address starts with `https://`. A search sends what the user
+  typed; over plain http anyone on the network reads it, so there is no
+  "add anyway";
+- the address contains `%s` exactly once, and after the host. With `%s`
+  in the host the typed words would choose which server they are sent
+  to;
+- the host is a plain name (no user name, no odd characters), and the
+  address has no spaces or control characters;
+- the name is not empty, not longer than 40 characters and not the name
+  of another engine, built-in ones included;
+- the keyword, when there is one, is a single word of at most 20
+  characters that no other added engine uses.
+
+The words are percent-encoded before they replace `%s` (everything but
+letters, digits and `-_.~`), so they cannot add a parameter, leave the
+path or bring a second `%s`. The same checks run again on what is read
+from the settings: an engine edited by hand into something that does not
+pass is dropped, and a default that no longer exists falls back to
+DuckDuckGo.
+
+**Nothing is fetched.** wong makes no request to any engine by itself:
+no suggestions while typing, no icon, no check that the address answers
+when the engine is added. An engine's address is loaded only in a tab,
+when the user searches with it.
+
+**Keywords are for added engines only.** The built-in engines have
+none. A keyword alone, without words after it, is an ordinary search for
+that word, and an address is still an address (`w.example`).
+
+**What is stored and where.** `NSUserDefaults`: `CustomSearchEngines`,
+a JSON text with name, address and keyword of each engine, and the
+existing `SearchEngine` key, which holds `custom:<name>` when an added
+engine is the default. Private windows use the same engines: they are
+settings, not traces of browsing.
+
+**Measured (2026-11-15, development build).** With two engines written
+to the settings: the list in Settings (dark and light), `w tab
+sleeping` in the address palette naming "Wiki" and showing "tab
+sleeping" (dark and light), `tab sleeping` naming DuckDuckGo. The
+dialog was opened by a temporary hook (dark and light).
+
+**Not tried.** Typing into the dialog, the messages for a refused
+engine on screen, Remove, choosing an added engine as the default in
+the pop-up, and pressing Return on a keyword search (the address it
+builds is unit tested).

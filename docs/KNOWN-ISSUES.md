@@ -395,3 +395,15 @@ Performance:
   again before each page loads in either tab, so it can be the other
   tab's value only between two loads, and then only for two tabs on
   different sites. Noted 2026-11-15.
+- **Adding a search engine was only looked at.** The list in Settings >
+  General, the dialog and the first suggestion row for a keyword search
+  were seen in window captures (dark and light), with engines written
+  to the settings beforehand and the dialog opened by a temporary hook.
+  Not yet tried by hand: typing into the dialog and adding, the dialog
+  coming back with what was wrong, Remove, an added engine as the
+  default, and Return on a keyword search. The checks and the address
+  a search builds are unit tested (`model::search_engine`). Noted
+  2026-11-15.
+- **Built-in engines have no keyword, and an added engine cannot be
+  edited.** To change one, remove it and add it again. Noted
+  2026-11-15.

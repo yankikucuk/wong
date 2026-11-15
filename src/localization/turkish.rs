@@ -313,6 +313,43 @@ pub fn text(key: Text) -> &'static str {
         Text::SecurityPasswordDetail => "Bu sayfada parola alanı var. Buraya parola girme.",
 
         Text::SettingsSearchEngine => "Arama motoru:",
+        Text::SettingsSearchEngines => "Arama motorların:",
+        Text::SettingsAddSearchEngine => "Arama Motoru Ekle…",
+        Text::SettingsSearchEnginesNote => {
+            "Bir motorla aramak için adres alanına anahtar sözcüğünü, bir boşluk ve aradığın sözcükleri yaz. wong bir motora yalnızca onunla arama yaptığında bağlanır."
+        }
+        Text::SearchEngineNewTitle => "Arama motoru ekle",
+        Text::SearchEngineNewNote => {
+            "Adres https:// ile başlamalı ve sözcüklerinin geleceği yerde bir kez %s içermeli. Anahtar sözcük isteğe bağlıdır."
+        }
+        Text::SearchEngineName => "Ad:",
+        Text::SearchEngineAddress => "Adres:",
+        Text::SearchEngineKeyword => "Anahtar sözcük:",
+        Text::SearchEngineAddressExample => "https://example.com/search?q=%s",
+        Text::SearchEngineKeywordExample => "isteğe bağlı, örneğin w",
+        Text::SearchEngineProblemName => "Motora en çok 40 karakterlik bir ad ver.",
+        Text::SearchEngineProblemNameTaken => "Bu adı başka bir arama motoru kullanıyor.",
+        Text::SearchEngineProblemHttps => {
+            "Adres https:// ile başlamalı. Güvenli bağlantısı olmayan motorlar eklenemez."
+        }
+        Text::SearchEngineProblemAddress => {
+            "Adreste https:// ardından bir site olmalı; boşluk ya da kullanıcı adı içeremez."
+        }
+        Text::SearchEngineProblemNoPlaceholder => {
+            "Adres, aradığın sözcüklerin geleceği yerde %s içermeli."
+        }
+        Text::SearchEngineProblemManyPlaceholders => {
+            "Adres %s ifadesini yalnızca bir kez içerebilir."
+        }
+        Text::SearchEngineProblemPlaceholderInHost => {
+            "%s site adından sonra gelmeli; böylece sözcüklerin siteyi seçemez."
+        }
+        Text::SearchEngineProblemKeyword => {
+            "Anahtar sözcük boşluksuz, en çok 20 karakterlik tek bir sözcüktür."
+        }
+        Text::SearchEngineProblemKeywordTaken => {
+            "Bu anahtar sözcüğü başka bir arama motoru kullanıyor."
+        }
 
         Text::SettingsAutoplay => "Otomatik oynatma:",
         Text::SettingsBlockAutoplay => "Sesli videoları kendiliğinden başlatma",

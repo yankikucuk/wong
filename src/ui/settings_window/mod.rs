@@ -50,7 +50,6 @@ use objc2_web_kit::WKWebsiteDataStore;
 use self::form::{form, into_view, name_row_button, note, stacked, wide_note};
 use self::shortcuts_pane::install_shortcut_recorder;
 use crate::localization::{Language, Text, text};
-use crate::model::search_engine::SearchEngine;
 use crate::model::site_permissions::{Capability, Decision};
 use crate::services::default_browser::DefaultBrowserState;
 use crate::services::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
@@ -155,13 +154,33 @@ define_class!(
             settings::set_block_autoplay_with_sound(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
-        /// Search engine pop-up; index into `SearchEngine::ALL`.
+        /// Search engine pop-up; index into `SearchEngines::choices`.
         #[unsafe(method(searchEngineChanged:))]
         fn search_engine_changed(&self, sender: &NSPopUpButton) {
             let index = usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0);
-            if let Some(engine) = SearchEngine::ALL.get(index) {
-                settings::set_search_engine(*engine);
+            let mut engines = settings::search_engines();
+            if let Some((code, _)) = engines.choices().get(index) {
+                engines.set_default(code);
+                settings::set_search_engines(&engines);
             }
+        }
+
+        /// "Add Search Engine…" (decision 57).
+        #[unsafe(method(addSearchEngine:))]
+        fn add_search_engine_action(&self, _sender: Option<&AnyObject>) {
+            self.add_search_engine();
+            self.rebuild();
+        }
+
+        /// "Remove" next to an added search engine; its identifier is the
+        /// engine's name.
+        #[unsafe(method(removeSearchEngine:))]
+        fn remove_search_engine(&self, sender: &NSButton) {
+            let name = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let mut engines = settings::search_engines();
+            engines.remove(&name);
+            settings::set_search_engines(&engines);
+            self.rebuild();
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
@@ -624,6 +643,7 @@ impl SettingsWindowController {
             Pane::General => vec![
                 (Text::SettingsLanguage, self.language_popup(mtm)),
                 (Text::SettingsSearchEngine, self.search_engine_popup(mtm)),
+                (Text::SettingsSearchEngines, self.custom_engines_list(mtm)),
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
             ],
             Pane::Tabs => vec![

@@ -102,10 +102,12 @@ impl BrowserWindowController {
     }
 
     /// The first row: what Return does with `typed` (search for it, or go
-    /// to the address it names).
+    /// to the address it names). A search names the engine it will use:
+    /// the default one, or the one whose keyword starts `typed`
+    /// (decision 57).
     fn action_suggestion(&self, typed: &str) -> Option<library::Suggestion> {
-        let engine = settings::search_engine();
-        let url = address_input::resolve(typed, engine)?;
+        let engines = settings::search_engines();
+        let url = address_input::resolve(typed, &engines)?;
         let (title, detail) = if address_input::looks_like_address(typed) {
             let site = address_input::display_form(&url);
             (
@@ -113,9 +115,10 @@ impl BrowserWindowController {
                 url.clone(),
             )
         } else {
+            let plan = engines.plan(typed);
             (
-                text(Text::SuggestSearchFor).replace("{query}", typed.trim()),
-                engine.name().to_string(),
+                text(Text::SuggestSearchFor).replace("{query}", &plan.query),
+                plan.engine_name,
             )
         };
         Some(library::Suggestion {

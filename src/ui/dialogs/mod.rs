@@ -3,4 +3,5 @@
 pub mod container_ui;
 pub mod folder_dialogs;
 pub mod library_dialogs;
+pub mod search_engine_dialog;
 pub mod workspace_dialogs;

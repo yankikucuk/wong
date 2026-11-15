@@ -308,6 +308,39 @@ pub fn text(key: Text) -> &'static str {
         }
 
         Text::SettingsSearchEngine => "Search engine:",
+        Text::SettingsSearchEngines => "Your search engines:",
+        Text::SettingsAddSearchEngine => "Add Search Engine…",
+        Text::SettingsSearchEnginesNote => {
+            "Type an engine's keyword, a space and your words in the address field to search with it. wong contacts an engine only when you search with it."
+        }
+        Text::SearchEngineNewTitle => "Add a search engine",
+        Text::SearchEngineNewNote => {
+            "The address must start with https:// and contain %s once, where your words go. The keyword is optional."
+        }
+        Text::SearchEngineName => "Name:",
+        Text::SearchEngineAddress => "Address:",
+        Text::SearchEngineKeyword => "Keyword:",
+        Text::SearchEngineAddressExample => "https://example.com/search?q=%s",
+        Text::SearchEngineKeywordExample => "optional, for example w",
+        Text::SearchEngineProblemName => "Give the engine a name of up to 40 characters.",
+        Text::SearchEngineProblemNameTaken => "Another search engine already has this name.",
+        Text::SearchEngineProblemHttps => {
+            "The address must start with https://. Engines without a secure connection cannot be added."
+        }
+        Text::SearchEngineProblemAddress => {
+            "The address needs a site after https:// and must not contain spaces or a user name."
+        }
+        Text::SearchEngineProblemNoPlaceholder => {
+            "The address must contain %s where your search words go."
+        }
+        Text::SearchEngineProblemManyPlaceholders => "The address may contain %s only once.",
+        Text::SearchEngineProblemPlaceholderInHost => {
+            "%s must come after the site's name, so your words cannot choose the site."
+        }
+        Text::SearchEngineProblemKeyword => {
+            "A keyword is one word of up to 20 characters, without spaces."
+        }
+        Text::SearchEngineProblemKeywordTaken => "Another search engine already has this keyword.",
 
         Text::SettingsAutoplay => "Autoplay:",
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",

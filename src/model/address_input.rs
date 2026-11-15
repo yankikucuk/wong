@@ -10,7 +10,7 @@
 //! start with `/` or `~/`, which become `file://` addresses. They are never
 //! turned into a search, so a file's path is not sent anywhere.
 
-use crate::model::search_engine::SearchEngine;
+use crate::model::search_engine::SearchEngines;
 
 /// Schemes the address field opens as-is (`wong://` is wong's own pages,
 /// `file://` local files). Other schemes (`javascript:`, custom app
@@ -26,14 +26,15 @@ const ALLOWED_SCHEMES: [&str; 5] = ["https://", "http://", "about:", "wong://", 
 /// "apple.com"            -> "https://apple.com"
 /// "localhost:8080/app"   -> "http://localhost:8080/app"
 /// "rust ownership rules" -> "https://duckduckgo.com/?q=rust%20ownership%20rules"
+/// "w rust"               -> the engine with the keyword "w", searching for "rust"
 /// ```
-pub fn resolve(input: &str, engine: SearchEngine) -> Option<String> {
+pub fn resolve(input: &str, engines: &SearchEngines) -> Option<String> {
     let home = std::env::var("HOME").ok();
-    resolve_with_home(input, engine, home.as_deref())
+    resolve_with_home(input, engines, home.as_deref())
 }
 
 /// `resolve`, with the home folder `~/` stands for passed in (tests).
-fn resolve_with_home(input: &str, engine: SearchEngine, home: Option<&str>) -> Option<String> {
+fn resolve_with_home(input: &str, engines: &SearchEngines, home: Option<&str>) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return None;
@@ -51,7 +52,7 @@ fn resolve_with_home(input: &str, engine: SearchEngine, home: Option<&str>) -> O
     }
 
     if trimmed.contains(char::is_whitespace) {
-        return Some(engine.search_url(trimmed));
+        return Some(engines.plan(trimmed).url);
     }
 
     let host = host_part(trimmed);
@@ -62,7 +63,7 @@ fn resolve_with_home(input: &str, engine: SearchEngine, home: Option<&str>) -> O
         return Some(format!("https://{trimmed}"));
     }
 
-    Some(engine.search_url(trimmed))
+    Some(engines.plan(trimmed).url)
 }
 
 /// The absolute path a typed `/path` or `~/path` means, if it is one.
@@ -253,7 +254,7 @@ mod tests {
     const SEARCH_URL_PREFIX: &str = "https://duckduckgo.com/?q=";
 
     fn resolve(input: &str) -> Option<String> {
-        super::resolve(input, SearchEngine::DuckDuckGo)
+        super::resolve(input, &SearchEngines::default())
     }
 
     #[test]
@@ -327,8 +328,29 @@ mod tests {
     }
 
     #[test]
+    fn a_keyword_before_the_words_picks_its_engine() {
+        let mut engines = SearchEngines::default();
+        engines
+            .add("Wiki", "https://wiki.example/?search=%s", "w")
+            .expect("a valid engine");
+        assert_eq!(
+            super::resolve("w tab sleeping", &engines),
+            Some("https://wiki.example/?search=tab%20sleeping".into())
+        );
+        // An address stays an address, and one word stays a search.
+        assert_eq!(
+            super::resolve("w.example", &engines),
+            Some("https://w.example".into())
+        );
+        assert_eq!(
+            super::resolve("w", &engines),
+            Some(format!("{SEARCH_URL_PREFIX}w"))
+        );
+    }
+
+    #[test]
     fn local_files_open_and_are_never_searched() {
-        let engine = SearchEngine::DuckDuckGo;
+        let engine = &SearchEngines::default();
         assert_eq!(
             resolve("file:///Users/a/notes.html"),
             Some("file:///Users/a/notes.html".into())
