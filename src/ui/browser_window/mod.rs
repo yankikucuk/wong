@@ -204,6 +204,9 @@ thread_local! {
 /// `OnceCell`.
 pub struct BrowserWindowState {
     mode: BrowsingMode,
+    /// The downloads this window lists (`services::downloads`): the list
+    /// all standard windows share, or this private window's own.
+    download_list: downloads::DownloadList,
     /// Shared by every tab of this window (one private session per window).
     data_store: Retained<WKWebsiteDataStore>,
     tabs: RefCell<TabList<Retained<WKWebView>>>,
@@ -585,13 +588,13 @@ define_class!(
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.is_private(), self.mtm());
+            downloads::attach(download, unsafe { web_view.URL() }, self.download_list(), self.mtm());
             self.animate_download_start();
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.is_private(), self.mtm());
+            downloads::attach(download, unsafe { web_view.URL() }, self.download_list(), self.mtm());
             self.animate_download_start();
         }
 
@@ -1143,7 +1146,7 @@ define_class!(
 
         #[unsafe(method(clearDownloads:))]
         fn clear_downloads(&self, _sender: Option<&AnyObject>) {
-            downloads::clear_finished(self.mtm());
+            downloads::clear_finished(self.download_list(), self.mtm());
         }
 
         /// Shield menu > Turn On Protection, while protection is off.

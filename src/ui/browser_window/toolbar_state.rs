@@ -7,7 +7,7 @@ use super::*;
 
 impl BrowserWindowController {
     pub(super) fn shows_downloads(&self) -> bool {
-        !downloads::summaries(self.is_private(), self.mtm()).is_empty()
+        !downloads::summaries(self.download_list(), self.mtm()).is_empty()
     }
 
     /// Called by the download manager after every change and while files

@@ -11,6 +11,12 @@ impl BrowserWindowController {
         self.ivars().mode == BrowsingMode::Private
     }
 
+    /// The downloads this window lists: the standard windows' shared
+    /// list, or a private window's own.
+    pub(super) fn download_list(&self) -> downloads::DownloadList {
+        self.ivars().download_list
+    }
+
     /// The surfaces and accent this window is drawn with: the private
     /// tokens in a private window (decision 55).
     pub(super) fn surfaces(&self) -> design::colors::Surfaces {
@@ -29,6 +35,10 @@ impl BrowserWindowController {
     pub(super) fn new(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(BrowserWindowState {
             mode,
+            download_list: match mode {
+                BrowsingMode::Standard => downloads::DownloadList::Standard,
+                BrowsingMode::Private => downloads::DownloadList::new_private(),
+            },
             data_store: web_view_configuration::make_data_store(mode, mtm),
             tabs: RefCell::new(TabList::new()),
             layout: Cell::new(settings::tab_layout()),
@@ -466,6 +476,10 @@ impl BrowserWindowController {
         OPEN_WINDOWS.with_borrow_mut(|windows| {
             windows.retain(|controller| !ptr::eq(&**controller, &*keep_alive));
         });
+        // A private window's downloads are not shown in the next private
+        // window. After the window left the registry, because the other
+        // windows are refreshed by this.
+        downloads::close_list(self.download_list(), self.mtm());
         drop(keep_alive);
     }
 }

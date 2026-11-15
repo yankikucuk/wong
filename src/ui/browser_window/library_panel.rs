@@ -170,7 +170,7 @@ impl BrowserWindowController {
             old.removeFromSuperview();
         }
         let rows = match open.section.get() {
-            Section::Downloads => download_rows(self.is_private(), self, mtm),
+            Section::Downloads => download_rows(self.download_list(), self, mtm),
             Section::History => self.history_rows(&open.search.stringValue().to_string()),
             Section::Bookmarks => self.bookmark_rows(),
         };
@@ -384,11 +384,11 @@ fn section_title(section: Section) -> Text {
 /// The downloads section: this session's downloads, newest first, and
 /// the Downloads folder as a quiet last row.
 fn download_rows(
-    private: bool,
+    list: downloads::DownloadList,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Vec<Retained<NSView>> {
-    let summaries = downloads::summaries(private, mtm);
+    let summaries = downloads::summaries(list, mtm);
     let mut rows: Vec<Retained<NSView>> = if summaries.is_empty() {
         vec![tab_views::list_note(text(Text::LibraryNoDownloads), mtm)]
     } else {

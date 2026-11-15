@@ -12,6 +12,9 @@
 //!   downloaded apps and scripts before they first open.
 //! - The list lives in memory for this session only; nothing about
 //!   downloads is written to disk besides the files themselves.
+//! - Every private window has a list of its own ([`DownloadList`]), which
+//!   ends with the window: what it downloaded is not shown in a private
+//!   window opened later (ADR 0035, F27).
 
 pub mod file_names;
 
@@ -55,13 +58,44 @@ pub struct DownloadSummary {
     pub path: Option<PathBuf>,
 }
 
+/// The list a download is shown in: the one shared by all standard
+/// windows, or the list of one private window. "Two private windows never
+/// share anything" holds for their downloads too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadList {
+    Standard,
+    /// A private window's own list; the number only tells lists apart.
+    Private(u64),
+}
+
+impl DownloadList {
+    /// A list for a new private window, different from every other one
+    /// of this run.
+    pub fn new_private() -> DownloadList {
+        thread_local! {
+            static NEXT_PRIVATE_LIST: Cell<u64> = const { Cell::new(1) };
+        }
+        let number = NEXT_PRIVATE_LIST.get();
+        NEXT_PRIVATE_LIST.set(number + 1);
+        DownloadList::Private(number)
+    }
+
+    pub fn is_private(self) -> bool {
+        matches!(self, DownloadList::Private(_))
+    }
+}
+
 struct DownloadRecord {
     download: Retained<WKDownload>,
     /// Page the download started from, recorded in the quarantine data.
     page_url: Option<Retained<NSURL>>,
-    /// Started in a private window: listed only in private windows, and
-    /// the quarantine data leaves out where it came from.
-    private: bool,
+    /// Where the download is listed. For a private window's list the
+    /// quarantine data also leaves out where the file came from.
+    list: DownloadList,
+    /// The private window of `list` closed while this download was still
+    /// running. The transfer goes on (the file was asked for), but it is
+    /// shown nowhere and forgotten as soon as it ends.
+    unlisted: bool,
     destination: Option<PathBuf>,
     file_name: String,
     state: DownloadState,
@@ -90,9 +124,20 @@ define_class!(
             suggested_filename: &NSString,
             completion_handler: &DynBlock<dyn Fn(*mut NSURL)>,
         ) {
+            // Names promised to downloads that have not created their
+            // file yet count as taken.
+            let reserved: Vec<PathBuf> = self
+                .ivars()
+                .records
+                .borrow()
+                .iter()
+                .filter(|record| matches!(record.state, DownloadState::InProgress { .. }))
+                .filter_map(|record| record.destination.clone())
+                .collect();
             let destination = file_names::unique_destination(
                 &file_names::downloads_folder(),
                 &suggested_filename.to_string(),
+                &reserved,
                 |path| path.exists(),
             );
             let file_name = destination
@@ -116,10 +161,11 @@ define_class!(
                         destination,
                         &record.download,
                         record.page_url.as_deref(),
-                        record.private,
+                        record.list.is_private(),
                     );
                 }
             });
+            self.forget_ended_unlisted_downloads();
             self.downloads_changed();
         }
 
@@ -130,7 +176,10 @@ define_class!(
             _error: &NSError,
             _resume_data: Option<&objc2_foundation::NSData>,
         ) {
+            // Also reached after `cancel`, which marked the record already;
+            // marking it twice changes nothing.
             self.update_record(download, |record| record.state = DownloadState::Failed);
+            self.forget_ended_unlisted_downloads();
             self.downloads_changed();
         }
     }
@@ -170,12 +219,12 @@ pub fn set_change_handler(handler: fn(), mtm: MainThreadMarker) {
     manager(mtm).ivars().on_change.set(Some(handler));
 }
 
-/// Takes over a download WebKit just started from `page_url`, in a private
-/// window when `private`.
+/// Takes over a download WebKit just started from `page_url`; `list` is
+/// the list of the window it started in.
 pub fn attach(
     download: &WKDownload,
     page_url: Option<Retained<NSURL>>,
-    private: bool,
+    list: DownloadList,
     mtm: MainThreadMarker,
 ) {
     let manager = manager(mtm);
@@ -188,7 +237,8 @@ pub fn attach(
     manager.ivars().records.borrow_mut().push(DownloadRecord {
         download: download.retain(),
         page_url,
-        private,
+        list,
+        unlisted: false,
         destination: None,
         file_name,
         state: DownloadState::InProgress { fraction: None },
@@ -198,15 +248,16 @@ pub fn attach(
     manager.downloads_changed();
 }
 
-/// This session's downloads from private windows (`private`) or from
-/// standard ones, oldest first. Neither kind of window lists the other's.
-pub fn summaries(private: bool, mtm: MainThreadMarker) -> Vec<DownloadSummary> {
+/// This session's downloads of `list`, oldest first: those of the
+/// standard windows, or those of one private window. No window lists
+/// another list's downloads.
+pub fn summaries(list: DownloadList, mtm: MainThreadMarker) -> Vec<DownloadSummary> {
     let manager = manager(mtm);
     let records = manager.ivars().records.borrow();
     records
         .iter()
         .enumerate()
-        .filter(|(_, record)| record.private == private)
+        .filter(|(_, record)| is_listed(record.list, record.unlisted, list))
         .map(|(index, record)| DownloadSummary {
             index,
             file_name: record.file_name.clone(),
@@ -250,17 +301,53 @@ pub fn reveal(index: usize, mtm: MainThreadMarker) {
 }
 
 /// Stops a running download; the partial file is removed by WebKit.
+///
+/// The record is marked as ended here. WebKit answers a cancel through
+/// the block given to `cancel:` and is not known to call either delegate
+/// method for it, so a cancelled download used to stay "in progress" for
+/// the rest of the run: it could not be cleared, and the progress timer
+/// kept refreshing every window twice a second (ADR 0035, F26).
 pub fn cancel(index: usize, mtm: MainThreadMarker) {
     let manager = manager(mtm);
-    let download = manager
-        .ivars()
-        .records
-        .borrow()
-        .get(index)
-        .map(|record| record.download.clone());
-    if let Some(download) = download {
-        unsafe { download.cancel(None) };
+    let download = {
+        let mut records = manager.ivars().records.borrow_mut();
+        let Some(record) = records.get_mut(index) else {
+            return;
+        };
+        if !matches!(record.state, DownloadState::InProgress { .. }) {
+            return;
+        }
+        record.state = DownloadState::Failed;
+        record.download.clone()
+    };
+    unsafe { download.cancel(None) };
+    manager.downloads_changed();
+}
+
+/// A private window closed: its list ends with it. Downloads that ended
+/// are forgotten (the files stay). One that is still running goes on,
+/// because the file was asked for and stopping it would lose it without
+/// a word; it is shown nowhere and forgotten when it ends.
+pub fn close_list(list: DownloadList, mtm: MainThreadMarker) {
+    if !list.is_private() {
+        return;
     }
+    let manager = manager(mtm);
+    {
+        let mut records = manager.ivars().records.borrow_mut();
+        records.retain(|record| {
+            record.list != list || matches!(record.state, DownloadState::InProgress { .. })
+        });
+        for record in records.iter_mut().filter(|record| record.list == list) {
+            record.unlisted = true;
+        }
+    }
+    manager.downloads_changed();
+}
+
+/// Whether a download of `record_list` is shown in the list `asked`.
+fn is_listed(record_list: DownloadList, unlisted: bool, asked: DownloadList) -> bool {
+    record_list == asked && !unlisted
 }
 
 /// Opens the Downloads folder in Finder.
@@ -271,9 +358,14 @@ pub fn show_downloads_folder() {
     NSWorkspace::sharedWorkspace().openURL(&url);
 }
 
-/// Forgets finished and failed downloads (the files stay).
-pub fn clear_finished(mtm: MainThreadMarker) {
-    forget_finished_since(i64::MIN, mtm);
+/// Forgets the finished and failed downloads of `list` (the files stay):
+/// "Clear list" in a window clears what that window lists.
+pub fn clear_finished(list: DownloadList, mtm: MainThreadMarker) {
+    let manager = manager(mtm);
+    manager.ivars().records.borrow_mut().retain(|record| {
+        record.list != list || !is_forgotten(record.state, record.started_at, i64::MIN)
+    });
+    manager.downloads_changed();
 }
 
 /// Forgets finished and failed downloads that started at or after
@@ -305,6 +397,14 @@ impl DownloadManager {
         {
             change(record);
         }
+    }
+
+    /// Drops the downloads of closed private windows that have ended
+    /// (`close_list`).
+    fn forget_ended_unlisted_downloads(&self) {
+        self.ivars().records.borrow_mut().retain(|record| {
+            !record.unlisted || matches!(record.state, DownloadState::InProgress { .. })
+        });
     }
 
     fn downloads_changed(&self) {
@@ -431,5 +531,25 @@ mod tests {
             cutoff
         ));
         assert!(is_forgotten(DownloadState::Finished, 0, i64::MIN));
+    }
+
+    #[test]
+    fn a_private_window_lists_only_its_own_downloads() {
+        let first = DownloadList::new_private();
+        let second = DownloadList::new_private();
+        assert_ne!(first, second);
+        assert!(first.is_private() && !DownloadList::Standard.is_private());
+
+        assert!(is_listed(first, false, first));
+        assert!(!is_listed(first, false, second), "another private window");
+        assert!(!is_listed(first, false, DownloadList::Standard));
+        assert!(!is_listed(DownloadList::Standard, false, first));
+        assert!(is_listed(
+            DownloadList::Standard,
+            false,
+            DownloadList::Standard
+        ));
+        // Still running when its window closed: shown nowhere.
+        assert!(!is_listed(first, true, first));
     }
 }

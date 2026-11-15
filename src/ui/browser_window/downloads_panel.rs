@@ -54,7 +54,7 @@ impl BrowserWindowController {
     fn fill_downloads_panel(&self, panel: &Panel) {
         let mtm = self.mtm();
         let target: &AnyObject = self;
-        let summaries = downloads::summaries(self.is_private(), mtm);
+        let summaries = downloads::summaries(self.download_list(), mtm);
         panel.add(&panel::header(
             None,
             text(Text::ToolbarDownloads),
