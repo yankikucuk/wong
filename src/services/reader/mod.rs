@@ -23,13 +23,20 @@ const READABILITY_JS: &str = include_str!("vendor/Readability.js");
 /// Function body passed to `callAsyncJavaScript`: defines Readability, runs
 /// it on a copy of the document (Readability changes the DOM it reads) and
 /// returns the article as JSON, or null when the page has no article.
+///
+/// Readability hands back the article as an element (`serializer`), so
+/// every `<meta>` it kept can be removed before the HTML is written out
+/// (decision 53h): the reader page's policy stops scripts and forms, but
+/// no policy stops `<meta http-equiv="refresh">` from sending the reader
+/// to another address.
 fn extraction_script() -> String {
     format!(
         "{READABILITY_JS}\n\
-         const article = new Readability(document.cloneNode(true)).parse();\n\
-         if (!article) {{ return null; }}\n\
+         const article = new Readability(document.cloneNode(true), {{ serializer: (element) => element }}).parse();\n\
+         if (!article || !article.content) {{ return null; }}\n\
+         for (const meta of article.content.querySelectorAll('meta')) {{ meta.remove(); }}\n\
          return JSON.stringify({{ title: article.title, byline: article.byline, siteName: article.siteName,\n\
-                                  content: article.content, lang: article.lang, dir: article.dir }});"
+                                  content: article.content.innerHTML, lang: article.lang, dir: article.dir }});"
     )
 }
 
@@ -85,4 +92,21 @@ pub fn show(
 pub fn hide(web_view: &WKWebView, original: &NSURL) {
     let request = objc2_foundation::NSURLRequest::requestWithURL(original);
     unsafe { web_view.loadRequest(&request) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extraction_removes_meta_elements_before_writing_the_article_out() {
+        let script = extraction_script();
+        let removal = script
+            .find("querySelectorAll('meta')")
+            .expect("meta elements are removed");
+        let written_out = script
+            .rfind("article.content.innerHTML")
+            .expect("the article is written out");
+        assert!(removal < written_out);
+    }
 }
