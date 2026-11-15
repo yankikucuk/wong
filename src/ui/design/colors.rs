@@ -184,6 +184,13 @@ pub const ACCENT: Token = Token {
     light: Shade::opaque(0x3F_5B_D9),
 };
 
+/// The shadow under a floating surface: black, stronger in dark
+/// appearance, where a faint one would not show at all.
+pub const FLOATING_SHADOW: Token = Token {
+    dark: Shade::black(0.4),
+    light: Shade::black(0.22),
+};
+
 /// Private windows: the same steps in an ink tint, so a private window is
 /// recognised at a glance ([`Surfaces::PRIVATE`]).
 pub mod private {

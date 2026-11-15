@@ -19,10 +19,10 @@ use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 use super::colors::{self, Token};
 use super::radius;
 
-/// How dark the shadow under a floating surface is, per appearance. Dark
-/// surfaces need a stronger one to show at all.
-const SHADOW_OPACITY_DARK: f32 = 0.4;
-const SHADOW_OPACITY_LIGHT: f32 = 0.22;
+/// How dark the shadow under a floating surface is, per appearance
+/// (`colors::FLOATING_SHADOW`, which the JSON viewer's note shares).
+const SHADOW_OPACITY_DARK: f32 = colors::FLOATING_SHADOW.dark.opacity as f32;
+const SHADOW_OPACITY_LIGHT: f32 = colors::FLOATING_SHADOW.light.opacity as f32;
 /// How far the shadow spreads and how far below the surface it falls.
 const SHADOW_RADIUS: f64 = 30.0;
 const SHADOW_DROP: f64 = 12.0;

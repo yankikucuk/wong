@@ -1,6 +1,12 @@
 //! The Shortcuts pane: every menu command with its shortcuts, and
 //! recording new ones (decisions 39 and 50).
 //!
+//! The pane is not a label/control form: it fills a wider window
+//! (decision 55, step S7), so the search field is as wide as the room
+//! beside the filter and every row runs from edge to edge, the command's
+//! name at the leading end and its shortcuts in columns at the far end.
+//! Shortcuts and the small commands are chip buttons, as in the panels.
+//!
 //! - A search field (command names, menus and key symbols such as "⌘L")
 //!   and a filter: all commands, the ones changed, the ones without a
 //!   shortcut.
@@ -15,12 +21,30 @@ use super::*;
 use crate::model::shortcuts::{Preset, Shortcut};
 use objc2::runtime::Sel;
 
-/// The shortcut list: command names, shortcut buttons, visible height.
-pub(super) const SHORTCUT_TITLE_WIDTH: f64 = 220.0;
-
+/// Width of a main shortcut's chip, so the chips form a column.
 pub(super) const SHORTCUT_BUTTON_WIDTH: f64 = 96.0;
+/// Width of the "+" and ↺ columns after it.
+const SHORTCUT_SYMBOL_WIDTH: f64 = 22.0;
+/// Visible height of the command list.
+pub(super) const SHORTCUT_LIST_HEIGHT: f64 = 360.0;
+/// Room the list leaves for its scroller.
+const SCROLLER_ROOM: f64 = 20.0;
 
-pub(super) const SHORTCUT_LIST_HEIGHT: f64 = 340.0;
+/// How wide the pane's content is: the window less its insets.
+fn pane_width() -> f64 {
+    Pane::Shortcuts.window_width() - 2.0 * CONTENT_INSET
+}
+
+/// A horizontal row as wide as the pane.
+fn tool_row(mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let row = NSStackView::new(mtm);
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    row.setSpacing(space::SMALL);
+    row.widthAnchor()
+        .constraintEqualToConstant(pane_width())
+        .setActive(true);
+    row
+}
 
 /// Key codes the recorder treats specially.
 pub(super) const ESCAPE_KEY_CODE: u16 = 53;
@@ -109,11 +133,7 @@ pub(super) fn install_shortcut_recorder() {
 impl SettingsWindowController {
     /// The whole pane: tools, an optional conflict line, the list.
     pub(super) fn shortcuts_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let mut views = vec![
-            self.shortcut_tools(mtm),
-            self.preset_tools(mtm),
-            self.file_tools(mtm),
-        ];
+        let mut views = vec![self.shortcut_tools(mtm), self.set_tools(mtm)];
         if let Some(conflict) = self.ivars().shortcut_conflict.borrow().as_ref() {
             let message = text(Text::SettingsShortcutConflict)
                 .replace("{shortcut}", &conflict.shortcut.display())
@@ -123,11 +143,12 @@ impl SettingsWindowController {
             views.push(into_view(line));
         }
         views.push(self.shortcut_rows(mtm));
-        views.push(note(Text::SettingsShortcutsNote, mtm));
+        views.push(wide_note(Text::SettingsShortcutsNote, mtm));
         stacked(views, mtm)
     }
 
-    /// Search field and filter.
+    /// Search field and filter: the field takes the room the filter
+    /// leaves, so its placeholder is never cut.
     fn shortcut_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let search = objc2_app_kit::NSSearchField::new(mtm);
         search.setPlaceholderString(Some(&NSString::from_str(text(
@@ -139,11 +160,10 @@ impl SettingsWindowController {
             search.setAction(Some(sel!(shortcutSearchChanged:)));
         }
         search.setSendsSearchStringImmediately(true);
-        // Leaves room for the filter pop-up beside it.
-        search
-            .widthAnchor()
-            .constraintEqualToConstant(SHORTCUT_TITLE_WIDTH - 60.0)
-            .setActive(true);
+        search.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityDefaultLow,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
         *self.ivars().shortcut_search.borrow_mut() = Some(search.clone());
         let titles: Vec<&str> = ShortcutFilter::ALL
             .iter()
@@ -155,16 +175,15 @@ impl SettingsWindowController {
             sel!(shortcutFilterChanged:),
             mtm,
         );
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
+        let row = tool_row(mtm);
         row.addArrangedSubview(&search);
         row.addArrangedSubview(&filter);
         Retained::into_super(row)
     }
 
-    /// A preset and Apply.
-    fn preset_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The whole set: a preset and Apply at the leading end; Export…,
+    /// Import… and Reset All at the far end.
+    fn set_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let names: Vec<&str> = Preset::ALL
             .iter()
             .map(|preset| preset_name(*preset))
@@ -175,40 +194,21 @@ impl SettingsWindowController {
             sel!(shortcutPresetChosen:),
             mtm,
         );
-        let apply = self.small_button(
+        let row = tool_row(mtm);
+        row.addView_inGravity(&presets, objc2_app_kit::NSStackViewGravity::Leading);
+        let (apply, _) = self.row_button(
             text(Text::SettingsShortcutApplyPreset),
             sel!(applyShortcutPreset:),
-            "",
             mtm,
         );
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
-        row.addArrangedSubview(&presets);
-        row.addArrangedSubview(&apply);
-        Retained::into_super(row)
-    }
-
-    /// Export…, Import…, Reset All.
-    fn file_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
+        row.addView_inGravity(&apply, objc2_app_kit::NSStackViewGravity::Leading);
         for (title, action) in [
             (Text::SettingsShortcutExport, sel!(exportShortcuts:)),
             (Text::SettingsShortcutImport, sel!(importShortcuts:)),
             (Text::SettingsShortcutResetAll, sel!(resetAllShortcuts:)),
         ] {
-            let button = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(title)),
-                    Some(self),
-                    Some(action),
-                    mtm,
-                )
-            };
-            button.setControlSize(objc2_app_kit::NSControlSize::Small);
-            row.addArrangedSubview(&button);
+            let (chip, _) = self.row_button(text(title), action, mtm);
+            row.addView_inGravity(&chip, objc2_app_kit::NSStackViewGravity::Trailing);
         }
         Retained::into_super(row)
     }
@@ -266,7 +266,7 @@ impl SettingsWindowController {
         list.setFrameSize(list_size);
         scroll
             .widthAnchor()
-            .constraintEqualToConstant(list_size.width.max(SHORTCUT_TITLE_WIDTH * 2.0) + 20.0)
+            .constraintEqualToConstant(pane_width())
             .setActive(true);
         scroll
             .heightAnchor()
@@ -279,7 +279,10 @@ impl SettingsWindowController {
         Retained::into_super(scroll)
     }
 
-    /// One command: title, main shortcut, extras, "+", ↺.
+    /// One command, as wide as the list: its title at the leading end,
+    /// then at the far end any extra shortcuts, the main shortcut, "+"
+    /// and ↺. The last three have fixed widths and are always there (↺
+    /// unseen for an unchanged command), so they line up down the list.
     fn shortcut_row(
         &self,
         entry: &crate::app::menu_shortcuts::Entry,
@@ -297,10 +300,16 @@ impl SettingsWindowController {
             mtm,
         );
         title.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingHead);
-        title
-            .widthAnchor()
-            .constraintEqualToConstant(SHORTCUT_TITLE_WIDTH)
-            .setActive(true);
+        // The title takes the room the shortcuts leave and is the one
+        // that shortens when a command has many of them.
+        title.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityDefaultLow,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
+        title.setContentCompressionResistancePriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityDefaultLow,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
         let recording_here = recording.filter(|(command, _)| *command == entry.command);
         let shown = if recording_here.is_some_and(|(_, extra)| !extra) {
             text(Text::SettingsShortcutRecording).to_string()
@@ -310,70 +319,95 @@ impl SettingsWindowController {
                 .as_ref()
                 .map_or_else(|| "—".to_string(), Shortcut::display)
         };
-        let main = self.small_button(&shown, sel!(recordShortcut:), &entry.command, mtm);
-        main.widthAnchor()
+        let (main_chip, main) = self.row_button(&shown, sel!(recordShortcut:), mtm);
+        main.setIdentifier(Some(&NSString::from_str(&entry.command)));
+        main_chip
+            .widthAnchor()
             .constraintEqualToConstant(SHORTCUT_BUTTON_WIDTH)
             .setActive(true);
         name_row_button(&main, Text::SettingsShortcutChange, &entry.title);
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::TIGHT);
+        // Fill, not gravity areas: the title stretches and pushes the
+        // shortcuts to the far end.
+        row.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
+        row.widthAnchor()
+            .constraintEqualToConstant(pane_width() - SCROLLER_ROOM)
+            .setActive(true);
         row.addArrangedSubview(&title);
-        row.addArrangedSubview(&main);
         for extra in &entry.extras {
-            let identifier = serde_json::to_string(extra).unwrap_or_default();
-            let chip = self.small_button(
+            let (chip, button) = self.row_button(
                 &format!("{} ✕", extra.display()),
                 sel!(removeExtraShortcut:),
-                &identifier,
                 mtm,
             );
-            chip.setBordered(false);
-            chip.setToolTip(Some(&NSString::from_str(
+            button.setIdentifier(Some(&NSString::from_str(
+                &serde_json::to_string(extra).unwrap_or_default(),
+            )));
+            button.setToolTip(Some(&NSString::from_str(
                 &text(Text::SettingsShortcutRemoveExtra).replace("{shortcut}", &extra.display()),
             )));
             row.addArrangedSubview(&chip);
         }
-        let add_title = if recording_here.is_some_and(|(_, extra)| *extra) {
-            text(Text::SettingsShortcutRecording)
+        row.addArrangedSubview(&main_chip);
+        if recording_here.is_some_and(|(_, extra)| *extra) {
+            let (chip, add) = self.row_button(
+                text(Text::SettingsShortcutRecording),
+                sel!(recordExtraShortcut:),
+                mtm,
+            );
+            add.setIdentifier(Some(&NSString::from_str(&entry.command)));
+            row.addArrangedSubview(&chip);
         } else {
-            "+"
-        };
-        let add = self.small_button(add_title, sel!(recordExtraShortcut:), &entry.command, mtm);
-        add.setBordered(add_title != "+");
-        add.setToolTip(Some(&NSString::from_str(text(
-            Text::SettingsShortcutAddExtra,
-        ))));
-        name_row_button(&add, Text::SettingsShortcutAddExtra, &entry.title);
-        row.addArrangedSubview(&add);
+            let add =
+                self.symbol_column_button("+", sel!(recordExtraShortcut:), &entry.command, mtm);
+            add.setToolTip(Some(&NSString::from_str(text(
+                Text::SettingsShortcutAddExtra,
+            ))));
+            name_row_button(&add, Text::SettingsShortcutAddExtra, &entry.title);
+            row.addArrangedSubview(&add);
+        }
+        let reset = self.symbol_column_button("↺", sel!(resetShortcut:), &entry.command, mtm);
         if entry.changed {
-            let reset = self.small_button("↺", sel!(resetShortcut:), &entry.command, mtm);
-            reset.setBordered(false);
             reset.setToolTip(Some(&NSString::from_str(text(Text::SettingsShortcutReset))));
             name_row_button(&reset, Text::SettingsShortcutReset, &entry.title);
-            row.addArrangedSubview(&reset);
+        } else {
+            // Keeps its column, so the shortcuts before it line up, but
+            // there is nothing to reset: unseen, unclickable, unspoken.
+            reset.setAlphaValue(0.0);
+            reset.setEnabled(false);
+            reset.setAccessibilityElement(false);
         }
+        row.addArrangedSubview(&reset);
         Retained::into_super(row)
     }
 
-    /// A small push button whose identifier says what it acts on.
-    fn small_button(
+    /// A borderless one-glyph button ("+", "↺") of the symbol columns'
+    /// width, in the secondary colour; its identifier is the command.
+    fn symbol_column_button(
         &self,
-        title: &str,
+        glyph: &str,
         action: Sel,
-        identifier: &str,
+        command: &str,
         mtm: MainThreadMarker,
     ) -> Retained<NSButton> {
         let button = unsafe {
             NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(title),
+                &NSString::from_str(glyph),
                 Some(self),
                 Some(action),
                 mtm,
             )
         };
-        button.setIdentifier(Some(&NSString::from_str(identifier)));
-        button.setControlSize(objc2_app_kit::NSControlSize::Small);
+        button.setIdentifier(Some(&NSString::from_str(command)));
+        button.setBordered(false);
+        button.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
+        button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+        button
+            .widthAnchor()
+            .constraintEqualToConstant(SHORTCUT_SYMBOL_WIDTH)
+            .setActive(true);
         button
     }
 

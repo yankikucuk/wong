@@ -1,37 +1,64 @@
 //! The Tabs pane: tab layout, density, sleeping tabs and site routes.
 
 use super::*;
+use crate::model::option_preview::Preview;
+use crate::ui::design::option_cards::{CardOption, OptionCards};
+
+/// The tab layout's cards in the order shown: the default first.
+pub(super) const TAB_LAYOUT_CARDS: [(TabLayout, Preview, Text); 2] = [
+    (
+        TabLayout::Sidebar,
+        Preview::TabsInSidebar,
+        Text::SettingsTabsSidebar,
+    ),
+    (TabLayout::Top, Preview::TabsOnTop, Text::SettingsTabsTop),
+];
 
 impl SettingsWindowController {
-    pub(super) fn tab_layout_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let tabs = self.popup(
-            &[text(Text::SettingsTabsTop), text(Text::SettingsTabsSidebar)],
-            match settings::tab_layout() {
-                TabLayout::Top => 0,
-                TabLayout::Sidebar => 1,
-            },
+    /// The tab layout as two option cards, each with a drawn miniature
+    /// of the window (decision 55, step S7). The card's position is the
+    /// index into [`TAB_LAYOUT_CARDS`].
+    pub(super) fn tab_layout_cards(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let options = TAB_LAYOUT_CARDS.map(|(_, preview, name)| CardOption {
+            preview,
+            name: text(name),
+        });
+        let chosen = TAB_LAYOUT_CARDS
+            .iter()
+            .position(|(layout, _, _)| *layout == settings::tab_layout())
+            .unwrap_or(0);
+        OptionCards::row(
+            &options,
+            chosen,
+            text(Text::SettingsTabLayout).trim_end_matches(':'),
             sel!(tabLayoutChanged:),
-            mtm,
-        );
-        into_view(tabs)
-    }
-
-    /// Airy (default) or Compact density (decision 50), with a note that
-    /// open windows only fully change once reopened.
-    pub(super) fn density_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let popup = self.popup(
-            &[
-                text(Text::SettingsDensityAiry),
-                text(Text::SettingsDensityCompact),
-            ],
-            usize::from(settings::compact_density()),
-            sel!(densityChanged:),
-            mtm,
-        );
-        stacked(
-            vec![into_view(popup), note(Text::SettingsDensityNote, mtm)],
+            self,
             mtm,
         )
+    }
+
+    /// Airy (default) or Compact density (decision 50) as two option
+    /// cards showing how tall the rows are, with a note that open windows
+    /// only fully change once reopened. The second card is Compact.
+    pub(super) fn density_cards(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let cards = OptionCards::row(
+            &[
+                CardOption {
+                    preview: Preview::DensityAiry,
+                    name: text(Text::SettingsDensityAiry),
+                },
+                CardOption {
+                    preview: Preview::DensityCompact,
+                    name: text(Text::SettingsDensityCompact),
+                },
+            ],
+            usize::from(settings::compact_density()),
+            text(Text::SettingsDensity).trim_end_matches(':'),
+            sel!(densityChanged:),
+            self,
+            mtm,
+        );
+        stacked(vec![cards, note(Text::SettingsDensityNote, mtm)], mtm)
     }
 
     /// What hiding the sidebar does: hide it completely, or narrow it to
@@ -74,26 +101,21 @@ impl SettingsWindowController {
                 .get(&route.workspace)
                 .map(|workspace| workspace.name.clone())
                 .unwrap_or_default();
-            let label = NSTextField::labelWithString(
-                &NSString::from_str(&format!("{} → {workspace}", route.domain)),
+            let label = controls::label(
+                &format!("{} → {workspace}", route.domain),
+                type_size::BODY,
+                Weight::Regular,
                 mtm,
             );
-            let remove = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(Text::SettingsRemove)),
-                    Some(self),
-                    Some(sel!(removeSiteRoute:)),
-                    mtm,
-                )
-            };
+            let (remove_chip, remove) =
+                self.row_button(text(Text::SettingsRemove), sel!(removeSiteRoute:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&route.domain)));
-            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
             name_row_button(&remove, Text::SettingsRemove, &route.domain);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
             row.setSpacing(space::SMALL);
             row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove);
+            row.addArrangedSubview(&remove_chip);
             rows.push(Retained::into_super(row));
         }
         if rows.is_empty() {

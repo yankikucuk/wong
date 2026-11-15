@@ -235,6 +235,13 @@ pub enum Text {
     JsonFormatted,
     JsonRaw,
     JsonFilter,
+    /// The filter field's placeholder, naming its shortcut.
+    JsonFilterHint,
+    /// Sizes of a JSON document's top level; `{count}` is the number.
+    JsonOneKey,
+    JsonKeys,
+    JsonOneItem,
+    JsonItems,
     JsonCopiedPath,
     JsonInvalid,
     SettingsHistory,
@@ -476,7 +483,6 @@ pub enum Text {
     GitHubSignOut,
     GitHubNote,
     SettingsPaneShortcuts,
-    SettingsMenuCommands,
     SettingsShortcutRecording,
     SettingsShortcutChange,
     SettingsShortcutReset,

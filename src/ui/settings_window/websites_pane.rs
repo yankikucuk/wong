@@ -5,45 +5,27 @@ use super::*;
 
 impl SettingsWindowController {
     /// "Don't start videos with sound by themselves" with its note.
-    pub(super) fn autoplay_checkbox(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let checkbox = unsafe {
-            NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsBlockAutoplay)),
-                Some(self),
-                Some(sel!(autoplayToggled:)),
-                mtm,
-            )
-        };
-        checkbox.setState(if settings::block_autoplay_with_sound() {
-            objc2_app_kit::NSControlStateValueOn
-        } else {
-            objc2_app_kit::NSControlStateValueOff
-        });
-        stacked(
-            vec![into_view(checkbox), note(Text::SettingsAutoplayNote, mtm)],
+    pub(super) fn autoplay_switch(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let switch = self.switch_row(
+            text(Text::SettingsBlockAutoplay),
+            settings::block_autoplay_with_sound(),
+            sel!(autoplayToggled:),
+            None,
             mtm,
-        )
+        );
+        stacked(vec![switch, note(Text::SettingsAutoplayNote, mtm)], mtm)
     }
 
     /// Whether JSON pages and files are shown formatted (decision 48).
-    pub(super) fn format_json_checkbox(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let checkbox = unsafe {
-            NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsFormatJson)),
-                Some(self),
-                Some(sel!(formatJsonToggled:)),
-                mtm,
-            )
-        };
-        checkbox.setState(if settings::format_json() {
-            objc2_app_kit::NSControlStateValueOn
-        } else {
-            objc2_app_kit::NSControlStateValueOff
-        });
-        stacked(
-            vec![into_view(checkbox), note(Text::SettingsFormatJsonNote, mtm)],
+    pub(super) fn format_json_switch(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let switch = self.switch_row(
+            text(Text::SettingsFormatJson),
+            settings::format_json(),
+            sel!(formatJsonToggled:),
+            None,
             mtm,
-        )
+        );
+        stacked(vec![switch, note(Text::SettingsFormatJsonNote, mtm)], mtm)
     }
 
     /// "Always refuse" (default) or "Ask" for location requests.
@@ -75,31 +57,27 @@ impl SettingsWindowController {
                         .replace("{count}", &style.zaps.len().to_string()),
                 );
             }
-            let label = NSTextField::labelWithString(
-                &NSString::from_str(&format!("{site} — {}", parts.join(", "))),
+            let label = controls::label(
+                &format!("{site} — {}", parts.join(", ")),
+                type_size::BODY,
+                Weight::Regular,
                 mtm,
             );
-            let remove = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(Text::SettingsRemove)),
-                    Some(self),
-                    Some(sel!(removeSiteLook:)),
-                    mtm,
-                )
-            };
+            let (remove_chip, remove) =
+                self.row_button(text(Text::SettingsRemove), sel!(removeSiteLook:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&site)));
-            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
             name_row_button(&remove, Text::SettingsRemove, &site);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
             row.setSpacing(space::SMALL);
             row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove);
+            row.addArrangedSubview(&remove_chip);
             rows.push(Retained::into_super(row));
         }
         if rows.is_empty() {
-            rows.push(into_view(NSTextField::labelWithString(
-                &NSString::from_str(text(Text::SettingsNoSites)),
+            rows.push(into_view(controls::secondary_label(
+                text(Text::SettingsNoSites),
+                type_size::BODY,
                 mtm,
             )));
         }
@@ -126,23 +104,16 @@ impl SettingsWindowController {
                 });
                 let site = crate::model::site_permissions::display_name(&entry.site);
                 let description = format!("{site} — {capability}: {decision}");
-                let label = NSTextField::labelWithString(&NSString::from_str(&description), mtm);
-                let forget = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &NSString::from_str(text(Text::SettingsForget)),
-                        Some(self),
-                        Some(sel!(forgetSitePermission:)),
-                        mtm,
-                    )
-                };
+                let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
+                let (forget_chip, forget) =
+                    self.row_button(text(Text::SettingsForget), sel!(forgetSitePermission:), mtm);
                 forget.setTag(index as isize);
                 name_row_button(&forget, Text::SettingsForget, &description);
-                forget.setControlSize(objc2_app_kit::NSControlSize::Small);
                 let row = NSStackView::new(mtm);
                 row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
                 row.setSpacing(space::SMALL);
                 row.addArrangedSubview(&label);
-                row.addArrangedSubview(&forget);
+                row.addArrangedSubview(&forget_chip);
                 Retained::into_super(row)
             })
             .collect();

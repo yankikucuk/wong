@@ -297,6 +297,11 @@ pub fn text(key: Text) -> &'static str {
         Text::JsonFormatted => "Formatted",
         Text::JsonRaw => "Raw",
         Text::JsonFilter => "Filter",
+        Text::JsonFilterHint => "⌘F to filter",
+        Text::JsonOneKey => "{count} key",
+        Text::JsonKeys => "{count} keys",
+        Text::JsonOneItem => "{count} item",
+        Text::JsonItems => "{count} items",
         Text::JsonCopiedPath => "Path copied",
         Text::JsonInvalid => "This JSON has an error:",
 
@@ -448,7 +453,6 @@ pub fn text(key: Text) -> &'static str {
             "Lets live folders show private repositories. wong may only read issues, pull requests and repository names, only in the repositories you choose. The token stays in your Keychain and goes only to api.github.com. To revoke it, use GitHub's Settings > Applications."
         }
         Text::SettingsPaneShortcuts => "Shortcuts",
-        Text::SettingsMenuCommands => "Menu commands:",
         Text::SettingsShortcutRecording => "Type shortcut…",
         Text::SettingsShortcutChange => "Change shortcut",
         Text::SettingsShortcutReset => "Back to built-in shortcut",

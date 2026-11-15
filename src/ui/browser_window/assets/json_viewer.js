@@ -4,6 +4,14 @@
 // for its button labels, then shows the data as a readable tree with a
 // switch back to the raw text. Data is only ever written with
 // `textContent`; nothing from the page becomes markup.
+//
+// Look (decision 55, step S7): the system's monospaced font, keys in the
+// accent, punctuation in the secondary colour, a hairline as the
+// indentation guide of every level, and a toolbar with the Formatted/Raw
+// picker, the number of keys and the filter. The colours are wong's
+// design tokens: wong sends them as CSS custom properties
+// (`settings.theme`, built from `ui::design::colors`), for light and dark
+// and for a private window, so no colour is written in this file.
 (async () => {
   "use strict";
 
@@ -63,6 +71,9 @@
     }
   };
 
+  // Brackets, colons and commas: present, but quieter than the data.
+  const punctuation = (marks) => element("span", "json-punctuation", marks);
+
   // One line: an optional key, then the value (a scalar, or a collapsible
   // block for objects and arrays).
   // Clicking a key copies its path (`nested.list[0].name`).
@@ -96,10 +107,12 @@
     } else if (key !== undefined) {
       keyNode = null;
     }
+    // The key and its colon, when the entry has a key.
+    const lead = () => (keyNode ? [keyNode, punctuation(": ")] : []);
     if (!isCollection) {
       const line = element("div", "json-line");
-      if (keyNode) line.append(keyNode, ": ");
-      line.append(scalar(value), comma);
+      line.append(...lead(), scalar(value));
+      if (comma) line.append(punctuation(comma));
       return line;
     }
     const isArray = Array.isArray(value);
@@ -107,58 +120,67 @@
     const [open, close] = isArray ? ["[", "]"] : ["{", "}"];
     if (entries.length === 0) {
       const line = element("div", "json-line");
-      if (keyNode) line.append(keyNode, ": ");
-      line.append(open + close + comma);
+      line.append(...lead(), punctuation(open + close + comma));
       return line;
     }
     const block = element("details", "json-block");
     block.open = depth < openDepth;
     const summary = element("summary", "json-line");
-    if (keyNode) summary.append(keyNode, ": ");
-    summary.append(open);
+    summary.append(...lead(), punctuation(open));
     const count = element("span", "json-count", ` ${entries.length} ${close}${comma}`);
     summary.append(count);
     const children = element("div", "json-children");
     entries.forEach(([name, item, index]) => {
       children.append(entry(name, item, depth + 1, index === entries.length - 1, path));
     });
-    block.append(summary, children, element("div", "json-line json-close", close + comma));
+    block.append(summary, children, element("div", "json-line json-close json-punctuation", close + comma));
     return block;
   };
 
-  const style = element(
-    "style",
-    "",
-    `
-    :root { color-scheme: light dark; --json-key: #9a3e9d; --json-string: #1f7a3a; --json-number: #1a5fb4; --json-literal: #b45309; --json-muted: #8a8a8e; --json-bar: rgba(246, 246, 248, 0.92); --json-line: rgba(0, 0, 0, 0.08); }
-    @media (prefers-color-scheme: dark) { :root { --json-key: #e39bf0; --json-string: #8fd99b; --json-number: #8cc2ff; --json-literal: #f5b46a; --json-muted: #98989d; --json-bar: rgba(28, 28, 30, 0.92); --json-line: rgba(255, 255, 255, 0.1); } }
-    body.wong-json { margin: 0; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .json-toolbar { position: sticky; top: 0; display: flex; gap: 4px; padding: 8px 16px; background: var(--json-bar); border-bottom: 1px solid var(--json-line); backdrop-filter: blur(12px); font: 12px -apple-system, sans-serif; }
-    .json-toolbar button { font: inherit; padding: 4px 12px; border: 1px solid var(--json-line); border-radius: 8px; background: transparent; color: inherit; }
-    .json-toolbar button[aria-pressed="true"] { background: AccentColor; border-color: AccentColor; color: AccentColorText; }
-    .json-raw { padding: 12px 16px; }
+  // Sizes are the design tokens' (4/8 point grid, 11 and 12 point text);
+  // every colour is one of the `--json-…` properties wong sent.
+  const rules = `
+    ${settings.theme}
+    body.wong-json { margin: 0; background: var(--json-card); color: var(--json-text); font: 12.5px/1.75 ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
+    .json-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--json-card); border-bottom: 1px solid var(--json-hairline); color: var(--json-secondary); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
+    .json-picker { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--json-field); }
+    .json-picker button { font: inherit; font-weight: 500; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--json-secondary); }
+    .json-picker button[aria-pressed="true"] { background: var(--json-selected); color: var(--json-text); box-shadow: 0 0 0 1px var(--json-hairline); }
+    .json-toolbar input { margin-left: auto; width: 200px; font: inherit; padding: 5px 10px; border: 0; border-radius: 8px; background: var(--json-field); color: var(--json-text); caret-color: var(--json-accent); -webkit-appearance: none; }
+    .json-toolbar input::placeholder { color: var(--json-secondary); }
+    .json-toolbar :focus-visible { outline: 1.5px solid var(--json-accent); outline-offset: 0; }
     /* The extra left room holds the open and closed markers. */
     .json-tree { padding: 12px 16px 12px 28px; }
-    .json-raw { margin: 0; white-space: pre-wrap; word-break: break-all; }
-    .json-children { padding-left: 16px; border-left: 1px solid var(--json-line); margin-left: 4px; }
+    .json-raw { margin: 0; padding: 12px 16px; font: inherit; white-space: pre-wrap; word-break: break-all; }
+    /* The indentation guide: one hairline per level. */
+    .json-children { padding-left: 16px; border-left: 1px solid var(--json-hairline); margin-left: 4px; }
     .json-block > summary { cursor: default; list-style: none; }
     .json-block > summary::-webkit-details-marker { display: none; }
-    .json-block > summary::before { content: "▾"; display: inline-block; width: 12px; margin-left: -12px; color: var(--json-muted); }
+    .json-block > summary::before { content: "▾"; display: inline-block; width: 12px; margin-left: -12px; color: var(--json-secondary); }
     .json-block:not([open]) > summary::before { content: "▸"; }
     .json-block[open] > summary > .json-count { display: none; }
     .json-block:not([open]) > .json-close { display: none; }
-    .json-count { color: var(--json-muted); }
-    .json-key { color: var(--json-key); cursor: copy; }
-    .json-toolbar input { margin-left: auto; font: inherit; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--json-line); background: transparent; color: inherit; min-width: 180px; }
-    .json-error { padding: 8px 16px; color: #b3261e; font: 12px -apple-system, sans-serif; border-bottom: 1px solid var(--json-line); }
-    @media (prefers-color-scheme: dark) { .json-error { color: #ff8a80; } }
-    .json-toast { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; border-radius: 8px; background: var(--json-bar); border: 1px solid var(--json-line); font: 12px -apple-system, sans-serif; }
+    .json-count, .json-punctuation { color: var(--json-secondary); }
+    .json-key { color: var(--json-accent); cursor: copy; }
+    .json-string { word-break: break-word; }
+    .json-error { padding: 8px 16px; background: var(--json-card); color: var(--json-text); font: 12px/1.3 -apple-system, system-ui, sans-serif; border-bottom: 1px solid var(--json-hairline); }
+    .json-toast { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; border-radius: 8px; background: var(--json-floating); color: var(--json-text); box-shadow: 0 0 0 1px var(--json-hairline), 0 8px 24px var(--json-shadow); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
     [hidden] { display: none !important; }
-    .json-string { color: var(--json-string); word-break: break-word; }
-    .json-number { color: var(--json-number); }
-    .json-boolean, .json-null { color: var(--json-literal); }
-    `
-  );
+    `;
+  // A constructed style sheet, not a <style> element: hosts that serve
+  // JSON often send `Content-Security-Policy: default-src 'none'`, which
+  // refuses inline style elements (the viewer then showed unstyled), but
+  // not style sheets made by script. The element is the fallback where
+  // constructed sheets are missing.
+  const applyStyle = () => {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(rules);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } catch {
+      (document.head || document.documentElement).append(element("style", "", rules));
+    }
+  };
 
   const toast = element("div", "json-toast");
   toast.hidden = true;
@@ -166,7 +188,7 @@
   if (parseError !== null) {
     // Broken JSON: say so above the raw text, which stays untouched.
     document.body.prepend(element("div", "json-error", `${settings.invalid} ${parseError}`));
-    (document.head || document.documentElement).append(style);
+    applyStyle();
     return;
   }
 
@@ -179,7 +201,10 @@
   // blocks around them open.
   const filter = element("input", "");
   filter.type = "search";
-  filter.placeholder = settings.filter;
+  // The placeholder is the hint ("⌘F to filter"); the name is what
+  // assistive technology reads.
+  filter.placeholder = settings.filterHint;
+  filter.setAttribute("aria-label", settings.filter);
   const applyFilter = () => {
     const needle = filter.value.trim().toLowerCase();
     const visit = (node) => {
@@ -209,6 +234,15 @@
     }
   });
 
+  // How much the document holds at its top level: "33 keys" for an
+  // object, "12 items" for an array, nothing for a single value.
+  const sizeLabel = (value) => {
+    if (value === null || typeof value !== "object") return "";
+    const count = Array.isArray(value) ? value.length : Object.keys(value).length;
+    const [one, many] = Array.isArray(value) ? [settings.oneItem, settings.items] : [settings.oneKey, settings.keys];
+    return (count === 1 ? one : many).replace("{count}", String(count));
+  };
+
   const toolbar = element("div", "json-toolbar");
   const formattedButton = element("button", "", settings.formatted);
   const rawButton = element("button", "", settings.raw);
@@ -221,10 +255,12 @@
   };
   formattedButton.addEventListener("click", () => show(true));
   rawButton.addEventListener("click", () => show(false));
-  toolbar.append(formattedButton, rawButton, filter);
+  const picker = element("span", "json-picker");
+  picker.append(formattedButton, rawButton);
+  toolbar.append(picker, element("span", "json-size", sizeLabel(data)), filter);
   show(true);
 
-  (document.head || document.documentElement).append(style);
+  applyStyle();
   document.body.replaceChildren(toolbar, tree, rawView, toast);
   document.body.classList.add("wong-json");
 })();

@@ -2,8 +2,14 @@
 //!
 //! One pane per category (decision 40, `panes`), picked from the
 //! window's toolbar like macOS's own settings windows: General, Tabs,
-//! Websites, Privacy, Containers and Extensions. Each pane is label/control
-//! rows; the window takes the pane's height and its title.
+//! Websites, Privacy, Containers, Extensions and Shortcuts. Each pane is
+//! label/control rows, except Shortcuts, whose command list fills a wider
+//! window; the window takes the pane's size and its title.
+//!
+//! Look (decision 55, step S7): the window stands on the window colour
+//! token, labels and notes use the text tokens, on/off settings are the
+//! round's own switch, small row actions are chip buttons, and the tab
+//! layout and density are option cards (`design::option_cards`).
 //!
 //! Every change is saved immediately and applied to open windows; there is
 //! no Apply button, as in macOS's own settings windows. The contents are
@@ -41,7 +47,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use self::form::{form, into_view, name_row_button, note, stacked};
+use self::form::{form, into_view, name_row_button, note, stacked, wide_note};
 use self::shortcuts_pane::install_shortcut_recorder;
 use crate::localization::{Language, Text, text};
 use crate::model::search_engine::SearchEngine;
@@ -50,13 +56,12 @@ use crate::services::default_browser::DefaultBrowserState;
 use crate::services::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{space, type_size};
+use crate::ui::design::{colors, panel, space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
 /// Widest a live folder's row label gets in Settings, in points.
 const LIVE_FOLDER_LABEL_WIDTH: f64 = 240.0;
-const WINDOW_WIDTH: f64 = 560.0;
 const CONTROL_WIDTH: f64 = 240.0;
 const CONTENT_INSET: f64 = 28.0;
 /// Shared by every section so labels line up across the whole window.
@@ -115,10 +120,12 @@ define_class!(
         /// Settings > Tabs > Density (decision 50). Tab rows follow at
         /// once; controls built with the window follow in new windows.
         #[unsafe(method(densityChanged:))]
-        fn density_changed(&self, sender: &NSPopUpButton) {
-            settings::set_compact_density(sender.indexOfSelectedItem() == 1);
+        fn density_changed(&self, sender: &NSButton) {
+            // The sender is an option card; the second one is Compact.
+            settings::set_compact_density(sender.tag() == 1);
             crate::app::app_delegate::apply_density();
             BrowserWindowController::apply_settings_to_all_windows();
+            self.rebuild();
         }
 
         /// Settings > Tabs > ⌃Tab (decision 50).
@@ -133,12 +140,15 @@ define_class!(
             settings::set_sidebar_hides_to_rail(sender.indexOfSelectedItem() == 1);
         }
 
-        /// Tabs pop-up; the selected item's tag is the layout index.
+        /// A tab layout card; its tag is its position among the cards.
         #[unsafe(method(tabLayoutChanged:))]
-        fn tab_layout_changed(&self, sender: &NSPopUpButton) {
-            let layout = if sender.indexOfSelectedItem() == 1 { TabLayout::Sidebar } else { TabLayout::Top };
-            settings::set_tab_layout(layout);
-            BrowserWindowController::apply_settings_to_all_windows();
+        fn tab_layout_changed(&self, sender: &NSButton) {
+            let card = usize::try_from(sender.tag()).ok().and_then(|position| tabs_pane::TAB_LAYOUT_CARDS.get(position));
+            if let Some((layout, _, _)) = card {
+                settings::set_tab_layout(*layout);
+                BrowserWindowController::apply_settings_to_all_windows();
+                self.rebuild();
+            }
         }
 
         /// Language pop-up; index 0 is "system", then `Language::ALL`.
@@ -548,7 +558,10 @@ impl SettingsWindowController {
         let window = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WINDOW_WIDTH, 400.0)),
+                NSRect::new(
+                    NSPoint::new(0.0, 0.0),
+                    NSSize::new(Pane::default().window_width(), 400.0),
+                ),
                 NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
                 NSBackingStoreType::Buffered,
                 false,
@@ -565,6 +578,8 @@ impl SettingsWindowController {
         )));
         window.setToolbar(Some(&toolbar));
         window.setToolbarStyle(NSWindowToolbarStyle::Preference);
+        // The window's ground, as in a browser window (decision 55).
+        window.setBackgroundColor(Some(&colors::WINDOW.color()));
         let _ = this.ivars().window.set(window);
         this
     }
@@ -624,16 +639,22 @@ impl SettingsWindowController {
             right: CONTENT_INSET,
         });
 
-        content.addArrangedSubview(&form(self.pane_rows(pane, mtm), mtm));
+        let width = pane.window_width();
+        match pane {
+            // The command list uses the window's whole width; a label
+            // column would take a quarter of it for one word.
+            Pane::Shortcuts => content.addArrangedSubview(&self.shortcuts_list(mtm)),
+            _ => content.addArrangedSubview(&form(self.pane_rows(pane, mtm), mtm)),
+        }
         // Keeps the width when a pane's controls are narrow.
         content
             .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(WINDOW_WIDTH)
+            .constraintGreaterThanOrEqualToConstant(width)
             .setActive(true);
 
         window.setContentView(Some(&content));
         let size = content.fittingSize();
-        self.resize_keeping_top(window, NSSize::new(WINDOW_WIDTH, size.height));
+        self.resize_keeping_top(window, NSSize::new(width, size.height));
     }
 
     /// The rows of `pane`.
@@ -645,16 +666,16 @@ impl SettingsWindowController {
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
             ],
             Pane::Tabs => vec![
-                (Text::SettingsTabLayout, self.tab_layout_popup(mtm)),
-                (Text::SettingsDensity, self.density_popup(mtm)),
+                (Text::SettingsTabLayout, self.tab_layout_cards(mtm)),
+                (Text::SettingsDensity, self.density_cards(mtm)),
                 (Text::SettingsHideSidebar, self.sidebar_hiding_popup(mtm)),
                 (Text::SettingsControlTab, self.control_tab_popup(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
                 (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
             ],
             Pane::Websites => vec![
-                (Text::SettingsAutoplay, self.autoplay_checkbox(mtm)),
-                (Text::SettingsJson, self.format_json_checkbox(mtm)),
+                (Text::SettingsAutoplay, self.autoplay_switch(mtm)),
+                (Text::SettingsJson, self.format_json_switch(mtm)),
                 (Text::SettingsLocation, self.location_popup(mtm)),
                 (
                     Text::SettingsSitePermissions,
@@ -674,19 +695,24 @@ impl SettingsWindowController {
             Pane::Extensions => {
                 vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
             }
-            Pane::Shortcuts => vec![(Text::SettingsMenuCommands, self.shortcuts_list(mtm))],
+            // Not a form: the pane fills the window (`rebuild`).
+            Pane::Shortcuts => Vec::new(),
         }
     }
 
-    /// Resizes the window to `content` size with its top edge in place, so
-    /// switching panes grows or shrinks it downwards, animated once shown.
+    /// Resizes the window to `content` size with its top edge and its
+    /// horizontal centre in place, so switching panes grows or shrinks it
+    /// downwards, animated once shown.
     fn resize_keeping_top(&self, window: &NSWindow, content: NSSize) {
         let frame = window.frame();
         let new_frame =
             window.frameRectForContentRect(NSRect::new(NSPoint::new(0.0, 0.0), content));
         let top = frame.origin.y + frame.size.height;
+        // A wider pane (Shortcuts) grows to both sides, so the toolbar's
+        // pane buttons stay under the pointer.
+        let left = frame.origin.x + (frame.size.width - new_frame.size.width) / 2.0;
         let resized = NSRect::new(
-            NSPoint::new(frame.origin.x, top - new_frame.size.height),
+            NSPoint::new(left, top - new_frame.size.height),
             new_frame.size,
         );
         window.setFrame_display_animate(resized, true, window.isVisible());

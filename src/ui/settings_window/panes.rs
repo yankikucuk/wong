@@ -67,6 +67,16 @@ impl Pane {
         }
     }
 
+    /// How wide the Settings window is while the pane shows, in points.
+    /// The form panes share one width; Shortcuts is wider, because its
+    /// rows hold a command's name and several shortcuts side by side.
+    pub fn window_width(self) -> f64 {
+        match self {
+            Pane::Shortcuts => 720.0,
+            _ => 560.0,
+        }
+    }
+
     /// The toolbar label, also the window title while shown.
     pub fn title(self) -> Text {
         match self {
@@ -84,6 +94,18 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_shortcuts_pane_is_wider() {
+        let form_width = Pane::General.window_width();
+        for pane in Pane::ALL {
+            if pane == Pane::Shortcuts {
+                assert!(pane.window_width() > form_width);
+            } else {
+                assert_eq!(pane.window_width(), form_width, "{pane:?}");
+            }
+        }
+    }
 
     #[test]
     fn identifiers_are_unique_and_round_trip() {

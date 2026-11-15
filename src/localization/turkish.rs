@@ -302,6 +302,11 @@ pub fn text(key: Text) -> &'static str {
         Text::JsonFormatted => "Biçimli",
         Text::JsonRaw => "Ham",
         Text::JsonFilter => "Süz",
+        Text::JsonFilterHint => "Süzmek için ⌘F",
+        Text::JsonOneKey => "{count} anahtar",
+        Text::JsonKeys => "{count} anahtar",
+        Text::JsonOneItem => "{count} öge",
+        Text::JsonItems => "{count} öge",
         Text::JsonCopiedPath => "Yol kopyalandı",
         Text::JsonInvalid => "Bu JSON'da bir hata var:",
 
@@ -457,7 +462,6 @@ pub fn text(key: Text) -> &'static str {
             "Canlı klasörlerin özel depoları da göstermesini sağlar. wong yalnızca seçtiğiniz depolarda issue, pull request ve depo adlarını okuyabilir. Jeton Anahtar Zinciri'nizde kalır ve yalnızca api.github.com'a gider. İptal etmek için GitHub'da Settings > Applications'ı kullanın."
         }
         Text::SettingsPaneShortcuts => "Kısayollar",
-        Text::SettingsMenuCommands => "Menü komutları:",
         Text::SettingsShortcutRecording => "Kısayola basın…",
         Text::SettingsShortcutChange => "Kısayolu değiştir",
         Text::SettingsShortcutReset => "Varsayılan kısayola dön",

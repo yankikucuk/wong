@@ -716,3 +716,148 @@ Window captures without input, a page served by a local http server:
 - A password field added after the page loaded was not served in this
   check (that path did not change).
 - Compact density was not captured.
+
+## S7. JSON viewer and Settings
+
+### What changed: JSON viewer
+
+`assets/json_viewer.js`, `json_viewer.rs`.
+
+| Part | Look |
+|---|---|
+| Page | the card colour; text in the primary colour; 12.5 px / 1.75 in the system's monospaced font |
+| Keys | the accent (the default one, or a private window's) |
+| Punctuation | brackets, colons, commas and the count of a closed block in the secondary colour |
+| Values | the primary colour, whatever their type |
+| Indentation guide | a hairline down the left of every level |
+| Toolbar | on the card colour above a hairline, 12 px in the secondary colour: the picker, the size, the filter |
+| Picker | Formatted / Raw on a strip in the field colour; the chosen one is the selected-row fill with a hairline, as in the library's picker |
+| Size | "9 keys" for an object, "3 items" for an array, at the top level |
+| Filter | a field 200 wide in the field colour at the far end; its placeholder is the hint "⌘F to filter" |
+
+- **Colours from the tokens, sent, not copied.** The script holds no
+  colour. When it asks wong for its settings, the answer carries
+  `theme`: the tokens as CSS custom properties (`--json-card`,
+  `--json-accent`, …), the light shades on `:root` and the dark ones
+  under `prefers-color-scheme: dark`, built by `theme_css` from
+  `design::colors`. A test fails when the script uses a property wong
+  does not send, or writes a colour itself. This is the other of the
+  two ways the specification allows (mirror with a sync test, or
+  inject); injecting needs no second copy of the shades.
+- **Private windows.** The handler sees which web view asked; a web
+  view whose data store is not persistent belongs to a private window
+  and gets the private card, floating colour and accent.
+- **Values are not coloured by type.** The viewer had four colours for
+  strings, numbers, literals and keys. Principle 3 keeps colour for
+  content and principle 4 names one accent; keys take it, as the
+  specification says, and values stay primary.
+- **A constructed style sheet instead of a `<style>` element.** Hosts
+  that serve JSON often send `Content-Security-Policy: default-src
+  'none'`. The audit's capture of `api.github.com`, which sends it,
+  shows the viewer unstyled: serif text, default buttons, the count
+  beside an open block. That is what a refused style element looks
+  like; the policy reaching an element added from another content
+  world is the reading that fits, though the old script was not run
+  again to prove it. A style sheet made with `new CSSStyleSheet()` and
+  adopted by the document is not subject to that rule, and the viewer
+  is styled on a local page served with the same policy. The element
+  remains as the fallback.
+- **Kept as they were:** the script runs in its own content world; it
+  writes with `textContent` only (a test now fails on `innerHTML` and
+  its relatives); only plain ⌘F focuses the filter; clicking a key
+  copies its path; broken JSON keeps the raw text under a line that
+  says what is wrong (that line is no longer red: there is no token
+  for it and the words say it).
+- New strings in both languages: the filter hint and the four sizes.
+- `colors::FLOATING_SHADOW` is a token now (it was two numbers in
+  `surface.rs`), so the "Path copied" note has the same shadow as the
+  floating surfaces.
+
+### What changed: Settings
+
+`settings_window/`, `design/option_cards.rs`,
+`model/option_preview.rs`.
+
+- **Window.** Its ground is the `WINDOW` token; labels are
+  `TEXT_PRIMARY` and notes `TEXT_SECONDARY` (`controls::label` and
+  `controls::secondary_label` set the tokens for every caller now,
+  where they used to leave AppKit's label colours).
+- **Shortcuts pane.** The window is 720 wide for this pane (560 for
+  the others; `Pane::window_width`, growing to both sides) and the
+  pane is no longer a form row beside a "Menu commands:" label: it
+  fills the window. The search field takes all the room beside the
+  filter (it was 160 wide and cut its placeholder). One row holds the
+  preset with Apply at the near end and Export…, Import… and Reset All
+  Shortcuts at the far end. Each command's row is as wide as the list:
+  the name at the near end, then extra shortcuts, the main shortcut
+  (96 wide), "+" and ↺ at the far end. The last three are columns: ↺
+  keeps its place, unseen, on unchanged commands. The list is 360
+  high (was 340).
+- **Option cards.** Layout and Density were pop-up buttons. Each is
+  two cards now, side by side and together as wide as a pop-up: a
+  drawn preview 100 by 60 and the name under it. The chosen card is
+  the selected-row fill with a hairline and its name in the primary
+  colour; the other is the field fill with a secondary name. No
+  accent: these are neutral selections, like the picker's segment.
+  The previews are drawn from the tokens (window, card, field,
+  selected row, hairline), so they follow the appearance: a window
+  with rows beside the card or pills above it; three roomy rows or
+  five tight ones. What a preview consists of is a tested rule in the
+  model; the view only fills the shapes. Layout lists the sidebar
+  first (it is the default).
+- **Shared controls.** The four checkboxes (autoplay, JSON,
+  protection, an extension's on/off) are the round's switch with the
+  words beside it; the system checkbox fills with the system accent.
+  The small buttons beside list entries and in the Shortcuts pane
+  (Remove, Forget, Turn On, Delete, Options…, Apply, Export…, Import…,
+  Reset All Shortcuts, and the shortcuts themselves) are the panels'
+  chip button. The actions are unchanged: a switch is a toggle button
+  with the same `state()`.
+- Nothing else was restructured: the same panes, rows, order and
+  wording, apart from the "Menu commands:" label, which is gone.
+
+### Why
+
+The audit's captures showed the JSON viewer as the one page that
+looked like no other part of wong, and Settings as a stock form whose
+widest pane was squeezed into the narrowest layout. Cards with a
+picture answer "what will this do to my window" before the choice is
+made.
+
+### What was measured
+
+Window captures without input, a `.json` file from a local server:
+
+- JSON viewer, dark and light, served with `default-src 'none'`: the
+  toolbar, "9 keys", accent keys, quiet punctuation, guides, closed
+  blocks with their counts;
+- broken JSON, dark: the line above the raw text.
+- With a working-tree hook (never committed) that opened a private
+  window at launch: the viewer in a private window, dark and light.
+- With a working-tree hook (never committed) that opened Settings
+  three seconds after launch on the pane stored in the defaults:
+  Tabs, Shortcuts and Websites in dark and light, Privacy in dark.
+  Seen: both card pairs with the chosen card, the previews in both
+  appearances, the search field at full width with its whole
+  placeholder, the shortcut column, the switches in line with their
+  form labels.
+
+### What was not tried
+
+- Nothing was clicked or typed: the cards, the switches, the chips,
+  recording a shortcut, the search field, the picker and the filter
+  of the viewer, ⌘F, copying a path, Raw. `docs/KNOWN-ISSUES.md`
+  lists them.
+- General, Containers and Extensions were not captured; a list with
+  entries (a site route, a remembered permission, an extension) was
+  not captured either, so a chip beside an entry was only seen in the
+  Shortcuts pane.
+- A command with extra shortcuts, a changed command (bold, ↺) and the
+  conflict line were not captured.
+- The fallback to a style element was not exercised.
+- The pop-up buttons, the search field and the push buttons that
+  start something (Add Extension…, Remove All Website Data…) are the
+  system's. A focused search field has the system's focus ring and
+  the chosen pane in the toolbar the system's tint while the window
+  is the key window.
+- A card shows no keyboard focus: its button is see-through.

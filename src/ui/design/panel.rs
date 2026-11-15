@@ -52,8 +52,8 @@ const HEADER_ICON_SIZE: f64 = 24.0;
 /// Side of the picture that leads a row.
 pub const ROW_ICON_SIZE: f64 = 16.0;
 /// The switch: a capsule with a round knob.
-const SWITCH_WIDTH: f64 = 34.0;
-const SWITCH_HEIGHT: f64 = 20.0;
+pub const SWITCH_WIDTH: f64 = 34.0;
+pub const SWITCH_HEIGHT: f64 = 20.0;
 /// Between the switch's edge and its knob.
 const SWITCH_KNOB_INSET: f64 = space::HAIRLINE;
 /// How strongly the secondary colour fills a switch that is off.

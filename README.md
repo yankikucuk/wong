@@ -21,8 +21,15 @@ extensions.
 pictures and style sheets from its own folder, never from elsewhere on
 the disk.
 
-JSON pages and files are shown as a readable tree with Formatted and Raw
-buttons; Settings > Websites > JSON turns it off.
+JSON pages and files are shown as a readable tree in the system's
+monospaced font: keys in the accent colour, punctuation quieter than the
+data, a thin line down every level of indentation. A bar above the tree
+has the Formatted / Raw picker, the number of keys (or items) at the top
+level and the filter field; ⌘F puts the cursor in it. Clicking a key
+copies its path. The viewer follows light and dark appearance and a
+private window's colours, and it also works on hosts whose content
+security policy forbids inline styles. Settings > Websites > JSON turns
+it off.
 
 Images (PNG, JPEG, HEIC, JPEG XL, AVIF, GIF, TIFF, BMP, SVG) show, and
 audio and video in MP4, MOV, M4A, MP3, FLAC, WAV, Ogg and WebM play, both
@@ -467,8 +474,9 @@ toolbar:
 - **General:** interface language, search engine, and which app opens web
   links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
-- **Tabs:** top or sidebar layout, density (Airy by default, or Compact
-  for more tabs on screen), whether hiding the sidebar leaves an icon rail,
+- **Tabs:** the layout (tabs in the sidebar or on top) and the density
+  (Airy by default, or Compact for more tabs on screen), each chosen from
+  two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
   when idle tabs go to sleep, and which sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
   by default; muted previews still play), whether JSON is shown formatted
@@ -480,8 +488,9 @@ toolbar:
   (cookies, caches, site storage).
 - **Containers:** the separate cookie jars workspaces can use.
 - **Extensions:** the installed web extensions.
-- **Shortcuts:** every menu command, grouped by menu, with its shortcuts;
-  Help > Keyboard Shortcuts opens it too. Search by name or by keys (type
+- **Shortcuts:** every menu command, grouped by menu, with its shortcuts
+  in a column at the far end; the window is wider for this pane. Help >
+  Keyboard Shortcuts opens it too. Search by name or by keys (type
   "⌘L"), or show only changed commands or those without a shortcut. Click
   a shortcut and press the new keys (with ⌘ or ⌃, or an F-key); Delete
   removes it and Esc cancels. "+" adds another shortcut for the same
@@ -490,6 +499,10 @@ toolbar:
   wong (Safari), Chrome or Arc habits; Export… and Import… carry your set
   to another Mac. Changed commands are bold, with ↺ to go back; Reset All
   Shortcuts restores every built-in one.
+
+On/off settings are switches, and the small actions beside list entries
+(Remove, Forget, Options…) are outlined chips, as in the panels of the
+browser window.
 
 ## Requirements
 
@@ -604,6 +617,7 @@ src/
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
+    option_preview.rs        the shapes of Settings' option card previews (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
@@ -715,6 +729,7 @@ src/
       surface.rs             the opaque surface of everything that floats
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
       segments.rs            a segmented picker with a neutral chosen segment
+      option_cards.rs        a choice as cards with a small drawn preview
       controls.rs            shared buttons, labels, key labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs

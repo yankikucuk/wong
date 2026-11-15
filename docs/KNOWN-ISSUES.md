@@ -158,6 +158,24 @@ Things found but not fixed yet. Each entry says how it was found.
   clicking it (the explanation sheet), its tooltip, and VoiceOver
   reading "Not Secure". Noted 2026-11-15.
 
+- **The restyled JSON viewer and Settings were only looked at.** Step S7
+  was seen in window captures (dark and light); Settings and private
+  windows were opened by a temporary hook. Not yet tried by hand: in the
+  viewer the Formatted / Raw picker, the filter and ⌘F, copying a key's
+  path; in Settings the layout and density cards, the switches, the
+  chips beside list entries, recording, adding and resetting a shortcut,
+  the search and the filter in the wider Shortcuts pane, and the window
+  changing width between panes. What the cards' previews consist of is
+  unit tested (`model::option_preview`). Noted 2026-11-15.
+- **An option card shows no keyboard focus.** The cards for layout and
+  density take clicks through a see-through button, which draws no focus
+  ring; with full keyboard access a card can be reached and pressed but
+  not seen as focused. Noted 2026-11-15.
+- **Settings still shows the system accent in two places.** A focused
+  search field (Shortcuts) has the system focus ring, and the toolbar
+  tints the chosen pane while the window is the key window. Both are
+  drawn by AppKit. Noted 2026-11-15.
+
 ### From the decision 46 audits (2026-11-13), not done yet
 
 The other privacy and security findings were closed on 2026-11-15 (ADR

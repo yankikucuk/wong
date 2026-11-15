@@ -11,6 +11,7 @@ pub mod containers;
 pub mod history_days;
 pub mod library_list;
 pub mod live_folders;
+pub mod option_preview;
 pub mod search_engine;
 pub mod session;
 pub mod share_format;

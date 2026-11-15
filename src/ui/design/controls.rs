@@ -153,7 +153,7 @@ fn set_label(button: &NSButton, label: &str) {
     button.setAccessibilityLabel(Some(&label));
 }
 
-/// A non-editable label in the type scale.
+/// A non-editable label in the type scale and the primary text colour.
 pub fn label(
     content: &str,
     size: f64,
@@ -162,13 +162,14 @@ pub fn label(
 ) -> Retained<NSTextField> {
     let label = NSTextField::labelWithString(&NSString::from_str(content), mtm);
     label.setFont(Some(&font(size, weight)));
+    label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
     label
 }
 
 /// A label in the secondary text colour, for notes and empty states.
 pub fn secondary_label(content: &str, size: f64, mtm: MainThreadMarker) -> Retained<NSTextField> {
     let label = label(content, size, Weight::Regular, mtm);
-    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
     label
 }
 

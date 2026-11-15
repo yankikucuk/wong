@@ -9,28 +9,21 @@ impl SettingsWindowController {
     pub(super) fn containers_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for container in settings::containers().list {
-            let name = NSTextField::labelWithString(&NSString::from_str(&container.name), mtm);
+            let name = controls::label(&container.name, type_size::BODY, Weight::Regular, mtm);
             let dot = objc2_app_kit::NSImageView::imageViewWithImage(
                 &crate::ui::dialogs::container_ui::dot(&container.color),
                 mtm,
             );
-            let delete = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(Text::WorkspaceDelete)),
-                    Some(self),
-                    Some(sel!(deleteContainer:)),
-                    mtm,
-                )
-            };
+            let (delete_chip, delete) =
+                self.row_button(text(Text::WorkspaceDelete), sel!(deleteContainer:), mtm);
             delete.setIdentifier(Some(&NSString::from_str(&container.id)));
-            delete.setControlSize(objc2_app_kit::NSControlSize::Small);
             name_row_button(&delete, Text::WorkspaceDelete, &container.name);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
             row.setSpacing(space::SMALL);
             row.addArrangedSubview(&dot);
             row.addArrangedSubview(&name);
-            row.addArrangedSubview(&delete);
+            row.addArrangedSubview(&delete_chip);
             rows.push(Retained::into_super(row));
         }
         let add = unsafe {

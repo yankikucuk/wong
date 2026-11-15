@@ -53,25 +53,16 @@ impl SettingsWindowController {
         )
     }
 
-    /// The tracker and ad blocking checkbox with its note.
+    /// The tracker and ad blocking switch with its note.
     pub(super) fn protection_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let checkbox = unsafe {
-            NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsBlockTrackers)),
-                Some(self),
-                Some(sel!(protectionToggled:)),
-                mtm,
-            )
-        };
-        checkbox.setState(if settings::protection_enabled() {
-            objc2_app_kit::NSControlStateValueOn
-        } else {
-            objc2_app_kit::NSControlStateValueOff
-        });
-        stacked(
-            vec![into_view(checkbox), note(Text::SettingsProtectionNote, mtm)],
+        let switch = self.switch_row(
+            text(Text::SettingsBlockTrackers),
+            settings::protection_enabled(),
+            sel!(protectionToggled:),
+            None,
             mtm,
-        )
+        );
+        stacked(vec![switch, note(Text::SettingsProtectionNote, mtm)], mtm)
     }
 
     /// Signing in to GitHub (decision 42), so live folders can show
@@ -108,7 +99,7 @@ impl SettingsWindowController {
                 rows.push(button(Text::GitHubSignIn, sel!(signInToGitHub:)));
             }
             SignIn::Waiting { user_code, .. } => {
-                let code = NSTextField::labelWithString(&NSString::from_str(&user_code), mtm);
+                let code = controls::label(&user_code, type_size::BODY, Weight::Regular, mtm);
                 code.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
                     20.0,
                     unsafe { objc2_app_kit::NSFontWeightSemibold },
@@ -152,12 +143,10 @@ impl SettingsWindowController {
     pub(super) fn live_folders_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for folder in settings::live_folders().list {
-            let label = NSTextField::labelWithString(
-                &NSString::from_str(&format!(
-                    "{} — {}",
-                    folder.name,
-                    folder.source.request_address()
-                )),
+            let label = controls::label(
+                &format!("{} — {}", folder.name, folder.source.request_address()),
+                type_size::BODY,
+                Weight::Regular,
                 mtm,
             );
             // Long API addresses are cut in the middle rather than widening
@@ -173,22 +162,15 @@ impl SettingsWindowController {
                 .widthAnchor()
                 .constraintLessThanOrEqualToConstant(LIVE_FOLDER_LABEL_WIDTH)
                 .setActive(true);
-            let remove = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(Text::SettingsRemove)),
-                    Some(self),
-                    Some(sel!(removeLiveFolder:)),
-                    mtm,
-                )
-            };
+            let (remove_chip, remove) =
+                self.row_button(text(Text::SettingsRemove), sel!(removeLiveFolder:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&folder.id)));
-            remove.setControlSize(objc2_app_kit::NSControlSize::Small);
             name_row_button(&remove, Text::SettingsRemove, &folder.name);
             let row = NSStackView::new(mtm);
             row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
             row.setSpacing(space::SMALL);
             row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove);
+            row.addArrangedSubview(&remove_chip);
             rows.push(Retained::into_super(row));
         }
         rows.push(note(Text::SettingsLiveFoldersNote, mtm));
@@ -206,23 +188,19 @@ impl SettingsWindowController {
             .iter()
             .enumerate()
             .map(|(index, site)| {
-                let name = NSTextField::labelWithString(&NSString::from_str(site), mtm);
-                let turn_on = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &NSString::from_str(text(Text::SettingsTurnProtectionOn)),
-                        Some(self),
-                        Some(sel!(enableProtectionForSite:)),
-                        mtm,
-                    )
-                };
+                let name = controls::label(site, type_size::BODY, Weight::Regular, mtm);
+                let (turn_on_chip, turn_on) = self.row_button(
+                    text(Text::SettingsTurnProtectionOn),
+                    sel!(enableProtectionForSite:),
+                    mtm,
+                );
                 turn_on.setTag(index as isize);
                 name_row_button(&turn_on, Text::SettingsTurnProtectionOn, site);
-                turn_on.setControlSize(objc2_app_kit::NSControlSize::Small);
                 let row = NSStackView::new(mtm);
                 row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
                 row.setSpacing(space::SMALL);
                 row.addArrangedSubview(&name);
-                row.addArrangedSubview(&turn_on);
+                row.addArrangedSubview(&turn_on_chip);
                 Retained::into_super(row)
             })
             .collect();
