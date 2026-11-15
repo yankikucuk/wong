@@ -6,6 +6,29 @@
 
 use super::*;
 
+/// Answers `true` once the page has a password field: at once when one is
+/// already there, otherwise when one is added or an existing field is
+/// turned into one (decision 53e; sign-in forms are often built after the
+/// page loads). The promise stays open while the page lives; WebKit ends
+/// the call with an error when the page goes away. Fields inside shadow
+/// roots are not seen.
+const PASSWORD_FIELD_WATCH_SCRIPT: &str = r#"const selector = "input[type=password]";
+if (document.querySelector(selector)) { return true; }
+return new Promise((resolve) => {
+  const observer = new MutationObserver(() => {
+    if (document.querySelector(selector)) {
+      observer.disconnect();
+      resolve(true);
+    }
+  });
+  observer.observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["type"],
+  });
+});"#;
+
 impl BrowserWindowController {
     // MARK: Insecure pages
     /// Whether the selected tab shows a page over plain http.
@@ -43,8 +66,8 @@ impl BrowserWindowController {
         }
     }
 
-    /// After an http page loads, checks (in WebKit's client content world,
-    /// out of the page's reach) whether it has a password field.
+    /// After an http page loads, watches (in WebKit's client content world,
+    /// out of the page's reach) for a password field, now or later.
     pub(super) fn check_insecure_password_field(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         self.ivars().password_pages.borrow_mut().remove(&key);
@@ -69,9 +92,7 @@ impl BrowserWindowController {
         let world = unsafe { objc2_web_kit::WKContentWorld::defaultClientWorld(self.mtm()) };
         unsafe {
             web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(
-                    "return document.querySelector('input[type=password]') !== null;",
-                ),
+                &NSString::from_str(PASSWORD_FIELD_WATCH_SCRIPT),
                 None,
                 None,
                 &world,
