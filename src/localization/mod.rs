@@ -259,6 +259,9 @@ pub enum Text {
     ErrorTimeoutDetail,
     ErrorSecureTitle,
     ErrorSecureDetail,
+    /// A plain http site the packaged app refuses (decision 54).
+    ErrorHttpOnlyTitle,
+    ErrorHttpOnlyDetail,
     ErrorBlockedTitle,
     ErrorBlockedDetail,
     ErrorGenericTitle,

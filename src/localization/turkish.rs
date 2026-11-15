@@ -179,6 +179,10 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorSecureDetail => {
             "wong {site} sitesinin kimliğini doğrulayamadığı için sayfayı açmadı."
         }
+        Text::ErrorHttpOnlyTitle => "Bu sitenin güvenli bağlantısı yok",
+        Text::ErrorHttpOnlyDetail => {
+            "wong siteleri yalnızca güvenli bağlantıyla (https) açar. {site} güvenli bağlantı sunmadığı için sayfa açılmadı."
+        }
         Text::ErrorBlockedTitle => "Koruma bu sayfayı engelledi",
         Text::ErrorBlockedDetail => {
             "{site} izleyici ve reklam listelerinde. Yine de açmak için geldiğin sitede korumayı kapat."

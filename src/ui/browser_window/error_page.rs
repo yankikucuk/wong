@@ -21,6 +21,10 @@ pub enum FailureKind {
     UnknownHost,
     TimedOut,
     InsecureConnection,
+    /// The address is plain http and macOS refused it: the packaged app
+    /// only opens sites over a secure connection (App Transport Security,
+    /// decision 54).
+    NoSecureConnectionOffered,
     BlockedByProtection,
     /// A local file in a format WebKit cannot show or play (decision 48).
     UnsupportedFile,
@@ -52,6 +56,10 @@ pub fn classify(domain: &str, code: isize) -> FailureHandling {
         }
         (URL_ERROR_DOMAIN, -1003 | -1006) => FailureHandling::ShowPage(FailureKind::UnknownHost),
         (URL_ERROR_DOMAIN, -1001) => FailureHandling::ShowPage(FailureKind::TimedOut),
+        // App Transport Security requires a secure connection.
+        (URL_ERROR_DOMAIN, -1022) => {
+            FailureHandling::ShowPage(FailureKind::NoSecureConnectionOffered)
+        }
         (URL_ERROR_DOMAIN, -1206..=-1200 | -2000) => {
             FailureHandling::ShowPage(FailureKind::InsecureConnection)
         }
@@ -67,6 +75,9 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
         FailureKind::UnknownHost => (Text::ErrorHostTitle, Text::ErrorHostDetail),
         FailureKind::TimedOut => (Text::ErrorTimeoutTitle, Text::ErrorTimeoutDetail),
         FailureKind::InsecureConnection => (Text::ErrorSecureTitle, Text::ErrorSecureDetail),
+        FailureKind::NoSecureConnectionOffered => {
+            (Text::ErrorHttpOnlyTitle, Text::ErrorHttpOnlyDetail)
+        }
         FailureKind::BlockedByProtection => (Text::ErrorBlockedTitle, Text::ErrorBlockedDetail),
         FailureKind::UnsupportedFile => (Text::ErrorFileTitle, Text::ErrorFileDetail),
         FailureKind::Other => (Text::ErrorGenericTitle, Text::ErrorGenericDetail),
@@ -100,7 +111,11 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
     } else {
         format!(r#"<p class="address">{}</p>"#, escape_html(address))
     };
-    let retry = if kind == FailureKind::BlockedByProtection {
+    let retry = if matches!(
+        kind,
+        // Trying again would be refused the same way.
+        FailureKind::BlockedByProtection | FailureKind::NoSecureConnectionOffered
+    ) {
         String::new()
     } else if kind == FailureKind::UnsupportedFile {
         // Trying again would fail the same way; the file's own app can.
@@ -248,6 +263,22 @@ mod tests {
         );
         assert!(html.contains("wong://action/open-in-default-app"));
         assert!(html.contains("film.mkv"));
+    }
+
+    #[test]
+    fn plain_http_refused_by_the_system_is_explained_without_retry() {
+        assert_eq!(
+            classify(URL_ERROR_DOMAIN, -1022),
+            FailureHandling::ShowPage(FailureKind::NoSecureConnectionOffered)
+        );
+        let html = render(
+            FailureKind::NoSecureConnectionOffered,
+            "http://old.example/",
+            "old.example",
+            "",
+        );
+        assert!(html.contains("old.example"));
+        assert!(!html.contains(r#"class="retry""#));
     }
 
     #[test]

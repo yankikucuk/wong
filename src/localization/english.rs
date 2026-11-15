@@ -176,6 +176,10 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorSecureDetail => {
             "wong couldn't verify the identity of {site}, so it didn't open the page."
         }
+        Text::ErrorHttpOnlyTitle => "This site has no secure connection",
+        Text::ErrorHttpOnlyDetail => {
+            "wong only opens sites over a secure connection (https). {site} does not offer one, so the page was not opened."
+        }
         Text::ErrorBlockedTitle => "Blocked by protection",
         Text::ErrorBlockedDetail => {
             "{site} is on the tracker and ad lists. To open it anyway, turn protection off for the site you came from."
