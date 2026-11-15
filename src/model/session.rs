@@ -304,7 +304,7 @@ fn sanitized_tabs(tabs: Vec<SavedTab>, selected: usize) -> Option<(Vec<SavedTab>
 /// since decision 48; leaving them out dropped every local file tab, also
 /// pinned ones, at each restart (ADR 0035, F04). Script and data
 /// addresses stay out.
-fn is_restorable(address: &str) -> bool {
+pub fn is_restorable(address: &str) -> bool {
     let lower = address.to_ascii_lowercase();
     ["https://", "http://", "wong://", "file://"]
         .iter()

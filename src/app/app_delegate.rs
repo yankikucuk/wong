@@ -389,6 +389,7 @@ fn start_tab_sleep_checks() {
     let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
         BrowserWindowController::check_playing_tabs();
         BrowserWindowController::sleep_idle_tabs();
+        prune_history_once_a_day();
         crate::services::live_folder_fetch::refresh_due(
             &crate::services::settings::live_folders().list,
         );
@@ -398,6 +399,24 @@ fn start_tab_sleep_checks() {
     };
     // Retained by the run loop until wong quits.
     drop(timer);
+}
+
+/// Applies the history retention the user chose, once a day while wong
+/// runs. It used to be applied at launch only, so a wong that ran for
+/// weeks kept visits long past their time.
+fn prune_history_once_a_day() {
+    const DAY_SECONDS: i64 = 24 * 60 * 60;
+    thread_local! {
+        /// When the retention was last applied; the launch counts.
+        static LAST_PRUNED_AT: std::cell::Cell<i64> = std::cell::Cell::new(crate::services::library::now());
+    }
+    let now = crate::services::library::now();
+    // A clock that was set back counts as a day gone by.
+    let since_last = now - LAST_PRUNED_AT.get();
+    if !(0..DAY_SECONDS).contains(&since_last) {
+        LAST_PRUNED_AT.set(now);
+        crate::services::library::prune_history();
+    }
 }
 
 /// Whether a menu item works with no browser window focused: adding a

@@ -303,7 +303,7 @@ impl BrowserWindowController {
             .borrow_mut()
             .retain(|key| *key != page_key(web_view));
         if self.ivars().mode == BrowsingMode::Standard {
-            extensions::tab_closed(web_view, false);
+            extensions::tab_closed(web_view, self.ivars().window_is_closing.get());
         }
         self.ivars()
             .reader_pages

@@ -521,6 +521,11 @@ pub fn window_focused(window: &BrowserWindowController) {
     });
 }
 
+/// What WebKit expects as the index of a tab that is in no window:
+/// `NSNotFound`, which is `NSIntegerMax` (not the largest unsigned
+/// value, which reads as -1 on the other side).
+const NOT_IN_A_WINDOW: usize = isize::MAX as usize;
+
 // MARK: The tab object
 
 /// Instance variables of [`ExtensionTab`]: weak, because the window owns
@@ -556,10 +561,10 @@ define_class!(
         #[unsafe(method(indexInWindowForWebExtensionContext:))]
         fn index_in_window(&self, _context: &WKWebExtensionContext) -> usize {
             match (self.ivars().window.load(), self.ivars().web_view.load()) {
-                (Some(window), Some(web_view)) => {
-                    window.index_of_web_view(&web_view).unwrap_or(usize::MAX)
-                }
-                _ => usize::MAX,
+                (Some(window), Some(web_view)) => window
+                    .index_of_web_view(&web_view)
+                    .unwrap_or(NOT_IN_A_WINDOW),
+                _ => NOT_IN_A_WINDOW,
             }
         }
 

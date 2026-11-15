@@ -212,6 +212,9 @@ pub struct BrowserWindowState {
     /// The downloads this window lists (`services::downloads`): the list
     /// all standard windows share, or this private window's own.
     download_list: downloads::DownloadList,
+    /// Set while the window is being torn down, so web extensions are
+    /// told that its tabs close with their window.
+    window_is_closing: Cell<bool>,
     /// Shared by every tab of this window (one private session per window).
     data_store: Retained<WKWebsiteDataStore>,
     tabs: RefCell<TabList<Retained<WKWebView>>>,
@@ -549,6 +552,10 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view, navigation);
+            // The page with the password field is gone. Cleared only when
+            // the next page finished, the red badge stayed on that page
+            // while it loaded.
+            self.ivars().password_pages.borrow_mut().remove(&page_key(web_view));
             self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);

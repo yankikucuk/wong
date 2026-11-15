@@ -64,12 +64,23 @@
    * it), otherwise with null.
    * @returns {Promise<string | null>}
    */
+  // Whether the labels are on the page right now.
+  let showing = false;
+
   globalThis.wongShowHints = () => new Promise((resolve) => {
+    // Asked again while the labels are up (the command chosen twice):
+    // the labels on the page stay the only ones. A second set used to be
+    // laid over them, with a second set of listeners.
+    if (showing) {
+      resolve(null);
+      return;
+    }
     const targets = [...document.querySelectorAll(CLICKABLE)].filter(isVisible).slice(0, LETTERS.length ** 2);
     if (targets.length === 0) {
       resolve(null);
       return;
     }
+    showing = true;
     const names = labels(targets.length);
     const host = document.createElement("wong-hints");
     const shadow = host.attachShadow({ mode: "closed" });
@@ -97,6 +108,7 @@
 
     let typed = "";
     const finish = (href = null) => {
+      showing = false;
       removeEventListener("keydown", onKey, true);
       removeEventListener("mousedown", end, true);
       removeEventListener("scroll", end, true);

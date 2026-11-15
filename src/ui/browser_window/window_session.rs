@@ -261,9 +261,12 @@ impl BrowserWindowController {
             .filter(|address| address != "about:blank")
     }
 
-    /// Adds a closed tab to ⇧⌘T's list; private windows never do.
+    /// Adds a closed tab to ⇧⌘T's list; private windows never do. Only
+    /// addresses a tab can be opened on again are kept: with no window
+    /// open, anything else (`blob:`, an extension's page) was handed to
+    /// the address rules and came back as a web search for the address.
     pub(super) fn remember_closed(&self, address: String) {
-        if self.ivars().mode == BrowsingMode::Private {
+        if self.ivars().mode == BrowsingMode::Private || !session::is_restorable(&address) {
             return;
         }
         CLOSED_TABS.with_borrow_mut(|closed| {

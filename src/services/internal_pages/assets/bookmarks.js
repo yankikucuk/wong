@@ -168,6 +168,12 @@ function enableDragAndDrop(row, node, parentId, position) {
   row.addEventListener("dragleave", () => {
     row.style.background = "";
   });
+  // The drag is over, dropped or given up. Without this a drag that was
+  // given up left its bookmark "being dragged", and something else
+  // dragged over a row later moved that bookmark.
+  row.addEventListener("dragend", () => {
+    draggedId = 0;
+  });
   row.addEventListener("drop", async (event) => {
     event.preventDefault();
     row.style.background = "";

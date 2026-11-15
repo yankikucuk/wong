@@ -39,6 +39,7 @@ impl BrowserWindowController {
                 BrowsingMode::Standard => downloads::DownloadList::Standard,
                 BrowsingMode::Private => downloads::DownloadList::new_private(),
             },
+            window_is_closing: Cell::new(false),
             data_store: web_view_configuration::make_data_store(mode, mtm),
             tabs: RefCell::new(TabList::new()),
             layout: Cell::new(settings::tab_layout()),
@@ -431,9 +432,10 @@ impl BrowserWindowController {
     /// stops the object from being freed while this method is still running.
     pub(super) fn tear_down(&self) {
         let keep_alive = self.retain();
-        if self.ivars().mode == BrowsingMode::Standard {
-            extensions::window_closed(self);
-        }
+        // Web extensions hear of the tabs first, each closing with its
+        // window, and of the window last. They used to be told that the
+        // window was gone and then that its tabs closed on their own.
+        self.ivars().window_is_closing.set(true);
         // The session falls back to this window while no other one has
         // anything to save; taken before the tabs are released.
         self.remember_as_last_closed_window();
@@ -463,6 +465,9 @@ impl BrowserWindowController {
         self.release_waiting_workspaces();
         if let Some(glance) = self.ivars().glance.borrow_mut().take() {
             self.release_web_view(&glance.web_view);
+        }
+        if self.ivars().mode == BrowsingMode::Standard {
+            extensions::window_closed(self);
         }
         if let Some(window) = self.ivars().window.get() {
             if let Some(toolbar) = window.toolbar() {
