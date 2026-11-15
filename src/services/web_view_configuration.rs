@@ -19,13 +19,63 @@ pub enum BrowsingMode {
     Private,
 }
 
-/// Appended to WebKit's user agent so sites treat wong like Safari.
+/// Safari's version when the installed one cannot be read.
+const FALLBACK_SAFARI_VERSION: &str = "27.0";
+
+/// Where macOS keeps Safari. Only its version number is read, from disk.
+const SAFARI_BUNDLE_PATH: &str = "/Applications/Safari.app";
+
+/// What is appended to WebKit's user agent so sites treat wong like Safari.
 ///
 /// A bare WKWebView user agent lacks the `Version/... Safari/...` suffix, and
 /// many sites then serve degraded pages. Matching Safari's string also keeps
 /// wong inside the largest possible crowd, which matters for fingerprinting:
-/// a unique "wong/0.1" token would single users out.
-const SAFARI_COMPATIBLE_APPLICATION_NAME: &str = "Version/27.0 Safari/605.1.15";
+/// a unique "wong/0.1" token would single users out. For the same reason
+/// the version is the installed Safari's (decision 53g): a fixed number
+/// would drift away from the crowd after each system update.
+///
+/// `installed_version` is used only when it looks like a version number,
+/// so nothing unexpected from disk can end up in a request header.
+pub fn safari_application_name(installed_version: Option<&str>) -> String {
+    let version = installed_version
+        .map(str::trim)
+        .filter(|version| is_version_number(version))
+        .unwrap_or(FALLBACK_SAFARI_VERSION);
+    format!("Version/{version} Safari/605.1.15")
+}
+
+/// `27.0.1`: one to four groups of digits separated by dots.
+fn is_version_number(text: &str) -> bool {
+    let groups: Vec<&str> = text.split('.').collect();
+    (1..=4).contains(&groups.len())
+        && groups.iter().all(|group| {
+            !group.is_empty() && group.len() <= 4 && group.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+/// The installed Safari's version, read from its bundle on this Mac. No
+/// request is made and Safari is not launched.
+fn installed_safari_version() -> Option<String> {
+    let bundle =
+        objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(SAFARI_BUNDLE_PATH))?;
+    let version =
+        bundle.objectForInfoDictionaryKey(&NSString::from_str("CFBundleShortVersionString"))?;
+    version
+        .downcast_ref::<NSString>()
+        .map(|version| version.to_string())
+}
+
+thread_local! {
+    /// Read once: every tab must send the same user agent.
+    static APPLICATION_NAME: std::cell::OnceCell<String> = const { std::cell::OnceCell::new() };
+}
+
+fn application_name_for_user_agent() -> String {
+    APPLICATION_NAME.with(|name| {
+        name.get_or_init(|| safari_application_name(installed_safari_version().as_deref()))
+            .clone()
+    })
+}
 
 /// The data store for a new window. Call once per window and pass the result
 /// to [`make_configuration`] for each of its tabs.
@@ -109,7 +159,7 @@ pub fn make_configuration(
         configuration.setUpgradeKnownHostsToHTTPS(true);
 
         configuration.setApplicationNameForUserAgent(Some(&NSString::from_str(
-            SAFARI_COMPATIBLE_APPLICATION_NAME,
+            &application_name_for_user_agent(),
         )));
 
         // Pages may not open windows without a user gesture (pop-unders, ad
@@ -149,4 +199,38 @@ pub fn make_configuration(
     // and blocks third-party cookies; nothing here turns it off.
 
     configuration
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_agent_follows_the_installed_safari() {
+        assert_eq!(
+            safari_application_name(Some("27.0.1")),
+            "Version/27.0.1 Safari/605.1.15"
+        );
+        assert_eq!(
+            safari_application_name(Some(" 28.1 ")),
+            "Version/28.1 Safari/605.1.15"
+        );
+    }
+
+    #[test]
+    fn user_agent_falls_back_when_the_version_is_missing_or_odd() {
+        let fallback = "Version/27.0 Safari/605.1.15";
+        assert_eq!(safari_application_name(None), fallback);
+        for odd in [
+            "",
+            "27.x",
+            "27..1",
+            "1.2.3.4.5",
+            "27.0 (beta)",
+            "27.0\r\nX-Header: 1",
+            "123456.0",
+        ] {
+            assert_eq!(safari_application_name(Some(odd)), fallback, "{odd:?}");
+        }
+    }
 }
