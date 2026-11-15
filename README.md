@@ -145,9 +145,11 @@ fingers over the sidebar to move to the next or previous workspace.
 **Window > Workspace Theme…** gives the shown workspace a gradient instead
 of a single colour, like Zen's theme picker: pick one of the ready-made
 gradients or up to three colours of your own, and set how strongly it
-shows. No Theme goes back to the plain colour. The selected tab, the Essentials'
-outline, the split view's focus line and the loading line take the
-workspace's colour too.
+shows. No Theme goes back to the plain colour. The workspace's
+colour is also the window's one accent: the address field's outline and
+caret while you type, the Essentials' outline, the split view's focus line
+and the loading line. Selected tabs stay neutral. Without a colour the
+accent is a quiet blue.
 
 **Site routing:** a tab's menu has **Always Open This Site In**: pick a
 workspace, and pages of that site opened from the address field or another
@@ -634,8 +636,11 @@ src/
     welcome_window.rs        the first-launch tour
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)
-    design/                  the design system (ADR 0030)
+    design/                  the design system (ADR 0030, ADR 0034)
       tokens.rs              spacing, radii, type sizes (tested against the CSS)
+      colors.rs              colour tokens, light and dark (tested against the CSS)
+      density.rs             Airy or Compact sizes
+      corners.rs             surfaces whose corners follow the window's
       controls.rs            shared buttons, labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
@@ -690,6 +695,7 @@ docs/adr/                    architecture decisions
 - [0031: Local files, the JSON viewer, images and media](docs/adr/0031-local-files-json-and-media.md)
 - [0032: The airy interface round](docs/adr/0032-airy-interface-round.md)
 - [0033: The privacy round](docs/adr/0033-privacy-round.md)
+- [0034: Quiet Graphite](docs/adr/0034-quiet-graphite.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

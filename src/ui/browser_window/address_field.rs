@@ -13,12 +13,12 @@ use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSColor, NSFocusRingType, NSResponder, NSTextAlignment, NSTextField,
-    NSTitlePosition, NSView,
+    NSTextView, NSTitlePosition, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSNotification, NSSize, NSString};
 
 use crate::model::address_input::display_form;
-use crate::ui::design::{control_size, radius, space};
+use crate::ui::design::{colors, control_size, radius, space};
 
 /// The page's address and its short form.
 #[derive(Default)]
@@ -35,6 +35,9 @@ pub struct AddressFieldIvars {
     /// Whether the badge applies to the page (pages without a site, such as
     /// the new tab page, have no shield).
     badge_wanted: Cell<bool>,
+    /// The shown workspace's colour, for the focus outline and the caret;
+    /// `None` uses the default accent.
+    accent: RefCell<Option<Retained<NSColor>>>,
 }
 
 define_class!(
@@ -51,8 +54,10 @@ define_class!(
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
             self.show_full_form();
-            set_surface_focused(self, true);
-            unsafe { msg_send![super(self), becomeFirstResponder] }
+            set_surface_focused(self, Some(&self.accent()));
+            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            self.tint_caret();
+            became
         }
 
         /// Leaving the field shows the site again (unless the user typed
@@ -78,7 +83,7 @@ define_class!(
         fn shorten_if_idle(&self) {
             if self.currentEditor().is_none() {
                 self.ivars().editing.set(false);
-                set_surface_focused(self, false);
+                set_surface_focused(self, None);
                 self.show_short_form();
             }
         }
@@ -139,6 +144,30 @@ impl AddressField {
         }
     }
 
+    /// The accent the field marks its focus with: the shown workspace's
+    /// colour, or the default accent (decision 55).
+    pub fn set_accent(&self, accent: Option<Retained<NSColor>>) {
+        *self.ivars().accent.borrow_mut() = accent;
+    }
+
+    fn accent(&self) -> Retained<NSColor> {
+        self.ivars()
+            .accent
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| colors::ACCENT.color())
+    }
+
+    /// Gives the text caret the accent colour while the field is edited.
+    fn tint_caret(&self) {
+        let editor = self
+            .currentEditor()
+            .and_then(|editor| editor.downcast::<NSTextView>().ok());
+        if let Some(editor) = editor {
+            editor.setInsertionPointColor(Some(&self.accent()));
+        }
+    }
+
     /// Remembers the shield shown at the field's trailing end (placed by
     /// [`surface`]) so editing can hide it.
     pub fn set_badge(&self, badge: &NSView) {
@@ -154,9 +183,9 @@ pub fn as_text_field(field: Retained<AddressField>) -> Retained<NSTextField> {
 /// The rounded surface the address field sits on (decision 50): a box of
 /// `control_size::field()` height and `radius::FIELD` corners, with the field
 /// (frameless, so its text centres vertically) and the shield inside. The
-/// box draws with dynamic system colours, so it follows light and dark
-/// appearance; its border takes the accent colour while the field is
-/// edited (`set_surface_focused`).
+/// box is filled with the field colour token, which follows light and dark
+/// appearance, and has no border; while the field is edited it is outlined
+/// in the accent colour (`set_surface_focused`).
 pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Retained<NSBox> {
     field.setBezeled(false);
     field.setDrawsBackground(false);
@@ -166,9 +195,9 @@ pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Re
     surface.setTitlePosition(NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
     surface.setCornerRadius(radius::FIELD);
-    surface.setBorderWidth(1.0);
-    surface.setBorderColor(&NSColor::separatorColor());
-    surface.setFillColor(&NSColor::textBackgroundColor().colorWithAlphaComponent(0.72));
+    surface.setBorderWidth(0.0);
+    surface.setFillColor(&colors::FIELD.color());
+    field.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
     let Some(content) = surface.contentView() else {
         return surface;
@@ -202,19 +231,23 @@ pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Re
     surface
 }
 
-/// Shows on the field's surface whether the field is being edited.
-fn set_surface_focused(field: &NSView, focused: bool) {
+/// How wide the accent outline of the edited field is.
+const FOCUS_OUTLINE_WIDTH: f64 = 1.5;
+
+/// Outlines the field's surface in `accent` while the field is being
+/// edited; `None` takes the outline away.
+fn set_surface_focused(field: &NSView, accent: Option<&NSColor>) {
     // SAFETY: plain view hierarchy reads on the main thread.
     let surface = unsafe { field.superview().and_then(|content| content.superview()) }
         .and_then(|view| view.downcast::<NSBox>().ok());
     if let Some(surface) = surface {
-        let color = if focused {
-            NSColor::controlAccentColor()
-        } else {
-            NSColor::separatorColor()
-        };
-        surface.setBorderColor(&color);
-        surface.setBorderWidth(if focused { 2.0 } else { 1.0 });
+        match accent {
+            Some(accent) => {
+                surface.setBorderColor(accent);
+                surface.setBorderWidth(FOCUS_OUTLINE_WIDTH);
+            }
+            None => surface.setBorderWidth(0.0),
+        }
     }
 }
 

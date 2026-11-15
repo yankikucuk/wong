@@ -22,7 +22,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::sel;
 use objc2_app_kit::{
-    NSButton, NSLayoutAttribute, NSStackView, NSStackViewGravity, NSUserInterfaceLayoutOrientation,
+    NSButton, NSButtonCell, NSLayoutAttribute, NSStackView, NSStackViewGravity,
+    NSUserInterfaceLayoutOrientation,
 };
 use objc2_foundation::MainThreadMarker;
 
@@ -73,6 +74,17 @@ impl SidebarControls {
             target,
             mtm,
         );
+        // An unavailable button stays in place at reduced opacity
+        // (`refresh_sidebar_controls`); AppKit's own dimming on top of
+        // that would make it disappear.
+        for button in [&back, &forward, &reload, &reader] {
+            let cell = button
+                .cell()
+                .and_then(|cell| cell.downcast::<NSButtonCell>().ok());
+            if let Some(cell) = cell {
+                cell.setImageDimsWhenDisabled(false);
+            }
+        }
         let navigation_row = row(mtm);
         navigation_row.setSpacing(space::HAIRLINE);
         navigation_row.addView_inGravity(

@@ -204,7 +204,7 @@ impl BrowserWindowController {
         bar.setBoxType(objc2_app_kit::NSBoxType::Custom);
         bar.setBorderWidth(0.0);
         bar.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
-        bar.setFillColor(&objc2_app_kit::NSColor::controlAccentColor());
+        bar.setFillColor(&design::colors::ACCENT.color());
         // Takes the workspace's colour with the tint (decision 43).
         bar.setTranslatesAutoresizingMaskIntoConstraints(false);
         bar.setHidden(true);

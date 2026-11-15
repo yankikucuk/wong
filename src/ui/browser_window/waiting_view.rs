@@ -60,7 +60,8 @@ impl WaitingView {
         root.setBorderWidth(0.0);
         root.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         root.setContentViewMargins(objc2_foundation::NSSize::new(0.0, 0.0));
-        root.setFillColor(&NSColor::windowBackgroundColor());
+        // The note covers the card, so it is the card's colour.
+        root.setFillColor(&crate::ui::design::colors::CARD.color());
         root.setTranslatesAutoresizingMaskIntoConstraints(false);
         root.addSubview(&stack);
         stack

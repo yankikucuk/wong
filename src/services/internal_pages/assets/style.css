@@ -5,14 +5,34 @@
 
 :root {
   color-scheme: light dark;
-  --page-background: #f6f6f8;
-  --surface: #ffffff;
+  /*
+   * Colour tokens, the same shades as `ui::design::colors` in the Rust
+   * code (decision 55, ADR 0034; a test keeps them in step). The dark
+   * shades are in the first dark block below.
+   */
+  --color-window: #ecedee;
+  --color-card: #ffffff;
+  --color-floating: #ffffff;
+  --color-text-primary: #1d1e20;
+  --color-text-secondary: #6d7076;
+  --color-hairline: rgba(0, 0, 0, 0.09);
+  --color-selected-row: #ffffff;
+  --color-field: rgba(0, 0, 0, 0.045);
+  --color-accent: #3f5bd9;
+  --color-private-window: #e4e2f3;
+  --color-private-card: #f6f5fd;
+  --color-private-floating: #ffffff;
+  --color-private-accent: #5a48c9;
+
+  /* What the pages draw with: a page is a card, its controls are fields. */
+  --page-background: var(--color-card);
+  --surface: var(--color-field);
   --surface-hover: rgba(0, 0, 0, 0.04);
-  --text-primary: #1d1d1f;
-  --text-secondary: #6e6e73;
+  --text-primary: var(--color-text-primary);
+  --text-secondary: var(--color-text-secondary);
   --text-tertiary: #a1a1a6;
-  --separator: rgba(0, 0, 0, 0.08);
-  --accent: AccentColor;
+  --separator: var(--color-hairline);
+  --accent: var(--color-accent);
   --danger: #d70015;
 
   /*
@@ -42,13 +62,21 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page-background: #1c1c1e;
-    --surface: #242426;
+    --color-window: #1b1c1e;
+    --color-card: #232427;
+    --color-floating: #26272b;
+    --color-text-primary: #ededef;
+    --color-text-secondary: #8d8f94;
+    --color-hairline: rgba(255, 255, 255, 0.09);
+    --color-selected-row: rgba(255, 255, 255, 0.085);
+    --color-field: rgba(255, 255, 255, 0.055);
+    --color-accent: #8fa6ff;
+    --color-private-window: #17172a;
+    --color-private-card: #1d1d33;
+    --color-private-floating: #222240;
+    --color-private-accent: #b3a5ff;
     --surface-hover: rgba(255, 255, 255, 0.06);
-    --text-primary: #f5f5f7;
-    --text-secondary: #a1a1a6;
     --text-tertiary: #6e6e73;
-    --separator: rgba(255, 255, 255, 0.08);
     --danger: #ff6961;
   }
 }
@@ -427,7 +455,8 @@ body.start h2 {
   padding: var(--space-small) var(--space-large);
   border-radius: var(--radius-capsule);
   background: var(--accent);
-  color: #ffffff;
+  /* The card colour reads on the accent in both appearances. */
+  color: var(--color-card);
   font-weight: 500;
   text-decoration: none;
 }

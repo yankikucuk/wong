@@ -16,7 +16,9 @@
 use super::*;
 use crate::ui::design::radius;
 use block2::RcBlock;
-use objc2_app_kit::{NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
+use objc2_app_kit::{
+    NSAppearanceCustomization, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+};
 
 /// macOS key codes the sidebar handles.
 const KEY_UP: u16 = 126;
@@ -104,7 +106,13 @@ impl BrowserWindowController {
         if let Some(layer) = sidebar.root.layer() {
             layer.setBorderWidth(if on { 2.0 } else { 0.0 });
             layer.setCornerRadius(radius::PANEL);
-            layer.setBorderColor(Some(&NSColor::keyboardFocusIndicatorColor().CGColor()));
+            // The keyboard focus is one of the accent's three uses
+            // (decision 55). A layer needs the colour resolved for the
+            // appearance it is shown in.
+            let accent = self.workspace_accent().unwrap_or_else(|| {
+                design::colors::ACCENT.resolved(&sidebar.root.effectiveAppearance())
+            });
+            layer.setBorderColor(Some(&accent.CGColor()));
         }
     }
 

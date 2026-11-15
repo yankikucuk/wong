@@ -10,14 +10,14 @@ pub struct TabRowIvars {
     /// The tab this row shows, for working out where a dragged tab lands.
     pub(in crate::ui::browser_window) tab_index: usize,
     close: std::cell::OnceCell<Retained<NSButton>>,
-    /// The shown workspace's colour for the selected fill (decision 43);
-    /// `None` keeps the system's quiet grey.
-    accent: Option<Retained<NSColor>>,
+    /// Essentials keep their own outline whatever the row's state.
+    is_essential: bool,
 }
 
 define_class!(
-    /// The surface of one tab: tinted when selected, lighter under the
-    /// pointer, showing its close button only then.
+    /// The surface of one tab: the neutral selected fill with a hairline
+    /// when selected (decision 55: selected rows carry no accent), the
+    /// field fill under the pointer, showing its close button only then.
     // SAFETY: NSBox allows subclassing; no Drop impl.
     #[unsafe(super(NSBox, NSView))]
     #[thread_kind = MainThreadOnly]
@@ -63,14 +63,14 @@ impl TabRow {
     fn new(
         is_selected: bool,
         tab_index: usize,
-        accent: Option<Retained<NSColor>>,
+        is_essential: bool,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TabRowIvars {
             is_selected: std::cell::Cell::new(is_selected),
             tab_index,
             close: std::cell::OnceCell::new(),
-            accent,
+            is_essential,
         });
         let row: Retained<Self> = unsafe { msg_send![super(this), init] };
         row.show_hover(false);
@@ -85,16 +85,21 @@ impl TabRow {
     fn show_hover(&self, hovered: bool) {
         let selected = self.ivars().is_selected.get();
         let fill = if selected {
-            match &self.ivars().accent {
-                Some(accent) => accent.colorWithAlphaComponent(SELECTED_ACCENT_ALPHA),
-                None => NSColor::unemphasizedSelectedContentBackgroundColor(),
-            }
+            colors::SELECTED_ROW.color()
         } else if hovered {
-            NSColor::quaternarySystemFillColor()
+            colors::FIELD.color()
         } else {
             NSColor::clearColor()
         };
         self.setFillColor(&fill);
+        if !self.ivars().is_essential {
+            self.setBorderColor(&colors::HAIRLINE.color());
+            self.setBorderWidth(if selected {
+                colors::HAIRLINE_WIDTH
+            } else {
+                0.0
+            });
+        }
         if let Some(close) = self.ivars().close.get() {
             close.setAlphaValue(if selected || hovered { 1.0 } else { 0.0 });
         }
@@ -408,11 +413,10 @@ pub(super) fn make_pill(
     let surface = TabRow::new(
         tab.is_selected || tab.selection_count > 1,
         index,
-        tab.accent.clone(),
+        tab.is_essential,
         mtm,
     );
     surface.setBoxType(NSBoxType::Custom);
-    surface.setBorderWidth(0.0);
     surface.setCornerRadius(TAB_CORNER_RADIUS);
     surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
@@ -423,10 +427,7 @@ pub(super) fn make_pill(
         // Essentials (decision 42) are outlined all round in the accent
         // colour, so they read as shared by every workspace.
         surface.setBorderWidth(1.0);
-        let outline = tab
-            .accent
-            .clone()
-            .unwrap_or_else(NSColor::controlAccentColor);
+        let outline = tab.accent.clone().unwrap_or_else(|| colors::ACCENT.color());
         surface.setBorderColor(&outline.colorWithAlphaComponent(0.6));
     }
 
@@ -519,11 +520,11 @@ pub(super) fn make_pill(
         weight,
     )));
     let title_color = if tab.is_selected {
-        NSColor::labelColor()
+        colors::TEXT_PRIMARY.color()
     } else if tab.is_sleeping {
         NSColor::tertiaryLabelColor()
     } else {
-        NSColor::secondaryLabelColor()
+        colors::TEXT_SECONDARY.color()
     };
     title.setContentTintColor(Some(&title_color));
     title.setToolTip(Some(&NSString::from_str(&tab.title)));

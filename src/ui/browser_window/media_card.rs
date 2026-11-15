@@ -14,8 +14,8 @@ use std::ptr;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSLineBreakMode, NSStackView,
-    NSTextAlignment, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSLineBreakMode, NSStackView, NSTextAlignment,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSEdgeInsets, NSSize, NSString};
 use objc2_web_kit::WKWebView;
@@ -219,7 +219,7 @@ impl BrowserWindowController {
         card.setCornerRadius(radius::CARD);
         card.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         card.setContentViewMargins(NSSize::new(0.0, 0.0));
-        card.setFillColor(&NSColor::quaternarySystemFillColor());
+        card.setFillColor(&crate::ui::design::colors::FIELD.color());
         card.setContentView(Some(&row));
         card.setTranslatesAutoresizingMaskIntoConstraints(false);
         card.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MediaCardLabel))));

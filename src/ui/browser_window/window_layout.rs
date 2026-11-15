@@ -1,13 +1,15 @@
-//! The window's content view: one material background with the sidebar and
-//! the page card on it (project decision 36).
+//! The window's content view: one opaque ground with the sidebar and the
+//! page card on it (project decision 36; opaque since decision 55).
 //!
 //! This replaces an `NSSplitViewController`, which keeps its content pane
 //! below the title bar even when the window has no toolbar, so the card
 //! could not reach the top of the window in the sidebar layout, and which
 //! gives the sidebar its own separate material.
 //!
-//! - The background (sidebar material) fills the window; the sidebar view is
-//!   transparent and sits on it, so sidebar and margins are one surface.
+//! - The ground (the window colour token, `design::colors::WINDOW`) fills
+//!   the window; the sidebar view is transparent and sits on it, so sidebar
+//!   and margins are one surface. A workspace's colour or theme is drawn
+//!   over the ground as a see-through gradient (`WorkspaceTint`).
 //! - The sidebar has a width the user can drag (a thin handle on its right
 //!   edge), remembered in the settings.
 //! - With tabs on top the sidebar is not shown and the card starts under the
@@ -28,16 +30,16 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSColor, NSCursor, NSEvent,
-    NSLayoutConstraint, NSResponder, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowButton,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSBox, NSBoxType, NSColor, NSCursor,
+    NSEvent, NSLayoutConstraint, NSResponder, NSTitlePosition, NSTrackingArea,
+    NSTrackingAreaOptions, NSView, NSWindow, NSWindowButton,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 
 use super::page_card::fill;
 use crate::services::settings::{self, TabLayout};
-use crate::ui::design::{radius, space};
+use crate::ui::design::corners::ConcentricView;
+use crate::ui::design::{colors, radius, space};
 
 /// Space between the card and the window edges.
 const MARGIN: f64 = space::SMALL;
@@ -79,8 +81,8 @@ pub struct WindowLayout {
     tint: Retained<WorkspaceTint>,
     sidebar: Retained<NSView>,
     /// Background of the floating panel; hidden while docked, where the
-    /// window background shows through the sidebar.
-    panel: Retained<NSVisualEffectView>,
+    /// window's ground shows through the sidebar.
+    panel: Retained<NSBox>,
     handle: Retained<SidebarResizeHandle>,
     reveal_edge: Retained<HoverArea>,
     sidebar_width: Retained<NSLayoutConstraint>,
@@ -287,6 +289,10 @@ impl WindowLayout {
             if let Some(layer) = view.layer() {
                 layer.setCornerRadius(radius);
             }
+            // No hairline round a page that runs to the window's edges.
+            if let Some(surface) = view.downcast_ref::<ConcentricView>() {
+                surface.set_outline_shown(!on);
+            }
         }
         set_window_buttons_hidden(window, on || self.state.get() == SidebarState::Hidden);
     }
@@ -480,31 +486,35 @@ fn set_window_buttons_hidden(window: &NSWindow, hidden: bool) {
     }
 }
 
-/// The sidebar material behind the whole window.
-fn make_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
-    let background = NSVisualEffectView::new(mtm);
-    background.setMaterial(NSVisualEffectMaterial::Sidebar);
-    background.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    background.setState(NSVisualEffectState::FollowsWindowActiveState);
-    background.setTranslatesAutoresizingMaskIntoConstraints(false);
+/// The window's ground: the opaque window colour behind everything.
+fn make_background(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let background = plain_box(mtm);
+    background.setBorderWidth(0.0);
+    background.setFillColor(&colors::WINDOW.color());
     background
 }
 
-/// The floating panel's own background: it sits over the page, so it blurs
-/// what is inside the window rather than behind it.
-fn make_panel(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
-    let panel = NSVisualEffectView::new(mtm);
-    panel.setMaterial(NSVisualEffectMaterial::Menu);
-    panel.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
-    panel.setState(NSVisualEffectState::Active);
-    panel.setTranslatesAutoresizingMaskIntoConstraints(false);
-    panel.setWantsLayer(true);
-    if let Some(layer) = panel.layer() {
-        layer.setCornerRadius(PANEL_CORNER_RADIUS);
-        layer.setMasksToBounds(true);
-    }
+/// The floating panel's own background: the window colour again, with a
+/// hairline, because the panel sits over the page instead of on the
+/// window's ground.
+fn make_panel(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let panel = plain_box(mtm);
+    panel.setCornerRadius(PANEL_CORNER_RADIUS);
+    panel.setBorderWidth(colors::HAIRLINE_WIDTH);
+    panel.setBorderColor(&colors::HAIRLINE.color());
+    panel.setFillColor(&colors::WINDOW.color());
     panel.setHidden(true);
     panel
+}
+
+/// An `NSBox` that only draws its fill and border. A box takes its colours
+/// as dynamic colours, so it follows light and dark appearance by itself.
+fn plain_box(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let plain = NSBox::new(mtm);
+    plain.setBoxType(NSBoxType::Custom);
+    plain.setTitlePosition(NSTitlePosition::NoTitle);
+    plain.setTranslatesAutoresizingMaskIntoConstraints(false);
+    plain
 }
 
 /// What the window background is tinted with.

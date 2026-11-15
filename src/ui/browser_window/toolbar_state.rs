@@ -162,7 +162,15 @@ impl BrowserWindowController {
             &controls.reload,
             &controls.reader,
         ] {
-            button.setEnabled(self.can_perform(button.action()));
+            // Back and forward without history stay where they are, at
+            // rest: neither hidden nor at full strength (decision 55).
+            let available = self.can_perform(button.action());
+            button.setEnabled(available);
+            button.setAlphaValue(if available {
+                1.0
+            } else {
+                design::colors::UNAVAILABLE_OPACITY
+            });
         }
 
         // Only pages that read like articles offer the reader (decision 43).

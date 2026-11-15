@@ -1,0 +1,112 @@
+# 0034: Quiet Graphite
+
+Date: 2026-11-15
+Status: in progress (project decision 55)
+
+An audit of every surface in both appearances (37 captures) and a look at
+concept and shipping browser designs showed the same faults in many
+places: translucent materials that let the wallpaper and the page show
+through text, several unrelated fills and outlines for "selected", colour
+used for state instead of content, and floating panels that each looked
+different. The owner chose the direction called Quiet Graphite ("Sakin
+Grafit"):
+
+1. One neutral surface in four steps: window, card, selected row, field.
+   Opaque, not translucent.
+2. In dark appearance surfaces are separated by hairlines, not shadows.
+   Shadows stay under floating things only.
+3. Colour comes from content: site icons are the only colour in the
+   sidebar.
+4. One accent, used once: the workspace's colour, or the default accent.
+   It marks the text caret, the keyboard focus and the active pinned tile.
+   Selected rows are neutral fills.
+5. Every floating surface belongs to one family.
+6. Light and dark get the same care; both are checked on screen.
+
+The round is built in steps, each recorded below as it lands. ADR 0030
+(layers, design tokens) and ADR 0032 (sizes) stay in force.
+
+## S2. Tokens and surfaces
+
+### What changed
+
+`ui/design/colors.rs` holds the colour tokens. Each is a pair of shades
+and becomes a dynamic `NSColor` that follows the appearance it is drawn
+in.
+
+| Token | Dark | Light |
+|---|---|---|
+| `WINDOW` (sidebar and frame) | #1B1C1E | #ECEDEE |
+| `CARD` (page card, wong's own pages) | #232427 | #FFFFFF |
+| `FLOATING` (palette, popovers) | #26272B | #FFFFFF |
+| `TEXT_PRIMARY` | #EDEDEF | #1D1E20 |
+| `TEXT_SECONDARY` | #8D8F94 | #6D7076 |
+| `HAIRLINE` | white 9% | black 9% |
+| `SELECTED_ROW` | white 8.5% | #FFFFFF, with a hairline |
+| `FIELD` | white 5.5% | black 4.5% |
+| `ACCENT` (default) | #8FA6FF | #3F5BD9 |
+| `private::WINDOW`, `CARD`, `FLOATING`, `ACCENT` | #17172A, #1D1D33, #222240, #B3A5FF | #E4E2F3, #F6F5FD, #FFFFFF, #5A48C9 |
+
+- **Window ground.** The sidebar material behind the window
+  (`NSVisualEffectView`, blending with what is behind the window) is
+  replaced by a box filled with `WINDOW`. The wallpaper no longer tints
+  the sidebar, which the audit had noted in light appearance. A
+  workspace's colour or theme is still drawn over the ground as the same
+  see-through gradient (`WorkspaceTint`), so decision 42 works as before.
+- **Floating sidebar** (compact mode): its menu material became the
+  `WINDOW` colour with a hairline. It keeps its shadow, because it floats
+  over the page.
+- **Page card.** Filled with `CARD` (what shows before a page paints, and
+  under the note shown while protection gets ready) and outlined with a
+  hairline. The shadow stays in light appearance only, at 8% instead of
+  12%. A layer does not follow the appearance by itself, so
+  `design::corners::ConcentricView` resolves fill, hairline and shadow in
+  `updateLayer`, which AppKit calls again when the appearance changes.
+  Focus mode hides the hairline with the rounding.
+- **Selected and hovered rows.** A selected tab is `SELECTED_ROW` with a
+  hairline in both appearances and no longer takes the workspace's colour
+  (decision 55 replaces that part of decision 43); a row under the pointer
+  is `FIELD`. The same applies to the tab strip of the top layout.
+- **Address field.** Its surface is `FIELD` without a border. While it is
+  edited it is outlined 1.5 pt in the accent, and the caret takes the
+  accent too.
+- **Accent.** `BrowserWindowController::accent` is the shown workspace's
+  colour or `ACCENT`. The loading line and the sidebar's keyboard outline
+  (F6) use it instead of the system accent.
+- **Back and forward** without history stay in place at 30% opacity
+  (`colors::UNAVAILABLE_OPACITY`). AppKit's own dimming of a disabled
+  image is switched off for them, otherwise the two would multiply and the
+  button would vanish. The window buttons are untouched.
+- **Internal pages.** `style.css` declares every token as `--color-…` for
+  both appearances, and the test
+  `the_internal_pages_use_the_same_colours` fails when the style sheet
+  and the Rust tokens disagree. The pages' own variables point at them: a
+  page's background is the card, its controls are fields, its separators
+  are hairlines, its accent is the default accent. The error page builds
+  its style from the same tokens.
+
+### Why
+
+Opaque surfaces make text contrast a property of the design instead of
+the wallpaper. A dynamic `NSColor` per token means views need no code for
+appearance changes; only layers do, and that code is in one view class.
+
+### What was measured
+
+Checked on screen in both appearances with a throwaway home, from window
+captures taken without input: the window ground, the selected row with
+its hairline, the address field's fill, back and forward at rest, the card
+colour and its hairline, and a workspace theme over the ground.
+
+### What was not tried
+
+- The private tokens are declared but no window uses them yet (step S5).
+  `FLOATING` waits for the address palette (step S4).
+- The find bar, the address palette, the suggestion list, the tab
+  switcher and the library panel are still glass; steps S4 and S6 replace
+  them.
+- The toolbar of the top layout still shows unavailable back and forward
+  the way AppKit draws disabled toolbar items (step S8).
+- The split view's focus line and the loading line still use the accent,
+  which is more than the three uses principle 4 names. They are not part
+  of this step.

@@ -136,11 +136,15 @@ impl BrowserWindowController {
             window_layout.set_tint(tint);
         }
         if let Some((bar, _)) = ivars.loading_bar.get() {
-            bar.setFillColor(
-                &self
-                    .workspace_accent()
-                    .unwrap_or_else(objc2_app_kit::NSColor::controlAccentColor),
-            );
+            bar.setFillColor(&self.accent());
+        }
+        let address_field = ivars.address_field.get().and_then(|field| {
+            field
+                .downcast_ref::<address_field::AddressField>()
+                .map(|field| field.retain())
+        });
+        if let Some(address_field) = address_field {
+            address_field.set_accent(self.workspace_accent());
         }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =
             std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
@@ -345,6 +349,13 @@ impl BrowserWindowController {
         }
         (!workspace.color.is_empty())
             .then(|| crate::ui::dialogs::container_ui::color(&workspace.color))
+    }
+
+    /// The window's one accent (decision 55): the shown workspace's
+    /// colour, or the default accent token, which follows the appearance.
+    pub(super) fn accent(&self) -> Retained<objc2_app_kit::NSColor> {
+        self.workspace_accent()
+            .unwrap_or_else(|| design::colors::ACCENT.color())
     }
 
     pub(super) fn refresh_window_title(&self) {

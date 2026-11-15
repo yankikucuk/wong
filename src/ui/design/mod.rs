@@ -5,6 +5,9 @@
 //!   the window, the type scale and symbol sizes. The internal pages'
 //!   style sheet declares the same values as CSS custom properties, and a
 //!   test keeps the two in step.
+//! - `colors`: the colour tokens (window, card, selected row, field, text,
+//!   hairline, accent) as dynamic light and dark colours (decision 55, ADR
+//!   0034), mirrored in the internal pages' style sheet the same way.
 //! - `density`: Airy (default) or Compact sizes, chosen in Settings.
 //! - `corners`: views whose corners follow the window's (macOS 27).
 //! - `controls`: builders for the controls that repeat across windows:
@@ -13,9 +16,10 @@
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only
-//! makes sense for that component, but spacing, radii and type sizes come
-//! from the tokens.
+//! makes sense for that component, but spacing, radii, type sizes and
+//! colours come from the tokens.
 
+pub mod colors;
 pub mod controls;
 pub mod corners;
 pub mod density;

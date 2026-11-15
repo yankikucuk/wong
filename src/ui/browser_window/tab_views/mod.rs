@@ -4,7 +4,7 @@
 //! Both are rebuilt from the tab list on every change. A window rarely holds
 //! more than a few dozen tabs, so recreating a handful of buttons is cheaper
 //! to reason about than diffing. Every tab is the same "pill" view in both
-//! layouts: a rounded surface (tinted when selected), the page title and a
+//! layouts: a rounded surface (a neutral fill when selected), the page title and a
 //! close button. Clicks go to the window controller with the tab index in the
 //! button's tag.
 //!
@@ -39,7 +39,7 @@ use super::tab_audio::AudioIndicator;
 use crate::localization::{Text, text};
 use crate::services::library::{BookmarkNode, NodeKind};
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{radius, space, symbol_size};
+use crate::ui::design::{colors, radius, space, symbol_size};
 
 mod pill;
 mod sidebar;
@@ -86,9 +86,6 @@ const PINNED_TILE_ICON_SIZE: f64 = 20.0;
 
 /// Site icons in tab rows, in points.
 const SITE_ICON_SIZE: f64 = 16.0;
-
-/// How strongly the workspace colour fills the selected row.
-const SELECTED_ACCENT_ALPHA: f64 = 0.24;
 
 /// What one tab pill shows.
 #[derive(Clone)]

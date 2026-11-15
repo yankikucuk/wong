@@ -8,7 +8,7 @@
 //! scripts; "Try Again" is an ordinary link to the address.
 
 use crate::localization::{Text, text};
-use crate::ui::design::{space, type_size};
+use crate::ui::design::{colors, space, type_size};
 
 /// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
 const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
@@ -159,31 +159,43 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 }
 
 /// The page's style sheet, built from the design tokens so the error page
-/// matches the internal pages (ADR 0030).
+/// matches the internal pages (ADR 0030): a card with the token colours
+/// in both appearances (ADR 0034).
 fn style() -> String {
     format!(
         r#"
-:root {{ color-scheme: light dark; }}
+:root {{
+  color-scheme: light dark;
+  --card: {card_light}; --text: {text_light}; --quiet: {quiet_light}; --accent: {accent_light};
+}}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --card: {card_dark}; --text: {text_dark}; --quiet: {quiet_dark}; --accent: {accent_dark}; }}
+}}
 body {{
   margin: 0; min-height: 100vh; display: grid; place-items: center;
-  background: #f6f6f8; color: #1d1d1f;
+  background: var(--card); color: var(--text);
   font: {body}px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
 }}
-@media (prefers-color-scheme: dark) {{ body {{ background: #1c1c1e; color: #f5f5f7; }} }}
 main {{ max-width: 440px; padding: {extra_large}px; text-align: center; }}
 h1 {{ margin: 0 0 {small}px; font-size: {title}px; font-weight: 600; letter-spacing: -0.01em; }}
-p {{ margin: 0 0 {small}px; color: #6e6e73; }}
-@media (prefers-color-scheme: dark) {{ p {{ color: #a1a1a6; }} }}
+p {{ margin: 0 0 {small}px; color: var(--quiet); }}
 .detail {{ font-size: {callout}px; }}
 .address {{ font: {callout}px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }}
-.tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: #6e6e73; }}
-@media (prefers-color-scheme: dark) {{ .tips {{ color: #a1a1a6; }} }}
+.tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: var(--quiet); }}
 .retry {{
   display: inline-block; margin-top: {medium}px; padding: {small}px {large}px;
   border-radius: 999px;
-  background: AccentColor; color: AccentColorText; text-decoration: none; font-weight: 500;
+  background: var(--accent); color: var(--card); text-decoration: none; font-weight: 500;
 }}
 "#,
+        card_light = colors::CARD.light.css(),
+        card_dark = colors::CARD.dark.css(),
+        text_light = colors::TEXT_PRIMARY.light.css(),
+        text_dark = colors::TEXT_PRIMARY.dark.css(),
+        quiet_light = colors::TEXT_SECONDARY.light.css(),
+        quiet_dark = colors::TEXT_SECONDARY.dark.css(),
+        accent_light = colors::ACCENT.light.css(),
+        accent_dark = colors::ACCENT.dark.css(),
         body = type_size::BODY,
         title = type_size::LARGE_TITLE,
         callout = type_size::CALLOUT,
