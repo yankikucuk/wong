@@ -272,7 +272,7 @@ impl BrowserWindowController {
         if destination
             .as_deref()
             .is_some_and(internal_pages::is_internal_url)
-            && !self.may_open_internal_page(action)
+            && !self.may_open_internal_page(web_view, action)
         {
             return WKNavigationActionPolicy::Cancel;
         }
@@ -353,8 +353,20 @@ impl BrowserWindowController {
 
     /// Internal pages open when wong asked for them, when moving through
     /// history, or from another internal page; never from a website.
-    pub(super) fn may_open_internal_page(&self, action: &WKNavigationAction) -> bool {
-        if self.ivars().trusted_internal_load.replace(false) {
+    pub(super) fn may_open_internal_page(
+        &self,
+        web_view: &WKWebView,
+        action: &WKNavigationAction,
+    ) -> bool {
+        // The trust wong set is for this tab and this address only.
+        let destination = unsafe { action.request() }.URL();
+        let started_by_wong = destination.as_deref().is_some_and(|destination| {
+            self.ivars()
+                .trusted_internal_loads
+                .borrow_mut()
+                .allow_once(page_key(web_view), &absolute_address(destination))
+        });
+        if started_by_wong {
             return true;
         }
         let navigation_type = unsafe { action.navigationType() };

@@ -141,7 +141,7 @@ use crate::model::tab_list::{AfterClose, CloseShortcut, TabList};
 use crate::model::zoom;
 use crate::services::content_blocking;
 use crate::services::downloads;
-use crate::services::internal_pages;
+use crate::services::internal_pages::{self, TrustedInternalLoads, absolute_address};
 use crate::services::library;
 use crate::services::reader;
 use crate::services::settings::{self, TabLayout};
@@ -210,8 +210,9 @@ pub struct BrowserWindowState {
     command_entries: RefCell<Option<Vec<crate::app::menu_shortcuts::Entry>>>,
     /// Set right before wong itself loads a `wong://` page (address field,
     /// menu), so `decide_navigation` can tell it from a website trying to
-    /// open one.
-    trusted_internal_load: Cell<bool>,
+    /// open one. Kept per tab and address, so a page in another tab cannot
+    /// use it (decision 53d).
+    trusted_internal_loads: RefCell<TrustedInternalLoads>,
     window: OnceCell<Retained<NSWindow>>,
     /// Site icons by host, loaded once per window and kept in memory only
     /// (`site_icons`). `None` marks a host that was tried without success.

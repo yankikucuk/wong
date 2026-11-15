@@ -102,6 +102,8 @@ impl BrowserWindowController {
                 Self::front_standard_window()?
             }
         };
+        // Extensions never open wong's own pages (decision 53d).
+        let address = address.filter(|address| !internal_pages::is_internal_address(address));
         match (address, extension_page) {
             (Some(address), Some(configuration)) => {
                 window.open_tab_with_configuration(address, configuration)
@@ -138,6 +140,11 @@ impl BrowserWindowController {
         let window = OPEN_WINDOWS
             .with_borrow(|windows| windows.last().cloned())
             .expect("a window was just opened");
+        // Extensions never open wong's own pages (decision 53d).
+        let addresses: Vec<&String> = addresses
+            .iter()
+            .filter(|address| !internal_pages::is_internal_address(address))
+            .collect();
         if !addresses.is_empty() {
             for address in addresses {
                 match configuration_for(address) {

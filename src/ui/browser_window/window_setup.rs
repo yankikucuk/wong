@@ -31,7 +31,7 @@ impl BrowserWindowController {
             sidebar_has_keyboard: Cell::new(false),
             bookmarks_stale: Cell::new(true),
             command_entries: RefCell::new(None),
-            trusted_internal_load: Cell::new(false),
+            trusted_internal_loads: RefCell::new(TrustedInternalLoads::default()),
             window: OnceCell::new(),
             window_layout: OnceCell::new(),
             workspace: RefCell::new(String::new()),

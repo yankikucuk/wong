@@ -71,8 +71,8 @@ define_class!(
 
     unsafe impl WKURLSchemeHandler for InternalPageHandler {
         #[unsafe(method(webView:startURLSchemeTask:))]
-        fn start_task(&self, _web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
-            answer(task);
+        fn start_task(&self, web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
+            answer(web_view, task);
         }
 
         #[unsafe(method(webView:stopURLSchemeTask:))]
@@ -111,7 +111,63 @@ pub fn is_internal_url(url: &NSURL) -> bool {
         .is_some_and(|scheme| scheme.to_string() == SCHEME)
 }
 
-fn answer(task: &ProtocolObject<dyn WKURLSchemeTask>) {
+/// Whether the address text names an internal page. For addresses that
+/// come from outside wong (web extensions), which must never open one.
+pub fn is_internal_address(address: &str) -> bool {
+    let scheme_length = SCHEME.len();
+    let address = address.trim_start();
+    address
+        .get(..scheme_length)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME))
+        && address[scheme_length..].starts_with(':')
+}
+
+/// The full text of `url`, for comparing two addresses.
+pub fn absolute_address(url: &NSURL) -> String {
+    url.absoluteString()
+        .map(|address| address.to_string())
+        .unwrap_or_default()
+}
+
+/// Internal page loads that wong itself started and WebKit has not asked
+/// about yet. Each one holds for the tab it was started in and the address
+/// it was started with, nothing else (decision 53d): a page in another tab
+/// cannot use it, and neither can the same tab for another address.
+#[derive(Debug, Default)]
+pub struct TrustedInternalLoads {
+    /// The address wong last asked each tab (its web view, by identity) to
+    /// load.
+    address_by_tab: std::collections::HashMap<usize, String>,
+}
+
+impl TrustedInternalLoads {
+    /// wong starts loading `address` in `tab`. A tab has one pending load
+    /// at most: a newer one replaces the older.
+    pub fn trust(&mut self, tab: usize, address: String) {
+        self.address_by_tab.insert(tab, address);
+    }
+
+    /// `tab` is loading something that is not an internal page, or closed.
+    pub fn forget(&mut self, tab: usize) {
+        self.address_by_tab.remove(&tab);
+    }
+
+    /// Whether a navigation of `tab` to `address` is the load wong
+    /// started. A match is used up; anything else leaves the pending load
+    /// in place for the navigation it was meant for.
+    pub fn allow_once(&mut self, tab: usize, address: &str) -> bool {
+        let matches = self
+            .address_by_tab
+            .get(&tab)
+            .is_some_and(|trusted| trusted == address);
+        if matches {
+            self.address_by_tab.remove(&tab);
+        }
+        matches
+    }
+}
+
+fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
     let request = unsafe { task.request() };
     let Some(url) = request.URL() else { return };
     let method = request
@@ -125,10 +181,13 @@ fn answer(task: &ProtocolObject<dyn WKURLSchemeTask>) {
         .map(|query| routes::parse_query(&query.to_string()))
         .unwrap_or_default();
     // The page that started the request: the page itself for a navigation,
-    // the requesting page for fetch().
+    // the requesting page for fetch(). The web view asking must also be
+    // showing an internal page, so the answer depends on this one tab and
+    // its address rather than on what the request says about itself.
     let from_internal_page = request
         .mainDocumentURL()
-        .is_some_and(|document| is_internal_url(&document));
+        .is_some_and(|document| is_internal_url(&document))
+        && unsafe { web_view.URL() }.is_some_and(|shown| is_internal_url(&shown));
 
     let response = routes::respond(&routes::Request {
         method: &method,
@@ -166,5 +225,44 @@ fn answer(task: &ProtocolObject<dyn WKURLSchemeTask>) {
         task.didReceiveResponse(&http_response);
         task.didReceiveData(&NSData::with_bytes(&response.body));
         task.didFinish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_addresses_are_recognised_whatever_their_case() {
+        assert!(is_internal_address("wong://history/"));
+        assert!(is_internal_address("  WONG://start/"));
+        assert!(is_internal_address("wong:history"));
+        assert!(!is_internal_address("https://wong.example/"));
+        assert!(!is_internal_address("wongs://history/"));
+        assert!(!is_internal_address("wo"));
+    }
+
+    #[test]
+    fn trust_holds_for_one_tab_and_one_address_and_is_used_once() {
+        let mut loads = TrustedInternalLoads::default();
+        loads.trust(7, HISTORY_URL.to_string());
+        assert!(!loads.allow_once(8, HISTORY_URL));
+        assert!(!loads.allow_once(7, BOOKMARKS_URL));
+        assert!(loads.allow_once(7, HISTORY_URL));
+        assert!(!loads.allow_once(7, HISTORY_URL));
+    }
+
+    #[test]
+    fn a_newer_load_replaces_the_older_and_tabs_do_not_disturb_each_other() {
+        let mut loads = TrustedInternalLoads::default();
+        loads.trust(1, START_URL.to_string());
+        loads.trust(2, START_URL.to_string());
+        loads.trust(1, HISTORY_URL.to_string());
+        assert!(!loads.allow_once(1, START_URL));
+        assert!(loads.allow_once(1, HISTORY_URL));
+        assert!(loads.allow_once(2, START_URL));
+        loads.trust(3, BOOKMARKS_URL.to_string());
+        loads.forget(3);
+        assert!(!loads.allow_once(3, BOOKMARKS_URL));
     }
 }

@@ -225,6 +225,10 @@ impl BrowserWindowController {
             .remove(&page_key(web_view));
         self.ivars().error_pages.borrow_mut().forget(web_view);
         self.ivars()
+            .trusted_internal_loads
+            .borrow_mut()
+            .forget(page_key(web_view));
+        self.ivars()
             .tab_audio
             .borrow_mut()
             .forget(page_key(web_view));
@@ -255,9 +259,14 @@ impl BrowserWindowController {
         };
         // Loads started here come from the user (address field, menus,
         // launch arguments), so internal pages may open.
-        self.ivars()
-            .trusted_internal_load
-            .set(internal_pages::is_internal_url(&url));
+        let tab = page_key(&web_view);
+        let mut trusted = self.ivars().trusted_internal_loads.borrow_mut();
+        if internal_pages::is_internal_url(&url) {
+            trusted.trust(tab, absolute_address(&url));
+        } else {
+            trusted.forget(tab);
+        }
+        drop(trusted);
         load_url(&web_view, &url);
     }
 
