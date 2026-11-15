@@ -341,6 +341,14 @@ pub struct BrowserWindowState {
     reload_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Top-level bookmarks the sidebar shows, looked up by the row tag.
     sidebar_bookmarks: RefCell<Vec<library::BookmarkNode>>,
+    /// What the sidebar's bookmark rows and its workspace header and
+    /// marks were last built from (`fingerprint_of`); they are built
+    /// again only when that changed.
+    built_bookmarks: Cell<Option<u64>>,
+    built_workspaces: Cell<Option<u64>>,
+    /// Set while a refresh is queued for a little later
+    /// (`schedule_refresh_soon`).
+    later_refresh_scheduled: Cell<bool>,
     /// The list under the address field while typing.
     suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
     /// Recreated with the toolbar; see `toolbar_item`.
@@ -763,21 +771,45 @@ define_class!(
                 return;
             }
             let web_view = object.and_then(|object| object.downcast_ref::<WKWebView>());
-            if let (true, Some(web_view)) = (key_path == "title", web_view) {
+            let is_title = key_path == "title";
+            if let (true, Some(web_view)) = (is_title, web_view) {
                 self.record_title(web_view);
             }
             // Tabs waiting in another workspace are not on screen; their
             // changes show when that workspace is shown again.
             let is_listed = web_view.is_none_or(|web_view| self.index_of_web_view(web_view).is_some());
-            if is_listed {
+            if !is_listed {
+                return;
+            }
+            // A background tab's new title can wait a moment: a page
+            // that keeps changing its title then costs a few refreshes
+            // a second, not one per change (ADR 0035, F17). The shown
+            // tab's title is also the window's and shows at once.
+            let in_background = web_view.is_some_and(|web_view| !self.is_selected_web_view(web_view));
+            if is_title && in_background {
+                self.schedule_refresh_soon();
+            } else {
                 self.schedule_refresh();
             }
         }
 
-        /// Runs the refresh queued by `schedule_refresh`.
+        /// Runs the refresh queued by `schedule_refresh` or
+        /// `schedule_refresh_soon`.
         #[unsafe(method(performScheduledRefresh))]
         fn perform_scheduled_refresh(&self) {
             self.ivars().refresh_scheduled.set(false);
+            if self.ivars().later_refresh_scheduled.replace(false) {
+                // This refresh does the later one's work too.
+                unsafe {
+                    let none: Option<&AnyObject> = None;
+                    let _: () = msg_send![
+                        objc2::class!(NSObject),
+                        cancelPreviousPerformRequestsWithTarget: self,
+                        selector: sel!(performScheduledRefresh),
+                        object: none
+                    ];
+                }
+            }
             self.refresh_now();
             if self.ivars().navigation_alignment_due.replace(false) {
                 self.align_navigation_row();

@@ -4,6 +4,9 @@
 //! its siblings. Positions are kept dense (0, 1, 2, ...) after every change
 //! so ordering is simply `ORDER BY position`.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use rusqlite::{OptionalExtension, params};
 
 use super::{Library, LibraryResult, now};
@@ -49,22 +52,42 @@ impl Library {
                 "UPDATE bookmarks SET title = ?2 WHERE id = ?1",
                 params![id, title],
             )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.bookmarks_changed();
+        Ok(())
     }
 
-    /// Deletes a bookmark, or a folder with everything inside it.
+    /// Deletes a bookmark, or a folder with everything inside it. The
+    /// delete and the renumbering of its siblings are one transaction:
+    /// stopped halfway, they left a gap in the positions (ADR 0035, F21).
     pub fn delete_node(&self, id: NodeId) -> LibraryResult<()> {
-        let parent = self.parent_of(id)?;
-        self.connection
-            .execute("DELETE FROM bookmarks WHERE id = ?1", params![id])
-            .map_err(|error| error.to_string())?;
-        self.renumber(parent)
+        let result = self.in_transaction(|| {
+            let parent = self.parent_of(id)?;
+            self.connection
+                .execute("DELETE FROM bookmarks WHERE id = ?1", params![id])
+                .map_err(|error| error.to_string())?;
+            self.renumber(parent)
+        });
+        self.bookmarks_changed();
+        result
     }
 
     /// Moves a node into `new_parent` at `position` (clamped to the end).
     /// Moving a folder into itself or one of its descendants is refused.
+    /// All of the move's statements are one transaction: stopped halfway,
+    /// they left two siblings on one position (ADR 0035, F21).
     pub fn move_node(
+        &self,
+        id: NodeId,
+        new_parent: Option<NodeId>,
+        position: usize,
+    ) -> LibraryResult<()> {
+        let result = self.in_transaction(|| self.move_node_steps(id, new_parent, position));
+        self.bookmarks_changed();
+        result
+    }
+
+    fn move_node_steps(
         &self,
         id: NodeId,
         new_parent: Option<NodeId>,
@@ -105,7 +128,20 @@ impl Library {
 
     /// The whole tree, top level first, in display order.
     pub fn bookmark_tree(&self) -> LibraryResult<Vec<BookmarkNode>> {
-        self.children_of(None)
+        Ok(self.cached_bookmark_tree()?.as_ref().clone())
+    }
+
+    /// The tree without copying it, from memory when no bookmark changed
+    /// since it was last read. The sidebar, the menus, the icon cache
+    /// and the suggestions all ask for it, many times between two
+    /// changes (ADR 0035, F10).
+    pub(super) fn cached_bookmark_tree(&self) -> LibraryResult<Rc<Vec<BookmarkNode>>> {
+        if let Some(tree) = self.bookmark_tree.borrow().as_ref() {
+            return Ok(tree.clone());
+        }
+        let tree = Rc::new(self.read_bookmark_tree()?);
+        self.bookmark_tree.replace(Some(tree.clone()));
+        Ok(tree)
     }
 
     /// The address of every bookmark, in every folder. These are the
@@ -119,7 +155,7 @@ impl Library {
             }
         }
         let mut output = Vec::new();
-        walk(&self.bookmark_tree()?, &mut output);
+        walk(&self.cached_bookmark_tree()?, &mut output);
         Ok(output)
     }
 
@@ -132,7 +168,7 @@ impl Library {
             }
         }
         let mut output = Vec::new();
-        walk(&self.bookmark_tree()?, 0, &mut output);
+        walk(&self.cached_bookmark_tree()?, 0, &mut output);
         Ok(output)
     }
 
@@ -144,16 +180,12 @@ impl Library {
         folder_title: &str,
         nodes: &[super::bookmarks_html::ImportedNode],
     ) -> LibraryResult<usize> {
-        self.connection
-            .execute_batch("BEGIN")
-            .map_err(|error| error.to_string())?;
-        let result = self
-            .add_folder(None, folder_title)
-            .and_then(|folder| self.import_nodes(folder, nodes));
-        let finish = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
-        self.connection
-            .execute_batch(finish)
-            .map_err(|error| error.to_string())?;
+        let result = self.in_transaction(|| {
+            let folder = self.add_folder(None, folder_title)?;
+            self.import_nodes(folder, nodes)
+        });
+        // Also after a rollback: what was read meanwhile is not there.
+        self.bookmarks_changed();
         result
     }
 
@@ -192,54 +224,60 @@ impl Library {
         {
             return Err("bookmarks can only be added to folders".to_string());
         }
-        let position = self.child_ids(parent)?.len() as i64;
         let kind = match kind {
             NodeKind::Folder => "folder",
             NodeKind::Bookmark => "bookmark",
         };
+        // The next position comes from the index on (parent, position).
+        // Counting the siblings read all of them for every insert, which
+        // made importing a large folder quadratic (ADR 0035, F21).
         self.connection
-            .execute(
+            .prepare_cached(
                 "INSERT INTO bookmarks (parent_id, kind, title, url, position, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![parent, kind, title, url, position, now()],
+                 VALUES (?1, ?2, ?3, ?4,
+                     (SELECT COALESCE(MAX(position) + 1, 0) FROM bookmarks WHERE parent_id IS ?1),
+                     ?5)",
             )
+            .and_then(|mut statement| statement.execute(params![parent, kind, title, url, now()]))
             .map_err(|error| error.to_string())?;
+        self.bookmarks_changed();
         Ok(self.connection.last_insert_rowid())
     }
 
-    fn children_of(&self, parent: Option<NodeId>) -> LibraryResult<Vec<BookmarkNode>> {
+    /// Reads every bookmark and folder with one query and puts the tree
+    /// together in memory. One query per folder, as before, meant 151
+    /// statements for a library with 150 folders.
+    fn read_bookmark_tree(&self) -> LibraryResult<Vec<BookmarkNode>> {
         let mut statement = self
             .connection
-            .prepare("SELECT id, kind, title, url FROM bookmarks WHERE parent_id IS ?1 ORDER BY position")
+            .prepare_cached(
+                "SELECT id, parent_id, kind, title, url FROM bookmarks ORDER BY parent_id, position",
+            )
             .map_err(|error| error.to_string())?;
-        let rows: Vec<(NodeId, String, String, Option<String>)> = statement
-            .query_map(params![parent], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        let mut children_by_parent: HashMap<Option<NodeId>, Vec<BookmarkNode>> = HashMap::new();
+        let rows = statement
+            .query_map([], |row| {
+                let parent: Option<NodeId> = row.get(1)?;
+                let kind: String = row.get(2)?;
+                let node = BookmarkNode {
+                    id: row.get(0)?,
+                    kind: if kind == "folder" {
+                        NodeKind::Folder
+                    } else {
+                        NodeKind::Bookmark
+                    },
+                    title: row.get(3)?,
+                    url: row.get(4)?,
+                    children: Vec::new(),
+                };
+                Ok((parent, node))
             })
-            .map_err(|error| error.to_string())?
-            .collect::<Result<_, _>>()
             .map_err(|error| error.to_string())?;
-
-        rows.into_iter()
-            .map(|(id, kind, title, url)| {
-                let kind = if kind == "folder" {
-                    NodeKind::Folder
-                } else {
-                    NodeKind::Bookmark
-                };
-                let children = match kind {
-                    NodeKind::Folder => self.children_of(Some(id))?,
-                    NodeKind::Bookmark => Vec::new(),
-                };
-                Ok(BookmarkNode {
-                    id,
-                    kind,
-                    title,
-                    url,
-                    children,
-                })
-            })
-            .collect()
+        for row in rows {
+            let (parent, node) = row.map_err(|error| error.to_string())?;
+            children_by_parent.entry(parent).or_default().push(node);
+        }
+        Ok(assemble_tree(None, &mut children_by_parent))
     }
 
     fn child_ids(&self, parent: Option<NodeId>) -> LibraryResult<Vec<NodeId>> {
@@ -309,9 +347,100 @@ impl Library {
     }
 }
 
+/// The children of `parent` in order, each folder with its own children,
+/// taken out of `children_by_parent` (rows grouped by parent, in
+/// position order).
+fn assemble_tree(
+    parent: Option<NodeId>,
+    children_by_parent: &mut HashMap<Option<NodeId>, Vec<BookmarkNode>>,
+) -> Vec<BookmarkNode> {
+    let mut children = children_by_parent.remove(&parent).unwrap_or_default();
+    for child in &mut children {
+        if child.kind == NodeKind::Folder {
+            child.children = assemble_tree(Some(child.id), children_by_parent);
+        }
+    }
+    children
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tree_is_read_whole_and_follows_every_change() {
+        let library = Library::open_in_memory();
+        let news = library.add_folder(None, "News").unwrap();
+        let deep = library.add_folder(Some(news), "Deep").unwrap();
+        library
+            .add_bookmark(Some(deep), "BBC", "https://bbc.com/")
+            .unwrap();
+        let rust = library
+            .add_bookmark(None, "Rust", "https://rust-lang.org/")
+            .unwrap();
+        // Read once, then changed in each way a bookmark can change: the
+        // tree kept in memory must never be the old one.
+        assert_eq!(titles(&library.bookmark_tree().unwrap()), ["News", "Rust"]);
+        assert_eq!(
+            library.bookmark_tree().unwrap()[0].children[0].children[0].title,
+            "BBC"
+        );
+        library.rename_node(rust, "Rust home").unwrap();
+        assert_eq!(
+            titles(&library.bookmark_tree().unwrap()),
+            ["News", "Rust home"]
+        );
+        library.move_node(rust, Some(news), 0).unwrap();
+        assert_eq!(
+            titles(&library.bookmark_tree().unwrap()[0].children),
+            ["Rust home", "Deep"]
+        );
+        assert_eq!(
+            library.bookmark_addresses().unwrap(),
+            ["https://rust-lang.org/", "https://bbc.com/"]
+        );
+        library.delete_node(deep).unwrap();
+        assert_eq!(
+            library.bookmark_addresses().unwrap(),
+            ["https://rust-lang.org/"]
+        );
+        assert_eq!(library.folders().unwrap(), [(news, 0, "News".to_string())]);
+    }
+
+    #[test]
+    fn a_refused_move_changes_nothing() {
+        let library = Library::open_in_memory();
+        let outer = library.add_folder(None, "Outer").unwrap();
+        let inner = library.add_folder(Some(outer), "Inner").unwrap();
+        library.add_bookmark(None, "A", "https://a.com/").unwrap();
+        let before = library.bookmark_tree().unwrap();
+        assert!(library.move_node(outer, Some(inner), 0).is_err());
+        assert_eq!(library.bookmark_tree().unwrap(), before);
+        // The connection is not left inside a transaction.
+        assert!(library.add_bookmark(None, "B", "https://b.com/").is_ok());
+        assert_eq!(library.bookmark_tree().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn imported_bookmarks_keep_their_order() {
+        use super::super::bookmarks_html::ImportedNode;
+        let library = Library::open_in_memory();
+        let nodes: Vec<ImportedNode> = (0..40)
+            .map(|number| ImportedNode {
+                title: format!("Site {number}"),
+                url: Some(format!("https://site{number}.example/")),
+                children: Vec::new(),
+            })
+            .collect();
+        assert_eq!(
+            library.import_into_new_folder("Imported", &nodes).unwrap(),
+            40
+        );
+        let tree = library.bookmark_tree().unwrap();
+        let imported: Vec<&str> = titles(&tree[0].children);
+        let expected: Vec<String> = (0..40).map(|number| format!("Site {number}")).collect();
+        assert_eq!(imported, expected);
+    }
 
     fn titles(nodes: &[BookmarkNode]) -> Vec<&str> {
         nodes.iter().map(|node| node.title.as_str()).collect()

@@ -4,7 +4,15 @@
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use objc2_app_kit::NSAppearanceCustomization;
+
 use super::*;
+
+/// How long `schedule_refresh_soon` waits: short enough to pass for
+/// "at once", long enough to gather the changes of a busy page.
+const LATER_REFRESH_SECONDS: f64 = 0.3;
 
 impl BrowserWindowController {
     pub(super) fn can_perform(&self, action: Option<objc2::runtime::Sel>) -> bool {
@@ -106,6 +114,25 @@ impl BrowserWindowController {
         }
     }
 
+    /// Queues `refresh_now` for a little later, unless a refresh is
+    /// queued already. For changes nobody waits for (a background tab's
+    /// title): what arrives within the delay is shown by one refresh.
+    pub(super) fn schedule_refresh_soon(&self) {
+        let ivars = self.ivars();
+        if ivars.refresh_scheduled.get() || ivars.later_refresh_scheduled.replace(true) {
+            return;
+        }
+        let none: Option<&AnyObject> = None;
+        unsafe {
+            let _: () = msg_send![
+                self,
+                performSelector: sel!(performScheduledRefresh),
+                withObject: none,
+                afterDelay: LATER_REFRESH_SECONDS
+            ];
+        }
+    }
+
     /// Brings tab pills, address field and window title in line with the
     /// tab list.
     pub(super) fn refresh_now(&self) {
@@ -137,8 +164,12 @@ impl BrowserWindowController {
                 });
             window_layout.set_tint(tint);
         }
+        // The workspace list was read once above; asking `accent()`
+        // three times read and parsed it three more times per refresh
+        // (ADR 0035, F15).
+        let accent = self.accent_among(&workspaces);
         if let Some((bar, _)) = ivars.loading_bar.get() {
-            bar.setFillColor(&self.accent());
+            bar.setFillColor(&accent);
         }
         let address_field = ivars.address_field.get().and_then(|field| {
             field
@@ -146,7 +177,7 @@ impl BrowserWindowController {
                 .map(|field| field.retain())
         });
         if let Some(address_field) = address_field {
-            address_field.set_accent(Some(self.accent()));
+            address_field.set_accent(Some(accent.clone()));
         }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =
             std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
@@ -159,7 +190,6 @@ impl BrowserWindowController {
                 Vec::new()
             });
         let multi_count = self.multi_selected_indices().len();
-        let accent = self.accent();
         self.tidy_folders();
         let folder_summaries = self.folder_summaries();
         // Folders are drawn by the sidebar list only.
@@ -256,15 +286,30 @@ impl BrowserWindowController {
                         mtm,
                     );
                     self.refresh_media_card(&sidebar.media_slot);
-                    tab_views::rebuild_workspaces(
-                        sidebar,
-                        &workspaces.list,
-                        shown_workspace.as_deref(),
-                        &accent,
-                        self.clear_plan().is_some(),
-                        self,
-                        mtm,
-                    );
+                    let can_clear = self.clear_plan().is_some();
+                    let workspaces_look = self.fingerprint_of(|hasher| {
+                        workspaces.to_json().hash(hasher);
+                        for container in &settings::containers().list {
+                            (&container.id, &container.name, &container.color).hash(hasher);
+                        }
+                        shown_workspace.hash(hasher);
+                        can_clear.hash(hasher);
+                    });
+                    // The header and the marks are made again only when
+                    // something they show changed.
+                    if ivars.built_workspaces.replace(Some(workspaces_look))
+                        != Some(workspaces_look)
+                    {
+                        tab_views::rebuild_workspaces(
+                            sidebar,
+                            &workspaces.list,
+                            shown_workspace.as_deref(),
+                            &accent,
+                            can_clear,
+                            self,
+                            mtm,
+                        );
+                    }
                     if rail {
                         for old in sidebar.stack.arrangedSubviews().iter() {
                             sidebar.stack.removeArrangedSubview(&old);
@@ -296,25 +341,75 @@ impl BrowserWindowController {
                             library::with_library(library::Library::bookmark_tree)
                                 .unwrap_or_default();
                     }
-                    tab_views::rebuild_bookmarks(
-                        sidebar,
-                        &ivars.sidebar_bookmarks.borrow(),
-                        &|node| self.bookmark_icon(node),
-                        self,
-                        mtm,
-                    );
+                    // The rows are made again only when a bookmark, an
+                    // icon or the look changed. Every refresh used to
+                    // make them all again: 200 rows for each title
+                    // change of any tab (ADR 0035, F15).
+                    let bookmarks = ivars.sidebar_bookmarks.borrow();
+                    let icons: Vec<Option<Retained<NSImage>>> = bookmarks
+                        .iter()
+                        .map(|node| self.bookmark_icon(node))
+                        .collect();
+                    let bookmarks_look = self.fingerprint_of(|hasher| {
+                        for (node, icon) in bookmarks.iter().zip(&icons) {
+                            (node.id, &node.title, &node.url).hash(hasher);
+                            (node.kind == library::NodeKind::Folder).hash(hasher);
+                            // Which image, not what it shows: a new icon
+                            // is a new object.
+                            icon.as_ref()
+                                .map(|icon| Retained::as_ptr(icon) as usize)
+                                .hash(hasher);
+                        }
+                    });
+                    if ivars.built_bookmarks.replace(Some(bookmarks_look)) != Some(bookmarks_look) {
+                        let icon_of = |node: &library::BookmarkNode| {
+                            bookmarks
+                                .iter()
+                                .position(|listed| listed.id == node.id)
+                                .and_then(|index| icons[index].clone())
+                        };
+                        tab_views::rebuild_bookmarks(sidebar, &bookmarks, &icon_of, self, mtm);
+                    }
                 }
             }
         }
 
-        self.refresh_address_field();
+        // The shield and the sidebar controls are refreshed once each:
+        // the address field's refresh used to do the shield a second
+        // time, and `refresh_loading_state` does the sidebar controls.
+        self.refresh_address_text();
         self.refresh_window_title();
         self.refresh_address_shield();
         self.refresh_reader_item();
-        self.refresh_sidebar_controls();
         self.refresh_waiting_view();
         self.refresh_loading_state();
         self.refresh_insecure_warning();
+    }
+
+    /// A number that changes when what `describe` hashes changes, or when
+    /// the look every row depends on does: the language, the density,
+    /// the appearance, the layout and the icon rail. Parts of the
+    /// sidebar are built again only when their number changed.
+    fn fingerprint_of(&self, describe: impl FnOnce(&mut DefaultHasher)) -> u64 {
+        let ivars = self.ivars();
+        let mut hasher = DefaultHasher::new();
+        crate::localization::active_language()
+            .code()
+            .hash(&mut hasher);
+        (design::density::current() == design::density::Density::Compact).hash(&mut hasher);
+        (ivars.layout.get() == TabLayout::Sidebar).hash(&mut hasher);
+        ivars
+            .sidebar
+            .get()
+            .is_some_and(|sidebar| sidebar.rail.get())
+            .hash(&mut hasher);
+        ivars
+            .window
+            .get()
+            .map(|window| window.effectiveAppearance().name().to_string())
+            .hash(&mut hasher);
+        describe(&mut hasher);
+        hasher.finish()
     }
 
     pub(super) fn selected_is_loading(&self) -> bool {
@@ -342,10 +437,19 @@ impl BrowserWindowController {
     /// has neither, and in a private window, which shows no workspace and
     /// keeps its own accent.
     pub(super) fn workspace_accent(&self) -> Option<Retained<objc2_app_kit::NSColor>> {
+        self.workspace_accent_among(&settings::workspaces())
+    }
+
+    /// [`Self::workspace_accent`] for a caller that has the workspace
+    /// list at hand.
+    fn workspace_accent_among(
+        &self,
+        workspaces: &crate::model::workspaces::Workspaces,
+    ) -> Option<Retained<objc2_app_kit::NSColor>> {
         if self.is_private() {
             return None;
         }
-        let workspace = settings::workspaces().get(&self.workspace_id()).cloned()?;
+        let workspace = workspaces.get(&self.workspace_id())?;
         if let Some((red, green, blue)) = workspace
             .theme
             .as_ref()
@@ -363,7 +467,15 @@ impl BrowserWindowController {
     /// colour, or the window's accent token (the default one, or a
     /// private window's), which follows the appearance.
     pub(super) fn accent(&self) -> Retained<objc2_app_kit::NSColor> {
-        self.workspace_accent()
+        self.accent_among(&settings::workspaces())
+    }
+
+    /// [`Self::accent`] for a caller that has the workspace list at hand.
+    fn accent_among(
+        &self,
+        workspaces: &crate::model::workspaces::Workspaces,
+    ) -> Retained<objc2_app_kit::NSColor> {
+        self.workspace_accent_among(workspaces)
             .unwrap_or_else(|| self.surfaces().accent.color())
     }
 

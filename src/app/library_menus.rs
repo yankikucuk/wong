@@ -29,18 +29,39 @@ const RECENT_PAGES_IN_MENU: usize = 15;
 /// Menu titles longer than this are shortened with an ellipsis.
 const MAXIMUM_TITLE_CHARACTERS: usize = 60;
 
+thread_local! {
+    /// The menus whose generated items are in place, each with the
+    /// library's change count they were built at (`is_current`).
+    static BUILT_MENUS: std::cell::RefCell<Vec<(usize, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Refreshes the generated part of `menu` if it is the History or the
 /// Bookmarks menu; other menus are left alone.
+///
+/// AppKit asks for an update not only when a menu opens: it also does
+/// while it looks for the menu item of a key press, and the command
+/// list asks every menu. A menu built from the library as it is now is
+/// therefore left as it is; before, each such request read the library
+/// and made every item again (ADR 0035, F10).
 pub fn update(menu: &NSMenu, mtm: MainThreadMarker) {
     let contains_action = |action| {
         menu.itemArray()
             .iter()
             .any(|item| item.action() == Some(action))
     };
-    if contains_action(sel!(showHistory:)) {
+    let is_history = contains_action(sel!(showHistory:));
+    if !is_history && !contains_action(sel!(showBookmarks:)) {
+        return;
+    }
+    let change_count = with_library(|library| Ok(library.change_count())).unwrap_or_default();
+    if is_current(menu, change_count) {
+        return;
+    }
+    remember_as_built(menu, change_count);
+    if is_history {
         remove_generated_items(menu);
         append_recent_pages(menu, mtm);
-    } else if contains_action(sel!(showBookmarks:)) {
+    } else {
         remove_generated_items(menu);
         let tree = with_library(Library::bookmark_tree).unwrap_or_default();
         if tree.is_empty() {
@@ -67,6 +88,37 @@ pub fn menu_for_nodes(
     }
     append_bookmarks(&menu, nodes, mtm);
     menu
+}
+
+/// Whether `menu` still shows the library as it is at `change_count`.
+/// The generated items must be there as well: after a language change
+/// the menu bar is made anew, and a new menu can get the address of an
+/// old one.
+fn is_current(menu: &NSMenu, change_count: u64) -> bool {
+    let key = menu_key(menu);
+    let built_now = BUILT_MENUS.with_borrow(|built| built.contains(&(key, change_count)));
+    built_now
+        && menu
+            .itemArray()
+            .iter()
+            .any(|item| item.tag() == GENERATED_ITEM_TAG)
+}
+
+fn remember_as_built(menu: &NSMenu, change_count: u64) {
+    let key = menu_key(menu);
+    BUILT_MENUS.with_borrow_mut(|built| {
+        built.retain(|(menu, _)| *menu != key);
+        built.push((key, change_count));
+        // Two menus are generated; older entries belong to menu bars
+        // that were replaced.
+        let extra = built.len().saturating_sub(4);
+        built.drain(..extra);
+    });
+}
+
+/// Tells one menu object from another.
+fn menu_key(menu: &NSMenu) -> usize {
+    menu as *const NSMenu as usize
 }
 
 fn remove_generated_items(menu: &NSMenu) {

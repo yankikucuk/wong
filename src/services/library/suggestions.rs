@@ -5,17 +5,34 @@
 //! an address that starts with the typed text (`git` -> github.com) beats
 //! one that merely contains it, bookmarks beat history, and pages visited
 //! often and recently beat the rest.
+//!
+//! Matching happens in memory, on folded text (`model::text_folding`),
+//! not in SQLite (ADR 0035, F11). The database's `LIKE` folds ASCII
+//! letters only, so typed text with `Ç` or `İ` never matched, and the
+//! query grouped every visit again for each key press. The library keeps
+//! one [`VisitedPage`] per address instead, read once and dropped
+//! whenever a visit changes; typing a word reads the visits table at
+//! most once.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use rusqlite::params;
-
-use super::{Library, LibraryResult};
-
-/// Rows read from each source before ranking.
-const CANDIDATE_LIMIT: i64 = 200;
+use super::{BookmarkNode, Library, LibraryResult, NodeKind};
+use crate::model::text_folding::fold;
 
 pub use crate::model::suggestion_list::Suggestion;
+
+/// One visited address with what suggestions need to know about it.
+pub struct VisitedPage {
+    url: String,
+    /// The title of the latest visit.
+    title: String,
+    /// Address and title as they are matched (`fold`).
+    folded_url: String,
+    folded_title: String,
+    visit_count: i64,
+    last_visited_at: i64,
+}
 
 /// What ranking needs to know about a candidate.
 struct Candidate {
@@ -33,107 +50,132 @@ impl Library {
         now: i64,
         limit: usize,
     ) -> LibraryResult<Vec<Suggestion>> {
-        let typed = typed.trim().to_lowercase();
+        let typed = fold(typed.trim());
         if typed.is_empty() {
             return Ok(Vec::new());
         }
-        let pattern = format!(
-            "%{}%",
-            typed
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
 
         let mut candidates: HashMap<String, Candidate> = HashMap::new();
-        self.collect_history(&pattern, &mut candidates)?;
-        self.collect_bookmarks(&pattern, &mut candidates)?;
+        self.collect_history(&typed, &mut candidates)?;
+        self.collect_bookmarks(&typed, &mut candidates)?;
 
-        let mut ranked: Vec<Candidate> = candidates.into_values().collect();
-        ranked.sort_by(|left, right| {
-            score(right, &typed, now)
-                .total_cmp(&score(left, &typed, now))
+        // The score is worked out once per candidate, not once per
+        // comparison of the sort.
+        let mut ranked: Vec<(f64, Candidate)> = candidates
+            .into_values()
+            .map(|candidate| (score(&candidate, &typed, now), candidate))
+            .collect();
+        ranked.sort_by(|(left_score, left), (right_score, right)| {
+            right_score
+                .total_cmp(left_score)
                 .then_with(|| left.suggestion.url.cmp(&right.suggestion.url))
         });
         Ok(ranked
             .into_iter()
             .take(limit)
-            .map(|candidate| candidate.suggestion)
+            .map(|(_, candidate)| candidate.suggestion)
             .collect())
     }
 
-    fn collect_history(
-        &self,
-        pattern: &str,
-        candidates: &mut HashMap<String, Candidate>,
-    ) -> LibraryResult<()> {
+    /// Every visited address once, with its latest title, from memory
+    /// when no visit changed since the last read.
+    fn visited_pages(&self) -> LibraryResult<Rc<Vec<VisitedPage>>> {
+        if let Some(pages) = self.visited_pages.borrow().as_ref() {
+            return Ok(pages.clone());
+        }
+        // SQLite takes a bare column next to a single MAX() from the row
+        // that holds the maximum: `title` is the latest visit's title.
+        // (`MAX(title)` used to pick the alphabetically greatest one.)
         let mut statement = self
             .connection
-            .prepare(
-                "SELECT url, MAX(title), COUNT(*), MAX(visited_at) FROM visits
-                 WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'
-                 GROUP BY url ORDER BY MAX(visited_at) DESC LIMIT ?2",
-            )
+            .prepare_cached("SELECT url, title, COUNT(*), MAX(visited_at) FROM visits GROUP BY url")
             .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map(params![pattern, CANDIDATE_LIMIT], |row| {
-                Ok(Candidate {
-                    suggestion: Suggestion {
-                        url: row.get(0)?,
-                        title: row.get(1)?,
-                        ..Suggestion::default()
-                    },
+        let pages = statement
+            .query_map([], |row| {
+                let url: String = row.get(0)?;
+                let title: String = row.get(1)?;
+                Ok(VisitedPage {
+                    folded_url: fold(&url),
+                    folded_title: fold(&title),
+                    url,
+                    title,
                     visit_count: row.get(2)?,
                     last_visited_at: row.get(3)?,
                 })
             })
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;
-        for candidate in rows {
-            let candidate = candidate.map_err(|error| error.to_string())?;
-            candidates.insert(candidate.suggestion.url.clone(), candidate);
+        let pages = Rc::new(pages);
+        self.visited_pages.replace(Some(pages.clone()));
+        Ok(pages)
+    }
+
+    fn collect_history(
+        &self,
+        typed: &str,
+        candidates: &mut HashMap<String, Candidate>,
+    ) -> LibraryResult<()> {
+        for page in self.visited_pages()?.iter() {
+            if page.folded_url.contains(typed) || page.folded_title.contains(typed) {
+                candidates.insert(
+                    page.url.clone(),
+                    Candidate {
+                        suggestion: Suggestion {
+                            url: page.url.clone(),
+                            title: page.title.clone(),
+                            ..Suggestion::default()
+                        },
+                        visit_count: page.visit_count,
+                        last_visited_at: page.last_visited_at,
+                    },
+                );
+            }
         }
         Ok(())
     }
 
     fn collect_bookmarks(
         &self,
-        pattern: &str,
+        typed: &str,
         candidates: &mut HashMap<String, Candidate>,
     ) -> LibraryResult<()> {
-        let mut statement = self
-            .connection
-            .prepare(
-                "SELECT url, title FROM bookmarks
-                 WHERE kind = 'bookmark' AND (url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\')
-                 LIMIT ?2",
-            )
-            .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map(params![pattern, CANDIDATE_LIMIT], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|error| error.to_string())?;
-        for row in rows {
-            let (url, title) = row.map_err(|error| error.to_string())?;
-            let entry = candidates.entry(url.clone()).or_insert_with(|| Candidate {
-                suggestion: Suggestion {
-                    url,
-                    title: title.clone(),
-                    is_bookmark: true,
-                    ..Suggestion::default()
-                },
-                visit_count: 0,
-                last_visited_at: 0,
-            });
-            // The bookmark's own name wins over a page title from history.
-            entry.suggestion.is_bookmark = true;
-            entry.suggestion.title = title;
-        }
+        let tree = self.cached_bookmark_tree()?;
+        collect_matching_bookmarks(&tree, typed, candidates);
         Ok(())
     }
 }
 
-/// Higher is better.
+/// Adds the bookmarks under `nodes`, in every folder, whose name or
+/// address contains `typed`.
+fn collect_matching_bookmarks(
+    nodes: &[BookmarkNode],
+    typed: &str,
+    candidates: &mut HashMap<String, Candidate>,
+) {
+    for node in nodes {
+        collect_matching_bookmarks(&node.children, typed, candidates);
+        let (NodeKind::Bookmark, Some(url)) = (node.kind, &node.url) else {
+            continue;
+        };
+        if !fold(url).contains(typed) && !fold(&node.title).contains(typed) {
+            continue;
+        }
+        let entry = candidates.entry(url.clone()).or_insert_with(|| Candidate {
+            suggestion: Suggestion {
+                url: url.clone(),
+                ..Suggestion::default()
+            },
+            visit_count: 0,
+            last_visited_at: 0,
+        });
+        // The bookmark's own name wins over a page title from history.
+        entry.suggestion.is_bookmark = true;
+        entry.suggestion.title = node.title.clone();
+    }
+}
+
+/// Higher is better. `typed` is folded.
 fn score(candidate: &Candidate, typed: &str, now: i64) -> f64 {
     let address = address_without_scheme(&candidate.suggestion.url);
     let mut score = 0.0;
@@ -155,12 +197,12 @@ fn score(candidate: &Candidate, typed: &str, now: i64) -> f64 {
     score - address.len() as f64 * 0.05
 }
 
-/// `https://www.github.com/x` -> `github.com/x`, lowercased.
+/// `https://www.github.com/x` -> `github.com/x`, folded.
 fn address_without_scheme(url: &str) -> String {
-    let lower = url.to_lowercase();
-    let without_scheme = lower
+    let folded = fold(url);
+    let without_scheme = folded
         .split_once("://")
-        .map_or(lower.as_str(), |(_, rest)| rest);
+        .map_or(folded.as_str(), |(_, rest)| rest);
     without_scheme
         .strip_prefix("www.")
         .unwrap_or(without_scheme)
@@ -245,5 +287,83 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(library.suggestions("site", NOW, 4).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn the_title_suggested_is_the_latest_one() {
+        let library = Library::open_in_memory();
+        // "Sign in" sorts after "Dashboard": the greatest title is not
+        // the latest one.
+        library
+            .record_visit("https://app.example/", "Sign in – Example", NOW - 5000)
+            .unwrap();
+        library
+            .record_visit("https://app.example/", "Dashboard – Example", NOW - 100)
+            .unwrap();
+        let suggestions = library.suggestions("example", NOW, 5).unwrap();
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].title, "Dashboard – Example");
+    }
+
+    #[test]
+    fn capitals_outside_ascii_match() {
+        let library = Library::open_in_memory();
+        library
+            .record_visit("https://flowers.example/", "Çiçek Sepeti", NOW)
+            .unwrap();
+        library
+            .record_visit("https://city.example/", "İstanbul Rehberi", NOW)
+            .unwrap();
+        library
+            .add_bookmark(None, "ÜRÜNLER", "https://shop.example/")
+            .unwrap();
+        for (typed, found) in [
+            ("Çiçek", "https://flowers.example/"),
+            ("çiçek", "https://flowers.example/"),
+            ("cicek", "https://flowers.example/"),
+            ("İstanbul", "https://city.example/"),
+            ("istanbul", "https://city.example/"),
+            ("ISTANBUL", "https://city.example/"),
+            ("ürün", "https://shop.example/"),
+            ("Urunler", "https://shop.example/"),
+        ] {
+            assert_eq!(
+                urls(&library.suggestions(typed, NOW, 5).unwrap()),
+                [found],
+                "typed {typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn suggestions_follow_new_visits_title_changes_and_deletions() {
+        let library = Library::open_in_memory();
+        library
+            .record_visit("https://a.example/", "Alpha", NOW - 500)
+            .unwrap();
+        assert_eq!(library.suggestions("alpha", NOW, 5).unwrap().len(), 1);
+        // Each change is seen by the next question, although the pages
+        // are kept in memory between questions.
+        library
+            .record_visit("https://b.example/", "Alpha two", NOW - 400)
+            .unwrap();
+        assert_eq!(library.suggestions("alpha", NOW, 5).unwrap().len(), 2);
+        library
+            .update_latest_title("https://b.example/", "Beta")
+            .unwrap();
+        assert_eq!(library.suggestions("alpha", NOW, 5).unwrap().len(), 1);
+        assert_eq!(library.suggestions("beta", NOW, 5).unwrap().len(), 1);
+        library.delete_visits_since(NOW - 450).unwrap();
+        assert!(library.suggestions("beta", NOW, 5).unwrap().is_empty());
+        library.delete_visits_before(NOW).unwrap();
+        assert!(library.suggestions("alpha", NOW, 5).unwrap().is_empty());
+        let bookmark = library
+            .add_bookmark(None, "Alpha docs", "https://docs.example/")
+            .unwrap();
+        assert_eq!(library.suggestions("alpha", NOW, 5).unwrap().len(), 1);
+        library.rename_node(bookmark, "Gamma").unwrap();
+        assert!(library.suggestions("alpha", NOW, 5).unwrap().is_empty());
+        library.delete_node(bookmark).unwrap();
+        assert!(library.suggestions("gamma", NOW, 5).unwrap().is_empty());
     }
 }

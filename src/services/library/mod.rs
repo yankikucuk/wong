@@ -14,8 +14,9 @@ pub mod bookmarks_html;
 mod history;
 mod suggestions;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
@@ -61,8 +62,23 @@ const MIGRATIONS: [&str; 2] = [
 pub type LibraryResult<T> = Result<T, String>;
 
 /// An open library database.
+///
+/// Two things are kept in memory between reads, because they were read
+/// from the database far more often than they change (ADR 0035, F10 and
+/// F11): the bookmark tree, and one summary per visited page for the
+/// address field's suggestions. Every write to bookmarks or visits goes
+/// through this type and drops the copy it made stale, so a read never
+/// sees old data.
 pub struct Library {
     connection: Connection,
+    /// The bookmark tree as last read; `None` after a bookmark changed.
+    bookmark_tree: RefCell<Option<Rc<Vec<BookmarkNode>>>>,
+    /// The visited pages as last read; `None` after a visit changed.
+    visited_pages: RefCell<Option<Rc<Vec<suggestions::VisitedPage>>>>,
+    /// Counts the changes to bookmarks and visits, so that what was
+    /// built from the library (the History and Bookmarks menus) can tell
+    /// whether it is still current.
+    change_count: Cell<u64>,
 }
 
 impl Library {
@@ -103,7 +119,53 @@ impl Library {
                 ))
                 .map_err(|error| error.to_string())?;
         }
-        Ok(Library { connection })
+        Ok(Library {
+            connection,
+            bookmark_tree: RefCell::new(None),
+            visited_pages: RefCell::new(None),
+            change_count: Cell::new(0),
+        })
+    }
+
+    /// How many times bookmarks or visits changed since the library was
+    /// opened.
+    pub fn change_count(&self) -> u64 {
+        self.change_count.get()
+    }
+
+    /// A bookmark was added, changed, moved or removed.
+    fn bookmarks_changed(&self) {
+        self.bookmark_tree.replace(None);
+        self.change_count.set(self.change_count.get() + 1);
+    }
+
+    /// A visit was added, changed or removed.
+    fn visits_changed(&self) {
+        self.visited_pages.replace(None);
+        self.change_count.set(self.change_count.get() + 1);
+    }
+
+    /// Runs `work` in one transaction: all of its statements take effect
+    /// or none does. Inside a transaction that is already open, `work`
+    /// simply joins it.
+    fn in_transaction<T>(&self, work: impl FnOnce() -> LibraryResult<T>) -> LibraryResult<T> {
+        if !self.connection.is_autocommit() {
+            return work();
+        }
+        self.connection
+            .execute_batch("BEGIN")
+            .map_err(|error| error.to_string())?;
+        let result = work();
+        let finish = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.connection
+            .execute_batch(finish)
+            .map_err(|error| error.to_string())?;
+        if result.is_err() {
+            // What was read inside the transaction was rolled back with it.
+            self.bookmark_tree.replace(None);
+            self.visited_pages.replace(None);
+        }
+        result
     }
 }
 

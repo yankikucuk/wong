@@ -4,7 +4,50 @@
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
 
+use std::time::Instant;
+
 use super::*;
+use crate::model::pending_titles::{PendingTitles, SETTLE_TIME};
+
+thread_local! {
+    /// Titles pages changed to, until they have settled and are written
+    /// to the history (`record_title`). Standard windows only.
+    static PENDING_TITLES: RefCell<PendingTitles> = RefCell::new(PendingTitles::default());
+    /// Runs while titles are waiting; see `start_title_writes`.
+    static TITLE_WRITE_TIMER: RefCell<Option<Retained<objc2_foundation::NSTimer>>> = const { RefCell::new(None) };
+}
+
+/// Starts the timer that writes settled titles, unless it runs already.
+/// It stops itself when nothing is waiting, so no timer runs while pages
+/// keep their titles.
+fn start_title_writes() {
+    if TITLE_WRITE_TIMER.with_borrow(Option::is_some) {
+        return;
+    }
+    let tick = block2::RcBlock::new(|_timer: ptr::NonNull<objc2_foundation::NSTimer>| {
+        write_settled_titles();
+    });
+    let timer = unsafe {
+        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
+            SETTLE_TIME.as_secs_f64() / 2.0,
+            true,
+            &tick,
+        )
+    };
+    TITLE_WRITE_TIMER.set(Some(timer));
+}
+
+fn write_settled_titles() {
+    let settled = PENDING_TITLES.with_borrow_mut(|titles| titles.take_settled(Instant::now()));
+    for (url, title) in settled {
+        library::with_library(|library| library.update_latest_title(&url, &title));
+    }
+    if PENDING_TITLES.with_borrow(PendingTitles::is_empty)
+        && let Some(timer) = TITLE_WRITE_TIMER.take()
+    {
+        timer.invalidate();
+    }
+}
 
 impl BrowserWindowController {
     /// Called once the blocking rules are ready (or failed): loads the pages
@@ -399,6 +442,8 @@ impl BrowserWindowController {
     }
 
     /// Keeps the latest visit's title current when a page changes it.
+    /// The title is written once it has stayed the same for a moment
+    /// (`model::pending_titles`), not at every change.
     pub(super) fn record_title(&self, web_view: &WKWebView) {
         if self.ivars().mode == BrowsingMode::Private {
             return;
@@ -407,9 +452,11 @@ impl BrowserWindowController {
             return;
         };
         let title = title.to_string();
-        if !title.trim().is_empty() {
-            library::with_library(|library| library.update_latest_title(&url, &title));
+        if title.trim().is_empty() {
+            return;
         }
+        PENDING_TITLES.with_borrow_mut(|titles| titles.note(&url, &title, Instant::now()));
+        start_title_writes();
     }
 
     /// Shows the "getting protection ready" note while the selected tab's

@@ -43,6 +43,35 @@ impl BrowserWindowController {
         site_icon_store::keep(host, image, &Self::icon_cacheable_hosts());
     }
 
+    /// No answer came about `host`'s icon: the next page load on that
+    /// host asks again.
+    fn forget_unanswered_icon(&self, host: &str) {
+        let mut icons = self.ivars().site_icons.borrow_mut();
+        if matches!(icons.get(host), Some(None)) {
+            icons.remove(host);
+        }
+    }
+
+    /// Icon files were removed from the disk cache (website data was
+    /// cleared). The icons this window still shows are written again
+    /// where the cache's rules allow it, so bookmarks and open tabs keep
+    /// their icon across the next restart (ADR 0035, F23).
+    pub fn site_icons_removed() {
+        let cacheable = Self::icon_cacheable_hosts();
+        for controller in Self::standard_windows() {
+            let loaded: Vec<(String, Retained<NSImage>)> = controller
+                .ivars()
+                .site_icons
+                .borrow()
+                .iter()
+                .filter_map(|(host, image)| Some((host.clone(), image.clone()?)))
+                .collect();
+            for (host, image) in loaded {
+                site_icon_store::keep(&host, &image, &cacheable);
+            }
+        }
+    }
+
     /// The icon of a bookmark's site, when this window has loaded it or
     /// it is kept on disk.
     pub(super) fn bookmark_icon(&self, node: &library::BookmarkNode) -> Option<Retained<NSImage>> {
@@ -73,7 +102,10 @@ impl BrowserWindowController {
             if icons.contains_key(&host) {
                 return;
             }
-            // Marks the host as tried, so later loads do not ask again.
+            // Marks the host as being asked, so loads that finish
+            // meanwhile do not ask again. The mark stays when the site
+            // turns out to have no icon and is taken back when no
+            // answer came (`forget_unanswered_icon`).
             icons.insert(host.clone(), None);
         }
         let controller = self.retain();
@@ -81,13 +113,15 @@ impl BrowserWindowController {
         let completion =
             block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                 // SAFETY: WebKit passes a valid object or null.
-                let declared = unsafe { result.as_ref() }
+                let declared: Option<site_icons::DeclaredIcons> = unsafe { result.as_ref() }
                     .and_then(|object| object.downcast_ref::<NSString>())
                     .and_then(|json| serde_json::from_str(&json.to_string()).ok());
-                let chosen = declared
-                    .as_ref()
-                    .and_then(|declared| site_icons::choose_icon(&host, declared));
-                if let Some(icon_url) = chosen {
+                let Some(declared) = declared else {
+                    // The page was left before it answered.
+                    controller.forget_unanswered_icon(&host);
+                    return;
+                };
+                if let Some(icon_url) = site_icons::choose_icon(&host, &declared) {
                     controller.load_icon_file(&page, &host, &icon_url);
                 }
             });
@@ -111,15 +145,24 @@ impl BrowserWindowController {
         let completion =
             block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                 // SAFETY: WebKit passes a valid object or null.
-                let bytes = unsafe { result.as_ref() }
+                let answer = unsafe { result.as_ref() }
                     .and_then(|object| object.downcast_ref::<NSString>())
-                    .and_then(|base64| site_icons::decode_base64(&base64.to_string()))
-                    .filter(|bytes| bytes.len() <= site_icons::MAXIMUM_ICON_BYTES)
-                    .filter(|bytes| site_icons::is_bitmap_icon(bytes));
-                let image = bytes.and_then(|bytes| {
-                    let data = objc2_foundation::NSData::with_bytes(&bytes);
+                    .map(|base64| base64.to_string());
+                let bytes = match site_icons::read_icon_answer(answer.as_deref()) {
+                    site_icons::IconAnswer::File(bytes) => bytes,
+                    site_icons::IconAnswer::NoIcon => return,
+                    site_icons::IconAnswer::Unknown => {
+                        controller.forget_unanswered_icon(&host);
+                        return;
+                    }
+                };
+                // Only a small copy is kept and drawn: the site's file is
+                // decoded once, and only when it declares a size an icon
+                // can have (`site_icon_store::small_copy`).
+                let data = objc2_foundation::NSData::with_bytes(&bytes);
+                let image =
                     NSImage::initWithData(<NSImage as objc2::AllocAnyThread>::alloc(), &data)
-                });
+                        .and_then(|image| site_icon_store::small_copy(&image));
                 if let Some(image) = image {
                     controller.keep_site_icon(&host, &image);
                     controller

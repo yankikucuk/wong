@@ -33,24 +33,81 @@ for (const link of document.querySelectorAll("link[rel][href]")) {
 return JSON.stringify({ origin: location.origin, icons });
 "#;
 
-/// Body for `callAsyncJavaScript` with argument `url`: the file as base64,
-/// or null. No cookies are sent and redirects are refused, so the request
-/// cannot hop to another site.
+/// The largest side, in pixels, of an icon wong hands to the image
+/// decoder. The byte limit alone does not bound the decoded size: a
+/// 100 KB PNG can declare 20,000 by 20,000 flat pixels, which decode to
+/// more than a gigabyte the first time the icon is drawn (ADR 0035,
+/// F13). Real icons are at most a few hundred pixels.
+pub const MAXIMUM_DECODED_ICON_PIXELS: isize = 512;
+
+/// Whether an icon that declares `width` by `height` pixels is decoded.
+pub fn is_decodable_size(width: isize, height: isize) -> bool {
+    (1..=MAXIMUM_DECODED_ICON_PIXELS).contains(&width)
+        && (1..=MAXIMUM_DECODED_ICON_PIXELS).contains(&height)
+}
+
+/// Body for `callAsyncJavaScript` with argument `url`: the file as
+/// base64; an empty string when the site answered and there is no usable
+/// icon (not found, empty, too large); null when no answer came (offline,
+/// the page was left). No cookies are sent and redirects are refused, so
+/// the request cannot hop to another site. The file is read piece by
+/// piece and given up past the size limit (102400, `MAXIMUM_ICON_BYTES`),
+/// so an "icon" of any size is never downloaded in full.
 pub const LOAD_ICON_SCRIPT: &str = r#"
 try {
   const response = await fetch(url, { credentials: "omit", cache: "force-cache", redirect: "error" });
-  if (!response.ok) return null;
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length === 0 || bytes.length > 102400) return null;
+  if (!response.ok) return "";
+  if (Number(response.headers.get("content-length")) > 102400) return "";
+  const reader = response.body.getReader();
+  const pieces = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > 102400) {
+      await reader.cancel();
+      return "";
+    }
+    pieces.push(value);
+  }
+  if (length === 0) return "";
   let binary = "";
-  for (let start = 0; start < bytes.length; start += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
+  for (const piece of pieces) {
+    for (let start = 0; start < piece.length; start += 8192) {
+      binary += String.fromCharCode(...piece.subarray(start, start + 8192));
+    }
   }
   return btoa(binary);
 } catch (error) {
   return null;
 }
 "#;
+
+/// What [`LOAD_ICON_SCRIPT`] answered.
+#[derive(Debug, PartialEq, Eq)]
+pub enum IconAnswer {
+    /// The icon's file: a bitmap format within the size limit.
+    File(Vec<u8>),
+    /// The site has no icon wong can show; asking again is pointless.
+    NoIcon,
+    /// No answer came (offline, the page was left before it arrived):
+    /// worth asking again at the next page load. Remembering this as
+    /// "no icon" left a host without its icon for the window's whole
+    /// life (ADR 0035, F23).
+    Unknown,
+}
+
+/// Reads the script's answer: `None` stands for null or a failed call.
+pub fn read_icon_answer(answer: Option<&str>) -> IconAnswer {
+    let Some(base64) = answer else {
+        return IconAnswer::Unknown;
+    };
+    decode_base64(base64)
+        .filter(|bytes| !bytes.is_empty() && bytes.len() <= MAXIMUM_ICON_BYTES)
+        .filter(|bytes| is_bitmap_icon(bytes))
+        .map_or(IconAnswer::NoIcon, IconAnswer::File)
+}
 
 /// What [`DECLARED_ICONS_SCRIPT`] returns.
 #[derive(Debug, Deserialize)]
@@ -198,6 +255,34 @@ mod tests {
             media_type: media_type.into(),
             sizes: sizes.into(),
         }
+    }
+
+    #[test]
+    fn only_sizes_an_icon_can_have_are_decoded() {
+        assert!(is_decodable_size(16, 16));
+        assert!(is_decodable_size(512, 512));
+        assert!(is_decodable_size(180, 180));
+        // What a crafted 100 KB file can declare.
+        assert!(!is_decodable_size(20_000, 20_000));
+        assert!(!is_decodable_size(513, 16));
+        assert!(!is_decodable_size(16, 513));
+        assert!(!is_decodable_size(0, 0));
+        assert!(!is_decodable_size(-1, 16));
+    }
+
+    #[test]
+    fn no_answer_is_told_apart_from_no_icon() {
+        // "iVBORw0KGgo=" is the eight bytes every PNG starts with.
+        assert_eq!(
+            read_icon_answer(Some("iVBORw0KGgo=")),
+            IconAnswer::File(b"\x89PNG\r\n\x1a\n".to_vec())
+        );
+        // The site answered: not found, too large, empty, or not a picture.
+        assert_eq!(read_icon_answer(Some("")), IconAnswer::NoIcon);
+        assert_eq!(read_icon_answer(Some("PGh0bWw+")), IconAnswer::NoIcon);
+        assert_eq!(read_icon_answer(Some("not base64!")), IconAnswer::NoIcon);
+        // Offline, or the page was left: ask again next time.
+        assert_eq!(read_icon_answer(None), IconAnswer::Unknown);
     }
 
     #[test]

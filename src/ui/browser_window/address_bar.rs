@@ -481,9 +481,21 @@ impl BrowserWindowController {
         }
     }
 
+    /// Shows the selected tab's address in the field and brings the
+    /// shield in line with it. While the field is being edited neither
+    /// is touched.
     pub(super) fn refresh_address_field(&self) {
+        if self.refresh_address_text() {
+            self.refresh_address_shield();
+        }
+    }
+
+    /// The address part of `refresh_address_field`, for `refresh_now`,
+    /// which refreshes the shield itself. Returns whether the text was
+    /// set (it is left alone while the user types in the field).
+    pub(super) fn refresh_address_text(&self) -> bool {
         let Some(field) = self.ivars().address_field.get() else {
-            return;
+            return false;
         };
         // The same words in every window: a private window is marked by
         // its colours and its "Private" label (decision 55), and the
@@ -491,7 +503,7 @@ impl BrowserWindowController {
         field.setPlaceholderString(Some(&NSString::from_str(text(Text::AddressPlaceholder))));
         // Do not overwrite text the user is in the middle of typing.
         if field.currentEditor().is_some() {
-            return;
+            return false;
         }
         let selected = self.selected_web_view();
         let address = selected
@@ -506,7 +518,7 @@ impl BrowserWindowController {
             Some(address_field) => address_field.set_address(&address),
             None => field.setStringValue(&NSString::from_str(&address)),
         }
-        self.refresh_address_shield();
+        true
     }
 
     /// The shield badge in the address field: the protection state's

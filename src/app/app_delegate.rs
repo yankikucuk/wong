@@ -87,11 +87,11 @@ define_class!(
             NSApplication::sharedApplication(mtm).activate();
         }
 
-        /// Saves the open standard windows for the next launch.
+        /// Saves the open standard windows for the next launch and
+        /// removes the site icons no bookmark or saved tab uses.
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
-            save_session();
-            prune_site_icons();
+            save_session(PruneIcons::Always);
         }
 
         /// Links opened from other apps when wong is the default browser,
@@ -304,17 +304,31 @@ pub fn represented_url(item: &NSMenuItem) -> Option<String> {
     Some(url.to_string())
 }
 
+/// When saving the session also tidies the site icons on disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PruneIcons {
+    /// When tabs came or went, or an icon was written since the last
+    /// tidying (the autosave).
+    WhenDue,
+    /// In any case (at quit).
+    Always,
+}
+
 /// Saves the open standard windows if they changed since the last save.
-fn save_session() {
+/// The session is put together once and also says which site icons may
+/// stay on disk; it used to be built a second time for that.
+fn save_session(prune: PruneIcons) {
+    use crate::services::site_icon_store;
     let current = BrowserWindowController::current_session();
-    let saved = session_store::save_if_changed(&session_store::default_path(), current);
+    let saved = session_store::save_if_changed(&session_store::default_path(), &current);
     if let Err(error) = &saved {
         eprintln!("wong: could not save the session: {error}");
     }
     // Tabs came or went, or an icon was kept for a tab that may have
     // closed again since: icons of sites no tab is on any more go too.
-    if saved.is_ok_and(|written| written) || crate::services::site_icon_store::wrote_since_prune() {
-        prune_site_icons();
+    let due = saved.is_ok_and(|written| written) || site_icon_store::wrote_since_prune();
+    if due || prune == PruneIcons::Always {
+        site_icon_store::prune_to(&site_icon_store::cacheable_hosts(&current));
     }
 }
 
@@ -326,8 +340,9 @@ fn prune_site_icons() {
 
 /// Saves the session every `AUTOSAVE_INTERVAL_SECONDS` while wong runs.
 fn start_session_autosave() {
-    let tick =
-        block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| save_session());
+    let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+        save_session(PruneIcons::WhenDue)
+    });
     let timer = unsafe {
         objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
             session::AUTOSAVE_INTERVAL_SECONDS,
@@ -411,6 +426,7 @@ fn forward_change(change: Change) {
         Change::HistoryCleared => BrowserWindowController::forget_closed_tabs(),
         Change::LiveFolders => BrowserWindowController::live_folders_changed(),
         Change::Account => crate::ui::settings_window::refresh_if_created(),
+        Change::SiteIconsRemoved => BrowserWindowController::site_icons_removed(),
     }
 }
 

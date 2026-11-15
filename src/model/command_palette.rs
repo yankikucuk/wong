@@ -7,6 +7,8 @@
 //! It is pure and tested; `menu_shortcuts` supplies the commands and
 //! performs the chosen one.
 
+use super::text_folding::fold;
+
 /// Most commands listed at once.
 pub const MAXIMUM_COMMANDS: usize = 3;
 /// Shorter input lists no commands (too many would match).
@@ -83,25 +85,6 @@ pub fn best_matches(query: &str, titles: &[String]) -> Vec<usize> {
 
 fn looks_like_address(query: &str) -> bool {
     query.contains(['.', '/', ':']) && !query.contains(' ')
-}
-
-/// Lower case, with Turkish letters folded to their plain Latin ones, so
-/// "klasor" finds "Klasör" and "ISIK" finds "ışık".
-fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        // İ lowercases to i plus a combining dot.
-        .filter(|character| *character != '\u{307}')
-        .map(|character| match character {
-            'ı' => 'i',
-            'ç' => 'c',
-            'ğ' => 'g',
-            'ö' => 'o',
-            'ş' => 's',
-            'ü' => 'u',
-            other => other,
-        })
-        .collect()
 }
 
 fn words(text: &str) -> Vec<&str> {

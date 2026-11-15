@@ -145,6 +145,7 @@ pub fn forget_hosts<'a>(hosts: impl IntoIterator<Item = &'a str>) {
         let _ = std::fs::remove_file(folder.join(name));
     }
     READ_ICONS.with_borrow_mut(HashMap::clear);
+    super::change_notices::post(super::change_notices::Change::SiteIconsRemoved);
 }
 
 /// Removes every cached icon (all website data was cleared).
@@ -153,6 +154,7 @@ pub fn forget_all() {
         eprintln!("wong: could not remove the site icons: {error}");
     }
     READ_ICONS.with_borrow_mut(HashMap::clear);
+    super::change_notices::post(super::change_notices::Change::SiteIconsRemoved);
 }
 
 /// Writes `png` as `host`'s icon in `folder`. Refuses anything that is
@@ -206,6 +208,28 @@ pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<usi
         std::fs::remove_file(folder.join(name))?;
     }
     Ok(stale.len())
+}
+
+/// A copy of a site's icon that is safe to keep and to draw: at most
+/// `MAXIMUM_ICON_PIXELS` a side, holding pixels only. `None` when the
+/// file declares a size no icon has
+/// (`site_icons::MAXIMUM_DECODED_ICON_PIXELS`); such a file is never
+/// decoded. The window keeps this copy, not the site's file, so drawing
+/// a row never decodes more than a small bitmap.
+pub fn small_copy(image: &NSImage) -> Option<Retained<NSImage>> {
+    let representations = image.representations();
+    let decodable = !representations.is_empty()
+        && representations.iter().all(|representation| {
+            super::site_icons::is_decodable_size(
+                representation.pixelsWide(),
+                representation.pixelsHigh(),
+            )
+        });
+    if !decodable {
+        return None;
+    }
+    let png = encoded_as_png(image)?;
+    NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png))
 }
 
 /// `image` drawn into a new square bitmap of at most

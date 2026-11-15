@@ -19,6 +19,9 @@ pub enum Change {
     LiveFolders,
     /// The GitHub sign-in state shown in Settings.
     Account,
+    /// Site icon files were removed from the cache on disk (website data
+    /// was cleared): windows write the icons they still show again.
+    SiteIconsRemoved,
 }
 
 static HANDLER: OnceLock<fn(Change)> = OnceLock::new();

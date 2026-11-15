@@ -13,13 +13,13 @@ thread_local! {
 
 /// Saves `session` unless it equals the last one saved. Returns whether a
 /// write happened.
-pub fn save_if_changed(path: &Path, session: Session) -> std::io::Result<bool> {
-    let unchanged = LAST_SAVED.with_borrow(|last| last.as_ref() == Some(&session));
+pub fn save_if_changed(path: &Path, session: &Session) -> std::io::Result<bool> {
+    let unchanged = LAST_SAVED.with_borrow(|last| last.as_ref() == Some(session));
     if unchanged {
         return Ok(false);
     }
-    save(path, &session)?;
-    LAST_SAVED.set(Some(session));
+    save(path, session)?;
+    LAST_SAVED.set(Some(session.clone()));
     Ok(true)
 }
 
@@ -147,12 +147,12 @@ mod tests {
         let session = || Session {
             windows: vec![window(&["https://a.com/"], 0)],
         };
-        assert!(save_if_changed(&path, session()).unwrap());
-        assert!(!save_if_changed(&path, session()).unwrap());
+        assert!(save_if_changed(&path, &session()).unwrap());
+        assert!(!save_if_changed(&path, &session()).unwrap());
         let changed = Session {
             windows: vec![window(&["https://b.com/"], 0)],
         };
-        assert!(save_if_changed(&path, changed).unwrap());
+        assert!(save_if_changed(&path, &changed).unwrap());
         let _ = std::fs::remove_dir_all(folder);
     }
 

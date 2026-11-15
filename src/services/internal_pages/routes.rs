@@ -39,8 +39,11 @@ const START_JS: &str = include_str!("assets/start.js");
 const START_PAGE_BOOKMARKS: usize = 8;
 const START_PAGE_RECENT: usize = 5;
 
-/// Most visits the history page lists at once.
-const HISTORY_PAGE_LIMIT: usize = 1_000;
+/// How many visits the history page gets per request. It asks for the
+/// next part when the reader nears the end of the list (`before=`), so
+/// the whole history can be reached and no request builds thousands of
+/// rows.
+const HISTORY_PAGE_LIMIT: usize = 200;
 
 /// The media type of the pages themselves.
 const HTML: &str = "text/html; charset=utf-8";
@@ -211,9 +214,17 @@ fn page_data(page: Page, request: &Request) -> Value {
     match page {
         Page::History => {
             let query = request.query.get("q").map(String::as_str).unwrap_or("");
-            let entries = with_library(|library| library.search_visits(query, HISTORY_PAGE_LIMIT))
-                .unwrap_or_default();
+            let before = request
+                .query
+                .get("before")
+                .and_then(|cursor| history_cursor(cursor));
+            let entries = with_library(|library| {
+                library.search_visits_before(query, before, HISTORY_PAGE_LIMIT)
+            })
+            .unwrap_or_default();
             json!({
+                // Whether older visits may follow this part.
+                "hasMore": entries.len() == HISTORY_PAGE_LIMIT,
                 "language": language,
                 "strings": strings(&[
                     ("title", Text::HistoryPageTitle),
@@ -312,6 +323,13 @@ fn with_icon(mut entry: Value, address: Option<&str>) -> Value {
         .and_then(icon_path)
         .map_or(Value::Null, Value::String);
     entry
+}
+
+/// Reads the history page's `before=<time>.<id>` parameter: the last
+/// visit it already shows. Anything else means "from the newest".
+fn history_cursor(cursor: &str) -> Option<(i64, i64)> {
+    let (visited_at, id) = cursor.split_once('.')?;
+    Some((visited_at.parse().ok()?, id.parse().ok()?))
 }
 
 fn history_entry_json(entry: &HistoryEntry) -> Value {
@@ -479,6 +497,14 @@ mod tests {
             query: HashMap::new(),
             from_internal_page,
         }
+    }
+
+    #[test]
+    fn the_history_cursor_is_a_time_and_an_id() {
+        assert_eq!(history_cursor("1794564000.42"), Some((1_794_564_000, 42)));
+        assert_eq!(history_cursor("1794564000"), None);
+        assert_eq!(history_cursor("a.b"), None);
+        assert_eq!(history_cursor(""), None);
     }
 
     #[test]

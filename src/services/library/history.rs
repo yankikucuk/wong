@@ -70,27 +70,44 @@ impl Library {
                 params![url, title, at],
             ),
         };
-        result.map(|_| ()).map_err(|error| error.to_string())
+        result.map_err(|error| error.to_string())?;
+        self.visits_changed();
+        Ok(())
     }
 
     /// Updates the title of the latest visit to `url` (pages often set their
-    /// title after loading).
+    /// title after loading). A title that is already the stored one
+    /// writes nothing and leaves what is kept in memory alone.
     pub fn update_latest_title(&self, url: &str, title: &str) -> LibraryResult<()> {
-        self.connection
-            .execute(
-                "UPDATE visits SET title = ?2 WHERE id = (
+        let changed = self
+            .connection
+            .prepare_cached(
+                "UPDATE visits SET title = ?2 WHERE title <> ?2 AND id = (
                      SELECT id FROM visits WHERE url = ?1 ORDER BY visited_at DESC, id DESC LIMIT 1)",
-                params![url, title],
             )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .and_then(|mut statement| statement.execute(params![url, title]))
+            .map_err(|error| error.to_string())?;
+        if changed > 0 {
+            self.visits_changed();
+        }
+        Ok(())
     }
 
     /// The most recent visits, newest first, at most one per URL.
+    ///
+    /// The visits are walked from the newest back (`visits_by_time`) and
+    /// one is taken when no later visit to its address exists
+    /// (`visits_by_url_and_time`), so the walk ends after `limit` pages.
+    /// Grouping by address, as before, read and sorted the whole table
+    /// for a menu of fifteen entries (ADR 0035, F10).
     pub fn recent_visits(&self, limit: usize) -> LibraryResult<Vec<HistoryEntry>> {
         self.query_visits(
-            "SELECT id, url, title, MAX(visited_at) FROM visits
-             GROUP BY url ORDER BY MAX(visited_at) DESC LIMIT ?1",
+            "SELECT id, url, title, visited_at FROM visits AS visit
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM visits AS later
+                 WHERE later.url = visit.url
+                   AND (later.visited_at, later.id) > (visit.visited_at, visit.id))
+             ORDER BY visited_at DESC, id DESC LIMIT ?1",
             params![limit as i64],
         )
     }
@@ -98,20 +115,36 @@ impl Library {
     /// Visits whose title or URL contains `query` (case-insensitive for
     /// ASCII), newest first. An empty query lists everything.
     pub fn search_visits(&self, query: &str, limit: usize) -> LibraryResult<Vec<HistoryEntry>> {
+        self.search_visits_before(query, None, limit)
+    }
+
+    /// Like [`Self::search_visits`], continuing after the visit `before`
+    /// (its time and id): the next page of a list that is read in parts.
+    /// The history page could show only its newest 1,000 visits before
+    /// (ADR 0035, F22).
+    pub fn search_visits_before(
+        &self,
+        query: &str,
+        before: Option<(i64, i64)>,
+        limit: usize,
+    ) -> LibraryResult<Vec<HistoryEntry>> {
         let pattern = format!("%{}%", escape_like(query.trim()));
+        let (before_time, before_id) = before.unzip();
         self.query_visits(
             "SELECT id, url, title, visited_at FROM visits
-             WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\'
+             WHERE (title LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\')
+               AND (?3 IS NULL OR (visited_at, id) < (?3, ?4))
              ORDER BY visited_at DESC, id DESC LIMIT ?2",
-            params![pattern, limit as i64],
+            params![pattern, limit as i64, before_time, before_id],
         )
     }
 
     pub fn delete_visit(&self, id: i64) -> LibraryResult<()> {
         self.connection
             .execute("DELETE FROM visits WHERE id = ?1", params![id])
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.visits_changed();
+        Ok(())
     }
 
     /// Removes visits at or after `cutoff` ("Clear History…"). The
@@ -121,6 +154,7 @@ impl Library {
         self.connection
             .execute("DELETE FROM visits WHERE visited_at >= ?1", params![cutoff])
             .map_err(|error| error.to_string())?;
+        self.visits_changed();
         self.connection
             .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
             .map_err(|error| error.to_string())
@@ -130,8 +164,9 @@ impl Library {
     pub fn delete_visits_before(&self, cutoff: i64) -> LibraryResult<()> {
         self.connection
             .execute("DELETE FROM visits WHERE visited_at < ?1", params![cutoff])
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.visits_changed();
+        Ok(())
     }
 
     fn query_visits(
@@ -210,6 +245,90 @@ mod tests {
         let recent = library.recent_visits(10).unwrap();
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0].url, "https://a.com/");
+    }
+
+    #[test]
+    fn recent_visits_take_the_latest_title_and_stop_at_the_limit() {
+        let library = Library::open_in_memory();
+        library
+            .record_visit("https://a.com/", "Sign in", 100)
+            .unwrap();
+        library.record_visit("https://b.com/", "B", 200).unwrap();
+        library.record_visit("https://c.com/", "C", 250).unwrap();
+        library
+            .record_visit("https://a.com/", "Dashboard", 300)
+            .unwrap();
+        // Two visits to one address in the same second count once.
+        library.record_visit("https://b.com/", "B", 400).unwrap();
+        library.record_visit("https://c.com/", "C", 400).unwrap();
+        library
+            .record_visit("https://b.com/", "B again", 400)
+            .unwrap();
+        let recent = library.recent_visits(10).unwrap();
+        let listed: Vec<(&str, &str)> = recent
+            .iter()
+            .map(|entry| (entry.url.as_str(), entry.title.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("https://b.com/", "B again"),
+                ("https://c.com/", "C"),
+                ("https://a.com/", "Dashboard"),
+            ]
+        );
+        assert_eq!(library.recent_visits(2).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_unchanged_title_is_not_a_change() {
+        let library = Library::open_in_memory();
+        library
+            .record_visit("https://a.com/", "Inbox", 100)
+            .unwrap();
+        let before = library.change_count();
+        library
+            .update_latest_title("https://a.com/", "Inbox")
+            .unwrap();
+        assert_eq!(library.change_count(), before);
+        library
+            .update_latest_title("https://a.com/", "(1) Inbox")
+            .unwrap();
+        assert_eq!(library.change_count(), before + 1);
+    }
+
+    #[test]
+    fn a_long_history_is_read_page_by_page_without_gaps_or_repeats() {
+        let library = Library::open_in_memory();
+        // 25 visits, several of them in the same second.
+        for number in 0..25i64 {
+            library
+                .record_visit(
+                    &format!("https://site{number}.example/"),
+                    "Page",
+                    1_000 + number / 3,
+                )
+                .unwrap();
+        }
+        let whole = library.search_visits("", 100).unwrap();
+        assert_eq!(whole.len(), 25);
+        let mut paged = Vec::new();
+        let mut before = None;
+        loop {
+            let page = library.search_visits_before("", before, 10).unwrap();
+            let Some(last) = page.last() else { break };
+            before = Some((last.visited_at, last.id));
+            paged.extend(page);
+        }
+        assert_eq!(paged, whole);
+        // The search text applies to later pages too.
+        let first = library.search_visits_before("site1", None, 5).unwrap();
+        let last = first.last().unwrap();
+        let rest = library
+            .search_visits_before("site1", Some((last.visited_at, last.id)), 50)
+            .unwrap();
+        assert_eq!(first.len() + rest.len(), 11);
+        assert!(rest.iter().all(|entry| entry.url.contains("site1")));
     }
 
     #[test]
