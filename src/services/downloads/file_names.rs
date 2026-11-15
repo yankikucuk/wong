@@ -125,6 +125,18 @@ pub fn downloads_folder() -> PathBuf {
     home.join("Downloads")
 }
 
+/// Makes sure `folder` exists, creating it (and what is missing above
+/// it) when it does not: a download into a folder that is not there
+/// fails, and a home without `Downloads` is not the user's mistake (a
+/// new account, a folder moved away by a tidying tool). Returns what
+/// went wrong when the folder cannot be made.
+pub fn ensure_folder(folder: &Path) -> std::io::Result<()> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(folder)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,5 +233,23 @@ mod tests {
         let odd = format!("report.{}", "x".repeat(400));
         assert_eq!(sanitize(&odd).len(), LONGEST_NAME_BYTES);
         assert_eq!(sanitize("short.pdf"), "short.pdf");
+    }
+
+    #[test]
+    fn a_missing_downloads_folder_is_created_on_demand() {
+        let home =
+            std::env::temp_dir().join(format!("wong-downloads-folder-test-{}", std::process::id()));
+        let folder = home.join("Downloads");
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(!folder.exists());
+        ensure_folder(&folder).expect("the folder can be made");
+        assert!(folder.is_dir());
+        // A folder that is there is left as it is, with what it holds.
+        std::fs::write(folder.join("kept.txt"), b"kept").unwrap();
+        ensure_folder(&folder).expect("an existing folder is fine");
+        assert!(folder.join("kept.txt").is_file());
+        // A file in the folder's place cannot become a folder.
+        assert!(ensure_folder(&folder.join("kept.txt")).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

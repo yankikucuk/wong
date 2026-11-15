@@ -135,7 +135,7 @@ define_class!(
                 .filter_map(|record| record.destination.clone())
                 .collect();
             let destination = file_names::unique_destination(
-                &file_names::downloads_folder(),
+                &ready_downloads_folder(),
                 &suggested_filename.to_string(),
                 &reserved,
                 |path| path.exists(),
@@ -350,10 +350,22 @@ fn is_listed(record_list: DownloadList, unlisted: bool, asked: DownloadList) -> 
     record_list == asked && !unlisted
 }
 
-/// Opens the Downloads folder in Finder.
+/// The Downloads folder, created first when it is missing. When it
+/// cannot be made the reason is logged and the path returned anyway; the
+/// download then fails and is listed as failed, as before.
+fn ready_downloads_folder() -> PathBuf {
+    let folder = file_names::downloads_folder();
+    if let Err(error) = file_names::ensure_folder(&folder) {
+        eprintln!("wong: could not create the Downloads folder: {error}");
+    }
+    folder
+}
+
+/// Opens the Downloads folder in Finder (creating it when it is
+/// missing, so the command never does nothing).
 pub fn show_downloads_folder() {
     let url = NSURL::fileURLWithPath(&NSString::from_str(
-        &file_names::downloads_folder().to_string_lossy(),
+        &ready_downloads_folder().to_string_lossy(),
     ));
     NSWorkspace::sharedWorkspace().openURL(&url);
 }
