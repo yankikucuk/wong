@@ -187,6 +187,32 @@ pub fn text(key: Text) -> &'static str {
             "wong opens sites over a secure connection (https). {site} was asked for over plain http, where others on the network can read and change what you see and send. Nothing has been sent to it."
         }
         Text::ErrorOpenAnyway => "Open Anyway",
+        Text::ErrorShowCertificate => "Show Certificate",
+        Text::CertificateShow => "Show Certificate…",
+        Text::CertificateChain => "Certificates",
+        Text::CertificateName => "Name",
+        Text::CertificateOrganization => "Organisation",
+        Text::CertificateIssuer => "Issued by",
+        Text::CertificateValidFrom => "Valid from",
+        Text::CertificateValidUntil => "Valid until",
+        Text::CertificateFingerprint => "SHA-256 fingerprint",
+        Text::CertificateUnnamed => "Unnamed certificate",
+        Text::CertificateNotStated => "Not stated",
+        Text::CertificateHint => {
+            "This is what the server sent. A certificate macOS does not trust cannot be accepted here."
+        }
+        Text::CertificateProblemExpired => "The site's certificate expired on {date}.",
+        Text::CertificateProblemNotYetValid => {
+            "The site's certificate is not valid before {date}. Check this Mac's date and time."
+        }
+        Text::CertificateProblemWrongHost => "The certificate is for other sites, not for {site}.",
+        Text::CertificateProblemSelfSigned => {
+            "The site issued its certificate itself; no authority this Mac trusts vouches for it."
+        }
+        Text::CertificateProblemUntrustedIssuer => {
+            "The certificate's issuer is not one this Mac trusts."
+        }
+        Text::CertificateProblemUnverified => "macOS could not verify the site's certificate.",
         Text::ErrorOpenAnywayNote => {
             "Open Anyway lets {site} open without encryption until you quit wong; in a private window, until that window closes."
         }

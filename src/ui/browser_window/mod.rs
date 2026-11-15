@@ -39,7 +39,7 @@
 //!   `address_suggestions`
 //! - workspaces and panels: `workspace_*`, `floating_panel` (how a panel
 //!   is shown), `site_panel`, `site_style_views`, `theme_panel`,
-//!   `downloads_panel`, `library_panel`, `share_actions`,
+//!   `certificate_panel`, `downloads_panel`, `library_panel`, `share_actions`,
 //!   `extension_bridge`
 //! - look and motion: `page_card`, `page_scroll`, `sidebar_metrics`,
 //!   `motion`, `focus_mode`, `download_animation`, `media_card`
@@ -48,6 +48,7 @@ mod address_bar;
 mod address_field;
 mod address_palette;
 mod address_suggestions;
+mod certificate_panel;
 mod download_animation;
 mod downloads_panel;
 mod error_page;
@@ -332,6 +333,12 @@ pub struct BrowserWindowState {
     reader_pages: RefCell<GeneratedPages>,
     /// Tabs showing an error page, with the address that failed.
     error_pages: RefCell<GeneratedPages>,
+    /// The secure connections that failed, by the tab that shows the
+    /// explanation, and the connection the certificate panel shows while
+    /// it is open (`certificate_panel`).
+    failed_connections:
+        RefCell<std::collections::HashMap<usize, certificate_panel::ShownConnection>>,
+    shown_connection: RefCell<Option<certificate_panel::ShownConnection>>,
     /// The address of the generated page each tab was last told to load
     /// and WebKit has not asked about yet (`navigation`): that one
     /// question is not a navigation to the site.
@@ -1464,6 +1471,21 @@ define_class!(
         }
 
         /// Forget next to a remembered answer; the identifier names it.
+        /// "Show Certificate…" in the site information panel.
+        #[unsafe(method(showCertificate:))]
+        fn show_certificate(&self, _sender: Option<&AnyObject>) {
+            self.show_certificate_panel();
+        }
+
+        /// A certificate of the chain in the certificate panel; the
+        /// row's tag is its place in the chain.
+        #[unsafe(method(selectCertificate:))]
+        fn select_certificate_action(&self, sender: &NSButton) {
+            if let Ok(position) = usize::try_from(sender.tag()) {
+                self.select_certificate(position);
+            }
+        }
+
         #[unsafe(method(forgetSiteAnswer:))]
         fn forget_site_answer_action(&self, sender: &NSButton) {
             if let Some(code) = sender.identifier() {

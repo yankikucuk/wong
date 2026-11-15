@@ -167,6 +167,11 @@ impl BrowserWindowController {
             .error_pages
             .borrow_mut()
             .navigation_committed(tab, is_committed);
+        // A failed connection's certificates are kept only while the tab
+        // explains that failure.
+        if !self.ivars().error_pages.borrow().is_marked(tab) {
+            self.ivars().failed_connections.borrow_mut().remove(&tab);
+        }
     }
 
     // MARK: Loading and errors
@@ -194,8 +199,33 @@ impl BrowserWindowController {
             .map(|host| host.to_string())
             .unwrap_or_else(|| address.clone());
         let detail = error.localizedDescription().to_string();
-        let html = error_page::render(kind, &address, &host, &detail);
+        // What the server presented, when a secure connection failed
+        // (decision 57): the page says what is wrong with it and offers
+        // the certificates.
+        let failed_connection = (kind == error_page::FailureKind::InsecureConnection)
+            .then(|| certificate_panel::ShownConnection::failed(&host, error))
+            .flatten();
+        let reasons = failed_connection
+            .as_ref()
+            .map(certificate_panel::ShownConnection::problem_sentences)
+            .unwrap_or_default();
+        let html = error_page::render_with(
+            kind,
+            &address,
+            &host,
+            &detail,
+            &error_page::CertificateNotes {
+                reasons: &reasons,
+                offers_certificate: failed_connection.is_some(),
+            },
+        );
         self.show_generated_error_page(web_view, &html, &failing);
+        let tab = page_key(web_view);
+        let mut failed_connections = self.ivars().failed_connections.borrow_mut();
+        match failed_connection {
+            Some(connection) => failed_connections.insert(tab, connection),
+            None => failed_connections.remove(&tab),
+        };
     }
 
     /// Loads an error page wong made into `web_view` and marks the tab:
@@ -421,16 +451,34 @@ impl BrowserWindowController {
         self.schedule_refresh();
     }
 
+    /// Whether `action` is a click on a link of the error page that
+    /// `web_view` itself shows, in the selected tab: the only way the
+    /// action links of wong's error pages are answered.
+    fn is_click_in_own_error_page(
+        &self,
+        web_view: &WKWebView,
+        action: &WKNavigationAction,
+    ) -> bool {
+        let is_link_click = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
+        let is_from_this_tab = unsafe { action.sourceFrame() }
+            .and_then(|frame| unsafe { frame.webView() })
+            .is_some_and(|source| ptr::eq(&*source, web_view));
+        is_link_click
+            && is_from_this_tab
+            && self
+                .ivars()
+                .error_pages
+                .borrow()
+                .is_active(page_key(web_view))
+    }
+
     /// The "Open Anyway" button: allows the refused site's host over
     /// plain http for the rest of the session (this window's, when it is
     /// private) and loads the address. It only counts as a click on a
     /// link of the explanation page the tab itself shows: a website
     /// cannot send a tab there, and neither can a page in another tab.
     fn open_refused_site_anyway(&self, web_view: &WKWebView, action: &WKNavigationAction) {
-        let clicked_here = unsafe { action.navigationType() } == WKNavigationType::LinkActivated
-            && unsafe { action.sourceFrame() }
-                .and_then(|frame| unsafe { frame.webView() })
-                .is_some_and(|source| ptr::eq(&*source, web_view));
+        let clicked_here = self.is_click_in_own_error_page(web_view, action);
         let refused = self
             .ivars()
             .error_pages
@@ -480,6 +528,17 @@ impl BrowserWindowController {
             .is_some_and(internal_pages::is_open_anyway)
         {
             self.open_refused_site_anyway(web_view, action);
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        // "Show Certificate" on the "Can't connect securely" page.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_show_certificate)
+        {
+            if self.is_click_in_own_error_page(web_view, action) {
+                self.show_certificate_panel();
+            }
             return WKNavigationActionPolicy::Cancel;
         }
 

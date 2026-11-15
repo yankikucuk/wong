@@ -10,7 +10,9 @@
 //! - [`group`]s: rows 36 points high in a rounded box filled with the
 //!   field colour, a hairline between two rows. A row ([`row`],
 //!   [`action_row`]) has an optional picture, a title, an optional quiet
-//!   detail and an optional control at its far end;
+//!   detail and an optional control at its far end. A [`value_row`]
+//!   names a value that may be long, and a [`text_row`] holds a few
+//!   lines of text;
 //! - anything else a panel needs as a block of its own (a grid of
 //!   swatches, a text field), under a [`caption`] when it wants a name;
 //! - an optional [`hint`] as the last block.
@@ -44,6 +46,9 @@ pub const ROW_HEIGHT: f64 = 36.0;
 const PADDING: f64 = space::MEDIUM;
 /// From a group's edge to a row's content.
 const ROW_INSET: f64 = space::MEDIUM;
+/// Above and below the text of a [`text_row`]: with one line of text the
+/// row comes out about as high as the others.
+const TEXT_ROW_PADDING: f64 = space::SMALL + space::HAIRLINE;
 /// How far a header, a caption and a hint sit in from the blocks' edge,
 /// so their text starts nearer the rows' text than the groups' edge.
 const TEXT_INSET: f64 = space::EXTRA_SMALL;
@@ -299,6 +304,85 @@ pub fn action_row(
 ) -> (Retained<NSView>, Retained<NSButton>) {
     let (row, button) = build_row(content, Some((action, target)), mtm);
     (row, button.expect("a row with an action has a button"))
+}
+
+/// A row that names a value which may be long (a certificate's issuer):
+/// `name` stays whole at the leading end, and `value` after it, in the
+/// quiet colour, ends in an ellipsis when the row is too narrow. The
+/// whole value is the row's tooltip.
+pub fn value_row(name: &str, value: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let name_label = controls::label(name, type_size::BODY, Weight::Regular, mtm);
+    name_label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    never_squeezed(&name_label);
+    let value_label = controls::label(value, type_size::CALLOUT, Weight::Regular, mtm);
+    value_label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    shortens(&value_label);
+    value_label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+    value_label.setToolTip(Some(&NSString::from_str(value)));
+    for label in [&name_label, &value_label] {
+        label.setTranslatesAutoresizingMaskIntoConstraints(false);
+        row.addSubview(label);
+    }
+    activate(&[
+        row.heightAnchor().constraintEqualToConstant(ROW_HEIGHT),
+        name_label
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET),
+        name_label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+        value_label
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        value_label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+        value_label
+            .leadingAnchor()
+            .constraintGreaterThanOrEqualToAnchor_constant(
+                &name_label.trailingAnchor(),
+                space::MEDIUM,
+            ),
+    ]);
+    row
+}
+
+/// A row of a group that holds text over as many lines as it needs: a
+/// sentence in the body size, or, with `monospaced`, a value read digit
+/// by digit (a fingerprint) in the system's monospaced font. The text
+/// can be selected and copied.
+pub fn text_row(content: &str, monospaced: bool, mtm: MainThreadMarker) -> Retained<NSView> {
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
+    let font = if monospaced {
+        controls::monospaced_font(type_size::CALLOUT, Weight::Regular)
+    } else {
+        controls::font(type_size::CALLOUT, Weight::Regular)
+    };
+    label.setFont(Some(&font));
+    label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    label.setSelectable(true);
+    label.setPreferredMaxLayoutWidth(CONTENT_WIDTH - 2.0 * ROW_INSET);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    row.addSubview(&label);
+    activate(&[
+        label
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&row.topAnchor(), TEXT_ROW_PADDING),
+        label
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&row.bottomAnchor(), -TEXT_ROW_PADDING),
+        label
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET),
+        label
+            .trailingAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+    ]);
+    row
 }
 
 fn build_row(

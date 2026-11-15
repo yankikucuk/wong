@@ -10,8 +10,9 @@
 //!   lines). A remembered answer has "Forget" beside it; the zoom level
 //!   is listed while it is not 100%. There are no counts (decision 44).
 //! - **Actions:** the site's Boost and hidden elements (not in a private
-//!   window), and removing the site's cookies and data from the tab's
-//!   own data store (so a container's jar is the one cleared).
+//!   window), the connection's certificates for an https page
+//!   (`certificate_panel`), and removing the site's cookies and data from
+//!   the tab's own data store (so a container's jar is the one cleared).
 //! - **Hint:** what to do when the site looks broken.
 
 use objc2::rc::Retained;
@@ -140,6 +141,14 @@ impl BrowserWindowController {
                     mtm,
                 ));
             }
+        }
+        if self.connection_to_show(web_view).is_some() {
+            actions.push(action(
+                Text::CertificateShow,
+                sel!(showCertificate:),
+                target,
+                mtm,
+            ));
         }
         actions.push(action(
             Text::SiteRemoveData,

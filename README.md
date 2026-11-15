@@ -130,7 +130,11 @@ adds to the site icon cache.
 A thin accent line shows page loading progress and the Reload button turns
 into Stop (⌘.). When a page cannot be opened (no internet, unknown site,
 timeout, insecure connection, an address on the blocking lists), the tab
-explains why and offers Try Again instead of staying blank. A plain
+explains why and offers Try Again instead of staying blank. When a
+secure connection fails, the page says what is wrong with the site's
+certificate (expired, made for another site, issued by the site itself,
+an issuer this Mac does not trust) and **Show Certificate** lists what
+the server sent. There is no way to open such a page anyway. A plain
 `http://` page that wong did not open is explained in the same place,
 with Open Anyway (see **Insecure pages**).
 
@@ -322,7 +326,10 @@ ads, cookies from other sites, camera and microphone, location and
 downloads, each with where it stands (blocked, allowed, ask each time).
 A remembered answer has **Forget** beside it, and a changed zoom level is
 listed with **Reset**. Then come the site's Boost and hidden elements,
-and **Remove cookies and data…**, which clears the site from the tab's
+**Show Certificate…** for an https page (the certificates the server
+presented, the site's own first: name, organisation, issuer, validity
+and SHA-256 fingerprint of each; it only shows), and **Remove cookies
+and data…**, which clears the site from the tab's
 own cookie jar (a container's, in a container workspace) and reloads the
 page. The panel counts nothing. If a site looks broken, turn the switch
 off for it.
@@ -650,6 +657,7 @@ src/
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
     address_input.rs         typed text -> URL or DuckDuckGo search (tested)
+    certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
     https_only.rs            which plain http pages open, and "Open Anyway" hosts (tested)
     search_engine.rs         address field search engines (tested)
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
@@ -668,6 +676,7 @@ src/
     site_icons.rs            choosing and decoding site icons (tested)
     site_icon_store.rs       the site icon cache on disk (tested)
     sha256.rs                the system's SHA-256, for the icon cache's file names (tested)
+    certificates.rs          the certificates a server presented, with fingerprints (tested)
     web_view_configuration.rs  privacy settings for every web view
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
@@ -722,6 +731,7 @@ src/
       downloads_panel.rs     the downloads list (tested)
       library_panel.rs       the library: downloads, history, bookmarks as a sidebar mode
       site_panel.rs          the site information panel (tested)
+      certificate_panel.rs   the certificates of a connection, and why one was refused
       share_actions.rs       exporting and importing shared setups
       download_animation.rs  the download symbol's flight to the button (tested)
       folder_actions.rs      tab folders: adding, removing, renaming

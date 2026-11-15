@@ -94,9 +94,32 @@ pub fn classify(domain: &str, code: isize) -> FailureHandling {
     }
 }
 
+/// What the page for a failed secure connection adds (decision 57).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CertificateNotes<'a> {
+    /// What is wrong with the server's certificate, one sentence each.
+    pub reasons: &'a [String],
+    /// Whether the window has the certificates to show; the page then
+    /// offers "Show Certificate".
+    pub offers_certificate: bool,
+}
+
 /// A complete HTML document explaining `kind` for `address` (shown as
 /// `host`). `detail` is the system's own description, shown for `Other`.
 pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> String {
+    render_with(kind, address, host, detail, &CertificateNotes::default())
+}
+
+/// [`render`], with what is known about the server's certificate. The
+/// notes are shown for a failed secure connection only. The page offers
+/// no way past the failure: "Show Certificate" opens a panel that shows.
+pub fn render_with(
+    kind: FailureKind,
+    address: &str,
+    host: &str,
+    detail: &str,
+    certificate: &CertificateNotes,
+) -> String {
     let (title, explanation) = match kind {
         FailureKind::Offline => (Text::ErrorOfflineTitle, Text::ErrorOfflineDetail),
         FailureKind::UnknownHost => (Text::ErrorHostTitle, Text::ErrorHostDetail),
@@ -125,14 +148,28 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
         FailureKind::TimedOut => &[Text::ErrorTipLater, Text::ErrorTipOtherSites],
         _ => &[],
     };
+    let mut tips: Vec<&str> = tips.iter().map(|tip| text(*tip)).collect();
+    let about_certificate = kind == FailureKind::InsecureConnection;
+    if about_certificate {
+        tips.extend(certificate.reasons.iter().map(String::as_str));
+    }
     let tips = if tips.is_empty() {
         String::new()
     } else {
         let items: String = tips
             .iter()
-            .map(|tip| format!("<li>{}</li>", escape_html(text(*tip))))
+            .map(|tip| format!("<li>{}</li>", escape_html(tip)))
             .collect();
         format!(r#"<ul class="tips">{items}</ul>"#)
+    };
+    let show_certificate = if about_certificate && certificate.offers_certificate {
+        format!(
+            r#" <a class="retry" href="{}">{}</a>"#,
+            crate::services::internal_pages::SHOW_CERTIFICATE_URL,
+            escape_html(text(Text::ErrorShowCertificate))
+        )
+    } else {
+        String::new()
     };
     let shown_address = if kind == FailureKind::UnsupportedFile {
         String::new()
@@ -190,7 +227,7 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 {shown_address}
 {system_detail}
 {tips}
-{retry}
+{retry}{show_certificate}
 </main>
 </body>
 </html>"#,
@@ -319,6 +356,47 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("&quot;&gt;&lt;script&gt;"));
+    }
+
+    #[test]
+    fn a_failed_secure_connection_says_why_and_offers_the_certificate_only() {
+        let reasons = ["The certificate <expired> on 2026-01-01.".to_string()];
+        let html = render_with(
+            FailureKind::InsecureConnection,
+            "https://bad.example/",
+            "bad.example",
+            "",
+            &CertificateNotes {
+                reasons: &reasons,
+                offers_certificate: true,
+            },
+        );
+        assert!(html.contains("The certificate &lt;expired&gt; on 2026-01-01."));
+        assert!(html.contains(r#"href="wong://action/show-certificate""#));
+        // Nothing on the page leads past the failure.
+        assert!(!html.contains("open-anyway"));
+
+        // Without certificates there is nothing to offer, and other
+        // failures never show the notes.
+        let plain = render(
+            FailureKind::InsecureConnection,
+            "https://bad.example/",
+            "bad.example",
+            "",
+        );
+        assert!(!plain.contains("show-certificate"));
+        let offline = render_with(
+            FailureKind::Offline,
+            "https://bad.example/",
+            "bad.example",
+            "",
+            &CertificateNotes {
+                reasons: &reasons,
+                offers_certificate: true,
+            },
+        );
+        assert!(!offline.contains("show-certificate"));
+        assert!(!offline.contains("expired"));
     }
 
     #[test]

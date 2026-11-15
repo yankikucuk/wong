@@ -190,6 +190,34 @@ pub fn text(key: Text) -> &'static str {
             "wong siteleri güvenli bağlantıyla (https) açar. {site} düz http ile istendi; bu bağlantıda ağdaki başkaları gördüklerini ve gönderdiklerini okuyabilir ve değiştirebilir. Siteye henüz hiçbir şey gönderilmedi."
         }
         Text::ErrorOpenAnyway => "Yine de Aç",
+        Text::ErrorShowCertificate => "Sertifikayı Göster",
+        Text::CertificateShow => "Sertifikayı Göster…",
+        Text::CertificateChain => "Sertifikalar",
+        Text::CertificateName => "Ad",
+        Text::CertificateOrganization => "Kuruluş",
+        Text::CertificateIssuer => "Veren",
+        Text::CertificateValidFrom => "Geçerlilik başlangıcı",
+        Text::CertificateValidUntil => "Geçerlilik bitişi",
+        Text::CertificateFingerprint => "SHA-256 parmak izi",
+        Text::CertificateUnnamed => "Adsız sertifika",
+        Text::CertificateNotStated => "Belirtilmemiş",
+        Text::CertificateHint => {
+            "Sunucunun gönderdiği budur. macOS'in güvenmediği bir sertifika buradan kabul edilemez."
+        }
+        Text::CertificateProblemExpired => "Sitenin sertifikasının süresi {date} tarihinde doldu.",
+        Text::CertificateProblemNotYetValid => {
+            "Sitenin sertifikası {date} tarihinden önce geçerli değil. Bu Mac'in tarih ve saatini kontrol et."
+        }
+        Text::CertificateProblemWrongHost => {
+            "Sertifika başka siteler için düzenlenmiş, {site} için değil."
+        }
+        Text::CertificateProblemSelfSigned => {
+            "Site sertifikasını kendisi düzenlemiş; bu Mac'in güvendiği bir kurum ona kefil değil."
+        }
+        Text::CertificateProblemUntrustedIssuer => {
+            "Sertifikayı veren kurum bu Mac'in güvendiği kurumlardan değil."
+        }
+        Text::CertificateProblemUnverified => "macOS sitenin sertifikasını doğrulayamadı.",
         Text::ErrorOpenAnywayNote => {
             "Yine de Aç, {site} sitesinin wong kapanana kadar şifrelemesiz açılmasına izin verir; gizli pencerede ise o pencere kapanana kadar."
         }

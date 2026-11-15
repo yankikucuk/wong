@@ -5,6 +5,7 @@
 //! layer calls them.
 
 pub mod browsing_data;
+pub mod certificates;
 pub mod change_notices;
 pub mod content_blocking;
 pub mod default_browser;

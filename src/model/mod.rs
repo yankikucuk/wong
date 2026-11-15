@@ -5,6 +5,7 @@
 //! other way round.
 
 pub mod address_input;
+pub mod certificate_info;
 pub mod command_palette;
 pub mod connection_warning;
 pub mod containers;

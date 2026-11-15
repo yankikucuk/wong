@@ -122,3 +122,65 @@ page shows it too, since its address is the http one.
   affected: they are opened as https.
 - "Open Anyway" was pressed by a script in a temporary hook, never with
   the mouse or keyboard.
+
+## Certificate details
+
+**What it does.** wong shows the certificates a server presented, in a
+panel of the shared kind (`certificate_panel.rs`):
+
+- for any https page, from **Show Certificate…** in the site information
+  panel;
+- for a secure connection that failed, from **Show Certificate** on the
+  "Can't connect securely" page. That page now also says what is wrong,
+  one sentence per reason, and the panel repeats it.
+
+The panel lists the chain, the site's own certificate first; clicking a
+certificate shows its name, organisation (when it has one), issuer, first
+and last day of validity (as `2026-11-15`, in UTC, the same in both
+languages) and the SHA-256 fingerprint of the whole certificate.
+
+**Where the data comes from.** WebKit hands over the trust object of a
+connection: `WKWebView.serverTrust` for the shown page and
+`NSURLErrorFailingURLPeerTrustErrorKey` in the error of a failed load.
+`services/certificates.rs` takes the certificates' bytes out of it and
+hashes them with the system's SHA-256. `model/certificate_info.rs` reads
+the few fields from the bytes with a small DER reader of its own (tested
+against a certificate made with OpenSSL) and names the problems.
+
+**Why the reasons are worked out from the fields.** The system's error
+code is coarse: "untrusted" covers a wrong host, a self-signed
+certificate and an unknown issuer alike. Asking the system to evaluate
+the trust again would give a finer answer, but an evaluation may contact
+the network (revocation checks), and wong makes no request of its own.
+So the reasons come from the certificate itself and the clock: expired,
+not yet valid, made for other hosts (alternative names, `*.` covering
+one label, IP addresses compared as addresses; the common name only when
+there are no alternative names), issued by the site itself. Only when
+none of these applies is the system's word passed on ("the issuer is not
+one this Mac trusts"), or "macOS could not verify the certificate". A
+revoked certificate, a weak signature or a broken chain is therefore
+shown as one of those two general sentences.
+
+**Display only (the safer default).** There is no way to accept a
+certificate macOS refused: no button on the page, none in the panel, no
+setting. The reader is not a validator, checks no signature and is never
+asked whether a connection may proceed; that stays with the system and
+WebKit. The "Show Certificate" link on the error page is answered only
+as a click on that page in its own tab, like "Open Anyway".
+
+**What is stored.** Nothing on disk. The chain of a failed connection is
+kept in memory for the tab while it shows the explanation and dropped at
+its next page or when it closes.
+
+**Measured (2026-11-15, development build).** A local https server with
+a self-signed certificate for another host: the page listed "for other
+sites" and "issued by the site itself", and the panel showed the
+certificate with the fingerprint `shasum -a 256` gives for its bytes
+(dark and light). `https://example.com/`: the site panel's new row, and
+the panel with a chain of four, the second one selected (dark), the
+first (light).
+
+**Not tried.** Expired and not-yet-valid certificates and an unknown
+issuer on a real connection (unit tested only); a failure that carries
+no certificates; a page loaded from the back-forward cache; clicking the
+rows by hand (the panels were opened by a temporary hook).

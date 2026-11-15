@@ -47,13 +47,18 @@ pub enum PanelKind {
     Theme,
     /// The downloads list (`downloads_panel`).
     Downloads,
+    /// A connection's certificates (`certificate_panel`).
+    Certificate,
 }
 
 impl PanelKind {
     /// Whether the panel is about the page in the shown tab, and so has
     /// to go when another tab is shown.
     fn belongs_to_the_page(self) -> bool {
-        matches!(self, PanelKind::Site | PanelKind::Boost)
+        matches!(
+            self,
+            PanelKind::Site | PanelKind::Boost | PanelKind::Certificate
+        )
     }
 }
 
@@ -151,6 +156,7 @@ impl BrowserWindowController {
         match open.kind {
             PanelKind::Boost => *self.ivars().boost_site.borrow_mut() = None,
             PanelKind::Theme => self.theme_panel_closed(),
+            PanelKind::Certificate => *self.ivars().shown_connection.borrow_mut() = None,
             PanelKind::Site | PanelKind::Downloads => {}
         }
     }

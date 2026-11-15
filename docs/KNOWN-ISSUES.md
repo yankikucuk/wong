@@ -355,3 +355,20 @@ Performance:
 - **Names of one word are asked about.** `http://router/` is not in the
   list of local hosts, so it shows the explanation once per session.
   Noted 2026-11-15.
+- **The certificate panel was only looked at.** Seen in window captures
+  (dark and light): a refused self-signed certificate and the chain of a
+  public https site; the panels were opened by a temporary hook. Not
+  yet tried by hand: Show Certificate… in the site panel and on the
+  error page with the mouse, choosing a certificate in the chain,
+  selecting and copying the fingerprint. Expired, not-yet-valid and
+  unknown-issuer certificates were not met on a real connection; what
+  they are called is unit tested (`model::certificate_info`). Noted
+  2026-11-15.
+- **A refused certificate's finer reasons are not shown.** A revoked
+  certificate, a weak signature or a broken chain reads "the issuer is
+  not one this Mac trusts" or "macOS could not verify the certificate":
+  wong does not evaluate the trust again, because that may contact the
+  network (ADR 0036). Noted 2026-11-15.
+- **A long chain makes a tall panel.** The certificate panel is about
+  600 points high with four certificates and, like every panel, does
+  not shrink in a short window. Noted 2026-11-15.

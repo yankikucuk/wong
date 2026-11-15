@@ -36,6 +36,12 @@ impl Weight {
     }
 }
 
+/// The system's monospaced font at `size` (one of `type_size`) and
+/// `weight`, for values read digit by digit.
+pub fn monospaced_font(size: f64, weight: Weight) -> Retained<NSFont> {
+    NSFont::monospacedSystemFontOfSize_weight(size, weight.font_weight())
+}
+
 /// The system font at `size` (one of `type_size`) and `weight`.
 pub fn font(size: f64, weight: Weight) -> Retained<NSFont> {
     NSFont::systemFontOfSize_weight(size, weight.font_weight())

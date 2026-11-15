@@ -51,6 +51,16 @@ pub fn is_open_anyway(url: &NSURL) -> bool {
         .is_some_and(|address| address.to_string() == OPEN_ANYWAY_URL)
 }
 
+/// The "Show Certificate" link on the "Can't connect securely" page
+/// (decision 57). Never loaded: the window opens the certificate panel.
+pub const SHOW_CERTIFICATE_URL: &str = "wong://action/show-certificate";
+
+/// Whether `url` asks to show the failed connection's certificates.
+pub fn is_show_certificate(url: &NSURL) -> bool {
+    url.absoluteString()
+        .is_some_and(|address| address.to_string() == SHOW_CERTIFICATE_URL)
+}
+
 /// Whether `url` asks to open the tab's file in its default app.
 pub fn is_open_in_default_app(url: &NSURL) -> bool {
     url.absoluteString()
