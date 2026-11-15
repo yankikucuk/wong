@@ -184,7 +184,11 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ErrorHttpOnlyTitle => "This site has no secure connection",
         Text::ErrorHttpOnlyDetail => {
-            "wong only opens sites over a secure connection (https). {site} does not offer one, so the page was not opened."
+            "wong opens sites over a secure connection (https). {site} was asked for over plain http, where others on the network can read and change what you see and send. Nothing has been sent to it."
+        }
+        Text::ErrorOpenAnyway => "Open Anyway",
+        Text::ErrorOpenAnywayNote => {
+            "Open Anyway lets {site} open without encryption until you quit wong; in a private window, until that window closes."
         }
         Text::ErrorBlockedTitle => "Blocked by protection",
         Text::ErrorBlockedDetail => {

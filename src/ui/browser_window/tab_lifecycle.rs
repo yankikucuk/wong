@@ -318,6 +318,10 @@ impl BrowserWindowController {
             .borrow_mut()
             .forget(page_key(web_view));
         self.ivars()
+            .generated_page_loads
+            .borrow_mut()
+            .remove(&page_key(web_view));
+        self.ivars()
             .trusted_internal_loads
             .borrow_mut()
             .forget(page_key(web_view));

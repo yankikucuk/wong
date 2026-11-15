@@ -275,6 +275,8 @@ pub enum Text {
     /// A plain http site the packaged app refuses (decision 54).
     ErrorHttpOnlyTitle,
     ErrorHttpOnlyDetail,
+    ErrorOpenAnyway,
+    ErrorOpenAnywayNote,
     ErrorBlockedTitle,
     ErrorBlockedDetail,
     ErrorGenericTitle,

@@ -40,6 +40,17 @@ pub const IMPORT_BOOKMARKS_URL: &str = "wong://action/import-bookmarks";
 /// tab's local file in the app macOS uses for it. Never loaded.
 pub const OPEN_IN_DEFAULT_APP_URL: &str = "wong://action/open-in-default-app";
 
+/// The "Open Anyway" link on the page that explains a refused plain http
+/// site (decision 57, ADR 0036). Never loaded: the window answers it, and
+/// only for a click on that page in its own tab.
+pub const OPEN_ANYWAY_URL: &str = "wong://action/open-anyway";
+
+/// Whether `url` asks to open the refused http site of its tab anyway.
+pub fn is_open_anyway(url: &NSURL) -> bool {
+    url.absoluteString()
+        .is_some_and(|address| address.to_string() == OPEN_ANYWAY_URL)
+}
+
 /// Whether `url` asks to open the tab's file in its default app.
 pub fn is_open_in_default_app(url: &NSURL) -> bool {
     url.absoluteString()

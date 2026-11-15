@@ -21,9 +21,10 @@ pub enum FailureKind {
     UnknownHost,
     TimedOut,
     InsecureConnection,
-    /// The address is plain http and macOS refused it: the packaged app
-    /// only opens sites over a secure connection (App Transport Security,
-    /// decision 54).
+    /// The address is plain http on a host wong does not open that way
+    /// without being told to (decision 57, `model::https_only`). The page
+    /// offers "Open Anyway". Also what macOS's own refusal (App Transport
+    /// Security) is shown as, should it ever answer first.
     NoSecureConnectionOffered,
     BlockedByProtection,
     /// A local file in a format WebKit cannot show or play (decision 48).
@@ -138,12 +139,19 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
     } else {
         format!(r#"<p class="address">{}</p>"#, escape_html(address))
     };
-    let retry = if matches!(
-        kind,
+    let retry = if kind == FailureKind::BlockedByProtection {
         // Trying again would be refused the same way.
-        FailureKind::BlockedByProtection | FailureKind::NoSecureConnectionOffered
-    ) {
         String::new()
+    } else if kind == FailureKind::NoSecureConnectionOffered {
+        // Trying again would be refused the same way too; the user can
+        // let this one site through for the session. The window answers
+        // the link, the page never loads it.
+        format!(
+            r#"<a class="retry" href="{}">{}</a><p class="note">{}</p>"#,
+            crate::services::internal_pages::OPEN_ANYWAY_URL,
+            escape_html(text(Text::ErrorOpenAnyway)),
+            escape_html(&text(Text::ErrorOpenAnywayNote).replace("{site}", host))
+        )
     } else if kind == FailureKind::UnsupportedFile {
         // Trying again would fail the same way; the file's own app can.
         format!(
@@ -220,6 +228,7 @@ main {{ max-width: 440px; padding: {extra_large}px; text-align: center; }}
 h1 {{ margin: 0 0 {small}px; font-size: {title}px; font-weight: 600; letter-spacing: -0.01em; }}
 p {{ margin: 0 0 {small}px; color: var(--quiet); }}
 .detail {{ font-size: {callout}px; }}
+.note {{ margin-top: {medium}px; font-size: {caption}px; }}
 .address {{ font: {callout}px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }}
 .tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: var(--quiet); }}
 .retry {{
@@ -245,6 +254,7 @@ p {{ margin: 0 0 {small}px; color: var(--quiet); }}
         body = type_size::BODY,
         title = type_size::LARGE_TITLE,
         callout = type_size::CALLOUT,
+        caption = type_size::CAPTION,
         small = space::SMALL,
         medium = space::MEDIUM,
         large = space::LARGE,
@@ -324,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_http_refused_by_the_system_is_explained_without_retry() {
+    fn refused_plain_http_is_explained_with_open_anyway_and_no_retry() {
         assert_eq!(
             classify(URL_ERROR_DOMAIN, -1022),
             FailureHandling::ShowPage(FailureKind::NoSecureConnectionOffered)
@@ -336,7 +346,12 @@ mod tests {
             "",
         );
         assert!(html.contains("old.example"));
-        assert!(!html.contains(r#"class="retry""#));
+        // The only link is the action the window answers; nothing on the
+        // page leads to the http address itself.
+        assert!(html.contains(r#"<a class="retry" href="wong://action/open-anyway">"#));
+        assert!(!html.contains(r#"href="http://old.example/""#));
+        assert!(html.contains(text(Text::ErrorOpenAnyway)));
+        assert!(html.contains("default-src 'none'"));
     }
 
     #[test]

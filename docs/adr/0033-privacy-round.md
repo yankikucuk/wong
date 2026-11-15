@@ -71,6 +71,11 @@ closes the privacy and security findings left from the decision 46 audits
   content and building an own per-site exception, which is a product
   choice left to the owner.
 
+  *Changed by decision 57 (ADR 0036, "Plain http"):* the owner made that
+  choice. wong now has its own https-only rule, the same in both builds,
+  with "Open Anyway" for one host and one session; the system rule is
+  switched off for web content only.
+
 ## Measured
 
 All on 2026-11-15 with a development build, a throwaway home folder and
@@ -96,4 +101,5 @@ local test pages:
   private-window Boost rule were not clicked through by hand.
 - Password fields inside shadow roots are not seen (`KNOWN-ISSUES.md`).
 - Local addresses over plain http were not tried in the packaged app
-  (`KNOWN-ISSUES.md`).
+  (`KNOWN-ISSUES.md`). Since ADR 0036 they are allowed by wong's own
+  rule, which does not depend on the build.

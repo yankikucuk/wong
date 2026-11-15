@@ -130,7 +130,9 @@ adds to the site icon cache.
 A thin accent line shows page loading progress and the Reload button turns
 into Stop (⌘.). When a page cannot be opened (no internet, unknown site,
 timeout, insecure connection, an address on the blocking lists), the tab
-explains why and offers Try Again instead of staying blank.
+explains why and offers Try Again instead of staying blank. A plain
+`http://` page that wong did not open is explained in the same place,
+with Open Anyway (see **Insecure pages**).
 
 ## Window and layout
 
@@ -389,11 +391,11 @@ that still needs translating.
   sources and licence). Blocking is on by default and can be turned off
   for every site in Settings.
 - Hosts on WebKit's list of sites known to support HTTPS are upgraded from
-  `http://` to `https://` before any request is sent. The packaged app
-  opens no other `http://` site: macOS refuses the connection (App
-  Transport Security) and the tab says the site has no secure connection.
-  A development build (`cargo run`) has no such rule, loads `http://`
-  pages and marks them with the warning triangle in the address field.
+  `http://` to `https://` before any request is sent. Other `http://`
+  pages are not opened: wong cancels them before anything is sent and the
+  tab says the site has no secure connection, with **Open Anyway** (see
+  **Insecure pages**). Only this Mac and its local network open over
+  plain http without asking.
 - The user agent carries the version of the Safari installed on this Mac
   (read from disk at launch), so wong keeps looking like the Safari most
   people have.
@@ -446,6 +448,23 @@ together. Allowing `example.com` says nothing about `www.example.com` or
 [ADR 0033](docs/adr/0033-privacy-round.md).
 
 ## Insecure pages
+
+wong opens sites over a secure connection. When a link, a typed address
+or a restored tab asks for a page over plain `http://`, nothing is sent:
+the tab shows "This site has no secure connection" with the address and
+**Open Anyway**. Choosing it allows that one host (not its subdomains)
+until wong quits; in a private window, until the window closes, and only
+there. The allowance is kept in memory, never on disk, so every session
+starts without any. A download link over plain http is refused the same
+way.
+
+Opened without asking, because they stay on this Mac or its network and
+cannot have a trusted certificate: `localhost` and `*.localhost`, Bonjour
+names (`*.local`), and the addresses `127.0.0.0/8`, `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`
+and `fe80::/10`. A name of one word (`http://router/`) is asked about.
+The rule is the same in the packaged app and in a development build. See
+[ADR 0036](docs/adr/0036-feature-round.md).
 
 Pages loaded over plain `http://` show a warning triangle inside the
 address field, at its leading edge, where a secure page shows nothing.
@@ -631,6 +650,7 @@ src/
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
     address_input.rs         typed text -> URL or DuckDuckGo search (tested)
+    https_only.rs            which plain http pages open, and "Open Anyway" hosts (tested)
     search_engine.rs         address field search engines (tested)
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
@@ -809,6 +829,7 @@ docs/adr/                    architecture decisions
 - [0033: The privacy round](docs/adr/0033-privacy-round.md)
 - [0034: Quiet Graphite](docs/adr/0034-quiet-graphite.md)
 - [0035: Fixes from the code audit](docs/adr/0035-code-audit-fixes.md)
+- [0036: The feature round](docs/adr/0036-feature-round.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

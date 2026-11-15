@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use super::*;
+use crate::model::https_only::{self, HttpVerdict, SessionHosts};
 use crate::model::pending_titles::{PendingTitles, SETTLE_TIME};
 
 thread_local! {
@@ -47,6 +48,26 @@ fn write_settled_titles() {
     {
         timer.invalidate();
     }
+}
+
+/// The scheme, host and port of `url` as one text. Two addresses of a
+/// generated page are compared by it: WebKit may hand an address back
+/// spelled differently (a `/` added after the host), but never on
+/// another origin.
+fn web_origin_text(url: &NSURL) -> String {
+    let scheme = url
+        .scheme()
+        .map(|scheme| scheme.to_string().to_ascii_lowercase())
+        .unwrap_or_default();
+    let host = url
+        .host()
+        .map(|host| host.to_string().to_ascii_lowercase())
+        .unwrap_or_default();
+    let port = url
+        .port()
+        .map(|port| port.integerValue().to_string())
+        .unwrap_or_default();
+    format!("{scheme}://{host}:{port}")
 }
 
 impl BrowserWindowController {
@@ -185,6 +206,13 @@ impl BrowserWindowController {
         html: &str,
         original: &NSURL,
     ) {
+        // WebKit asks the navigation policy about this load too, with the
+        // address it stands for. That one question must not be taken for
+        // a visit to the site (`is_generated_page_load`).
+        self.ivars()
+            .generated_page_loads
+            .borrow_mut()
+            .insert(page_key(web_view), web_origin_text(original));
         let navigation =
             unsafe { web_view.loadHTMLString_baseURL(&NSString::from_str(html), Some(original)) };
         self.ivars().error_pages.borrow_mut().mark_pending(
@@ -338,7 +366,91 @@ impl BrowserWindowController {
         }
     }
 
+    /// Whether the navigation WebKit asks about is the generated page
+    /// `show_generated_error_page` just loaded into the tab, not a visit
+    /// to the address it stands for. The mark is used up by the tab's
+    /// next main-frame question whatever it is about, so it lets exactly
+    /// one load through, and only one wong started itself: a navigation
+    /// that slips in between is asked about after the generated page was
+    /// sent to WebKit, which has replaced it by then.
+    fn is_generated_page_load(&self, web_view: &WKWebView, destination: &NSURL) -> bool {
+        let expected = self
+            .ivars()
+            .generated_page_loads
+            .borrow_mut()
+            .remove(&page_key(web_view));
+        expected.is_some_and(|expected| expected == web_origin_text(destination))
+    }
+
+    /// Runs `body` with the plain http hosts allowed in this window's
+    /// browsing mode: one list for all standard windows, one of its own
+    /// for each private window (decision 57).
+    fn with_http_hosts<Answer>(&self, body: impl FnOnce(&mut SessionHosts) -> Answer) -> Answer {
+        match self.ivars().mode {
+            BrowsingMode::Private => body(&mut self.ivars().private_http_hosts.borrow_mut()),
+            BrowsingMode::Standard => STANDARD_HTTP_HOSTS.with_borrow_mut(body),
+        }
+    }
+
+    /// wong's https-only rule for a navigation of the tab's own page
+    /// (`model::https_only`).
+    fn http_verdict(&self, destination: &NSURL) -> HttpVerdict {
+        let scheme = destination
+            .scheme()
+            .map(|scheme| scheme.to_string())
+            .unwrap_or_default();
+        let host = destination.host().map(|host| host.to_string());
+        self.with_http_hosts(|allowed| https_only::decide(&scheme, host.as_deref(), true, allowed))
+    }
+
+    /// Explains in `web_view` that `refused` was not opened because it is
+    /// plain http, with "Open Anyway". Nothing was sent to the site.
+    fn show_http_refusal(&self, web_view: &WKWebView, refused: &NSURL) {
+        let address = absolute_address(refused);
+        let host = refused
+            .host()
+            .map(|host| host.to_string())
+            .unwrap_or_else(|| address.clone());
+        let html = error_page::render(
+            error_page::FailureKind::NoSecureConnectionOffered,
+            &address,
+            &host,
+            "",
+        );
+        self.show_generated_error_page(web_view, &html, refused);
+        self.schedule_refresh();
+    }
+
+    /// The "Open Anyway" button: allows the refused site's host over
+    /// plain http for the rest of the session (this window's, when it is
+    /// private) and loads the address. It only counts as a click on a
+    /// link of the explanation page the tab itself shows: a website
+    /// cannot send a tab there, and neither can a page in another tab.
+    fn open_refused_site_anyway(&self, web_view: &WKWebView, action: &WKNavigationAction) {
+        let clicked_here = unsafe { action.navigationType() } == WKNavigationType::LinkActivated
+            && unsafe { action.sourceFrame() }
+                .and_then(|frame| unsafe { frame.webView() })
+                .is_some_and(|source| ptr::eq(&*source, web_view));
+        let refused = self
+            .ivars()
+            .error_pages
+            .borrow()
+            .original(page_key(web_view))
+            // Only the explanation page stands for an address the rule
+            // refuses; every other error page is about a load that was
+            // let through.
+            .filter(|refused| self.http_verdict(refused) == HttpVerdict::Refuse);
+        let (true, Some(refused)) = (clicked_here, refused) else {
+            return;
+        };
+        if let Some(host) = refused.host() {
+            self.with_http_hosts(|allowed| allowed.allow(&host.to_string()));
+        }
+        load_url(web_view, &refused);
+    }
+
     /// Navigation policy for every request a tab makes:
+    /// - refuses plain http pages on hosts that are not allowed;
     /// - attaches or drops the blocking rules for the destination site;
     /// - keeps websites from opening `wong://` pages;
     /// - sends ⌘-click and middle-click to a background tab.
@@ -358,6 +470,16 @@ impl BrowserWindowController {
             .is_some_and(internal_pages::is_open_in_default_app)
         {
             self.open_failed_file_in_default_app(web_view);
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        // The "Open Anyway" button of the plain http explanation; like
+        // the button above it lives on a page with the site's address.
+        if destination
+            .as_deref()
+            .is_some_and(internal_pages::is_open_anyway)
+        {
+            self.open_refused_site_anyway(web_view, action);
             return WKNavigationActionPolicy::Cancel;
         }
 
@@ -384,6 +506,19 @@ impl BrowserWindowController {
         {
             crate::ui::dialogs::library_dialogs::run_import_bookmarks(self.mtm());
             unsafe { web_view.reload() };
+            return WKNavigationActionPolicy::Cancel;
+        }
+
+        // wong's own https-only rule (decision 57), before anything is
+        // sent and before any of the ways a link can open below: a
+        // background tab and a preview load in web views that ask here
+        // again, and a download over plain http is refused like a page.
+        if let Some(destination) = destination.as_deref()
+            && is_main_frame_navigation(action)
+            && !self.is_generated_page_load(web_view, destination)
+            && self.http_verdict(destination) == HttpVerdict::Refuse
+        {
+            self.show_http_refusal(web_view, destination);
             return WKNavigationActionPolicy::Cancel;
         }
 

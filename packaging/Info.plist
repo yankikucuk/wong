@@ -48,6 +48,17 @@
     <key>NSLocationUsageDescription</key>
     <string>Websites you allow can use your location, if you turned on location requests in Settings.</string>
 
+    <!-- Plain http is decided by wong itself, the same way in every build
+         (decision 57, docs/adr/0036-feature-round.md): pages on hosts the
+         user has not allowed are refused before a request is sent. This
+         key only stops macOS from refusing the ones wong lets through; it
+         covers web content alone, wong's own requests stay https-only. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <true/>
+    </dict>
+
     <!-- Lets macOS offer wong as the default web browser. -->
     <key>CFBundleURLTypes</key>
     <array>

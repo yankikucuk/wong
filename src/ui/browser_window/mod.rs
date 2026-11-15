@@ -195,6 +195,11 @@ thread_local! {
     /// replayed by `protection_ready`.
     static HELD_LOADS: RefCell<Vec<(Retained<WKWebView>, Retained<NSURLRequest>)>> = const { RefCell::new(Vec::new()) };
 
+    /// The hosts the user allowed over plain http with "Open Anyway" in
+    /// standard windows (`model::https_only`). In memory only, so the list
+    /// ends when wong quits; a private window keeps its own.
+    static STANDARD_HTTP_HOSTS: RefCell<crate::model::https_only::SessionHosts> = RefCell::new(crate::model::https_only::SessionHosts::default());
+
     /// Strong references to every open window controller. AppKit is
     /// main-thread only, so a thread-local is the natural owner.
     static OPEN_WINDOWS: RefCell<Vec<Retained<BrowserWindowController>>> = const { RefCell::new(Vec::new()) };
@@ -327,6 +332,13 @@ pub struct BrowserWindowState {
     reader_pages: RefCell<GeneratedPages>,
     /// Tabs showing an error page, with the address that failed.
     error_pages: RefCell<GeneratedPages>,
+    /// The address of the generated page each tab was last told to load
+    /// and WebKit has not asked about yet (`navigation`): that one
+    /// question is not a navigation to the site.
+    generated_page_loads: RefCell<std::collections::HashMap<usize, String>>,
+    /// The hosts allowed over plain http in this private window; unused
+    /// in a standard window, which shares `STANDARD_HTTP_HOSTS`.
+    private_http_hosts: RefCell<crate::model::https_only::SessionHosts>,
     /// The address field with the "Not Secure" badge in front of it.
     address_container: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     /// Insecure (http) pages found to contain a password field.
@@ -553,6 +565,8 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view, navigation);
+            // Whatever committed, no generated page is on its way any more.
+            self.ivars().generated_page_loads.borrow_mut().remove(&page_key(web_view));
             // The page with the password field is gone. Cleared only when
             // the next page finished, the red badge stayed on that page
             // while it loaded.

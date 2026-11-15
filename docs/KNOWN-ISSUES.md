@@ -299,12 +299,12 @@ Privacy and security:
 - **Password fields inside shadow roots are not seen.** The "password on
   an insecure page" warning watches the page's own document, also for
   fields added later (ADR 0033), but not inside components' shadow roots.
-- **Local addresses over plain http are untried in the packaged app.** The
-  packaged app refuses plain `http://` sites (App Transport Security, ADR
-  0033); a public http-only site was measured. Whether router and device
-  pages on local addresses (`192.168.…`, `.local`) still open there has
-  not been tried: the development build has no such rule, so it cannot
-  show it.
+- **Local addresses over plain http are untried in the real packaged
+  app.** Since ADR 0036 wong's own rule decides plain http, the same in
+  every build, and lets local addresses (`192.168.…`, `.local`) through;
+  a loopback address was seen to open in the development build, and a
+  public http site in a throwaway bundle with the new `Info.plist`. The
+  app built by `scripts/bundle.sh` itself was not run.
 
 Performance:
 
@@ -334,3 +334,24 @@ Performance:
   15 MB (ADR 0034, "Memory while the blocking rules compile"); the
   rest is outside wong's control. Measured 2026-11-15 with a release
   build.
+
+### From the feature round (decision 57, ADR 0036)
+
+- **"Open Anyway" was pressed by a script only.** The plain http
+  explanation page was seen in window captures (dark and light, a
+  private window) and its button was pressed by a temporary hook. Not
+  yet tried by hand: the button with mouse and keyboard, a server
+  redirect from https to http, a pop-up or a ⌘-clicked link to an http
+  address, and an http download link. Which hosts open without asking
+  is unit tested (`model::https_only`). Noted 2026-11-15.
+- **Going back to a refused http page cuts the forward list.** The
+  explanation is loaded as a new page each time, also when Back or
+  Forward lands on the refused address. Noted 2026-11-15.
+- **A known-https host asked for as `http://` may be refused instead of
+  upgraded.** wong's rule looks at the address as asked. Whether WebKit
+  has already rewritten it for hosts on its upgrade list at that point
+  was not measured. Addresses typed without a scheme open as https and
+  are not affected. Noted 2026-11-15.
+- **Names of one word are asked about.** `http://router/` is not in the
+  list of local hosts, so it shows the explanation once per session.
+  Noted 2026-11-15.

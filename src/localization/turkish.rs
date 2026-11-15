@@ -187,7 +187,11 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ErrorHttpOnlyTitle => "Bu sitenin güvenli bağlantısı yok",
         Text::ErrorHttpOnlyDetail => {
-            "wong siteleri yalnızca güvenli bağlantıyla (https) açar. {site} güvenli bağlantı sunmadığı için sayfa açılmadı."
+            "wong siteleri güvenli bağlantıyla (https) açar. {site} düz http ile istendi; bu bağlantıda ağdaki başkaları gördüklerini ve gönderdiklerini okuyabilir ve değiştirebilir. Siteye henüz hiçbir şey gönderilmedi."
+        }
+        Text::ErrorOpenAnyway => "Yine de Aç",
+        Text::ErrorOpenAnywayNote => {
+            "Yine de Aç, {site} sitesinin wong kapanana kadar şifrelemesiz açılmasına izin verir; gizli pencerede ise o pencere kapanana kadar."
         }
         Text::ErrorBlockedTitle => "Koruma bu sayfayı engelledi",
         Text::ErrorBlockedDetail => {

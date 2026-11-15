@@ -97,6 +97,8 @@ impl BrowserWindowController {
             reader_item: RefCell::new(None),
             reader_pages: RefCell::new(GeneratedPages::default()),
             error_pages: RefCell::new(GeneratedPages::default()),
+            generated_page_loads: RefCell::new(std::collections::HashMap::new()),
+            private_http_hosts: RefCell::new(crate::model::https_only::SessionHosts::default()),
             loading_bar: OnceCell::new(),
             find_bar: OnceCell::new(),
             extension_buttons: RefCell::new(std::collections::HashMap::new()),

@@ -9,6 +9,7 @@ pub mod command_palette;
 pub mod connection_warning;
 pub mod containers;
 pub mod history_days;
+pub mod https_only;
 pub mod icon_contrast;
 pub mod library_list;
 pub mod live_folders;
