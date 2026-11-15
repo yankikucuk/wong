@@ -114,8 +114,8 @@ opens.
 **File > New Private Window** opens a window that keeps nothing: no
 history, no session, and cookies and site data only until it closes. It
 is drawn in its own ink-tinted colours (window, page card, address
-palette) and carries a small **Private** label in the sidebar's header,
-or in the toolbar when tabs are on top. Its new tab page says what a
+palette) and carries a small **Private** label in the middle of the
+sidebar's footer, or in the toolbar when tabs are on top. Its new tab page says what a
 private window keeps and shows favourites only. A private window never
 adds to the site icon cache.
 
@@ -133,6 +133,13 @@ corners following the window's; a faint shade along its top shows when
 the page is scrolled. Tabs
 are in the sidebar by default; **View > Tabs on Top** switches to a tab
 strip under a toolbar, shown only once there are two tabs, as in Safari.
+There the page is the same card, and the tabs are pills at the strip's
+leading end: the site's icon (or a globe), then the title, in the same
+colours as the sidebar's rows. They are 200 points wide while there is
+room and shrink together when there is not. A sleeping tab keeps its icon
+and title, dimmed. A private window says "Private" in a capsule after the
+navigation buttons; with the sidebar it says so in the middle of the
+footer, where a standard window has its workspace switcher.
 In the sidebar layout there is no toolbar. The sidebar has, from top to
 bottom:
 

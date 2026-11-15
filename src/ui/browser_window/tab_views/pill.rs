@@ -467,8 +467,9 @@ pub(super) fn make_pill(
     // itself.
     surface.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-    // Centred text and compact content everywhere but the sidebar list.
-    let horizontal = style != PillStyle::SidebarList;
+    // Compact: an icon or an initial alone (a tile, or a pinned tab in
+    // the top strip). Everything else is a row: icon, then the title,
+    // left-aligned, in the sidebar list and in the top strip alike.
     let compact = style == PillStyle::PinnedTile || (tab.is_pinned && style == PillStyle::TopStrip);
     let height = match style {
         PillStyle::PinnedTile => pinned_tile_height(),
@@ -493,13 +494,14 @@ pub(super) fn make_pill(
             .setActive(true);
     }
 
-    // A sidebar row always leads with an icon (the site's, or the neutral
-    // placeholder), so titles line up down the list. Elsewhere a tab
-    // without an icon shows its title or initial alone.
-    let icon = match (&tab.icon, style) {
-        (icon, PillStyle::SidebarList) => Some(row_icon(icon.as_ref())),
-        (Some(icon), _) => Some(row_icon(Some(icon))),
-        (None, _) => None,
+    // A row always leads with an icon (the site's, or the neutral
+    // placeholder), so titles line up down the list and every pill of
+    // the strip reads the same way. A compact tab without an icon shows
+    // its initial alone.
+    let icon = match (&tab.icon, compact) {
+        (icon, false) => Some(row_icon(icon.as_ref())),
+        (Some(icon), true) => Some(row_icon(Some(icon))),
+        (None, true) => None,
     };
     // A sleeping tab keeps its icon, at rest like its title.
     let icon = icon.map(|icon| {
@@ -540,7 +542,7 @@ pub(super) fn make_pill(
     }
     title.setBordered(false);
     title.setTag(index as isize);
-    title.setAlignment(if horizontal {
+    title.setAlignment(if compact {
         NSTextAlignment::Center
     } else {
         NSTextAlignment::Left

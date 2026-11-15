@@ -12,8 +12,15 @@
 //! others light up under the pointer, and the close button only shows on
 //! the selected tab and under the pointer (it keeps its space, so titles do
 //! not move). Tabs show the site's icon when the window loaded it or it
-//! is kept on disk (`site_icons`, `site_icon_store`); sidebar rows show a
-//! neutral placeholder otherwise.
+//! is kept on disk (`site_icons`, `site_icon_store`) and a neutral
+//! placeholder otherwise, in the sidebar and in the top strip alike, so a
+//! tab always leads with an icon. A sleeping tab keeps icon and title,
+//! both dimmed.
+//!
+//! In the top strip (decision 55, step S8) the pills stand at the leading
+//! end, as wide as `TOP_PILL_WIDTH` while there is room, with the title
+//! left-aligned after the icon: the sidebar's row laid on its side, in
+//! the same colours.
 //!
 //! Pinned tabs (decision 35, 10c) are compact: in the top strip a narrow
 //! pill with the site's initial, in the sidebar a tile in a grid of four
@@ -65,6 +72,11 @@ fn tab_pill_height_sidebar() -> f64 {
 }
 
 const TAB_CORNER_RADIUS: f64 = radius::ROW;
+
+/// Width of a tab pill in the top strip while the strip has room: wide
+/// enough for an icon, a few words and the close button. With more tabs
+/// than fit, the pills shrink together.
+const TOP_PILL_WIDTH: f64 = 200.0;
 
 /// Width of a pinned tab in the top strip, without and with a speaker.
 const PINNED_PILL_WIDTH: f64 = 40.0;

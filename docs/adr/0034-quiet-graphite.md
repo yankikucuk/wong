@@ -1,7 +1,7 @@
 # 0034: Quiet Graphite
 
 Date: 2026-11-15
-Status: in progress (project decision 55)
+Status: built, steps S2 to S8 (project decision 55); nothing was used by hand yet, see `docs/KNOWN-ISSUES.md`
 
 An audit of every surface in both appearances (37 captures) and a look at
 concept and shipping browser designs showed the same faults in many
@@ -861,3 +861,98 @@ Window captures without input, a `.json` file from a local server:
   the chosen pane in the toolbar the system's tint while the window
   is the key window.
 - A card shows no keyboard focus: its button is see-through.
+
+## S8. Tabs on top
+
+### What changed
+
+`tab_views/strip.rs`, `tab_views/pill.rs`, `toolbar.rs`,
+`sidebar_controls.rs`, `tab_views/sidebar.rs`.
+
+| Part | Size | Before |
+|---|---|---|
+| Pill | 200 wide while there is room, 32 high (28 in Compact), radius 10, 6 apart | the strip's width shared equally: one tab filled it |
+| Pill content | icon 16, title 13 pt left-aligned after it, close button at the far end | title centred, an icon only when the site's was known |
+| Strip | 44 high (36 in Compact), 8 from the window's sides | the same |
+| Card | 8 from the sides and the bottom, 2 under the strip or the toolbar, radius as in the sidebar layout | the same |
+
+- **Pills at the leading end.** Every unpinned pill is as wide as the
+  first; the first wants 200 points and may have less. An empty view
+  after the last pill takes the rest of the strip. With more tabs than
+  fit at 200, the wish for the full width gives way and the pills
+  shrink together (twelve tabs in a 1280 point window: about 100
+  each). Pinned tabs keep their compact pill (icon or initial).
+- **The sidebar's row on its side.** A pill is built by the code that
+  builds a sidebar row, so the colours are the same by construction:
+  clear at rest, the field fill under the pointer, the selected-row
+  fill with a hairline when selected; the selected title in medium
+  weight, the others regular, all primary. The pill now always leads
+  with an icon: the site's, or the neutral globe.
+- **Sleeping tabs** keep icon and title, the icon at 55% and the title
+  in the secondary colour, as in the sidebar. They used to show a bare
+  address without an icon.
+- **The page card.** The top layout has had the card since S2 (the one
+  `PageCard`, placed by `window_layout`): the same 8 point inset at the
+  sides and the bottom, the same concentric radius, the hairline, the
+  shadow in light appearance only. This step changed nothing in it; it
+  was looked at again in both appearances. Under the strip the inset is
+  2 points, because the strip's own 6 points of room stand above it.
+- **"Private" in the toolbar.** AppKit draws neighbouring toolbar items
+  in one glass capsule, which pulled the label in with back, forward
+  and reload. A fixed space item now stands between them, so the label
+  is an item group of its own. Its view is the word alone in the
+  private accent (`private_toolbar_label`): the capsule AppKit draws
+  round it is its shape, and the boxed tag would have been a chip in a
+  chip.
+- **"Private" in the sidebar.** It was at the far end of the header
+  and was cut to "Pri" when the page offered the reader button. The
+  header cannot hold it: at the default width (248) the window buttons
+  and three navigation buttons leave about 62 points, the label needs
+  54 and the reader button 32; at the narrowest width (180) they leave
+  2. The label is in the middle of the footer now, where a standard
+  window has its workspace switcher and a private window had nothing.
+  There the whole word fits at every width (32 + 54 + 32 of 180), and
+  it stays while the library is shown. `rebuild_workspaces` puts it
+  there.
+
+### Why
+
+One tab stretched over the whole strip, and centred titles without
+icons, made the top layout look like another app beside the sidebar
+layout. Left-aligned pills with an icon are the same object in both.
+
+### What was measured
+
+Window captures without input:
+
+- dark and light, four tabs (one awake, three asleep, three of the
+  sites with an icon in the cache, one without): pills from the card's
+  left edge, icons and left-aligned titles, the selected pill filled
+  and hairlined, the sleeping ones dimmed with icon and title, the
+  card's corners and inset;
+- dark, twelve tabs: all equally wide, the strip full, titles cut with
+  an ellipsis.
+- With a working-tree hook (never committed) that opened a private
+  window at launch: tabs on top, dark, "Private" in its own capsule
+  after the navigation buttons, which keep theirs; the sidebar, dark
+  and light, on a page that offers the reader button: "Private" whole
+  in the middle of the footer, the reader button alone at the header's
+  far end.
+
+### What was not tried
+
+- Nothing was clicked, dragged or hovered: selecting, closing and
+  reordering pills, the field fill under the pointer, the close button
+  appearing on a pill under the pointer.
+- Pinned tabs in the strip, a tab playing sound, Compact density and
+  a workspace theme behind the strip were not captured in this step.
+- The card's hairline in dark appearance was seen on the new tab page
+  in step S5, not again here: the pages loaded for these captures are
+  white up to the card's edge.
+- Unavailable back and forward in the toolbar are still drawn the way
+  AppKit dims a disabled toolbar item, not at the token's 30%.
+- The narrowest sidebar (180) and the icon rail were not captured in
+  a private window; the rail hides the footer, and with it the label,
+  as it hid the header before.
+- A dark site icon on the dark strip (GitHub's) is as hard to see as
+  in the sidebar.

@@ -111,10 +111,6 @@ Things found but not fixed yet. Each entry says how it was found.
   on a transparent ground (GitHub's) nearly vanishes on the sidebar and
   on a favourite tile. Icons are shown as the sites made them. Noted
   2026-11-15.
-- **The "Private" label joins the navigation buttons' capsule with tabs
-  on top.** AppKit groups neighbouring toolbar items; the label reads,
-  but sits inside the capsule. Step S8 lays that toolbar out again.
-  Noted 2026-11-15.
 - **Sites never opened since the icon cache exists show a globe.** A
   bookmark's icon is stored the first time its site is loaded in a
   standard window. Noted 2026-11-15.
@@ -147,11 +143,6 @@ Things found but not fixed yet. Each entry says how it was found.
 - **A panel does not shrink in a short window.** A panel taller than
   the page card runs past its bottom edge; the site panel is about 470
   points high. Noted 2026-11-15.
-- **The "Private" label is cut short beside the reader button.** In a
-  private window with the sidebar at its default width, a page that
-  offers the reader leaves the label room for "Pri" only. Seen
-  2026-11-15 while capturing the site panel; it comes from step S5.
-
 - **The insecure-page symbol was only looked at.** The warning triangle
   inside the address field (decision 56d) was seen in window captures
   (dark and light, both layouts, in the palette). Not yet tried by hand:
@@ -175,6 +166,20 @@ Things found but not fixed yet. Each entry says how it was found.
   search field (Shortcuts) has the system focus ring, and the toolbar
   tints the chosen pane while the window is the key window. Both are
   drawn by AppKit. Noted 2026-11-15.
+
+- **The top layout's pills were only looked at.** Step S8 was seen in
+  window captures (dark and light, four and twelve tabs, a private
+  window opened by a temporary hook). Not yet tried by hand: selecting,
+  closing and dragging a pill, pills under the pointer, pinned tabs and
+  a tab playing sound in the strip, Compact density. Noted 2026-11-15.
+- **The icon rail of a private window does not say "Private".** The
+  label is in the sidebar's footer, which the rail hides (it was in the
+  header, which the rail hides too). The window's colours still tell.
+  Noted 2026-11-15.
+- **Back and forward in the toolbar dim the way AppKit dims them.** With
+  tabs on top, unavailable back and forward are disabled toolbar items;
+  their strength is AppKit's, not the 30% of the sidebar's buttons.
+  Noted 2026-11-15.
 
 ### From the decision 46 audits (2026-11-13), not done yet
 

@@ -13,12 +13,14 @@ pub struct TabStrip {
 pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    // Unpinned tabs get equal widths from constraints made in `rebuild`
-    // (one tab fills the strip, many share it, like Safari); pinned tabs
-    // keep their compact width, which FillEqually would not allow.
+    // The pills get their widths from constraints made in `rebuild`
+    // (left-aligned, equally wide, shrinking together when they do not
+    // fit); pinned tabs keep their compact width, which FillEqually
+    // would not allow.
     stack.setDistribution(NSStackViewDistribution::Fill);
     // 44 pt strip around 32 pt tabs (decision 50): even room above and
-    // below, the same gap between tabs.
+    // below, the same gap between tabs. The side inset is the page
+    // card's, so the first pill starts on the card's edge.
     stack.setSpacing(space::TIGHT);
     stack.setEdgeInsets(NSEdgeInsets {
         top: space::TIGHT,
@@ -49,44 +51,41 @@ pub fn rebuild(
         stack.removeArrangedSubview(&old);
         old.removeFromSuperview();
     }
-    let horizontal = orientation == NSUserInterfaceLayoutOrientation::Horizontal;
-    let style = if horizontal {
-        PillStyle::TopStrip
-    } else {
-        PillStyle::SidebarList
-    };
-    // Unpinned tabs share the strip's free width equally (like Safari);
-    // pinned ones keep their compact width.
-    let mut first_unpinned: Option<Retained<NSView>> = None;
-    if !horizontal {
+    if orientation != NSUserInterfaceLayoutOrientation::Horizontal {
         rebuild_sidebar_list(stack, tabs, first_index, target, mtm);
         return;
     }
+    // Pills stand at the strip's leading end (decision 55, step S8), each
+    // as wide as `TOP_PILL_WIDTH` while there is room. With more tabs than
+    // fit they shrink together: all unpinned pills are equally wide, and
+    // the wish for the full width is the first thing to give. Pinned ones
+    // keep their compact width.
+    let mut first_unpinned: Option<Retained<NSView>> = None;
     for (offset, tab) in tabs.iter().enumerate() {
-        let pill = make_pill(tab, first_index + offset, style, target, mtm);
+        let pill = make_pill(tab, first_index + offset, PillStyle::TopStrip, target, mtm);
         stack.addArrangedSubview(&pill);
-        if !horizontal {
-            pill.widthAnchor()
-                .constraintEqualToAnchor_constant(&stack.widthAnchor(), 0.0)
-                .setActive(true);
-        } else if !tab.is_pinned {
-            match &first_unpinned {
-                Some(first) => pill
-                    .widthAnchor()
-                    .constraintEqualToAnchor(&first.widthAnchor())
-                    .setActive(true),
-                None => first_unpinned = Some(pill.clone()),
+        if tab.is_pinned {
+            continue;
+        }
+        match &first_unpinned {
+            Some(first) => pill
+                .widthAnchor()
+                .constraintEqualToAnchor(&first.widthAnchor())
+                .setActive(true),
+            None => {
+                let full_width = pill.widthAnchor().constraintEqualToConstant(TOP_PILL_WIDTH);
+                full_width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultLow);
+                full_width.setActive(true);
+                pill.widthAnchor()
+                    .constraintLessThanOrEqualToConstant(TOP_PILL_WIDTH)
+                    .setActive(true);
+                first_unpinned = Some(pill.clone());
             }
         }
     }
-    if horizontal && first_unpinned.is_none() {
-        // Only pinned tabs: an empty view takes the rest of the strip so
-        // the compact pills keep their width.
-        let filler = NSView::new(mtm);
-        filler.setContentHuggingPriority_forOrientation(
-            1.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        stack.addArrangedSubview(&filler);
-    }
+    // An empty view takes the rest of the strip, so the pills keep their
+    // width and stay at the leading end.
+    let filler = NSView::new(mtm);
+    filler.setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+    stack.addArrangedSubview(&filler);
 }

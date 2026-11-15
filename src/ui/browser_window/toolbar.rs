@@ -12,7 +12,8 @@ use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSImage, NSMenu, NSMenuItem, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
     NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarToggleSidebarItemIdentifier, NSView,
+    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
+    NSToolbarToggleSidebarItemIdentifier, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
 
@@ -55,7 +56,7 @@ pub fn make_toolbar(
 /// only appears once something was downloaded this session.
 /// `extension_ids` adds one button per loaded web extension before the
 /// shield. A private window (`is_private`) has its "Private" label after
-/// the navigation buttons.
+/// the navigation buttons, in a capsule of its own.
 pub fn item_identifiers(
     layout: TabLayout,
     show_downloads: bool,
@@ -75,6 +76,9 @@ pub fn item_identifiers(
         NSString::from_str(RELOAD),
     ]);
     if is_private {
+        // AppKit draws neighbouring items in one capsule; a space between
+        // them keeps the label out of the navigation buttons' capsule.
+        identifiers.push(unsafe { NSToolbarSpaceItemIdentifier }.copy());
         identifiers.push(NSString::from_str(PRIVATE));
     }
     identifiers.extend([
@@ -247,7 +251,7 @@ pub fn make_item(
         }
         PRIVATE => {
             item.setLabel(&NSString::from_str(text(Text::PrivateWindowLabel)));
-            item.setView(Some(&super::sidebar_controls::private_label(mtm)));
+            item.setView(Some(&super::sidebar_controls::private_toolbar_label(mtm)));
         }
         _ => return None,
     }

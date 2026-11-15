@@ -63,8 +63,11 @@ pub struct TabSidebar {
     bookmarks_stack: Retained<NSStackView>,
     /// Navigation and address rows and the footer's buttons.
     pub controls: crate::ui::browser_window::sidebar_controls::SidebarControls,
-    /// One mark per workspace, in the middle of the footer.
+    /// The middle of the footer: one mark per workspace, or the
+    /// "Private" label in a private window.
     workspace_switcher: Retained<NSStackView>,
+    /// A private window has no workspaces.
+    is_private: bool,
     /// The one-line footer under its hairline.
     footer: Retained<NSView>,
     /// Holds the media card when a hidden tab plays sound (decision 39).
@@ -271,8 +274,7 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
     scroll.setDocumentView(Some(&document));
 
-    let controls =
-        crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, is_private, mtm);
+    let controls = crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, mtm);
 
     // The footer: one line under a hairline.
     let workspace_switcher = NSStackView::new(mtm);
@@ -473,6 +475,7 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
         bookmarks_stack,
         controls,
         workspace_switcher,
+        is_private,
         footer,
         media_slot,
         scroll,
@@ -768,7 +771,8 @@ pub fn list_picture(picture: &NSImage) -> Retained<NSImage> {
 /// switcher in the footer, one mark per workspace: a short bar in `accent`
 /// for the shown one, a dot for each of the others. A mark's menu adds a
 /// workspace; the shown one's also edits or deletes it. Private windows,
-/// which have no workspaces, get neither.
+/// which have no workspaces, have no label row, and their "Private" label
+/// where the switcher would be.
 pub fn rebuild_workspaces(
     sidebar: &TabSidebar,
     workspaces: &[crate::model::workspaces::Workspace],
@@ -785,6 +789,14 @@ pub fn rebuild_workspaces(
     }
     let Some(shown) = shown else {
         sidebar.section_row.setHidden(true);
+        if sidebar.is_private {
+            // Where a standard window says which workspace it shows, a
+            // private window says that it is private. The footer has
+            // room for the whole word at every sidebar width, which the
+            // header did not.
+            let label = crate::ui::browser_window::sidebar_controls::private_label(mtm);
+            switcher.addArrangedSubview(&label);
+        }
         return;
     };
     let shown_workspace = workspaces.iter().find(|workspace| workspace.id == shown);

@@ -8,9 +8,7 @@
 //!   forward and reload (or stop) right after them, and the reader button
 //!   at the far end, shown only for pages that read like articles. The
 //!   buttons sit directly on the window's ground (no glass), in the
-//!   secondary colour. The shield lives in the address field. A private
-//!   window has a small "Private" label at the row's far end, before the
-//!   reader button (decision 55).
+//!   secondary colour. The shield lives in the address field.
 //! - The address row holds only the address field (moved here from the
 //!   toolbar when the layout changes), so it gets the full sidebar width.
 //!   Its height is fixed, and while the field floats in the address
@@ -18,7 +16,12 @@
 //!   nothing below it moves.
 //! - The footer has the library button and one button per web extension at
 //!   its leading end (`accessory_row`, refilled with the layout) and the
-//!   downloads button at its trailing end.
+//!   downloads button at its trailing end. Between them a standard window
+//!   has its workspace switcher; a private window, which has no
+//!   workspaces, has its "Private" label there (`private_label`). The
+//!   label was in the header until step S8 of decision 55: beside the
+//!   window buttons, three navigation buttons and the reader button the
+//!   header has no room for it, and none at all in a narrow sidebar.
 //!
 //! Buttons call the same actions as the toolbar items, and the window
 //! controller refreshes their symbols and enabled state with the toolbar's.
@@ -57,8 +60,7 @@ pub struct SidebarControls {
 
 impl SidebarControls {
     /// Builds the controls; their buttons send their actions to `target`.
-    /// `is_private` adds the "Private" label to the header.
-    pub fn new(target: &AnyObject, is_private: bool, mtm: MainThreadMarker) -> SidebarControls {
+    pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> SidebarControls {
         let back = quiet_icon_button(
             "chevron.left",
             Text::ToolbarBack,
@@ -102,11 +104,6 @@ impl SidebarControls {
         for button in [&back, &forward, &reload] {
             navigation_row.addView_inGravity(button, NSStackViewGravity::Leading);
         }
-        if is_private {
-            let label = private_label(mtm);
-            navigation_row.addView_inGravity(&label, NSStackViewGravity::Trailing);
-            navigation_row.setCustomSpacing_afterView(space::EXTRA_SMALL, &label);
-        }
         navigation_row.addView_inGravity(&reader, NSStackViewGravity::Trailing);
 
         let address_row = row(mtm);
@@ -146,8 +143,9 @@ impl SidebarControls {
 }
 
 /// The small label that marks a private window, in the private accent:
-/// in the sidebar's header, and in the toolbar when tabs are on top
-/// (decision 55). Its tooltip says what a private window keeps.
+/// in the middle of the sidebar's footer, and in the toolbar when tabs
+/// are on top (decision 55). Its tooltip says what a private window
+/// keeps.
 pub fn private_label(mtm: MainThreadMarker) -> Retained<NSView> {
     let label = design::controls::tag_label(
         text(Text::PrivateWindowLabel),
@@ -156,6 +154,38 @@ pub fn private_label(mtm: MainThreadMarker) -> Retained<NSView> {
     );
     label.setToolTip(Some(&NSString::from_str(text(Text::StartPrivateBody))));
     label
+}
+
+/// The same mark for the toolbar of the top layout: the word alone, in
+/// the private accent. AppKit draws a toolbar item's view on a glass
+/// capsule of its own, which is the label's shape there; the boxed tag
+/// of the sidebar would be a chip inside a chip.
+pub fn private_toolbar_label(mtm: MainThreadMarker) -> Retained<NSView> {
+    let word = design::controls::label(
+        text(Text::PrivateWindowLabel),
+        design::type_size::CAPTION,
+        design::controls::Weight::Semibold,
+        mtm,
+    );
+    word.setTextColor(Some(&colors::private::ACCENT.color()));
+    word.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let holder = NSView::new(mtm);
+    holder.addSubview(&word);
+    for constraint in [
+        word.leadingAnchor()
+            .constraintEqualToAnchor_constant(&holder.leadingAnchor(), space::SMALL),
+        word.trailingAnchor()
+            .constraintEqualToAnchor_constant(&holder.trailingAnchor(), -space::SMALL),
+        word.centerYAnchor()
+            .constraintEqualToAnchor(&holder.centerYAnchor()),
+        holder
+            .heightAnchor()
+            .constraintGreaterThanOrEqualToAnchor(&word.heightAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    holder.setToolTip(Some(&NSString::from_str(text(Text::StartPrivateBody))));
+    holder
 }
 
 /// An icon button in the secondary colour: the sidebar's controls stay
