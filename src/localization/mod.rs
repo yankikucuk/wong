@@ -700,6 +700,13 @@ pub enum Text {
     PageMenuCopyImage,
     PageMenuSearchWith,
     PageMenuBookmarkPage,
+    // Camera and microphone in use (decision 57)
+    TabCameraInUse,
+    TabMicrophoneInUse,
+    TabCameraAndMicrophoneInUse,
+    MenuStopCamera,
+    MenuStopMicrophone,
+    MenuStopCameraAndMicrophone,
 }
 
 thread_local! {

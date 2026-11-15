@@ -300,8 +300,9 @@ stops the sound.
 
 Tabs you have not looked at for a while (30 minutes by default; Settings >
 General > Sleep tabs) go to sleep: they give back their memory, look dimmed
-and load again, history included, when selected. Pinned tabs and tabs
-playing sound stay awake; a tab's menu can also put it to sleep at once.
+and load again, history included, when selected. Pinned tabs, tabs
+playing sound and tabs using the camera or the microphone stay awake; a
+tab's menu can also put it to sleep at once.
 
 **Essentials** are pinned tabs every workspace shares: choose Add to
 Essentials in a tab's menu and the tab stays at the front of the pinned
@@ -485,6 +486,13 @@ decision" stores the answer for that site; private windows never store
 answers. Location requests are refused by default; Settings > Privacy >
 Location: Ask turns on the same kind of question for location. Remembered
 answers are listed in Settings and can be forgotten.
+
+While a page uses the camera or the microphone, its tab shows a red
+camera, microphone or both next to its title, and so does the address
+field for the tab you are looking at. Click the mark to stop it, or use
+**Stop Camera** / **Stop Microphone** in the tab's menu (right-click the
+tab); the page has to ask again to use the device again. Such a tab
+never goes to sleep.
 
 An answer belongs to one origin: the scheme, the host and the port
 together. Allowing `example.com` says nothing about `www.example.com` or
@@ -708,6 +716,7 @@ src/
     tab_list.rs              tab order, pinned tabs, selection, Clear (tested)
     tab_folders.rs           which tab is in which folder (tested)
     live_folders.rs          live folder sources, feed and GitHub parsers (tested)
+    media_capture.rs         camera and microphone in use: what a tab shows and offers (tested)
     minimum_font_size.rs     the smallest text size for web pages (tested)
     site_styles.rs           per-site Boosts and Zaps as CSS (tested)
     share_format.rs          the .wong share file format and its checks (tested)
@@ -804,6 +813,7 @@ src/
       live_folder_views.rs   live folders in the sidebar and their actions
       site_style_views.rs    Boosts and Zaps in pages; the Boost editor
       assets/zap.js          picking an element to hide
+      tab_capture.rs         camera and microphone in use: the marks, stopping a capture
       tab_audio.rs           per-tab mute and the playing-sound speaker (tested)
       assets/tab_audio.js    the script behind it, in wong's own content world
       window_layout.rs       background, sidebar, page card; compact mode

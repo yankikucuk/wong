@@ -14,6 +14,7 @@ pub mod https_only;
 pub mod icon_contrast;
 pub mod library_list;
 pub mod live_folders;
+pub mod media_capture;
 pub mod minimum_font_size;
 pub mod option_preview;
 pub mod page_menu;

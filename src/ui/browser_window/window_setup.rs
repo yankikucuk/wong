@@ -73,6 +73,7 @@ impl BrowserWindowController {
             open_panel: RefCell::new(None),
             readable_pages: RefCell::new(std::collections::HashSet::new()),
             address_shield: OnceCell::new(),
+            address_capture_badge: OnceCell::new(),
             scrolled_pages: RefCell::new(std::collections::HashSet::new()),
             scroll_edge: OnceCell::new(),
             listed_rows: RefCell::new(std::collections::HashSet::new()),
@@ -200,10 +201,29 @@ impl BrowserWindowController {
             .address_shield
             .get()
             .expect("make_address_field creates the shield");
+        // The field's trailing end: the camera and microphone indicator
+        // (hidden until the selected tab's page captures) and the shield.
+        // The indicator stays while the address is edited; the shield
+        // makes room then.
+        let capture_badge = design::controls::icon_button(
+            "video.fill",
+            text(Text::TabCameraInUse),
+            sel!(stopCaptureOfSelectedTab:),
+            self,
+            mtm,
+        );
+        capture_badge.setContentTintColor(Some(&tab_capture::indicator_color()));
+        capture_badge.setHidden(true);
+        let trailing_badges = objc2_app_kit::NSStackView::new(mtm);
+        trailing_badges.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        trailing_badges.setSpacing(0.0);
+        trailing_badges.addArrangedSubview(&capture_badge);
+        trailing_badges.addArrangedSubview(shield);
+        let _ = ivars.address_capture_badge.set(capture_badge);
         container.addArrangedSubview(&address_field::surface(
             &address_field,
             &warning,
-            shield,
+            &trailing_badges,
             mtm,
         ));
         let _ = ivars.address_field.set(address_field);

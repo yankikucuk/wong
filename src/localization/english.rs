@@ -734,5 +734,11 @@ pub fn text(key: Text) -> &'static str {
         Text::PageMenuCopyImage => "Copy Image",
         Text::PageMenuSearchWith => "Search with {engine}",
         Text::PageMenuBookmarkPage => "Bookmark This Page…",
+        Text::TabCameraInUse => "Camera in use",
+        Text::TabMicrophoneInUse => "Microphone in use",
+        Text::TabCameraAndMicrophoneInUse => "Camera and microphone in use",
+        Text::MenuStopCamera => "Stop Camera",
+        Text::MenuStopMicrophone => "Stop Microphone",
+        Text::MenuStopCameraAndMicrophone => "Stop Camera and Microphone",
     }
 }

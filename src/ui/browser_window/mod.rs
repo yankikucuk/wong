@@ -30,7 +30,7 @@
 //!   `window_refresh`, `window_layout`, `toolbar`, `toolbar_state`,
 //!   `sidebar_controls`
 //! - tabs: `tab_lifecycle`, `tab_views/`, `tab_icons`, `tab_audio`,
-//!   `tab_sleeping`, `tab_selection`, `tab_rename`, `tab_switcher`,
+//!   `tab_capture` (camera and microphone in use), `tab_sleeping`, `tab_selection`, `tab_rename`, `tab_switcher`,
 //!   `essentials`, `folder_*`, `live_folder_views`, `split_view`
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
@@ -101,6 +101,7 @@ mod sidebar_controls;
 mod sidebar_metrics;
 mod split_view;
 mod tab_audio;
+mod tab_capture;
 mod tab_rename;
 mod tab_selection;
 mod tab_sleeping;
@@ -174,8 +175,17 @@ const ADDRESS_FIELD_MINIMUM_WIDTH: f64 = 240.0;
 const ADDRESS_FIELD_PREFERRED_WIDTH: f64 = 560.0;
 
 /// `WKWebView` properties observed to keep tab titles and the address field
-/// current, including changes made by page script without a navigation.
-const OBSERVED_KEY_PATHS: [&str; 4] = ["title", "URL", "estimatedProgress", "loading"];
+/// current, including changes made by page script without a navigation,
+/// and to show when a page starts or stops using the camera or the
+/// microphone (`tab_capture`).
+const OBSERVED_KEY_PATHS: [&str; 6] = [
+    "title",
+    "URL",
+    "estimatedProgress",
+    "loading",
+    "cameraCaptureState",
+    "microphoneCaptureState",
+];
 
 /// `buttonNumber` WebKit reports for the middle mouse button.
 const MIDDLE_MOUSE_BUTTON: isize = 2;
@@ -296,6 +306,9 @@ pub struct BrowserWindowState {
     readable_pages: RefCell<std::collections::HashSet<usize>>,
     /// The shield badge inside the address field (decision 43).
     address_shield: OnceCell<Retained<NSButton>>,
+    /// The camera and microphone indicator inside the address field,
+    /// shown while the selected tab's page holds one (`tab_capture`).
+    address_capture_badge: OnceCell<Retained<NSButton>>,
     /// Tabs whose page is scrolled away from its top, and the shade along
     /// the card's top edge that shows it (`page_scroll`).
     scrolled_pages: RefCell<std::collections::HashSet<usize>>,
@@ -962,6 +975,38 @@ define_class!(
             if let Ok(index) = usize::try_from(tag) {
                 self.toggle_muted(index);
             }
+        }
+
+        /// The camera and microphone indicator on a tab: stops what the
+        /// tab's page holds. The tag is the tab index.
+        #[unsafe(method(stopCaptureFromTab:))]
+        fn stop_capture_from_tab(&self, sender: &AnyObject) {
+            let tag: isize = unsafe { msg_send![sender, tag] };
+            if let Ok(index) = usize::try_from(tag) {
+                self.stop_capture_at(index, None);
+            }
+        }
+
+        /// Stop Camera in a tab's context menu (tag: tab index).
+        #[unsafe(method(stopCameraFromTab:))]
+        fn stop_camera_from_tab(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.stop_capture_at(index, Some(&[crate::model::media_capture::Device::Camera]));
+            }
+        }
+
+        /// Stop Microphone in a tab's context menu (tag: tab index).
+        #[unsafe(method(stopMicrophoneFromTab:))]
+        fn stop_microphone_from_tab(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.stop_capture_at(index, Some(&[crate::model::media_capture::Device::Microphone]));
+            }
+        }
+
+        /// The camera and microphone indicator in the address field.
+        #[unsafe(method(stopCaptureOfSelectedTab:))]
+        fn stop_capture_of_selected_tab_action(&self, _sender: Option<&AnyObject>) {
+            self.stop_capture_of_selected_tab();
         }
 
         /// Window > Pin Tab / Unpin Tab, for the selected tab.

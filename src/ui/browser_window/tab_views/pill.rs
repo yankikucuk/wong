@@ -2,6 +2,7 @@
 //! title button that tells clicks from drags, and the tab's context menu.
 
 use super::*;
+use crate::model::media_capture::{CaptureIndicator, Device};
 
 /// How a tab's surface shows that it is selected or under the pointer.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -487,11 +488,19 @@ pub(super) fn make_pill(
         .setActive(true);
     // Tiles get their width from the grid row.
     if compact && style == PillStyle::TopStrip {
-        let width = if tab.audio == AudioIndicator::None {
-            PINNED_PILL_WIDTH
-        } else {
-            PINNED_PILL_WIDTH_WITH_SPEAKER
-        };
+        let mut width = PINNED_PILL_WIDTH;
+        if tab.audio != AudioIndicator::None {
+            width += PINNED_PILL_INDICATOR_WIDTH;
+        }
+        match tab.capture.indicator() {
+            CaptureIndicator::None => {}
+            CaptureIndicator::Camera | CaptureIndicator::Microphone => {
+                width += PINNED_PILL_INDICATOR_WIDTH;
+            }
+            CaptureIndicator::CameraAndMicrophone => {
+                width += PINNED_PILL_INDICATOR_WIDTH + PINNED_PILL_PAIR_EXTRA_WIDTH;
+            }
+        }
         surface
             .widthAnchor()
             .constraintEqualToConstant(width)
@@ -625,6 +634,9 @@ pub(super) fn make_pill(
         right: side_inset,
     });
     row.addArrangedSubview(&title);
+    if let Some(capture) = capture_button(tab, index, target, mtm) {
+        row.addArrangedSubview(&capture);
+    }
     if let Some(speaker) = speaker_button(tab, index, target, mtm) {
         row.addArrangedSubview(&speaker);
     }
@@ -687,7 +699,46 @@ pub(super) fn speaker_button(
     Some(button)
 }
 
-/// The tab's context menu: Pin/Unpin, Mute/Unmute, Close Tab. Every item's
+/// The camera or microphone (or both) on a tab whose page holds one
+/// (decision 57); clicking it stops the capture. Drawn in red, the one
+/// coloured mark a tab row has besides its site icon. The tag is the tab
+/// index.
+pub(super) fn capture_button(
+    tab: &TabSummary,
+    index: usize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSButton>> {
+    use crate::ui::browser_window::tab_capture;
+    let indicator = tab.capture.indicator();
+    let image = tab_capture::indicator_image(indicator, symbol_size::SMALL)?;
+    let label = tab_capture::indicator_label(indicator)?;
+    let button = unsafe {
+        NSButton::buttonWithImage_target_action(
+            &image,
+            Some(target),
+            Some(sel!(stopCaptureFromTab:)),
+            mtm,
+        )
+    };
+    button.setBordered(false);
+    button.setTag(index as isize);
+    button.setControlSize(NSControlSize::Small);
+    button.setContentTintColor(Some(&tab_capture::indicator_color()));
+    button.setToolTip(Some(&NSString::from_str(&label)));
+    button.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+        "{label}: {}",
+        tab.title
+    ))));
+    button.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    Some(button)
+}
+
+/// The tab's context menu: Pin/Unpin, Mute/Unmute, Close Tab, and Stop
+/// Camera / Stop Microphone while the tab's page holds one. Every item's
 /// tag is the tab index.
 pub(super) fn tab_menu(
     tab: &TabSummary,
@@ -742,6 +793,24 @@ pub(super) fn tab_menu(
         unsafe { item.setTarget(Some(target)) };
         item.setTag(index as isize);
         menu.insertItem_atIndex(&item, 2);
+    }
+    // Right after Pin and Mute: what the page holds can be taken away.
+    for device in tab.capture.held_devices().into_iter().rev() {
+        let action = match device {
+            Device::Camera => sel!(stopCameraFromTab:),
+            Device::Microphone => sel!(stopMicrophoneFromTab:),
+        };
+        menu.insertItem_atIndex(
+            &crate::ui::browser_window::folder_views::menu_item(
+                text(device.stop_title()),
+                action,
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            2,
+        );
     }
     if tab.selection_count > 1 {
         let count = tab.selection_count.to_string();

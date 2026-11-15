@@ -26,8 +26,9 @@
 //! pill with the site's initial, in the sidebar a tile in a grid of four
 //! columns (decision 55), the active one outlined in the accent; neither
 //! has a close button. A speaker button appears on tabs playing sound and on
-//! muted tabs. Right-click (or Control-click) on a tab opens its menu: pin,
-//! mute, close.
+//! muted tabs, and a camera or microphone (or both) on a tab whose page
+//! holds one; clicking that stops the capture. Right-click (or
+//! Control-click) on a tab opens its menu: pin, mute, close.
 //!
 //! Parts: `pill` (the tab view both layouts share and its menu), `strip`
 //! (the top layout), `sidebar` (the sidebar layout). This file keeps what
@@ -78,10 +79,14 @@ const TAB_CORNER_RADIUS: f64 = radius::ROW;
 /// than fit, the pills shrink together.
 const TOP_PILL_WIDTH: f64 = 200.0;
 
-/// Width of a pinned tab in the top strip, without and with a speaker.
+/// Width of a pinned tab in the top strip, and how much wider it gets
+/// for a speaker and for a camera or microphone indicator (the pair of
+/// them, side by side, needs a little more).
 const PINNED_PILL_WIDTH: f64 = 40.0;
 
-const PINNED_PILL_WIDTH_WITH_SPEAKER: f64 = 60.0;
+const PINNED_PILL_INDICATOR_WIDTH: f64 = 20.0;
+
+const PINNED_PILL_PAIR_EXTRA_WIDTH: f64 = 12.0;
 
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
 fn pinned_pill_height_sidebar() -> f64 {
@@ -136,6 +141,8 @@ pub struct TabSummary {
     /// tabs without a site icon (see `pinned_badge`).
     pub badge: String,
     pub audio: AudioIndicator,
+    /// What the tab's page holds of camera and microphone (decision 57).
+    pub capture: crate::model::media_capture::TabCapture,
     /// The site's icon, once loaded.
     pub icon: Option<Retained<NSImage>>,
     /// Workspaces this tab can move to (id, name), shared by all tabs of a

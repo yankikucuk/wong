@@ -5,7 +5,8 @@
 //! view takes its place in the tab list. The page's back/forward history is
 //! kept (WebKit's `interactionState`), so selecting the tab loads the page
 //! again where it was. Shown, pinned, loading and sound-playing tabs never
-//! sleep.
+//! sleep, and neither does a tab whose page holds the camera or the
+//! microphone (decision 57): sleeping would end a call.
 //!
 //! This module is the pure part, tested: the setting and the rule.
 
@@ -65,6 +66,9 @@ pub struct TabState {
     pub is_pinned: bool,
     pub is_loading: bool,
     pub is_playing_sound: bool,
+    /// The page holds the camera or the microphone
+    /// (`media_capture::TabCapture::is_capturing`).
+    pub is_capturing: bool,
     pub is_asleep: bool,
 }
 
@@ -78,6 +82,7 @@ pub fn should_sleep(setting: SleepAfter, tab: TabState) -> bool {
         && !tab.is_pinned
         && !tab.is_loading
         && !tab.is_playing_sound
+        && !tab.is_capturing
         && tab.away_for.is_some_and(|away| away >= threshold)
 }
 
@@ -118,6 +123,10 @@ mod tests {
             },
             TabState {
                 is_playing_sound: true,
+                ..idle(60)
+            },
+            TabState {
+                is_capturing: true,
                 ..idle(60)
             },
             TabState {

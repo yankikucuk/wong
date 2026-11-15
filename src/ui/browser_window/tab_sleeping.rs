@@ -106,7 +106,12 @@ impl BrowserWindowController {
     /// the tab must stay awake.
     pub(super) fn sleep_tab_now(&self, index: usize) {
         let state = self.sleep_state(index);
-        if !(state.is_shown || state.is_playing_sound || state.is_loading || state.is_asleep) {
+        let must_stay_awake = state.is_shown
+            || state.is_playing_sound
+            || state.is_capturing
+            || state.is_loading
+            || state.is_asleep;
+        if !must_stay_awake {
             self.sleep_tab(index);
         }
     }
@@ -229,6 +234,8 @@ impl BrowserWindowController {
             is_loading: unsafe { web_view.isLoading() },
             is_playing_sound: self.ivars().tab_audio.borrow().indicator(key)
                 == super::tab_audio::AudioIndicator::Playing,
+            // A call in a tab left alone must not end by itself.
+            is_capturing: super::tab_capture::capture_of(web_view).is_capturing(),
             is_asleep: self.is_asleep(web_view),
         }
     }

@@ -442,3 +442,16 @@ Performance:
   Window" and "Download Video" are taken out (they go around the tabs
   and the download question) and wong has no items of its own for them
   yet; the playback controls stay. Noted 2026-11-15.
+- **The camera and microphone marks were never seen live.** Starting a
+  capture needs macOS's own camera prompt answered by a person. The
+  marks on tabs and in the address field were seen with made-up states
+  from a temporary hook (dark and light, both layouts); what they show
+  is unit tested (`model::media_capture`). Not tried: a real capture
+  appearing and going, Stop ending one, the tab menu's Stop Camera and
+  Stop Microphone, and a capturing tab staying awake. To try it: the
+  packaged app, a page that calls `getUserMedia`, both prompts
+  answered. Noted 2026-11-15.
+- **A capturing tab in a workspace that is not shown is not marked.**
+  The workspace switcher shows nothing about its tabs. The tab stays
+  awake and keeps capturing; its mark shows when the workspace is shown
+  again. Noted 2026-11-15.

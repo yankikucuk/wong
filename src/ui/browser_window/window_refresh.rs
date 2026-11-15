@@ -231,6 +231,7 @@ impl BrowserWindowController {
                         can_go_home: tabs.is_pinned(index) && self.has_left_home(web_view),
                         offers_essentials: ivars.mode == BrowsingMode::Standard,
                         audio: audio.indicator(page_key(web_view)),
+                        capture: tab_capture::capture_of(web_view),
                         icon: host.as_deref().and_then(|host| self.site_icon(host)),
                         move_targets: std::rc::Rc::clone(&move_targets),
                         route_choices: if host.is_some() {
@@ -380,6 +381,7 @@ impl BrowserWindowController {
         self.refresh_address_text();
         self.refresh_window_title();
         self.refresh_address_shield();
+        self.refresh_capture_badge();
         self.refresh_reader_item();
         self.refresh_waiting_view();
         self.refresh_loading_state();

@@ -485,6 +485,68 @@ page that shows a menu of its own.
 **Not done.** A video or sound has no "Open in New Tab" or "Download"
 item of wong's own; WebKit's were taken out with the others.
 
+## Camera and microphone in use
+
+**What it does.** While a page holds the camera or the microphone, its
+tab shows it: a camera, a microphone, or both side by side, next to the
+title in the tab's row, pill or pinned tile, and inside the address
+field (before the shield) for the selected tab. The mark is red: with
+the warning on an http page that has a password field it is the only
+coloured mark of the interface besides site icons, because being
+watched or heard must not pass for decoration. Its tooltip and spoken
+label say what is in use and what a click does ("Camera in use — Stop
+Camera").
+
+A click on the mark stops everything that tab's page holds. The tab's
+menu has **Stop Camera** and **Stop Microphone**, each only while that
+device is held. Stopping takes the device away from the page
+(`WKWebView.setCameraCaptureState` / `setMicrophoneCaptureState` with
+"none"): the page's stream ends, and it has to ask again to capture
+again, which goes through the permission question or the remembered
+answer as before.
+
+A tab whose page holds a device never goes to sleep, and "Put Tab to
+Sleep" does nothing for it: sleeping would end a call.
+
+**How.** WebKit keeps the state per web view (`cameraCaptureState`,
+`microphoneCaptureState`: none, active, muted) and both are observable.
+The window observes them with the title and the address and reads them
+when it refreshes, so wong keeps no state of its own that could
+disagree with WebKit's. What follows from the two states is a pure,
+tested module (`model::media_capture`).
+
+**The safer defaults.**
+
+- *A paused capture counts.* "Muted" means the page still holds the
+  device and can go on; the mark stays, and the tab stays awake.
+- *An unknown state counts as capturing.* Should WebKit report a number
+  wong does not know, the mark shows: showing a capture that is not
+  there is the safer mistake.
+- *Stop means stop, not pause.* wong never sets "muted" and never
+  starts or resumes a capture; the only state it sets is "none".
+- *The mark cannot be hidden.* It does not depend on a setting, and it
+  stays in the address field while the address is edited.
+- *Private windows* show it the same way.
+
+**What is stored.** Nothing.
+
+**Measured (2026-11-15, development build).** Capture cannot be started
+without answering macOS's own camera prompt, so the live path was not
+seen. With a temporary hook that makes `capture_of` report made-up
+states: the marks for camera, microphone and both in sidebar rows,
+pinned tiles and the address field (dark and light), and in the pills
+and pinned pills of the top layout (dark). The hook also sent "stop"
+for both devices to a page that captured nothing: WebKit took the call
+without complaint.
+
+**Not tried.** Everything live: that WebKit reports a real capture
+through the two observed properties, that the mark appears and goes
+with it, that Stop ends a real stream, what a page shows afterwards,
+the muted state, a capture inside a frame, a capturing tab left alone
+past the sleep time, a capturing tab in a workspace that is not shown
+(nothing shows it there), and the tab menu's two items. A click on a
+mark was not made.
+
 ## Small fixes after the first five features
 
 - **The warning triangle only where something was loaded.** See "The

@@ -747,5 +747,11 @@ pub fn text(key: Text) -> &'static str {
         Text::PageMenuCopyImage => "Görüntüyü Kopyala",
         Text::PageMenuSearchWith => "{engine} ile Ara",
         Text::PageMenuBookmarkPage => "Bu Sayfayı Yer İmlerine Ekle…",
+        Text::TabCameraInUse => "Kamera kullanılıyor",
+        Text::TabMicrophoneInUse => "Mikrofon kullanılıyor",
+        Text::TabCameraAndMicrophoneInUse => "Kamera ve mikrofon kullanılıyor",
+        Text::MenuStopCamera => "Kamerayı Durdur",
+        Text::MenuStopMicrophone => "Mikrofonu Durdur",
+        Text::MenuStopCameraAndMicrophone => "Kamerayı ve Mikrofonu Durdur",
     }
 }
