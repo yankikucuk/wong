@@ -11,7 +11,6 @@ pub mod history_days;
 pub mod live_folders;
 pub mod search_engine;
 pub mod session;
-pub mod sha256;
 pub mod share_format;
 pub mod share_text;
 pub mod shortcuts;

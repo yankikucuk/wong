@@ -13,6 +13,9 @@
 //!   reader button (decision 55).
 //! - The address row holds only the address field (moved here from the
 //!   toolbar when the layout changes), so it gets the full sidebar width.
+//!   Its height is fixed, and while the field floats in the address
+//!   palette an empty field shape (`address_slot`) keeps its place, so
+//!   nothing below it moves.
 //! - The footer has the library button and one button per web extension at
 //!   its leading end (`accessory_row`, refilled with the layout) and the
 //!   downloads button at its trailing end.
@@ -24,13 +27,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::sel;
 use objc2_app_kit::{
-    NSButton, NSButtonCell, NSLayoutAttribute, NSStackView, NSStackViewGravity,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSBox, NSBoxType, NSButton, NSButtonCell, NSLayoutAttribute, NSStackView, NSStackViewGravity,
+    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
-use crate::ui::design::{self, colors, space};
+use crate::ui::design::{self, colors, radius, space};
 
 pub struct SidebarControls {
     pub navigation_row: Retained<NSStackView>,
@@ -39,6 +42,9 @@ pub struct SidebarControls {
     pub reload: Retained<NSButton>,
     /// Receives the address field container.
     pub address_row: Retained<NSStackView>,
+    /// The empty shape of the address field, shown in the address row
+    /// while the field itself floats in the address palette.
+    pub address_slot: Retained<NSBox>,
     pub reader: Retained<NSButton>,
     /// The footer's leading end: the library button, then extension
     /// buttons; refilled by the window controller.
@@ -104,6 +110,7 @@ impl SidebarControls {
         navigation_row.addView_inGravity(&reader, NSStackViewGravity::Trailing);
 
         let address_row = row(mtm);
+        let address_slot = make_address_slot(mtm);
 
         let library = quiet_icon_button(
             "books.vertical",
@@ -129,6 +136,7 @@ impl SidebarControls {
             forward,
             reload,
             address_row,
+            address_slot,
             reader,
             accessory_row,
             library,
@@ -162,6 +170,20 @@ fn quiet_icon_button(
     let button = design::controls::icon_button(symbol, text(label), action, target, mtm);
     button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
     button
+}
+
+/// The address field's surface without the field: the same fill and
+/// corners, hidden until the field leaves for the address palette.
+fn make_address_slot(mtm: MainThreadMarker) -> Retained<NSBox> {
+    let slot = NSBox::new(mtm);
+    slot.setBoxType(NSBoxType::Custom);
+    slot.setTitlePosition(NSTitlePosition::NoTitle);
+    slot.setBorderWidth(0.0);
+    slot.setCornerRadius(radius::FIELD);
+    slot.setFillColor(&colors::FIELD.color());
+    slot.setTranslatesAutoresizingMaskIntoConstraints(false);
+    slot.setHidden(true);
+    slot
 }
 
 fn row(mtm: MainThreadMarker) -> Retained<NSStackView> {

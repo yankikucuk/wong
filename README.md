@@ -586,13 +586,13 @@ src/
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
     site_icon_cache.rs       which site icons may be on disk, file names, pruning (tested)
-    sha256.rs                SHA-256, for the icon cache's file names (tested)
   services/                  storage, networking, blocking, WebKit setup
     live_folder_fetch.rs     fetching live folders' entries
     own_requests.rs          wong's own requests: cookie-less, https only
     github_auth.rs           signing in to GitHub (device flow, Keychain; tested)
     site_icons.rs            choosing and decoding site icons (tested)
     site_icon_store.rs       the site icon cache on disk (tested)
+    sha256.rs                the system's SHA-256, for the icon cache's file names (tested)
     web_view_configuration.rs  privacy settings for every web view
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch

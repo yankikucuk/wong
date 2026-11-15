@@ -11,17 +11,16 @@
 //!
 //! A file is named by a hash of the site's host, never by the host, so
 //! whatever a host looks like it cannot name a path outside the cache's
-//! folder.
+//! folder. The hash is the system's SHA-256; this module makes no system
+//! calls, so the digest is computed in the service layer and passed in.
 //!
 //! Pure and tested; `services::site_icon_store` does the file work.
 
 use std::collections::BTreeSet;
 
-use super::sha256;
-
 /// Hexadecimal digits of the host's hash used in a file name: 128 bits,
 /// far beyond any chance of two hosts sharing a name.
-const KEY_LENGTH: usize = 32;
+pub const KEY_LENGTH: usize = 32;
 
 /// What every file in the cache ends with: icons are stored as PNG only.
 pub const FILE_EXTENSION: &str = "png";
@@ -72,14 +71,17 @@ fn strip_prefix_ignoring_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str
         .then(|| &text[prefix.len()..])
 }
 
-/// The name of the file that holds `host`'s icon: the start of the SHA-256
-/// of the normalised host, in hexadecimal, and `.png`. The name is made of
-/// hexadecimal digits and one dot whatever the host contains. `None` when
-/// `host` is not a host.
-pub fn file_name(host: &str) -> Option<String> {
-    let host = normalized_host(host)?;
-    let hash = sha256::hex_digest(host.as_bytes());
-    Some(format!("{}.{FILE_EXTENSION}", &hash[..KEY_LENGTH]))
+/// The name of the file that holds a host's icon, given the SHA-256
+/// digest of the normalised host ([`normalized_host`]): the first half of
+/// the digest in hexadecimal, and `.png`. The name is made of hexadecimal
+/// digits and one dot whatever the host contains.
+pub fn file_name(host_digest: &[u8; 32]) -> String {
+    let key: String = host_digest
+        .iter()
+        .take(KEY_LENGTH / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{key}.{FILE_EXTENSION}")
 }
 
 /// The hosts whose icons may be on disk: the sites of `bookmarks` and of
@@ -103,14 +105,11 @@ pub fn may_cache(host: &str, cacheable: &BTreeSet<String>) -> bool {
 }
 
 /// The files in the cache's folder that have to be removed: every file
-/// (`present`, by name) that is not the icon of one of the `cacheable`
-/// hosts. That covers icons of sites no bookmark or saved tab uses any
-/// more, and anything else that found its way into the folder.
-pub fn stale_files(present: &[String], cacheable: &BTreeSet<String>) -> Vec<String> {
-    let wanted: BTreeSet<String> = cacheable
-        .iter()
-        .filter_map(|host| file_name(host))
-        .collect();
+/// (`present`, by name) that is not one of the `wanted` names, the
+/// [`file_name`]s of the cacheable hosts. That covers icons of sites no
+/// bookmark or saved tab uses any more, and anything else that found its
+/// way into the folder.
+pub fn stale_files(present: &[String], wanted: &BTreeSet<String>) -> Vec<String> {
     present
         .iter()
         .filter(|name| !wanted.contains(*name))
@@ -167,35 +166,27 @@ mod tests {
     }
 
     #[test]
-    fn a_file_name_is_a_hash_and_never_a_path() {
-        let name = file_name("example.org").unwrap();
-        assert_eq!(name, "bfabc37432958b063360d3ad6461c9c4.png");
-        for host in [
-            "../../../etc/passwd",
-            "../..",
-            "a/b",
-            "a\\b",
-            "evil.example/../../x",
-            ".hidden",
-            "host\0name",
-        ] {
-            let name = file_name(host).unwrap();
-            let (key, extension) = name.split_once('.').unwrap();
-            assert_eq!(extension, FILE_EXTENSION);
-            assert_eq!(key.len(), KEY_LENGTH);
-            assert!(key.chars().all(|digit| digit.is_ascii_hexdigit()));
-        }
-        // Dots alone are no host at all.
-        assert_eq!(file_name(".."), None);
+    fn a_file_name_is_the_first_half_of_the_digest() {
+        let digest: [u8; 32] = std::array::from_fn(|index| index as u8);
+        let name = file_name(&digest);
+        assert_eq!(name, "000102030405060708090a0b0c0d0e0f.png");
+        let (key, extension) = name.split_once('.').unwrap();
+        assert_eq!(extension, FILE_EXTENSION);
+        assert_eq!(key.len(), KEY_LENGTH);
+        assert!(key.chars().all(|digit| digit.is_ascii_hexdigit()));
     }
 
     #[test]
-    fn the_same_host_has_one_name_however_it_is_written() {
-        assert_eq!(file_name("Example.ORG."), file_name("example.org"));
-        assert_ne!(file_name("example.org"), file_name("www.example.org"));
-        assert_eq!(file_name(""), None);
-        assert_eq!(file_name(" . "), None);
-        assert_eq!(file_name(&"a".repeat(254)), None);
+    fn a_host_is_normalised_before_it_is_hashed() {
+        assert_eq!(
+            normalized_host("Example.ORG.").as_deref(),
+            Some("example.org")
+        );
+        assert_eq!(normalized_host(""), None);
+        assert_eq!(normalized_host(" . "), None);
+        // Dots alone are no host at all.
+        assert_eq!(normalized_host(".."), None);
+        assert_eq!(normalized_host(&"a".repeat(254)), None);
     }
 
     #[test]
@@ -224,25 +215,26 @@ mod tests {
 
     #[test]
     fn pruning_removes_what_no_bookmark_or_tab_uses() {
-        let kept = file_name("kept.example.org").unwrap();
-        let closed = file_name("closed.example.org").unwrap();
+        let kept = file_name(&[1; 32]);
+        let closed = file_name(&[2; 32]);
         let present = vec![
             kept.clone(),
             closed.clone(),
             "notes.txt".to_string(),
             ".partial".to_string(),
         ];
+        let wanted: BTreeSet<String> = [kept.clone(), file_name(&[3; 32])].into();
         assert_eq!(
-            stale_files(&present, &hosts(&["kept.example.org", "new.example.org"])),
+            stale_files(&present, &wanted),
             [
                 closed.clone(),
                 "notes.txt".to_string(),
                 ".partial".to_string()
             ]
         );
-        // With nothing cacheable every file goes.
+        // With nothing wanted every file goes.
         assert_eq!(stale_files(&present, &BTreeSet::new()), present);
-        assert!(stale_files(&[], &hosts(&["kept.example.org"])).is_empty());
+        assert!(stale_files(&[], &wanted).is_empty());
     }
 
     #[test]

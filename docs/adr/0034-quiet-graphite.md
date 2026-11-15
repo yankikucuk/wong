@@ -228,6 +228,11 @@ one opaque panel now (`address_palette.rs`, `address_suggestions.rs`).
   in light). Floating things are the only ones with a shadow in dark
   appearance. Like the page card it resolves its layer's colours in
   `updateLayer`, so it follows the appearance.
+- **The sidebar keeps still.** The address field moves into the palette
+  while it is open. Its row in the sidebar has a fixed height and shows
+  the field's empty shape meanwhile (`SidebarControls::address_slot`),
+  so the list below does not jump up, which it did when this step first
+  landed.
 - **One panel.** The palette is a column: the input row, and under it
   the suggestion list while there is one. The list is the same view in
   both places it can show (`Placement`): inside the palette, or in a
@@ -343,8 +348,12 @@ does.
 - *File name:* the first 32 hexadecimal digits of the SHA-256 of the
   lower-case host, and `.png`. A name is hexadecimal digits and one dot
   whatever the host contains, so it cannot leave the folder.
-  (`model/sha256.rs` is a plain implementation checked against the
-  standard's examples; wong has no hashing crate.)
+  The digest is the system's (`CC_SHA256` from CommonCrypto, declared
+  in `services/sha256.rs`); the model's rule turns a digest into a
+  name and makes no system call. Step S5 first shipped a hand-written
+  SHA-256 in the model layer; it was replaced, with the names
+  unchanged (a test pins the name of `example.org`), because wong
+  should not own hash code.
 - *When it is written:* when a standard window finishes loading a
   site's icon and the host is cacheable at that moment. A fresh load
   replaces the file.

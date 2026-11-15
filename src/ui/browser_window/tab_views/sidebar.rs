@@ -92,6 +92,9 @@ impl TabSidebar {
         ] {
             view.setHidden(on);
         }
+        if on {
+            self.controls.address_slot.setHidden(true);
+        }
         self.set_new_tab_title();
     }
 
@@ -241,7 +244,15 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
     media_slot.setTranslatesAutoresizingMaskIntoConstraints(false);
 
     root.addSubview(&controls.navigation_row);
+    // Under the address row, and exactly its size: seen only while the
+    // field is away in the address palette.
+    root.addSubview(&controls.address_slot);
     root.addSubview(&controls.address_row);
+    for constraint in
+        crate::ui::browser_window::page_card::fill(&controls.address_slot, &controls.address_row)
+    {
+        constraint.setActive(true);
+    }
     root.addSubview(&scroll);
     root.addSubview(&media_slot);
     root.addSubview(&footer);
@@ -278,6 +289,12 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
             .address_row
             .topAnchor()
             .constraintEqualToAnchor_constant(&root.topAnchor(), sidebar_metrics::header_height()),
+        // The row is as high as the field whether the field is in it or
+        // floating in the address palette, so the list below never jumps.
+        controls
+            .address_row
+            .heightAnchor()
+            .constraintEqualToConstant(control_size::field()),
         controls
             .address_row
             .leadingAnchor()

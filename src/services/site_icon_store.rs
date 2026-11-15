@@ -15,7 +15,8 @@
 //! - Only the picture: the loaded icon is drawn into a new bitmap of at
 //!   most 64 by 64 pixels and written as PNG, so nothing of the site's
 //!   file (metadata, other formats, trailing bytes) reaches the disk. The
-//!   file's name is a hash of the host.
+//!   file's name is a hash of the host ([`file_name`]; the system's
+//!   SHA-256, `services::sha256`).
 //! - A file is removed when no bookmark and no saved tab is on its site
 //!   any more ([`prune_to`]: at launch, after the session is saved, when
 //!   bookmarks change, at quit), and all files are removed when website
@@ -57,6 +58,15 @@ pub fn default_folder() -> PathBuf {
     super::library::default_path().with_file_name("site-icons")
 }
 
+/// The name of the file that holds `host`'s icon: made from the SHA-256
+/// of the normalised host, so it is hexadecimal digits and `.png`
+/// whatever the host contains. `None` when `host` is not a host.
+pub fn file_name(host: &str) -> Option<String> {
+    let host = rules::normalized_host(host)?;
+    let digest = super::sha256::digest(host.as_bytes())?;
+    Some(rules::file_name(&digest))
+}
+
 /// The hosts whose icons may be on disk right now: the sites of every
 /// bookmark and of every tab in `session` (the open standard windows, as
 /// they are saved).
@@ -86,7 +96,7 @@ pub fn png(host: &str) -> Option<Vec<u8>> {
 
 /// Whether `host` has a cached icon.
 pub fn has_icon(host: &str) -> bool {
-    rules::file_name(host).is_some_and(|name| default_folder().join(name).is_file())
+    file_name(host).is_some_and(|name| default_folder().join(name).is_file())
 }
 
 /// Keeps `image` as `host`'s icon if `host` is one of the `cacheable`
@@ -130,7 +140,7 @@ pub fn prune_to(cacheable: &BTreeSet<String>) {
 /// Removes the icons of `hosts` (a site's data was removed).
 pub fn forget_hosts<'a>(hosts: impl IntoIterator<Item = &'a str>) {
     let folder = default_folder();
-    for name in hosts.into_iter().filter_map(rules::file_name) {
+    for name in hosts.into_iter().filter_map(file_name) {
         // A host without a file is the usual case.
         let _ = std::fs::remove_file(folder.join(name));
     }
@@ -148,7 +158,7 @@ pub fn forget_all() {
 /// Writes `png` as `host`'s icon in `folder`. Refuses anything that is
 /// not a PNG within the size limit.
 pub fn write_icon(folder: &Path, host: &str, png: &[u8]) -> std::io::Result<()> {
-    let name = rules::file_name(host)
+    let name = file_name(host)
         .filter(|_| rules::is_storable(png))
         .ok_or_else(|| std::io::Error::other("not an icon the cache stores"))?;
     std::fs::create_dir_all(folder)?;
@@ -164,7 +174,7 @@ pub fn write_icon(folder: &Path, host: &str, png: &[u8]) -> std::io::Result<()> 
 /// the file is not a PNG within the size limit (it is then left for
 /// pruning and never handed on).
 pub fn read_icon(folder: &Path, host: &str) -> Option<Vec<u8>> {
-    let path = folder.join(rules::file_name(host)?);
+    let path = folder.join(file_name(host)?);
     let size = std::fs::metadata(&path).ok()?.len();
     if size > rules::MAXIMUM_FILE_BYTES as u64 {
         return None;
@@ -187,7 +197,11 @@ pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<usi
         .filter_map(Result::ok)
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
-    let stale = rules::stale_files(&present, cacheable);
+    let wanted: BTreeSet<String> = cacheable
+        .iter()
+        .filter_map(|host| file_name(host))
+        .collect();
+    let stale = rules::stale_files(&present, &wanted);
     for name in &stale {
         std::fs::remove_file(folder.join(name))?;
     }
@@ -281,6 +295,35 @@ mod tests {
         }
     }
 
+    /// The names must stay what the hand-written hash of step S5 made
+    /// them, or existing caches would be orphaned and pruned.
+    #[test]
+    fn a_file_name_is_a_hash_and_never_a_path() {
+        assert_eq!(
+            file_name("example.org").unwrap(),
+            "bfabc37432958b063360d3ad6461c9c4.png"
+        );
+        assert_eq!(file_name("Example.ORG."), file_name("example.org"));
+        assert_ne!(file_name("example.org"), file_name("www.example.org"));
+        for host in [
+            "../../../etc/passwd",
+            "../..",
+            "a/b",
+            "a\\b",
+            "evil.example/../../x",
+            ".hidden",
+            "host\0name",
+        ] {
+            let name = file_name(host).unwrap();
+            let (key, extension) = name.split_once('.').unwrap();
+            assert_eq!(extension, rules::FILE_EXTENSION);
+            assert_eq!(key.len(), rules::KEY_LENGTH);
+            assert!(key.chars().all(|digit| digit.is_ascii_hexdigit()));
+        }
+        assert_eq!(file_name(".."), None);
+        assert_eq!(file_name(""), None);
+    }
+
     #[test]
     fn an_icon_is_written_and_read_back_by_host() {
         let folder = TemporaryFolder::new("round-trip");
@@ -292,7 +335,7 @@ mod tests {
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .collect();
-        assert_eq!(names, [rules::file_name("example.org").unwrap()]);
+        assert_eq!(names, [file_name("example.org").unwrap()]);
     }
 
     #[test]
@@ -312,7 +355,7 @@ mod tests {
         assert!(!folder.0.exists());
         // A file that was put there by other means is not handed out.
         std::fs::create_dir_all(&folder.0).unwrap();
-        let name = rules::file_name("example.org").unwrap();
+        let name = file_name("example.org").unwrap();
         std::fs::write(folder.0.join(name), b"GIF89a not a png").unwrap();
         assert_eq!(read_icon(&folder.0, "example.org"), None);
     }

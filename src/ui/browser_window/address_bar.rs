@@ -335,11 +335,22 @@ impl BrowserWindowController {
             constraint.setActive(false);
         }
         palette.open(container);
+        self.show_sidebar_address_slot(true);
         field.setFont(Some(&controls::font(
             address_palette::FLOATING_FONT_SIZE,
             Weight::Regular,
         )));
         field.setAlignment(objc2_app_kit::NSTextAlignment::Natural);
+    }
+
+    /// Shows or hides the empty field shape that keeps the address
+    /// field's place in the sidebar while the field floats.
+    fn show_sidebar_address_slot(&self, shown: bool) {
+        if let Some(sidebar) = self.ivars().sidebar.get() {
+            // The icon rail has no address row to keep a place in.
+            let shown = shown && !sidebar.rail.get();
+            sidebar.controls.address_slot.setHidden(!shown);
+        }
     }
 
     /// Puts the address field back in the toolbar or sidebar after it
@@ -357,6 +368,7 @@ impl BrowserWindowController {
             return;
         }
         palette.close();
+        self.show_sidebar_address_slot(false);
         container.removeFromSuperview();
         field.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
         match ivars.layout.get() {
