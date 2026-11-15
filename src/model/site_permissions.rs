@@ -3,7 +3,8 @@
 //!
 //! When a page asks for the camera or microphone, wong asks the user; with
 //! "Remember my decision" the answer is stored here and reused for that
-//! site. Private windows never store answers. Location requests are refused
+//! site. Private windows never store answers and never use stored ones
+//! ([`answer_for_window`]): they ask every time. Location requests are refused
 //! unless the user switched location to "Ask" in Settings; then they work
 //! like camera requests (WebKit's public delegate for this is new in
 //! macOS 27). Downloads are asked about the first time a site starts one
@@ -168,9 +169,36 @@ pub fn combined(decisions: &[Option<Decision>]) -> Option<Decision> {
     }
 }
 
+/// The stored answer a window may act on. A private window gets none,
+/// whatever standard browsing remembered: a request granted or refused
+/// without a question would tell the site what the person answered there,
+/// which is exactly the link between the two a private window exists to
+/// cut. `stored` is only called for a standard window, so a private one
+/// does not even read the list.
+pub fn answer_for_window(
+    private_window: bool,
+    stored: impl FnOnce() -> Option<Decision>,
+) -> Option<Decision> {
+    if private_window { None } else { stored() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_window_never_uses_a_stored_answer() {
+        use Decision::{Allow, Deny};
+        assert_eq!(answer_for_window(false, || Some(Allow)), Some(Allow));
+        assert_eq!(answer_for_window(false, || Some(Deny)), Some(Deny));
+        assert_eq!(answer_for_window(false, || None), None);
+        // Neither a stored grant nor a stored refusal reaches a private
+        // window, and the list is not read for it at all.
+        assert_eq!(
+            answer_for_window(true, || panic!("a private window read stored answers")),
+            None
+        );
+    }
 
     #[test]
     fn keys_round_trip() {

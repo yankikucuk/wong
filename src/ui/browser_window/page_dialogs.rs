@@ -112,21 +112,26 @@ fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) ->
     alert
 }
 
-/// The "Remember my decision for this site" box of a permission question.
+/// The "Remember my decision for this site" switch of a permission
+/// question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RememberChoice {
     /// Not offered: private windows and pages without a web origin.
     Unavailable,
-    /// Offered, unticked (camera, microphone, location).
+    /// Offered, off (camera, microphone, location).
     Offered,
-    /// Offered and already ticked (downloads: asked once per site unless
-    /// the user unticks it).
+    /// Offered and already on (downloads: asked once per site unless the
+    /// user switches it off).
     Ticked,
 }
 
-/// Asks whether a site may use the camera and/or microphone. `done`
-/// receives the answer and whether to remember it; `can_remember` is false
-/// in private windows, which never store answers.
+/// Asks whether a site may use something (camera, microphone, location,
+/// downloads). `done` receives the answer and whether to remember it,
+/// which is never true when `remember` is `Unavailable`.
+///
+/// "Remember" is the round's switch in the alert's accessory view, like
+/// the choices of the other dialogs, not the alert's own suppression
+/// checkbox, which fills with the system accent (ADR 0034, the sweep).
 pub fn show_permission_request(
     window: &NSWindow,
     question: &str,
@@ -134,24 +139,24 @@ pub fn show_permission_request(
     done: impl Fn(bool, bool) + 'static,
     mtm: MainThreadMarker,
 ) {
-    let can_remember = remember != RememberChoice::Unavailable;
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(question));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionDeny)));
-    alert.setShowsSuppressionButton(can_remember);
-    let suppression = alert.suppressionButton();
-    if let Some(button) = &suppression {
-        button.setTitle(&NSString::from_str(text(Text::PermissionRemember)));
-        if remember == RememberChoice::Ticked {
-            button.setState(objc2_app_kit::NSControlStateValueOn);
-        }
-    }
+    let remember_switch = (remember != RememberChoice::Unavailable).then(|| {
+        let (row, switch) = dialog::switch_row(
+            text(Text::PermissionRemember),
+            remember == RememberChoice::Ticked,
+            mtm,
+        );
+        row.setFrameSize(row.fittingSize());
+        alert.setAccessoryView(Some(&row));
+        switch
+    });
     let completion = RcBlock::new(move |response: NSModalResponse| {
-        let remember = can_remember
-            && suppression
-                .as_ref()
-                .is_some_and(|button| button.state() == objc2_app_kit::NSControlStateValueOn);
+        let remember = remember_switch
+            .as_ref()
+            .is_some_and(|switch| switch.state() == objc2_app_kit::NSControlStateValueOn);
         done(response == NSAlertFirstButtonReturn, remember);
     });
     alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));

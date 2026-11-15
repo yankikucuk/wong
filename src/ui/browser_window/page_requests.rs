@@ -16,7 +16,7 @@ impl BrowserWindowController {
         kind: WKMediaCaptureType,
         decision_handler: block2::RcBlock<dyn Fn(WKPermissionDecision)>,
     ) {
-        let asking = AskingPage::of(origin);
+        let asking = AskingPage::of(origin, self.ivars().mode);
         let (capabilities, question): (&[Capability], Text) = if kind == WKMediaCaptureType::Camera
         {
             (&[Capability::Camera], Text::PermissionCamera)
@@ -79,7 +79,7 @@ impl BrowserWindowController {
         if !settings::location_requests_allowed() {
             return decision_handler.call((WKPermissionDecision::Deny,));
         }
-        let asking = AskingPage::of(origin);
+        let asking = AskingPage::of(origin, self.ivars().mode);
         match asking.saved_answer(Capability::Location) {
             Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
             Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
@@ -131,8 +131,8 @@ impl BrowserWindowController {
     // MARK: Downloads
     /// Decides whether a download WebKit is about to start may go ahead
     /// (decision 53b) and tells `done`. The site's remembered answer is
-    /// used when there is one; otherwise the user is asked, with "remember"
-    /// already ticked so a site asks once. While a question is open, other
+    /// used when there is one (never in a private window); otherwise the
+    /// user is asked, with "remember" already on so a site asks once. While a question is open, other
     /// downloads from this window are refused rather than stacked up as
     /// more questions.
     ///
@@ -145,7 +145,7 @@ impl BrowserWindowController {
         file: Option<&NSURL>,
         done: impl Fn(bool) + 'static,
     ) {
-        let asking = AskingPage::starting_download(web_view, file);
+        let asking = AskingPage::starting_download(web_view, file, self.ivars().mode);
         match asking.saved_answer(Capability::Downloads) {
             Some(Decision::Allow) => return done(true),
             Some(Decision::Deny) => return done(false),
@@ -288,42 +288,61 @@ struct AskingPage {
     /// asked every time.
     origin: Option<String>,
     name: String,
+    /// The mode of the window the page is in: a private window neither
+    /// reads nor writes remembered answers.
+    mode: BrowsingMode,
 }
 
 impl AskingPage {
-    fn of(origin: &WKSecurityOrigin) -> AskingPage {
+    fn of(origin: &WKSecurityOrigin, mode: BrowsingMode) -> AskingPage {
         let (scheme, host, port) = unsafe { (origin.protocol(), origin.host(), origin.port()) };
         let origin = site_permissions::origin(
             &scheme.to_string(),
             &host.to_string(),
             u16::try_from(port).ok(),
         );
-        AskingPage::named(origin)
+        AskingPage::named(origin, mode)
     }
 
     /// The page a download is asked about: the one the tab shows, or the
     /// file's own site when the tab shows no website yet.
-    fn starting_download(web_view: &WKWebView, file: Option<&NSURL>) -> AskingPage {
+    fn starting_download(
+        web_view: &WKWebView,
+        file: Option<&NSURL>,
+        mode: BrowsingMode,
+    ) -> AskingPage {
         let shown_page = unsafe { web_view.backForwardList().currentItem() }
             .map(|item| unsafe { item.URL() })
             .and_then(|page| origin_of_url(&page));
         let origin = shown_page.or_else(|| file.and_then(origin_of_url));
-        AskingPage::named(origin)
+        AskingPage::named(origin, mode)
     }
 
-    fn named(origin: Option<String>) -> AskingPage {
+    fn named(origin: Option<String>, mode: BrowsingMode) -> AskingPage {
         let name = match &origin {
             Some(origin) => site_permissions::display_name(origin).to_string(),
             None => text(Text::PermissionThisPage).to_string(),
         };
-        AskingPage { origin, name }
+        AskingPage { origin, name, mode }
     }
 
+    /// The remembered answer this page's window may act on: none in a
+    /// private window, which asks every time, so a site cannot learn from
+    /// a silent grant or refusal what was answered in standard browsing.
     fn saved_answer(&self, capability: Capability) -> Option<Decision> {
-        settings::media_permission(self.origin.as_deref()?, capability)
+        let origin = self.origin.as_deref()?;
+        site_permissions::answer_for_window(self.mode == BrowsingMode::Private, || {
+            settings::media_permission(origin, capability)
+        })
     }
 
+    /// Stores an answer for a standard window's page. The question never
+    /// offers "remember" in a private window; this check keeps the rule
+    /// here as well.
     fn remember(&self, capability: Capability, decision: Decision) {
+        if self.mode != BrowsingMode::Standard {
+            return;
+        }
         if let Some(origin) = &self.origin {
             settings::set_media_permission(origin, capability, Some(decision));
         }

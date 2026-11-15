@@ -31,7 +31,7 @@ use super::floating_panel::PanelKind;
 use super::site_settings_views::{choice_name, setting_name};
 use super::{BrowserWindowController, BrowsingMode, origin_of, site_of};
 use crate::localization::{Text, text};
-use crate::model::site_permissions::Capability;
+use crate::model::site_permissions::{self, Capability};
 use crate::model::site_settings::{self, Setting};
 use crate::model::site_status::{self, SiteFacts, Standing, StatusLine, Subject};
 use crate::services::settings;
@@ -82,7 +82,7 @@ impl BrowserWindowController {
     /// `panel`.
     fn fill_site_panel(&self, panel: &Panel, site: &str, web_view: &WKWebView) {
         let mtm = self.mtm();
-        let facts = site_facts(site, web_view);
+        let facts = site_facts(site, web_view, self.ivars().mode);
         let target: &AnyObject = self;
 
         let protection = panel::switch(
@@ -339,13 +339,16 @@ pub fn record_matches(record_name: &str, site: &str) -> bool {
 }
 
 /// What the settings say about `site`, shown in `web_view`. Remembered
-/// answers belong to the page's origin (decision 53c), not the site.
-fn site_facts(site: &str, web_view: &WKWebView) -> SiteFacts {
+/// answers belong to the page's origin (decision 53c), not the site. A
+/// private window shows none: it does not use them, so every request
+/// there is "ask each time".
+fn site_facts(site: &str, web_view: &WKWebView, mode: BrowsingMode) -> SiteFacts {
     let origin = origin_of(web_view);
     let answer = |capability| {
-        origin
-            .as_deref()
-            .and_then(|origin| settings::media_permission(origin, capability))
+        let origin = origin.as_deref()?;
+        site_permissions::answer_for_window(mode == BrowsingMode::Private, || {
+            settings::media_permission(origin, capability)
+        })
     };
     SiteFacts {
         protection_enabled: settings::protection_enabled(),

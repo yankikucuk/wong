@@ -49,10 +49,10 @@ list. The list is not kept after quitting. If `~/Downloads` does not
 exist, wong creates it when a file is saved or the folder is opened.
 
 The first time a site starts a download, wong asks whether that site may
-download, with "Remember my decision" already ticked, so a page cannot fill
+download, with "Remember my decision" already switched on, so a page cannot fill
 the folder on its own. Remembered answers are listed in Settings > Websites
 and in the site information panel, and can be forgotten there. Private
-windows ask every time.
+windows ask every time, whatever was answered in a standard window.
 
 ## Reader view
 
@@ -483,7 +483,9 @@ it closes. See [ADR 0036](docs/adr/0036-feature-round.md).
 When a site asks for the camera or microphone, wong asks you first (after
 macOS's own one-time permission for the app), naming the site. "Remember my
 decision" stores the answer for that site; private windows never store
-answers. Location requests are refused by default; Settings > Privacy >
+answers and never use stored ones: they ask every time, so a site cannot
+tell from a silent yes or no what you answered in standard browsing.
+Location requests are refused by default; Settings > Privacy >
 Location: Ask turns on the same kind of question for location. Remembered
 answers are listed in Settings and can be forgotten.
 

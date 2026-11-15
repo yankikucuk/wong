@@ -729,3 +729,32 @@ document is what is shown), and a source tab after sleeping.
   row, which a third field did not fit in; the search engine dialog
   corrected the height itself, the live folder and workspace dialogs did
   not. The form now takes the height its rows ask for.
+
+## Fixes before the last two features
+
+- **Private windows never use stored permission answers.** A private
+  window did not store an answer to a camera, microphone, location or
+  download question, but it read the ones standard browsing had stored:
+  a site allowed there got the camera in a private window without a
+  question, and one refused there was refused silently. Either way the
+  site could tell what the person had answered outside the private
+  window, which links the two. Now the rule is one pure function
+  (`model::site_permissions::answer_for_window`, tested): a private
+  window gets no stored answer and does not read the list; it asks
+  every time. The site information panel of a private window follows
+  the same rule and shows "ask each time" with no **Forget**.
+  *Not done:* holding an answer for the lifetime of the private window.
+  It would be safe (memory only, per window), but asking again is the
+  simpler rule and the one the README already promised.
+- **"Remember my decision" is the round's switch.** The permission
+  questions used the alert's own suppression checkbox, which fills with
+  the system accent. They now carry `design::dialog::switch_row` in the
+  alert's accessory view, as the Clear History dialog does. A private
+  window's question has no such row.
+
+**Seen on screen.** With a temporary hook that made a page start a
+download: the question in a standard window with the switch on (dark),
+and, with a stored "allow" for that origin, a private window still
+asking, without the switch (light). **Not tried:** answering a
+question (it takes a click), and the camera, microphone and location
+questions, which are the same alert with other words.
