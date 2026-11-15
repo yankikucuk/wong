@@ -472,6 +472,12 @@ pub fn text(key: Text) -> &'static str {
         Text::SiteSwitchedOn => "On",
         Text::SiteSwitchedOff => "Off",
         Text::PermissionPopUp => "Allow {site} to open a pop-up window?",
+        Text::SettingsMinimumFontSize => "Minimum font size:",
+        Text::SettingsMinimumFontOff => "Off",
+        Text::SettingsMinimumFontPoints => "{points} pt",
+        Text::SettingsMinimumFontNote => {
+            "Web pages never show text smaller than this. Open tabs follow at once."
+        }
         Text::SettingsSiteSettings => "Site settings:",
         Text::SettingsSiteSettingsNote => {
             "Pop-up windows, autoplay, JavaScript and zoom are set per site in View > Site Information…. Private windows keep their own until they close."

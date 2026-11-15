@@ -1,4 +1,5 @@
-//! Page zoom: changing it and restoring a site's saved zoom.
+//! Page zoom: changing it and restoring a site's saved zoom; and the
+//! minimum font size for web pages (decision 57).
 //!
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
@@ -29,6 +30,40 @@ impl BrowserWindowController {
             .map_or(zoom::ACTUAL_SIZE, zoom::sanitize);
         if (unsafe { web_view.pageZoom() } - level).abs() > f64::EPSILON {
             unsafe { web_view.setPageZoom(level) };
+        }
+    }
+
+    // MARK: Minimum font size
+    /// Gives `web_view` the minimum font size from Settings for the page
+    /// it shows. wong's own pages (the new tab page, history, bookmarks)
+    /// are laid out for their own sizes and get no minimum. Called when
+    /// a page commits, because the setting belongs to the web view while
+    /// the exception belongs to the page.
+    pub(super) fn apply_minimum_font_size(&self, web_view: &WKWebView) {
+        let shows_own_page =
+            unsafe { web_view.URL() }.is_some_and(|page| internal_pages::is_internal_url(&page));
+        let points = if shows_own_page {
+            crate::model::minimum_font_size::MinimumFontSize::Off.points()
+        } else {
+            settings::minimum_font_size().points()
+        };
+        unsafe {
+            web_view
+                .configuration()
+                .preferences()
+                .setMinimumFontSize(points);
+        }
+    }
+
+    /// Settings > Websites > Minimum font size changed: every tab of
+    /// every window follows at once, also those of workspaces that are
+    /// not shown.
+    pub fn minimum_font_size_changed() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in &windows {
+            for web_view in controller.every_web_view() {
+                controller.apply_minimum_font_size(&web_view);
+            }
         }
     }
 }

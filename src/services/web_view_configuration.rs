@@ -188,6 +188,13 @@ pub fn make_configuration(
         };
         configuration.setMediaTypesRequiringUserActionForPlayback(requires_user_action);
 
+        // No text smaller than the user's minimum (decision 57; none by
+        // default). The window keeps it current for open tabs and takes
+        // it off for wong's own pages (`page_zoom`).
+        configuration
+            .preferences()
+            .setMinimumFontSize(crate::services::settings::minimum_font_size().points());
+
         // Videos and pages may go full screen (YouTube's full screen
         // button). WKWebView leaves the Fullscreen API off by default.
         configuration

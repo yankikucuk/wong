@@ -333,3 +333,41 @@ dialog was opened by a temporary hook (dark and light).
 engine on screen, Remove, choosing an added engine as the default in
 the pop-up, and pressing Return on a keyword search (the address it
 builds is unit tested).
+
+## Minimum font size
+
+**What it does.** Settings > Websites > Minimum font size: off (the
+default), or any size from 9 to 24 points. Web pages then show no text
+smaller than that (`WKPreferences.minimumFontSize`).
+
+**How it is applied.** Every new web view gets the value when its
+configuration is made. When the setting changes, the window sets it on
+the preferences of every open web view, also in workspaces that are not
+shown; WebKit lays the pages out again without a reload. When a page
+commits, the value is set again for that web view, and to none when the
+page is one of wong's own (`wong://`: the new tab page, history,
+bookmarks), which are laid out for their own sizes.
+
+**Defaults and limits.** Off by default: nothing changes for anyone who
+does not ask for it. A stored value that is not a whole number from 9 to
+24 counts as off (`model::minimum_font_size`), so a damaged setting
+cannot blow pages up. The same value holds in private windows: it is a
+setting about reading, it is not kept per site and says nothing about
+what was visited. A page can measure its own text and so notice a
+minimum; that is the price of the feature and one more reason it is off
+by default.
+
+**What is stored and where.** `NSUserDefaults`, key `MinimumFontSize`:
+`off` or the number of points.
+
+**Measured (2026-11-15, development build).** A local page with text at
+6, 9, 16 and 32 pixels: unchanged with the setting off; with 18 points
+set three seconds after the page had loaded, the 6 and 9 pixel lines
+grew to the size of 18 without a reload. The pop-up in Settings, dark
+and light.
+
+**Not tried.** Choosing a size in the pop-up by hand (the setting was
+changed by a temporary hook that calls the same code), tabs in
+workspaces that are not shown, sleeping tabs after they wake, and how
+wong's own pages look while a minimum is set: the new tab page was
+opened, but the address palette covered it in the capture.

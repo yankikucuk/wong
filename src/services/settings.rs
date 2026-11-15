@@ -22,6 +22,7 @@ const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
+const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
@@ -341,6 +342,18 @@ pub fn page_zooms() -> Vec<(String, f64)> {
         .collect();
     zooms.sort_by(|left, right| left.0.cmp(&right.0));
     zooms
+}
+
+/// The smallest size web pages may show text in (decision 57; off by
+/// default).
+pub fn minimum_font_size() -> crate::model::minimum_font_size::MinimumFontSize {
+    read_string(MINIMUM_FONT_SIZE_KEY).map_or_else(Default::default, |code| {
+        crate::model::minimum_font_size::MinimumFontSize::from_code(&code)
+    })
+}
+
+pub fn set_minimum_font_size(choice: crate::model::minimum_font_size::MinimumFontSize) {
+    write_string(MINIMUM_FONT_SIZE_KEY, Some(&choice.code()));
 }
 
 /// Whether pages must wait for a click before playing sound (on by default).

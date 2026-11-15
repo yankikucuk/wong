@@ -148,6 +148,18 @@ define_class!(
             settings::set_format_json(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// Minimum font size pop-up; index into
+        /// `MinimumFontSize::choices`. Open tabs follow at once.
+        #[unsafe(method(minimumFontSizeChanged:))]
+        fn minimum_font_size_changed(&self, sender: &NSPopUpButton) {
+            let index = usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0);
+            let choices = crate::model::minimum_font_size::MinimumFontSize::choices();
+            if let Some(choice) = choices.get(index) {
+                settings::set_minimum_font_size(*choice);
+                BrowserWindowController::minimum_font_size_changed();
+            }
+        }
+
         /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
@@ -656,6 +668,10 @@ impl SettingsWindowController {
             ],
             Pane::Websites => vec![
                 (Text::SettingsAutoplay, self.autoplay_switch(mtm)),
+                (
+                    Text::SettingsMinimumFontSize,
+                    self.minimum_font_size_popup(mtm),
+                ),
                 (Text::SettingsJson, self.format_json_switch(mtm)),
                 (Text::SettingsLocation, self.location_popup(mtm)),
                 (

@@ -407,3 +407,13 @@ Performance:
 - **Built-in engines have no keyword, and an added engine cannot be
   edited.** To change one, remove it and add it again. Noted
   2026-11-15.
+- **The minimum font size was changed by a hook, not by hand.** Seen in
+  window captures: a test page before and after the size was set while
+  it was open, and the pop-up in Settings > Websites (dark and light).
+  Not yet tried by hand: the pop-up itself. Not seen: wong's own pages
+  with a minimum set (they are meant to keep their sizes), and the
+  reader and error pages, which follow the minimum. Noted 2026-11-15.
+- **A tab and the pop-up it opened share one minimum font size.**
+  WebKit gives a window a page opened its opener's preferences, so
+  when one of the two shows a `wong://` page the other loses the
+  minimum until its next page. Noted 2026-11-15.

@@ -560,7 +560,9 @@ row of names at the top of the window:
   two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
   when idle tabs go to sleep, and which sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
-  by default; muted previews still play), whether JSON is shown formatted
+  by default; muted previews still play), the minimum font size for web
+  pages (off by default, or 9 to 24 points; open tabs follow at once and
+  wong's own pages keep their sizes), whether JSON is shown formatted
   (on by default), whether sites may ask for your location,
   remembered camera, microphone and location answers, and what was set
   for single sites (pop-up windows, autoplay, JavaScript, zoom), each
@@ -686,6 +688,7 @@ src/
     tab_list.rs              tab order, pinned tabs, selection, Clear (tested)
     tab_folders.rs           which tab is in which folder (tested)
     live_folders.rs          live folder sources, feed and GitHub parsers (tested)
+    minimum_font_size.rs     the smallest text size for web pages (tested)
     site_styles.rs           per-site Boosts and Zaps as CSS (tested)
     share_format.rs          the .wong share file format and its checks (tested)
     tab_sleep.rs             when idle tabs go to sleep (tested)
@@ -750,7 +753,7 @@ src/
       assets/json_viewer.js  the viewer itself, in its own content world
       page_requests.rs       camera, microphone, location, logins, uploads
       page_security.rs       insecure pages and the warning symbol in the address field
-      page_zoom.rs           page zoom per site
+      page_zoom.rs           page zoom per site; the minimum font size
       reader_view.rs         switching the reader view
       find_in_page.rs        the window's side of find in page
       address_bar.rs         typing, suggestions, opening the address palette

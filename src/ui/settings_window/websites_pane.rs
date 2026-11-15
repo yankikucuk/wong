@@ -1,7 +1,9 @@
-//! The Websites pane: autoplay, the JSON viewer, location, remembered
+//! The Websites pane: autoplay, the minimum font size, the JSON viewer,
+//! location, remembered
 //! permissions, per-site settings and site looks (Boosts and Zaps).
 
 use super::*;
+use crate::model::minimum_font_size::MinimumFontSize;
 use crate::model::site_settings::Setting;
 use crate::ui::browser_window::{choice_name, setting_name};
 
@@ -34,6 +36,32 @@ impl SettingsWindowController {
             mtm,
         );
         stacked(vec![switch, note(Text::SettingsAutoplayNote, mtm)], mtm)
+    }
+
+    /// The smallest size web pages may show text in (decision 57): off,
+    /// or 9 to 24 points. The pop-up's items are in the order of
+    /// `MinimumFontSize::choices`.
+    pub(super) fn minimum_font_size_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let choices = MinimumFontSize::choices();
+        let titles: Vec<String> = choices
+            .iter()
+            .map(|choice| match choice {
+                MinimumFontSize::Off => text(Text::SettingsMinimumFontOff).to_string(),
+                MinimumFontSize::Points(points) => {
+                    text(Text::SettingsMinimumFontPoints).replace("{points}", &points.to_string())
+                }
+            })
+            .collect();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let chosen = choices
+            .iter()
+            .position(|choice| *choice == settings::minimum_font_size())
+            .unwrap_or(0);
+        let popup = self.popup(&titles, chosen, sel!(minimumFontSizeChanged:), mtm);
+        stacked(
+            vec![into_view(popup), note(Text::SettingsMinimumFontNote, mtm)],
+            mtm,
+        )
     }
 
     /// Whether JSON pages and files are shown formatted (decision 48).

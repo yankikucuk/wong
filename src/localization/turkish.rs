@@ -485,6 +485,12 @@ pub fn text(key: Text) -> &'static str {
         Text::SiteSwitchedOn => "Açık",
         Text::SiteSwitchedOff => "Kapalı",
         Text::PermissionPopUp => "{site} açılır pencere açabilsin mi?",
+        Text::SettingsMinimumFontSize => "En küçük yazı boyutu:",
+        Text::SettingsMinimumFontOff => "Kapalı",
+        Text::SettingsMinimumFontPoints => "{points} punto",
+        Text::SettingsMinimumFontNote => {
+            "Web sayfaları yazıyı bundan küçük göstermez. Açık sekmeler hemen uyar."
+        }
         Text::SettingsSiteSettings => "Site ayarları:",
         Text::SettingsSiteSettingsNote => {
             "Açılır pencereler, otomatik oynatma, JavaScript ve yakınlaştırma site bazında Görünüm > Site Bilgisi… içinden ayarlanır. Gizli pencereler kendi ayarlarını kapanana kadar tutar."

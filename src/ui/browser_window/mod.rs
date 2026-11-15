@@ -600,6 +600,7 @@ define_class!(
             self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
             self.report_tab_changed(web_view);
             self.apply_saved_zoom(web_view);
+            self.apply_minimum_font_size(web_view);
             self.forget_readable(web_view);
             // A new page starts at its top.
             self.ivars().scrolled_pages.borrow_mut().remove(&page_key(web_view));
