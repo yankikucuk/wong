@@ -101,7 +101,7 @@ colour and its hairline, and a workspace theme over the ground.
 ### What was not tried
 
 - The private tokens are declared but no window uses them yet (step S5).
-  `FLOATING` waits for the address palette (step S4).
+  `FLOATING` is used from step S4 on.
 - The find bar, the address palette, the suggestion list, the tab
   switcher and the library panel are still glass; steps S4 and S6 replace
   them.
@@ -204,3 +204,88 @@ Compact density and the top layout were captured too.
 - The workspace's symbol is no longer shown in the sidebar; it remains in
   the workspace dialogs.
 - The library panel still covers the sidebar as glass (step S6).
+
+## S4. Address palette
+
+### What changed
+
+The address palette and the suggestion list were two things: a glass bar
+tinted almost black, and under it a separate glass panel that let the
+page show through, with the selected row in the system's blue. They are
+one opaque panel now (`address_palette.rs`, `address_suggestions.rs`).
+
+| Part | Size |
+|---|---|
+| Panel | 600 wide (narrower in a narrow window), radius 16, floating colour, hairline, shadow |
+| Input row | 50 high: magnifier, the address field, an "esc" key label |
+| Group label | 28 high, 11 pt semibold, secondary colour |
+| Row | 38 high, 6 from the panel's edge, radius 10: icon 16, title, detail, key label |
+| Footer | 34 high above a hairline: key labels with what they do |
+
+- **One surface family.** `design::surface::FloatingSurface` is the view
+  every floating surface is drawn with: the `FLOATING` colour, the
+  window's radius, a hairline and a shadow (40% in dark appearance, 22%
+  in light). Floating things are the only ones with a shadow in dark
+  appearance. Like the page card it resolves its layer's colours in
+  `updateLayer`, so it follows the appearance.
+- **One panel.** The palette is a column: the input row, and under it
+  the suggestion list while there is one. The list is the same view in
+  both places it can show (`Placement`): inside the palette, or in a
+  borderless child panel under the field edited in place (a click on the
+  field in the toolbar or the sidebar), which has the same surface. The
+  panel hangs from the input row, whose centre stays at 38% of the page
+  card's height (where the new tab page has its search field), and grows
+  downwards; a long list in a short window moves the panel up instead of
+  running past the card.
+- **Rows.** A row leads with the site's icon when the window has it in
+  memory, else a quiet symbol (magnifier for a search, globe for a page,
+  ⌘ for a command); `model::suggestion_list::icon_address` says which
+  rows name a site. The title is primary, the detail secondary. The
+  selected row is the `SELECTED_ROW` fill with a hairline, as in the
+  sidebar.
+- **Key labels.** `design::controls::key_label` draws keys as a small
+  outlined chip. The action row carries ↩, a command its shortcut (the
+  shortcut used to be part of the detail text; it is its own field,
+  `Suggestion::keys`, now), the input row "esc", and the footer one per
+  hint.
+- **Group labels** are in sentence case: "Open tabs", "Bookmarks and
+  history" (was "Pages"), "Commands". The footer's third hint is "new
+  tab".
+
+### Why
+
+The audit's finding was that the palette read as two unrelated objects
+and that the page behind the list competed with the text on it. One
+opaque panel in the floating colour makes the contrast a property of the
+design, and the neutral selection keeps the accent for the caret.
+
+### What was measured
+
+The palette cannot be opened without the keyboard, and the owner was
+using the Mac. It was looked at with a hook that existed only in the
+working tree while this step was built (never committed): it put text
+into the address field three seconds after launch and asked for the
+suggestions. Window captures, taken without input:
+
+- dark and light, sidebar layout: the panel with the input row, the
+  action row selected, "Bookmarks and history", the footer;
+- dark: "Open tabs" and "Bookmarks and history" over a web page, with
+  the highlight moved three rows down;
+- light: the commands list (`>`), each command with its shortcut as a
+  key label;
+- dark, tabs on top: the list in its panel under the field edited in
+  place.
+
+### What was not tried
+
+- Nothing was typed or clicked. Typing letter by letter, the arrow
+  keys, Enter, ⌘Enter, Esc, a click on a row and a click on the dimmed
+  page run through the code that handled them before, but were not
+  exercised by hand; `docs/KNOWN-ISSUES.md` lists them.
+- The panel moving up for a list longer than the room under the input
+  row was not seen (it needs a short window and ten rows).
+- The list under the sidebar's field edited in place and Compact density
+  were not captured.
+- The find bar, the tab switcher and the library panel are still glass
+  (step S6 for the panels).
+

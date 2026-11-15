@@ -10,9 +10,11 @@
 //!   0034), mirrored in the internal pages' style sheet the same way.
 //! - `density`: Airy (default) or Compact sizes, chosen in Settings.
 //! - `corners`: views whose corners follow the window's (macOS 27).
+//! - `surface`: the opaque, hairlined, shadowed surface of everything that
+//!   floats over the window.
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
-//!   scale, glass surfaces.
+//!   scale, key labels, glass surfaces.
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only
@@ -23,6 +25,7 @@ pub mod colors;
 pub mod controls;
 pub mod corners;
 pub mod density;
+pub mod surface;
 pub mod tokens;
 
 pub use tokens::{control_size, radius, space, symbol_size, type_size};

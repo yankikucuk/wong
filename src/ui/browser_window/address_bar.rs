@@ -25,10 +25,10 @@ impl BrowserWindowController {
         }
     }
 
+    /// Lists what the typed text suggests, in the address palette when
+    /// it is open and under the field otherwise.
     pub(super) fn update_suggestions(&self) {
-        let (Some(window), Some(field)) =
-            (self.ivars().window.get(), self.ivars().address_field.get())
-        else {
+        let Some(field) = self.ivars().address_field.get() else {
             return;
         };
         let typed = field.stringValue().to_string();
@@ -44,19 +44,14 @@ impl BrowserWindowController {
         {
             let mut tabs = self.open_tab_suggestions(rest.trim());
             tabs.truncate(suggestion_list::MAXIMUM_ROWS);
-            if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
-                suggestions.show(tabs, field, window, self);
-            }
+            self.present_suggestions(tabs);
             return;
         }
         if let Some(rest) = typed
             .trim_start()
             .strip_prefix(keyboard_commands::COMMAND_SCOPE)
         {
-            let commands = self.command_suggestions(rest.trim());
-            if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
-                suggestions.show(commands, field, window, self);
-            }
+            self.present_suggestions(self.command_suggestions(rest.trim()));
             return;
         }
         // The Return action, open tabs, pages, commands (decision 50).
@@ -74,15 +69,35 @@ impl BrowserWindowController {
             self.action_suggestion(&typed),
             self.open_tab_suggestions(&typed),
             pages,
-            // Everyday commands lead only the commands list itself.
-            if typed.trim().is_empty() {
-                Vec::new()
-            } else {
-                self.command_suggestions(&typed)
-            },
+            self.command_suggestions(&typed),
         );
-        if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
-            suggestions.show(items, field, window, self);
+        self.present_suggestions(items);
+    }
+
+    /// Hands `items` to the suggestion list with each row's site icon and
+    /// the place to show them: inside the address palette while it is
+    /// open (one panel, decision 55), else under the field edited in
+    /// place.
+    fn present_suggestions(&self, items: Vec<library::Suggestion>) {
+        let ivars = self.ivars();
+        let (Some(window), Some(field)) = (ivars.window.get(), ivars.address_field.get()) else {
+            return;
+        };
+        let icons = items
+            .iter()
+            .map(|item| {
+                suggestion_list::icon_address(item)
+                    .and_then(|address| self.icon_for_address(address))
+            })
+            .collect();
+        let placement = match ivars.address_palette.get() {
+            Some(palette) if palette.is_open() => {
+                address_suggestions::Placement::InPalette(palette)
+            }
+            _ => address_suggestions::Placement::UnderField { field, window },
+        };
+        if let Some(suggestions) = ivars.suggestions.borrow_mut().as_mut() {
+            suggestions.show(items, icons, placement, self);
         }
     }
 
@@ -107,6 +122,7 @@ impl BrowserWindowController {
             url,
             title,
             detail,
+            keys: Some(suggestion_list::RETURN_KEY.to_string()),
             kind: SuggestionKind::Action,
             ..library::Suggestion::default()
         })
@@ -169,14 +185,10 @@ impl BrowserWindowController {
             .into_iter()
             .map(|index| {
                 let entry = &entries[index];
-                let shortcut = entry
-                    .current
-                    .as_ref()
-                    .map(|shortcut| format!("  {}", shortcut.display()))
-                    .unwrap_or_default();
                 library::Suggestion {
                     title: entry.title.clone(),
-                    detail: format!("{}{shortcut}", entry.menu),
+                    detail: entry.menu.clone(),
+                    keys: entry.current.as_ref().map(|shortcut| shortcut.display()),
                     command: Some(entry.command.clone()),
                     kind: SuggestionKind::Command,
                     ..library::Suggestion::default()
@@ -236,8 +248,9 @@ impl BrowserWindowController {
 
     pub(super) fn hide_suggestions(&self) {
         self.ivars().command_entries.borrow_mut().take();
-        if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
-            suggestions.hide();
+        let ivars = self.ivars();
+        if let Some(suggestions) = ivars.suggestions.borrow_mut().as_mut() {
+            suggestions.hide(ivars.address_palette.get());
         }
     }
 

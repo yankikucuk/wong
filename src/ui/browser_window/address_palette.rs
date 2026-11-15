@@ -1,44 +1,62 @@
-//! The floating address bar (project decision 36, like Zen's).
+//! The address palette (project decision 36; one panel since decision 55,
+//! ADR 0034 step S4).
 //!
 //! ⌘L and ⌘T do not edit the address in its small place in the toolbar or
-//! sidebar: the address field moves into a large glass panel centred over
-//! the page, and moves back when editing ends (Enter, Esc, or a click
-//! elsewhere). Clicking the field itself still edits it in place.
+//! sidebar: the address field moves into a panel centred over the page,
+//! and moves back when editing ends (Enter, Esc, or a click elsewhere).
+//! Clicking the field itself still edits it in place.
+//!
+//! The panel is one opaque floating surface (`design::surface`): an input
+//! row (a magnifier, the field, an "esc" key label) and, under it, the
+//! suggestion list while there is one (`address_suggestions` puts its list
+//! into [`AddressPalette::attach_results`]). The panel grows downwards
+//! from the input row, whose centre stays where the new tab page draws its
+//! search field.
 //!
 //! The same field is moved rather than a second one shown, so typing,
-//! suggestions (which follow the field), Enter and Esc all keep working
-//! through the code that already handles the address field.
+//! suggestions, Enter and Esc all keep working through the code that
+//! already handles the address field.
 
-use crate::ui::design::controls::{self};
-use crate::ui::design::{radius, type_size};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::surface::FloatingSurface;
+use crate::ui::design::{colors, radius, space, symbol_size, type_size};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSGlassEffectView, NSLayoutConstraint, NSLayoutGuide,
-    NSTitlePosition, NSView,
+    NSBox, NSBoxType, NSButton, NSColor, NSImageView, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSLayoutGuide, NSStackView, NSStackViewDistribution,
+    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 /// Width of the panel when the page is wide enough (decision 50).
 const PREFERRED_WIDTH: f64 = 600.0;
-/// Space kept free on each side of the panel in narrow windows.
-const SIDE_ROOM: f64 = 24.0;
-/// Where the palette's centre sits, as a share of the page card's height
+/// Space kept free between the panel and the page card's edges.
+const SIDE_ROOM: f64 = space::EXTRA_LARGE;
+/// Where the input row's centre sits, as a share of the page card's height
 /// from its top (decision 50): above the middle, leaving room for the
 /// suggestions, and where the new tab page draws its search field (its
 /// style sheet uses the same 38%).
 pub const CENTRE_FROM_TOP: f64 = 0.38;
-const CORNER_RADIUS: f64 = radius::OVERLAY;
-/// Space around the field's 34 pt surface: the palette is 48 pt tall.
-const PADDING: f64 = 7.0;
+/// The input row: the field's surface with room above and below.
+const INPUT_ROW_HEIGHT: f64 = 50.0;
+/// From the panel's edge to the magnifier and to the "esc" key label.
+const INPUT_ROW_INSET: f64 = space::LARGE;
 /// Font size of the address while it floats.
 pub const FLOATING_FONT_SIZE: f64 = type_size::TITLE_2;
+/// How strongly the page is dimmed behind the panel.
+const DIMMER_OPACITY: f64 = 0.18;
 
+/// The panel, the veil behind it and the places the window controller
+/// fills.
 pub struct AddressPalette {
-    glass: Retained<NSGlassEffectView>,
+    surface: Retained<FloatingSurface>,
     /// Dims the page while the palette is open; a click on it closes the
     /// palette (decision 50).
     dimmer: Retained<NSBox>,
+    /// The panel's parts from top to bottom: the input row, then the
+    /// suggestion list while there is one.
+    column: Retained<NSStackView>,
     /// Holds the address field container while the palette is open.
     holder: Retained<NSView>,
 }
@@ -58,18 +76,25 @@ impl AddressPalette {
         for constraint in super::page_card::fill(&dimmer, card) {
             constraint.setActive(true);
         }
-        let glass = controls::glass_surface(CORNER_RADIUS, mtm);
-        // Tinted with the window colour, as the find bar is, so neither the
-        // page nor the new tab page's own search field shows through it.
-        glass.setTintColor(Some(&NSColor::windowBackgroundColor()));
-        glass.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let surface = FloatingSurface::new(colors::FLOATING, true, mtm);
+        surface.setHidden(true);
+        window_root.addSubview(&surface);
+
         let holder = NSView::new(mtm);
         holder.setTranslatesAutoresizingMaskIntoConstraints(false);
-        glass.setContentView(Some(&holder));
-        glass.setHidden(true);
-        window_root.addSubview(&glass);
+        let input_row = make_input_row(&holder, mtm);
+        let column = NSStackView::new(mtm);
+        column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        column.setDistribution(NSStackViewDistribution::Fill);
+        column.setSpacing(0.0);
+        column.setTranslatesAutoresizingMaskIntoConstraints(false);
+        surface.addSubview(&column);
+        for constraint in super::page_card::fill(&column, &surface) {
+            constraint.setActive(true);
+        }
+        add_full_width(&column, &input_row);
 
-        // From the card's top down to where the palette's centre goes.
+        // From the card's top down to where the input row's centre goes.
         let centre_line = NSLayoutGuide::new();
         window_root.addLayoutGuide(&centre_line);
         centre_line
@@ -80,79 +105,144 @@ impl AddressPalette {
             .heightAnchor()
             .constraintEqualToAnchor_multiplier(&card.heightAnchor(), CENTRE_FROM_TOP)
             .setActive(true);
-        let preferred = glass
+        let preferred_width = surface
             .widthAnchor()
             .constraintEqualToConstant(PREFERRED_WIDTH);
         // Below "required", so narrow pages shrink the panel instead.
-        preferred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
-        let constraints: [Retained<NSLayoutConstraint>; 4] = [
-            glass
+        preferred_width.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        // The panel hangs from the input row and grows downwards. A long
+        // list in a short window may not run past the card's bottom edge,
+        // so there the panel moves up instead: its place is a preference,
+        // staying on the card is the stronger one.
+        let preferred_top = surface
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&centre_line.bottomAnchor(), -INPUT_ROW_HEIGHT / 2.0);
+        preferred_top.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+        let stays_on_card = surface
+            .bottomAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(&card.bottomAnchor(), -SIDE_ROOM);
+        stays_on_card.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh + 1.0);
+        let constraints: [Retained<NSLayoutConstraint>; 5] = [
+            surface
                 .centerXAnchor()
                 .constraintEqualToAnchor(&card.centerXAnchor()),
-            glass
-                .centerYAnchor()
-                .constraintEqualToAnchor(&centre_line.bottomAnchor()),
-            glass
+            surface
                 .widthAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(&card.widthAnchor(), -2.0 * SIDE_ROOM),
-            preferred,
+            preferred_width,
+            preferred_top,
+            stays_on_card,
         ];
         for constraint in constraints {
             constraint.setActive(true);
         }
         AddressPalette {
-            glass,
+            surface,
             dimmer,
+            column,
             holder,
         }
     }
 
+    /// Whether the palette is showing.
     pub fn is_open(&self) -> bool {
-        !self.glass.isHidden()
+        !self.surface.isHidden()
     }
 
-    /// Moves `address` (the field's container) into the palette and shows
-    /// it.
+    /// Moves `address` (the field's container) into the input row and
+    /// shows the palette.
     pub fn open(&self, address: &NSView) {
         address.removeFromSuperview();
         address.setTranslatesAutoresizingMaskIntoConstraints(false);
         self.holder.addSubview(address);
-        let insets = NSEdgeInsets {
-            top: PADDING,
-            left: PADDING,
-            bottom: PADDING,
-            right: PADDING,
-        };
-        for constraint in [
-            address
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&self.holder.topAnchor(), insets.top),
-            address
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&self.holder.leadingAnchor(), insets.left),
-            address
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&self.holder.trailingAnchor(), -insets.right),
-            address
-                .bottomAnchor()
-                .constraintEqualToAnchor_constant(&self.holder.bottomAnchor(), -insets.bottom),
-        ] {
+        for constraint in super::page_card::fill(address, &self.holder) {
             constraint.setActive(true);
         }
-        // The palette's glass is the field's surface while it floats.
+        // The panel is the field's surface while it floats.
         super::address_field::set_surface_floating(address, true);
         self.dimmer.setHidden(false);
-        self.glass.setHidden(false);
+        self.surface.setHidden(false);
     }
 
     /// Hides the palette; the caller puts the field container back home.
     pub fn close(&self) {
-        self.glass.setHidden(true);
+        self.surface.setHidden(true);
         self.dimmer.setHidden(true);
         for address in self.holder.subviews().iter() {
             super::address_field::set_surface_floating(&address, false);
         }
     }
+
+    /// Shows `results` (the suggestion list) under the input row, as wide
+    /// as the panel. The panel grows by the list's height.
+    pub fn attach_results(&self, results: &NSView) {
+        add_full_width(&self.column, results);
+    }
+
+    /// Takes `results` out again; the panel shrinks back to its input row.
+    pub fn detach_results(&self, results: &NSView) {
+        self.column.removeArrangedSubview(results);
+        results.removeFromSuperview();
+    }
+}
+
+/// Adds `view` to the bottom of `column`, as wide as the column.
+fn add_full_width(column: &NSStackView, view: &NSView) {
+    column.addArrangedSubview(view);
+    view.widthAnchor()
+        .constraintEqualToAnchor(&column.widthAnchor())
+        .setActive(true);
+}
+
+/// The input row: a magnifier, `holder` (which receives the address
+/// field) and the key that closes the palette.
+fn make_input_row(holder: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let magnifier = NSImageView::imageViewWithImage(
+        &controls::symbol_image("magnifyingglass", symbol_size::LARGE, Weight::Regular, None),
+        mtm,
+    );
+    magnifier.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    magnifier.setTranslatesAutoresizingMaskIntoConstraints(false);
+    magnifier.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    let escape = controls::key_label("esc", mtm);
+    for view in [&*magnifier as &NSView, holder, &*escape] {
+        row.addSubview(view);
+    }
+    for constraint in [
+        row.heightAnchor()
+            .constraintEqualToConstant(INPUT_ROW_HEIGHT),
+        magnifier
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), INPUT_ROW_INSET),
+        magnifier
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+        // The field's text starts a little inside its own surface, which
+        // is the rest of the gap after the magnifier.
+        holder
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&magnifier.trailingAnchor(), space::HAIRLINE),
+        holder
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+        escape
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&holder.trailingAnchor(), space::SMALL),
+        escape
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&row.trailingAnchor(), -INPUT_ROW_INSET),
+        escape
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    row
 }
 
 /// A quiet dark veil over the page with a transparent button on it.
@@ -162,7 +252,7 @@ fn make_dimmer(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSBox> {
     dimmer.setBorderWidth(0.0);
     dimmer.setTitlePosition(NSTitlePosition::NoTitle);
     dimmer.setCornerRadius(radius::CARD);
-    dimmer.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(0.18));
+    dimmer.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(DIMMER_OPACITY));
     dimmer.setTranslatesAutoresizingMaskIntoConstraints(false);
     dimmer.setHidden(true);
     let button = unsafe {

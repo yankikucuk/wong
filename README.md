@@ -68,10 +68,12 @@ default) is removed at launch.
   go into their own folder, and `javascript:` bookmarklets are skipped.
 - **Address field:** shows just the site (`example.com`) while you are not
   editing; clicking it or ⌘L shows the full address, selected.
-- **Address field suggestions:** typing shows matching bookmarks and
-  history under the field; ↑ ↓ pick one, Enter opens it, Esc closes the
-  list. Addresses that start with what you typed come first, then
-  bookmarks, then pages you visit often.
+- **Address field suggestions:** typing lists what Return will do, open
+  tabs to switch to, matching bookmarks and history, and commands, each
+  group under a small label; ↑ ↓ pick a row, Enter opens it, Esc closes
+  the list. Addresses that start with what you typed come first, then
+  bookmarks, then pages you visit often. Rows show the site's icon when
+  the window has it, and their keys as small key labels.
 - **Commands from the address field:** typing part of a menu command's
   name ("split", "zoom in", "yeni klasor") lists the matching commands,
   with their shortcuts, above the page suggestions; choosing one runs it
@@ -141,9 +143,11 @@ are never remembered.
 - **Compact mode:** **View > Show or Hide Sidebar** (⇧⌘L) hides the
   sidebar and the page fills the window. Move the pointer to the left edge
   and the sidebar slides in over the page; move away and it slides out.
-- **Floating address bar:** ⌘L and new tabs open the address field large in
-  the middle of the page; Enter opens the page, Esc closes it. Clicking the
-  address field edits it in place.
+- **Address palette:** ⌘L and new tabs open the address field large in
+  the middle of the page, in one opaque panel that also holds the
+  suggestions and the key hints; Enter opens the page, Esc closes it.
+  Clicking the address field edits it in place, with the same list in a
+  panel under the field.
 - **Site icons:** tabs show the site's icon. wong loads it once per site
   and window from the site that is open (no icon services, no cookies) and
   keeps it in memory only.
@@ -604,7 +608,7 @@ src/
       page_zoom.rs           page zoom per site
       reader_view.rs         switching the reader view
       find_in_page.rs        the window's side of find in page
-      address_bar.rs         typing, suggestions, the floating address bar
+      address_bar.rs         typing, suggestions, opening the address palette
       extension_bridge.rs    extension buttons, tab events, extension tabs
       toolbar.rs             toolbar items per tab layout
       tab_views/             the tab views of both layouts
@@ -636,14 +640,14 @@ src/
       sidebar_metrics.rs     the sidebar's sizes on a 4/8 point grid
       motion.rs              gentle motion; honours Reduce Motion
       focus_mode.rs          focus mode: only the page
-      address_palette.rs     the floating address bar (⌘L, ⌘T)
+      address_palette.rs     the address palette: one panel (⌘L, ⌘T)
       address_field.rs       the address field: site only until focused
       reader_detection.rs    whether a page reads like an article
       workspace_tabs.rs      a window's workspaces: switching, waiting tabs
       workspace_swipe.rs     two-finger swipes over the sidebar
       split_view.rs          up to four tabs side by side
       glance.rs              link previews over the page (⌥-click)
-      address_suggestions.rs glass suggestion list under the address field
+      address_suggestions.rs the suggestion list, in the palette or under the field
       page_dialogs.rs        JavaScript alert, confirm and prompt as sheets
       page_overrides.rs      tabs showing a generated page (reader, error)
       error_page.rs          explanation page for failed loads (tested)
@@ -663,7 +667,8 @@ src/
       colors.rs              colour tokens, light and dark (tested against the CSS)
       density.rs             Airy or Compact sizes
       corners.rs             surfaces whose corners follow the window's
-      controls.rs            shared buttons, labels and glass
+      surface.rs             the opaque surface of everything that floats
+      controls.rs            shared buttons, labels, key labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs

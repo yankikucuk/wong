@@ -19,7 +19,11 @@ impl BrowserWindowController {
     /// The icon of a bookmark's site, when this window has loaded it
     /// (icons are kept in memory only; the cache on disk is a later step).
     pub(super) fn bookmark_icon(&self, node: &library::BookmarkNode) -> Option<Retained<NSImage>> {
-        let address = node.url.as_deref()?;
+        self.icon_for_address(node.url.as_deref()?)
+    }
+
+    /// The icon of the site `address` is on, when this window has it.
+    pub(super) fn icon_for_address(&self, address: &str) -> Option<Retained<NSImage>> {
         let host = NSURL::URLWithString(&NSString::from_str(address))?.host()?;
         self.site_icon(&host.to_string())
     }

@@ -138,9 +138,8 @@ pub const CARD: Token = Token {
     light: Shade::opaque(0xFF_FF_FF),
 };
 
-/// Surfaces that float over the window: the address palette, popovers.
-/// Used from step S4 of the round on (ADR 0034).
-#[allow(dead_code)]
+/// Surfaces that float over the window: the address palette, the
+/// suggestion list, popovers (`design::surface`).
 pub const FLOATING: Token = Token {
     dark: Shade::opaque(0x26_27_2B),
     light: Shade::opaque(0xFF_FF_FF),

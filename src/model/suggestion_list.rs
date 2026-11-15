@@ -9,6 +9,9 @@
 //!
 //! Pure and tested; the window builds the rows (`address_suggestions`).
 
+/// The key that runs the action row, as its key label shows it.
+pub const RETURN_KEY: &str = "↩";
+
 /// What choosing a suggestion does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SuggestionKind {
@@ -32,9 +35,12 @@ pub struct Suggestion {
     pub is_bookmark: bool,
     /// A menu command to run instead of a page to open.
     pub command: Option<String>,
-    /// Shown at the row's end: the site, "Switch to Tab", the search
-    /// engine, or a command's menu and shortcut.
+    /// Shown at the row's end in the secondary colour: the site, "Switch
+    /// to Tab", the search engine, or a command's menu.
     pub detail: String,
+    /// The keys that do what the row does, shown as a key label after the
+    /// detail: Return for the action row, a command's shortcut.
+    pub keys: Option<String>,
     pub kind: SuggestionKind,
 }
 
@@ -68,6 +74,32 @@ pub fn arrange(
         .chain(pages)
         .chain(commands)
         .collect()
+}
+
+/// The address whose site icon a row shows, if it shows one: open tabs,
+/// pages, and the action row when Return goes to an address. A search and
+/// a command have no site, so they show a symbol.
+pub fn icon_address(item: &Suggestion) -> Option<&str> {
+    match item.kind {
+        SuggestionKind::OpenTab | SuggestionKind::Page => Some(&item.url),
+        SuggestionKind::Action if goes_to_address(item) => Some(&item.url),
+        SuggestionKind::Action | SuggestionKind::Command => None,
+    }
+}
+
+/// Whether the action row opens an address (its detail is that address)
+/// rather than searching (its detail is the search engine's name).
+pub fn goes_to_address(item: &Suggestion) -> bool {
+    item.kind == SuggestionKind::Action
+        && (item.detail.starts_with("https://") || item.detail.starts_with("http://"))
+}
+
+/// The index the highlight lands on after moving `step` rows (−1 up, +1
+/// down) from `selected` in a list of `count` rows: it stops at both ends
+/// instead of wrapping round.
+pub fn moved_selection(selected: usize, step: isize, count: usize) -> usize {
+    let last = count.saturating_sub(1) as isize;
+    (selected as isize + step).clamp(0, last) as usize
 }
 
 /// Indices where a group starts, with its kind: where the list shows a
@@ -122,6 +154,52 @@ mod tests {
                 (3, SuggestionKind::Command)
             ]
         );
+    }
+
+    #[test]
+    fn only_rows_that_name_a_site_show_its_icon() {
+        let tab = item(SuggestionKind::OpenTab, "https://example.org/a");
+        let page = item(SuggestionKind::Page, "https://example.org/b");
+        let go_to = Suggestion {
+            detail: "https://example.org/".into(),
+            ..item(SuggestionKind::Action, "https://example.org/")
+        };
+        let search = Suggestion {
+            detail: "DuckDuckGo".into(),
+            ..item(SuggestionKind::Action, "https://duckduckgo.com/?q=example")
+        };
+        let command = item(SuggestionKind::Command, "");
+        assert_eq!(icon_address(&tab), Some("https://example.org/a"));
+        assert_eq!(icon_address(&page), Some("https://example.org/b"));
+        assert_eq!(icon_address(&go_to), Some("https://example.org/"));
+        assert_eq!(icon_address(&search), None);
+        assert_eq!(icon_address(&command), None);
+        assert!(goes_to_address(&go_to));
+        assert!(!goes_to_address(&search));
+    }
+
+    #[test]
+    fn the_highlight_stops_at_both_ends() {
+        assert_eq!(moved_selection(0, -1, 4), 0);
+        assert_eq!(moved_selection(0, 1, 4), 1);
+        assert_eq!(moved_selection(3, 1, 4), 3);
+        assert_eq!(moved_selection(2, -1, 4), 1);
+        assert_eq!(moved_selection(0, 1, 0), 0);
+    }
+
+    #[test]
+    fn rows_keep_their_key_labels_when_arranged() {
+        let action = Suggestion {
+            keys: Some(RETURN_KEY.into()),
+            ..item(SuggestionKind::Action, "search")
+        };
+        let command = Suggestion {
+            keys: Some("⌘T".into()),
+            ..item(SuggestionKind::Command, "")
+        };
+        let list = arrange(Some(action), Vec::new(), Vec::new(), vec![command]);
+        let keys: Vec<Option<&str>> = list.iter().map(|item| item.keys.as_deref()).collect();
+        assert_eq!(keys, [Some("↩"), Some("⌘T")]);
     }
 
     #[test]

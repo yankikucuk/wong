@@ -251,9 +251,9 @@ fn set_surface_focused(field: &NSView, accent: Option<&NSColor>) {
     }
 }
 
-/// Inside the floating address bar the palette's glass is the field's
-/// surface, so the surface in `address` (the field's container) turns
-/// transparent; back home it draws again.
+/// Inside the address palette the panel is the field's surface, so the
+/// surface in `address` (the field's container) turns transparent, focus
+/// outline included; back home it draws again.
 pub fn set_surface_floating(address: &NSView, floating: bool) {
     for view in address.subviews().iter() {
         if let Ok(surface) = view.downcast::<NSBox>() {

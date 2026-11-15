@@ -35,10 +35,11 @@ pub mod radius {
     /// The window's own corner on macOS 27. AppKit has no API for it; it
     /// was measured from screenshots (ADR 0029).
     pub const WINDOW: f64 = 16.0;
-    /// Large floating glass inside the window (the address palette, the
-    /// tab switcher, link previews): as round as the window.
+    /// Floating surfaces (`design::surface`: the address palette and its
+    /// suggestions) and large glass inside the window (the tab switcher,
+    /// link previews): as round as the window.
     pub const OVERLAY: f64 = WINDOW;
-    /// Panels and popovers (library, find bar, suggestions).
+    /// Panels and popovers (library, find bar).
     pub const PANEL: f64 = 12.0;
     /// The page card, inset `space::SMALL` from the window edge, so its
     /// corner is concentric with the window's.
@@ -50,6 +51,8 @@ pub mod radius {
     pub const ROW: f64 = 10.0;
     /// The address field's surface (decision 50).
     pub const FIELD: f64 = PANEL;
+    /// Key labels ("esc", "↩"): the smallest outlined shape.
+    pub const KEY: f64 = 5.0;
 
     /// A capsule: half the height of the shape it rounds.
     pub fn capsule(height: f64) -> f64 {

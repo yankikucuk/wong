@@ -6,13 +6,15 @@ use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSControlSize, NSFont, NSFontWeight, NSFontWeightBold,
-    NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSGlassEffectView, NSImage,
-    NSImageSymbolConfiguration, NSTextField,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSFontWeight,
+    NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
+    NSGlassEffectView, NSImage, NSImageSymbolConfiguration, NSLayoutConstraintOrientation,
+    NSTextField, NSTitlePosition, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
-use super::tokens::{control_size, symbol_size};
+use super::colors;
+use super::tokens::{control_size, radius, space, symbol_size, type_size};
 /// Font weights the interface uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
@@ -168,6 +170,69 @@ pub fn secondary_label(content: &str, size: f64, mtm: MainThreadMarker) -> Retai
     let label = label(content, size, Weight::Regular, mtm);
     label.setTextColor(Some(&NSColor::secondaryLabelColor()));
     label
+}
+
+/// A key label: the keys' glyphs ("esc", "↩", "⌘T") in a small outlined
+/// chip, the way every floating surface names a key (decision 55).
+pub fn key_label(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    let chip = NSBox::new(mtm);
+    chip.setBoxType(NSBoxType::Custom);
+    chip.setTitlePosition(NSTitlePosition::NoTitle);
+    chip.setCornerRadius(radius::KEY);
+    chip.setBorderWidth(colors::HAIRLINE_WIDTH);
+    chip.setBorderColor(&colors::HAIRLINE.color());
+    chip.setFillColor(&NSColor::clearColor());
+    chip.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let glyphs = label(keys, type_size::CAPTION, Weight::Medium, mtm);
+    glyphs.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    glyphs.setTranslatesAutoresizingMaskIntoConstraints(false);
+    // The chip is as large as its glyphs plus padding, and never squeezed.
+    for orientation in [
+        NSLayoutConstraintOrientation::Horizontal,
+        NSLayoutConstraintOrientation::Vertical,
+    ] {
+        glyphs.setContentCompressionResistancePriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            orientation,
+        );
+        chip.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            orientation,
+        );
+    }
+    chip.addSubview(&glyphs);
+    for constraint in [
+        glyphs
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&chip.leadingAnchor(), space::EXTRA_SMALL),
+        glyphs
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&chip.trailingAnchor(), -space::EXTRA_SMALL),
+        glyphs
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&chip.topAnchor(), space::HAIRLINE),
+        glyphs
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&chip.bottomAnchor(), -space::HAIRLINE),
+    ] {
+        constraint.setActive(true);
+    }
+    Retained::into_super(chip)
+}
+
+/// A one-point line in the hairline colour, as wide as whatever it is
+/// pinned to: what separates the parts of a surface.
+pub fn hairline(mtm: MainThreadMarker) -> Retained<NSView> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Custom);
+    line.setTitlePosition(NSTitlePosition::NoTitle);
+    line.setBorderWidth(0.0);
+    line.setFillColor(&colors::HAIRLINE.color());
+    line.setTranslatesAutoresizingMaskIntoConstraints(false);
+    line.heightAnchor()
+        .constraintEqualToConstant(colors::HAIRLINE_WIDTH)
+        .setActive(true);
+    Retained::into_super(line)
 }
 
 /// A piece of Liquid Glass rounded by `corner_radius` (one of `radius`).

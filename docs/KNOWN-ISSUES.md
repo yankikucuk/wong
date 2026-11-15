@@ -83,6 +83,14 @@ Things found but not fixed yet. Each entry says how it was found.
   downloads buttons, and the address field's accent outline and caret
   while typing. Which tabs Clear closes is unit tested
   (`model::tab_list`). Noted 2026-11-15.
+- **The one-panel address palette was only looked at, not used.** Step
+  S4 was checked in window captures (dark and light) with text put into
+  the field by a temporary hook, not by typing. Not yet tried by hand:
+  typing letter by letter, ↑ ↓, Enter, ⌘Enter, Esc, a click on a row
+  (the rows are in the browser window now, not in a separate panel, so
+  the click must leave the keyboard in the field), a click on the dimmed
+  page, a list too long for the room under the input row, and the list
+  under the sidebar's field edited in place. Noted 2026-11-15.
 - **Bookmarks and sleeping tabs show a globe until their site was
   loaded.** Site icons are kept in memory per window, so a bookmark's
   icon appears once a tab of that site was open, and tabs restored asleep
