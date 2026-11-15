@@ -6,6 +6,7 @@
 
 pub mod address_input;
 pub mod command_palette;
+pub mod connection_warning;
 pub mod containers;
 pub mod history_days;
 pub mod library_list;

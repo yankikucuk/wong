@@ -1,10 +1,11 @@
-//! Insecure pages: the security badge, password field warnings and the
-//! protection status.
+//! Insecure pages: the warning symbol in the address field, password
+//! field warnings and the protection status.
 //!
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
 
 use super::*;
+use crate::model::connection_warning::connection_warning;
 
 /// Answers `true` once the page has a password field: at once when one is
 /// already there, otherwise when one is added or an existing field is
@@ -29,41 +30,44 @@ return new Promise((resolve) => {
   });
 });"#;
 
+/// Whether `web_view` shows a page that came over plain http.
+fn is_plain_http(web_view: &WKWebView) -> bool {
+    let scheme = unsafe { web_view.URL() }
+        .and_then(|url| url.scheme())
+        .map(|scheme| scheme.to_string());
+    connection_warning(scheme.as_deref(), false).is_some()
+}
+
 impl BrowserWindowController {
     // MARK: Insecure pages
-    /// Whether the selected tab shows a page over plain http.
+    /// The selected tab's web view when it shows a page over plain http.
     pub(super) fn selected_page_is_insecure(&self) -> Option<Retained<WKWebView>> {
         let web_view = self.selected_web_view()?;
-        let url = unsafe { web_view.URL() }?;
-        let insecure = url
-            .scheme()
-            .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case("http"));
-        insecure.then_some(web_view)
+        is_plain_http(&web_view).then_some(web_view)
     }
 
-    /// Shows the badge on http pages; red when the page has a password field.
-    pub(super) fn refresh_security_badge(&self) {
-        let Some(badge) = self.ivars().security_badge.get() else {
+    /// Shows the warning symbol inside the address field on http pages
+    /// (decision 56d); the stronger form when the page has a password
+    /// field. Nothing is shown outside the field and no words beside it.
+    pub(super) fn refresh_insecure_warning(&self) {
+        let Some(field) = self.ivars().address_field.get() else {
             return;
         };
-        match self.selected_page_is_insecure() {
-            Some(web_view) => {
-                let has_password = self
-                    .ivars()
-                    .password_pages
-                    .borrow()
-                    .contains(&page_key(&web_view));
-                let color = if has_password {
-                    objc2_app_kit::NSColor::systemRedColor()
-                } else {
-                    objc2_app_kit::NSColor::secondaryLabelColor()
-                };
-                badge.setContentTintColor(Some(&color));
-                badge.setTitle(&NSString::from_str(text(Text::SecurityNotSecure)));
-                badge.setHidden(false);
-            }
-            None => badge.setHidden(true),
-        }
+        let Some(field) = field.downcast_ref::<address_field::AddressField>() else {
+            return;
+        };
+        let warning = self.selected_web_view().and_then(|web_view| {
+            let has_password_field = self
+                .ivars()
+                .password_pages
+                .borrow()
+                .contains(&page_key(&web_view));
+            let scheme = unsafe { web_view.URL() }
+                .and_then(|url| url.scheme())
+                .map(|scheme| scheme.to_string());
+            connection_warning(scheme.as_deref(), has_password_field)
+        });
+        field.show_warning(warning);
     }
 
     /// After an http page loads, watches (in WebKit's client content world,
@@ -71,10 +75,7 @@ impl BrowserWindowController {
     pub(super) fn check_insecure_password_field(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         self.ivars().password_pages.borrow_mut().remove(&key);
-        let is_http = unsafe { web_view.URL() }
-            .and_then(|url| url.scheme())
-            .is_some_and(|scheme| scheme.to_string().eq_ignore_ascii_case("http"));
-        if !is_http {
+        if !is_plain_http(web_view) {
             return;
         }
         let controller = self.retain();
@@ -86,7 +87,7 @@ impl BrowserWindowController {
                     .is_some_and(|number| number.boolValue());
                 if found {
                     controller.ivars().password_pages.borrow_mut().insert(key);
-                    controller.refresh_security_badge();
+                    controller.refresh_insecure_warning();
                 }
             });
         let world = unsafe { objc2_web_kit::WKContentWorld::defaultClientWorld(self.mtm()) };
@@ -101,7 +102,7 @@ impl BrowserWindowController {
         }
     }
 
-    /// The sheet behind the badge.
+    /// The sheet behind the warning symbol.
     pub(super) fn explain_insecure_page(&self) {
         let (Some(window), Some(web_view)) =
             (self.ivars().window.get(), self.selected_page_is_insecure())

@@ -87,7 +87,6 @@ impl BrowserWindowController {
             find_bar: OnceCell::new(),
             extension_buttons: RefCell::new(std::collections::HashMap::new()),
             address_container: OnceCell::new(),
-            security_badge: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
             download_question_open: Cell::new(false),
             navigation_alignment_due: Cell::new(false),
@@ -161,34 +160,29 @@ impl BrowserWindowController {
         window.center();
 
         let address_field = self.make_address_field(mtm);
-        let badge = unsafe {
-            NSButton::buttonWithTitle_image_target_action(
-                &NSString::from_str(text(Text::SecurityNotSecure)),
-                &NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                    &NSString::from_str("exclamationmark.triangle.fill"),
-                    None,
-                )
-                .expect("SF Symbols ship with macOS"),
-                Some(self),
-                Some(sel!(showSecurityInfo:)),
-                mtm,
-            )
-        };
-        badge.setBordered(false);
-        badge.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-        badge.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
-        badge.setHidden(true);
+        // The insecure-page warning: a symbol inside the field, nothing
+        // outside it (decision 56d).
+        let warning = design::controls::icon_button(
+            address_field::WARNING_SYMBOL,
+            text(Text::SecurityNotSecure),
+            sel!(showSecurityInfo:),
+            self,
+            mtm,
+        );
         let container = objc2_app_kit::NSStackView::new(mtm);
         container.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         container.setSpacing(space::SMALL);
-        container.addArrangedSubview(&badge);
         let shield = ivars
             .address_shield
             .get()
             .expect("make_address_field creates the shield");
-        container.addArrangedSubview(&address_field::surface(&address_field, shield, mtm));
+        container.addArrangedSubview(&address_field::surface(
+            &address_field,
+            &warning,
+            shield,
+            mtm,
+        ));
         let _ = ivars.address_field.set(address_field);
-        let _ = ivars.security_badge.set(badge);
         let _ = ivars.address_container.set(container);
         *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(
             surfaces.floating,

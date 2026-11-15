@@ -152,6 +152,12 @@ Things found but not fixed yet. Each entry says how it was found.
   offers the reader leaves the label room for "Pri" only. Seen
   2026-11-15 while capturing the site panel; it comes from step S5.
 
+- **The insecure-page symbol was only looked at.** The warning triangle
+  inside the address field (decision 56d) was seen in window captures
+  (dark and light, both layouts, in the palette). Not yet tried by hand:
+  clicking it (the explanation sheet), its tooltip, and VoiceOver
+  reading "Not Secure". Noted 2026-11-15.
+
 ### From the decision 46 audits (2026-11-13), not done yet
 
 The other privacy and security findings were closed on 2026-11-15 (ADR

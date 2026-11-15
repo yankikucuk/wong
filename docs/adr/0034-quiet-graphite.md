@@ -663,3 +663,56 @@ then the picker's. Window captures without input:
   specification's step S6 names the four panels and the library; those
   three are left as they were.
 
+
+## Decision 56d. The insecure-page warning inside the address field
+
+### What changed
+
+A page over plain http used to get a badge before the address field: a
+filled triangle and the words "Not Secure", outside the field's surface.
+The warning is a symbol inside the field now
+(`address_field.rs`, `page_security.rs`).
+
+- **Where.** An icon button at the field's leading edge, as far from it
+  as the shield is from the trailing edge, so the site's name stays
+  centred between the two. A page that is not on plain http shows
+  nothing there and the text starts at the surface's edge
+  (`AddressField::show_warning` switches between two constraints).
+- **What.** `exclamationmark.triangle` in the secondary text colour. On
+  a page with a password field it becomes the filled triangle in the
+  system's red: the stronger state changes shape as well as colour, so
+  it does not rest on colour alone.
+- **Words.** None are shown. "Not Secure" ("Güvenli Değil") is the
+  button's tooltip and its accessibility label.
+- **Click.** Opens the same sheet as before (`explain_insecure_page`).
+- **Editing.** Unlike the shield, the warning stays while the address
+  is edited, also when the field floats in the address palette: there
+  it stands between the magnifier and the text.
+- **Rule.** `model::connection_warning` says which warning a page gets
+  from its address's scheme and whether a password field was seen;
+  the window's two checks for "plain http" use it too.
+
+### Why
+
+The owner asked for a minimalist warning (decision 56d). The badge was
+the one thing in the sidebar that stood outside the field and took its
+width; in a 260 point sidebar it left the address about half the row.
+
+### What was measured
+
+Window captures without input, a page served by a local http server:
+
+- dark and light, sidebar: the outlined triangle in the field, the
+  address centred, nothing before the field;
+- dark, sidebar, and light, tabs on top: the red filled triangle on a
+  page with a password field;
+- dark, the address palette opened by a working-tree hook (never
+  committed): the triangle between the magnifier and the text.
+
+### What was not tried
+
+- The symbol was not clicked and not hovered: the sheet and the tooltip
+  were not seen. VoiceOver was not run.
+- A password field added after the page loaded was not served in this
+  check (that path did not change).
+- Compact density was not captured.

@@ -309,7 +309,6 @@ pub struct BrowserWindowState {
     error_pages: RefCell<page_overrides::PageOverrides>,
     /// The address field with the "Not Secure" badge in front of it.
     address_container: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    security_badge: OnceCell<Retained<NSButton>>,
     /// Insecure (http) pages found to contain a password field.
     password_pages: RefCell<std::collections::HashSet<usize>>,
     /// Whether the "Allow downloads from this site?" question is on
@@ -1826,7 +1825,8 @@ define_class!(
             }
         }
 
-        /// The "Not Secure" badge: explains what it means.
+        /// The insecure-page warning in the address field: explains what
+        /// it means.
         #[unsafe(method(showSecurityInfo:))]
         fn show_security_info(&self, _sender: Option<&AnyObject>) {
             self.explain_insecure_page();

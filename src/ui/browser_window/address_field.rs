@@ -12,13 +12,24 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSFocusRingType, NSResponder, NSTextAlignment, NSTextField,
-    NSTextView, NSTitlePosition, NSView,
+    NSBox, NSBoxType, NSButton, NSColor, NSFocusRingType, NSLayoutConstraint, NSResponder,
+    NSTextAlignment, NSTextField, NSTextView, NSTitlePosition, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSNotification, NSSize, NSString};
 
+use crate::localization::{Text, text};
 use crate::model::address_input::display_form;
-use crate::ui::design::{colors, control_size, radius, space};
+use crate::model::connection_warning::ConnectionWarning;
+use crate::ui::design::{self, colors, control_size, radius, space, symbol_size};
+
+/// The insecure-page warning at the field's leading edge (decision 56d)
+/// and the two ways the field's text can start: at the surface's edge, or
+/// after the warning. Exactly one of the two constraints is active.
+struct WarningParts {
+    button: Retained<NSButton>,
+    text_starts_at_edge: Retained<NSLayoutConstraint>,
+    text_starts_after_warning: Retained<NSLayoutConstraint>,
+}
 
 /// The page's address and its short form.
 #[derive(Default)]
@@ -35,6 +46,8 @@ pub struct AddressFieldIvars {
     /// Whether the badge applies to the page (pages without a site, such as
     /// the new tab page, have no shield).
     badge_wanted: Cell<bool>,
+    /// The insecure-page warning; set once by [`surface`].
+    warning: RefCell<Option<WarningParts>>,
     /// The shown workspace's colour, for the focus outline and the caret;
     /// `None` uses the default accent.
     accent: RefCell<Option<Retained<NSColor>>>,
@@ -170,6 +183,44 @@ impl AddressField {
         }
     }
 
+    /// Shows the insecure-page warning at the field's leading edge, or
+    /// takes it away (`None`: the page is not on plain http). The warning
+    /// is a symbol only: an outlined triangle in the secondary colour,
+    /// and a filled red one when the page has a password field, so the
+    /// stronger state does not rest on colour alone. The words "Not
+    /// Secure" are its tooltip and spoken label. Unlike the shield it
+    /// stays while the address is edited, also in the address palette:
+    /// that is when an address is about to be trusted with typing.
+    pub fn show_warning(&self, warning: Option<ConnectionWarning>) {
+        let parts = self.ivars().warning.borrow();
+        let Some(parts) = parts.as_ref() else {
+            return;
+        };
+        // Never both at once: the one that goes is switched off first.
+        let (leaving, entering) = match warning {
+            Some(_) => (&parts.text_starts_at_edge, &parts.text_starts_after_warning),
+            None => (&parts.text_starts_after_warning, &parts.text_starts_at_edge),
+        };
+        leaving.setActive(false);
+        entering.setActive(true);
+        parts.button.setHidden(warning.is_none());
+        let (symbol, colour) = match warning {
+            Some(ConnectionWarning::InsecureWithPassword) => {
+                (WARNING_SYMBOL_STRONG, NSColor::systemRedColor())
+            }
+            Some(ConnectionWarning::Insecure) | None => {
+                (WARNING_SYMBOL, colors::TEXT_SECONDARY.color())
+            }
+        };
+        design::controls::set_symbol(
+            &parts.button,
+            symbol,
+            symbol_size::LARGE,
+            text(Text::SecurityNotSecure),
+        );
+        parts.button.setContentTintColor(Some(&colour));
+    }
+
     /// Remembers the shield shown at the field's trailing end (placed by
     /// [`surface`]) so editing can hide it.
     pub fn set_badge(&self, badge: &NSView) {
@@ -182,13 +233,29 @@ pub fn as_text_field(field: Retained<AddressField>) -> Retained<NSTextField> {
     Retained::into_super(field)
 }
 
+/// The symbol of the insecure-page warning.
+pub const WARNING_SYMBOL: &str = "exclamationmark.triangle";
+/// The same on a page with a password field (drawn in red).
+const WARNING_SYMBOL_STRONG: &str = "exclamationmark.triangle.fill";
+
 /// The rounded surface the address field sits on (decision 50): a box of
 /// `control_size::field()` height and `radius::FIELD` corners, with the field
 /// (frameless, so its text centres vertically) and the shield inside. The
 /// box is filled with the field colour token, which follows light and dark
 /// appearance, and has no border; while the field is edited it is outlined
 /// in the accent colour (`set_surface_focused`).
-pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Retained<NSBox> {
+///
+/// `warning` is the insecure-page warning (decision 56d): an icon button
+/// at the leading edge, as far from it as the shield (`badge`) is from the
+/// trailing edge, so the site's name stays centred between the two. It
+/// starts hidden and the text starts at the surface's edge;
+/// [`AddressField::show_warning`] switches between the two.
+pub fn surface(
+    field: &NSTextField,
+    warning: &NSButton,
+    badge: &NSView,
+    mtm: MainThreadMarker,
+) -> Retained<NSBox> {
     field.setBezeled(false);
     field.setDrawsBackground(false);
     field.setFocusRingType(NSFocusRingType::None);
@@ -204,17 +271,35 @@ pub fn surface(field: &NSTextField, badge: &NSView, mtm: MainThreadMarker) -> Re
     let Some(content) = surface.contentView() else {
         return surface;
     };
-    for view in [field as &NSView, badge] {
+    for view in [field as &NSView, warning, badge] {
         view.setTranslatesAutoresizingMaskIntoConstraints(false);
         content.addSubview(view);
+    }
+    warning.setHidden(true);
+    let text_starts_at_edge = field
+        .leadingAnchor()
+        .constraintEqualToAnchor_constant(&content.leadingAnchor(), space::SMALL);
+    let text_starts_after_warning = field
+        .leadingAnchor()
+        .constraintEqualToAnchor_constant(&warning.trailingAnchor(), space::HAIRLINE);
+    text_starts_at_edge.setActive(true);
+    if let Some(address_field) = field.downcast_ref::<AddressField>() {
+        *address_field.ivars().warning.borrow_mut() = Some(WarningParts {
+            button: warning.retain(),
+            text_starts_at_edge,
+            text_starts_after_warning,
+        });
     }
     for constraint in [
         surface
             .heightAnchor()
             .constraintEqualToConstant(control_size::field()),
-        field
+        warning
             .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), space::SMALL),
+            .constraintEqualToAnchor_constant(&content.leadingAnchor(), space::HAIRLINE),
+        warning
+            .centerYAnchor()
+            .constraintEqualToAnchor(&content.centerYAnchor()),
         field
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&badge.leadingAnchor(), -space::HAIRLINE),

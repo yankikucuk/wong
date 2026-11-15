@@ -368,7 +368,7 @@ that still needs translating.
   opens no other `http://` site: macOS refuses the connection (App
   Transport Security) and the tab says the site has no secure connection.
   A development build (`cargo run`) has no such rule, loads `http://`
-  pages and marks them Not Secure.
+  pages and marks them with the warning triangle in the address field.
 - The user agent carries the version of the Safari installed on this Mac
   (read from disk at launch), so wong keeps looking like the Safari most
   people have.
@@ -422,10 +422,14 @@ together. Allowing `example.com` says nothing about `www.example.com` or
 
 ## Insecure pages
 
-Pages loaded over plain `http://` show a "Not Secure" badge before the
-address; it turns red when the page has a password field (also one the
-page adds later), and clicking it explains the risk. The check runs where the page's own scripts cannot see
-it.
+Pages loaded over plain `http://` show a warning triangle inside the
+address field, at its leading edge, where a secure page shows nothing.
+There is no text beside it and nothing outside the field; "Not Secure" is
+the symbol's tooltip and what VoiceOver says. The triangle is outlined and
+quiet on an ordinary page and turns filled and red when the page has a
+password field (also one the page adds later). Clicking it explains the
+risk. The check for password fields runs where the page's own scripts
+cannot see it.
 
 ## Site logins
 
@@ -600,6 +604,7 @@ src/
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
+    connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
     site_icon_cache.rs       which site icons may be on disk, file names, pruning (tested)
@@ -642,7 +647,7 @@ src/
       json_viewer.rs         the JSON viewer and its setting
       assets/json_viewer.js  the viewer itself, in its own content world
       page_requests.rs       camera, microphone, location, logins, uploads
-      page_security.rs       insecure pages and the security badge
+      page_security.rs       insecure pages and the warning symbol in the address field
       page_zoom.rs           page zoom per site
       reader_view.rs         switching the reader view
       find_in_page.rs        the window's side of find in page

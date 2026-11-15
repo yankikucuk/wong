@@ -314,7 +314,7 @@ impl BrowserWindowController {
         self.refresh_sidebar_controls();
         self.refresh_waiting_view();
         self.refresh_loading_state();
-        self.refresh_security_badge();
+        self.refresh_insecure_warning();
     }
 
     pub(super) fn selected_is_loading(&self) -> bool {
