@@ -1,8 +1,10 @@
 //! The Settings window (wong > Settings…, ⌘,), project decision 23.
 //!
-//! One pane per category (decision 40, `panes`), picked from the
-//! window's toolbar like macOS's own settings windows: General, Tabs,
-//! Websites, Privacy, Containers, Extensions and Shortcuts. Each pane is
+//! One pane per category (decision 40, `panes`): General, Tabs, Websites,
+//! Privacy, Containers, Extensions and Shortcuts. The panes are picked
+//! from the round's segmented picker at the top of the window
+//! (`design::segments`, decision 56c): a toolbar tints the chosen pane
+//! with the system accent, and the round's selections are neutral fills. Each pane is
 //! label/control rows, except Shortcuts, whose command list fills a wider
 //! window; the window takes the pane's size and its title.
 //!
@@ -19,7 +21,7 @@
 //! Each pane's rows are built in its own file (`general_pane`, `tabs_pane`,
 //! `websites_pane`, `privacy_pane`, `containers_pane`, `extensions_pane`,
 //! `shortcuts_pane`); `form` holds the row helpers they share. This file
-//! keeps the window, its toolbar and the Objective-C action methods.
+//! keeps the window, its pane picker and the Objective-C action methods.
 
 mod containers_pane;
 mod extensions_pane;
@@ -35,14 +37,12 @@ use std::cell::{Cell, OnceCell, RefCell};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSButton,
-    NSColor, NSFont, NSGridCellPlacement, NSGridView, NSImage, NSPopUpButton, NSStackView,
-    NSTextField, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSUserInterfaceLayoutOrientation,
-    NSView, NSWindow, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSColor, NSFont, NSGridCellPlacement, NSGridView, NSPopUpButton, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
@@ -56,6 +56,7 @@ use crate::services::default_browser::DefaultBrowserState;
 use crate::services::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
 use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::segments::Segments;
 use crate::ui::design::{colors, panel, space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
@@ -78,40 +79,16 @@ define_class!(
 
     unsafe impl NSObjectProtocol for SettingsWindowController {}
 
-    unsafe impl NSToolbarDelegate for SettingsWindowController {
-        #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
-        fn toolbar_item(
-            &self,
-            _toolbar: &NSToolbar,
-            identifier: &NSString,
-            _will_be_inserted: bool,
-        ) -> Option<Retained<NSToolbarItem>> {
-            self.pane_item_for(identifier)
-        }
-
-        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
-        fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            pane_identifiers()
-        }
-
-        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
-        fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            pane_identifiers()
-        }
-
-        #[unsafe(method_id(toolbarSelectableItemIdentifiers:))]
-        fn toolbar_selectable_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            pane_identifiers()
-        }
-    }
-
     impl SettingsWindowController {
-        /// A toolbar pane button; its identifier names the pane.
+        /// A segment of the pane picker; its tag is the pane's place in
+        /// `Pane::ALL`.
         #[unsafe(method(selectSettingsPane:))]
-        fn select_settings_pane(&self, sender: &NSToolbarItem) {
-            let identifier = sender.itemIdentifier().to_string();
-            if let Some(pane) = Pane::from_identifier(&identifier) {
-                settings::set_last_settings_pane(&identifier);
+        fn select_settings_pane(&self, sender: &NSButton) {
+            let pane = usize::try_from(sender.tag())
+                .ok()
+                .and_then(|position| Pane::ALL.get(position).copied());
+            if let Some(pane) = pane {
+                settings::set_last_settings_pane(pane.identifier());
                 self.ivars().pane.set(pane);
                 self.rebuild();
             }
@@ -568,45 +545,12 @@ impl SettingsWindowController {
             )
         };
         unsafe { window.setReleasedWhenClosed(false) };
-        let toolbar = NSToolbar::initWithIdentifier(
-            NSToolbar::alloc(mtm),
-            &NSString::from_str("wong.settings"),
-        );
-        toolbar.setDelegate(Some(ProtocolObject::from_ref(&*this)));
-        toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(
-            this.ivars().pane.get().identifier(),
-        )));
-        window.setToolbar(Some(&toolbar));
-        window.setToolbarStyle(NSWindowToolbarStyle::Preference);
-        // The window's ground, as in a browser window (decision 55).
+        // The window's ground, as in a browser window (decision 55), up
+        // to its top edge: the title bar draws nothing of its own.
+        window.setTitlebarAppearsTransparent(true);
         window.setBackgroundColor(Some(&colors::WINDOW.color()));
         let _ = this.ivars().window.set(window);
         this
-    }
-
-    fn pane_item_for(&self, identifier: &NSString) -> Option<Retained<NSToolbarItem>> {
-        Pane::from_identifier(&identifier.to_string()).map(|pane| self.pane_item(pane))
-    }
-
-    fn pane_item(&self, pane: Pane) -> Retained<NSToolbarItem> {
-        let mtm = self.mtm();
-        let item = NSToolbarItem::initWithItemIdentifier(
-            NSToolbarItem::alloc(mtm),
-            &NSString::from_str(pane.identifier()),
-        );
-        item.setLabel(&NSString::from_str(text(pane.title())));
-        item.setImage(
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str(pane.symbol()),
-                None,
-            )
-            .as_deref(),
-        );
-        unsafe {
-            item.setTarget(Some(self));
-            item.setAction(Some(sel!(selectSettingsPane:)));
-        }
-        item
     }
 
     /// Recreates all controls from the current settings.
@@ -618,15 +562,6 @@ impl SettingsWindowController {
         let pane = self.ivars().pane.get();
         // Like macOS's settings windows, the title names the pane.
         window.setTitle(&NSString::from_str(text(pane.title())));
-        if let Some(toolbar) = window.toolbar() {
-            // Labels follow the interface language.
-            for item in toolbar.items().iter() {
-                if let Some(shown) = Pane::from_identifier(&item.itemIdentifier().to_string()) {
-                    item.setLabel(&NSString::from_str(text(shown.title())));
-                }
-            }
-            toolbar.setSelectedItemIdentifier(Some(&NSString::from_str(pane.identifier())));
-        }
 
         let content = NSStackView::new(mtm);
         content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -640,6 +575,22 @@ impl SettingsWindowController {
         });
 
         let width = pane.window_width();
+        // The pane picker: one segment per pane, the shown one a neutral
+        // fill with a hairline. Built anew with the window, so its words
+        // follow the interface language.
+        let titles: Vec<&str> = Pane::ALL.iter().map(|pane| text(pane.title())).collect();
+        let shown = Pane::ALL
+            .iter()
+            .position(|candidate| *candidate == pane)
+            .unwrap_or(0);
+        let picker = Segments::new(&titles, shown, sel!(selectSettingsPane:), self, mtm);
+        content.addArrangedSubview(picker.view());
+        content.setCustomSpacing_afterView(space::EXTRA_LARGE, picker.view());
+        picker
+            .view()
+            .widthAnchor()
+            .constraintEqualToConstant(width - 2.0 * CONTENT_INSET)
+            .setActive(true);
         match pane {
             // The command list uses the window's whole width; a label
             // column would take a quarter of it for one word.
@@ -708,8 +659,8 @@ impl SettingsWindowController {
         let new_frame =
             window.frameRectForContentRect(NSRect::new(NSPoint::new(0.0, 0.0), content));
         let top = frame.origin.y + frame.size.height;
-        // A wider pane (Shortcuts) grows to both sides, so the toolbar's
-        // pane buttons stay under the pointer.
+        // A wider pane (Shortcuts) grows to both sides, so the picker's
+        // middle stays where it was.
         let left = frame.origin.x + (frame.size.width - new_frame.size.width) / 2.0;
         let resized = NSRect::new(
             NSPoint::new(left, top - new_frame.size.height),
@@ -743,13 +694,4 @@ impl SettingsWindowController {
         }
         popup
     }
-}
-
-/// The toolbar's items: one per pane, in order.
-fn pane_identifiers() -> Retained<NSArray<NSString>> {
-    let identifiers: Vec<Retained<NSString>> = Pane::ALL
-        .iter()
-        .map(|pane| NSString::from_str(pane.identifier()))
-        .collect();
-    NSArray::from_retained_slice(&identifiers)
 }

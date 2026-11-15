@@ -68,6 +68,9 @@ pub struct TabSidebar {
     workspace_switcher: Retained<NSStackView>,
     /// A private window has no workspaces.
     is_private: bool,
+    /// The "Private" label of a private window while the sidebar is the
+    /// icon rail, which hides the footer the label otherwise stands in.
+    rail_private_label: std::cell::RefCell<Option<Retained<NSView>>>,
     /// The one-line footer under its hairline.
     footer: Retained<NSView>,
     /// Holds the media card when a hidden tab plays sound (decision 39).
@@ -476,6 +479,7 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
         controls,
         workspace_switcher,
         is_private,
+        rail_private_label: std::cell::RefCell::new(None),
         footer,
         media_slot,
         scroll,
@@ -772,7 +776,8 @@ pub fn list_picture(picture: &NSImage) -> Retained<NSImage> {
 /// for the shown one, a dot for each of the others. A mark's menu adds a
 /// workspace; the shown one's also edits or deletes it. Private windows,
 /// which have no workspaces, have no label row, and their "Private" label
-/// where the switcher would be.
+/// where the switcher would be; on the icon rail, which hides the footer,
+/// the label stands alone in the footer's place.
 pub fn rebuild_workspaces(
     sidebar: &TabSidebar,
     workspaces: &[crate::model::workspaces::Workspace],
@@ -787,6 +792,9 @@ pub fn rebuild_workspaces(
         switcher.removeArrangedSubview(&old);
         old.removeFromSuperview();
     }
+    if let Some(old) = sidebar.rail_private_label.borrow_mut().take() {
+        old.removeFromSuperview();
+    }
     let Some(shown) = shown else {
         sidebar.section_row.setHidden(true);
         if sidebar.is_private {
@@ -795,7 +803,23 @@ pub fn rebuild_workspaces(
             // room for the whole word at every sidebar width, which the
             // header did not.
             let label = crate::ui::browser_window::sidebar_controls::private_label(mtm);
-            switcher.addArrangedSubview(&label);
+            if sidebar.rail.get() {
+                // The rail hides the footer; the word still fits the
+                // rail (54 of 76 points), so it stands where the footer
+                // is, alone.
+                sidebar.root.addSubview(&label);
+                activate(&[
+                    label
+                        .centerXAnchor()
+                        .constraintEqualToAnchor(&sidebar.root.centerXAnchor()),
+                    label
+                        .centerYAnchor()
+                        .constraintEqualToAnchor(&switcher.centerYAnchor()),
+                ]);
+                *sidebar.rail_private_label.borrow_mut() = Some(label);
+            } else {
+                switcher.addArrangedSubview(&label);
+            }
         }
         return;
     };

@@ -16,8 +16,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSImage, NSLineBreakMode, NSMenu, NSMenuItem, NSStackView,
-    NSTextAlignment, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSLineBreakMode, NSMenu, NSMenuItem, NSStackView, NSTextAlignment,
+    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
@@ -25,7 +25,7 @@ use crate::localization::{Text, text};
 
 use super::sidebar_metrics::{INDENT, TITLE_SIZE, folder_header_height};
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::space;
+use crate::ui::design::{colors, space, symbol_size};
 
 /// What the tab list needs to know about a tab's folder.
 pub struct FolderSummary {
@@ -98,13 +98,17 @@ pub fn folder_header(
     } else {
         "folder.fill"
     };
-    if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
-        None,
-    ) {
-        header.setImage(Some(&image));
-        header.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    }
+    // The name in the primary colour, the folder symbol quiet beside it:
+    // symbols in the sidebar are secondary, site icons the only colour
+    // (decision 55).
+    header.setContentTintColor(Some(&colors::TEXT_PRIMARY.color()));
+    header.setImage(Some(&controls::tinted_symbol_image(
+        symbol,
+        symbol_size::MEDIUM,
+        Weight::Regular,
+        &colors::TEXT_SECONDARY.color(),
+    )));
+    header.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     if let Some(cell) = header.cell() {
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     }

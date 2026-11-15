@@ -19,9 +19,15 @@
 //!   fill, not the system accent.
 //! - `option_cards`: a choice shown as cards with a small drawn preview
 //!   (Settings: tab layout, density).
+//! - `dialog`: what wong puts into the system's alerts: fields and
+//!   switches in the round's look.
+//! - `fields`: text, password and search fields on a surface in the field
+//!   colour, outlined in the accent while they are edited.
+//! - `icon_plate`: site icons as they are shown: a dark mark gets a
+//!   light plate under it in dark appearance.
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
-//!   scale, key labels, glass surfaces.
+//!   scale, key labels, tags, hairlines, quiet push buttons.
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only
@@ -32,6 +38,9 @@ pub mod colors;
 pub mod controls;
 pub mod corners;
 pub mod density;
+pub mod dialog;
+pub mod fields;
+pub mod icon_plate;
 pub mod option_cards;
 pub mod panel;
 pub mod segments;

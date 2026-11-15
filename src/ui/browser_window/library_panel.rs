@@ -32,7 +32,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSControl, NSImage, NSScrollView, NSSearchField, NSStackView, NSTextView,
+    NSColor, NSControl, NSImage, NSScrollView, NSSearchField, NSStackView, NSTextView,
     NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
@@ -46,6 +46,7 @@ use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
 use crate::ui::design::segments::Segments;
+use crate::ui::design::{control_size, fields};
 
 /// Most history entries listed.
 const HISTORY_LIMIT: usize = 60;
@@ -56,6 +57,9 @@ pub struct LibraryPanel {
     section: Cell<Section>,
     picker: Segments,
     search: Retained<NSSearchField>,
+    /// The surface the search field stands on: what is shown and hidden
+    /// with the section.
+    search_surface: Retained<NSView>,
     list: Retained<NSStackView>,
 }
 
@@ -66,7 +70,12 @@ impl BrowserWindowController {
         let Some(sidebar) = self.ivars().sidebar.get() else {
             return;
         };
-        if let Some(open) = self.ivars().library_panel.borrow_mut().take() {
+        // Taken out in a statement of its own: the borrow must end before
+        // the refreshes below ask whether the library is open. Held
+        // through the block, it ended the app the first time the library
+        // was closed.
+        let open = self.ivars().library_panel.borrow_mut().take();
+        if let Some(open) = open {
             sidebar.hide_library(&open.root);
             self.refresh_sidebar_address_slot();
             self.refresh_sidebar_controls();
@@ -76,7 +85,7 @@ impl BrowserWindowController {
         if self.ivars().layout.get() != TabLayout::Sidebar || sidebar.rail.get() {
             return;
         }
-        let library = build_library(self, self.mtm());
+        let library = build_library(self, &self.accent(), self.mtm());
         // Esc on an empty search leaves the library (`handle_library_field_command`).
         unsafe {
             library
@@ -116,7 +125,7 @@ impl BrowserWindowController {
             let section = Section::at(position);
             open.section.set(section);
             open.picker.choose(section.position());
-            open.search.setHidden(!section.is_searchable());
+            open.search_surface.setHidden(!section.is_searchable());
             settings::set_last_library_section(section.position());
         }
         self.refresh_library();
@@ -281,7 +290,7 @@ impl BrowserWindowController {
 
 /// The library's views: the picker in the address field's place, the
 /// search field of the history section, and the scrolling list.
-fn build_library(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
+fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) -> LibraryPanel {
     // Reopens on the section last shown (decision 50).
     let section = Section::at(settings::last_library_section());
     let titles = Section::ALL.map(|section| text(section_title(section)));
@@ -293,13 +302,17 @@ fn build_library(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
         mtm,
     );
 
-    let search = NSSearchField::new(mtm);
+    // The round's search field (`design::fields`): the field colour, as
+    // high as the picker above it, outlined in the window's accent while
+    // it is typed in.
+    let search = fields::search_field(accent, mtm);
     search.setPlaceholderString(Some(&NSString::from_str(text(Text::LibrarySearchHistory))));
     unsafe {
         search.setTarget(Some(target));
         search.setAction(Some(sel!(librarySearchChanged:)));
     }
-    search.setHidden(!section.is_searchable());
+    let search_surface = fields::surface(&search, control_size::field(), mtm);
+    search_surface.setHidden(!section.is_searchable());
 
     let list = NSStackView::new(mtm);
     list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -327,7 +340,7 @@ fn build_library(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     let clip = scroll.contentView();
     let parts: [(&NSView, f64); 3] = [
         (picker.view(), 2.0 * padding),
-        (&search, 2.0 * padding),
+        (&search_surface, 2.0 * padding),
         (&scroll, 0.0),
     ];
     let mut constraints = Vec::new();
@@ -369,6 +382,7 @@ fn build_library(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
         section: Cell::new(section),
         picker,
         search,
+        search_surface,
         list,
     }
 }

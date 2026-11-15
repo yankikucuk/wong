@@ -12,9 +12,7 @@ use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{
-    NSColor, NSImage, NSImageSymbolConfiguration, NSImageView, NSView, NSWorkspace,
-};
+use objc2_app_kit::{NSImage, NSImageSymbolConfiguration, NSImageView, NSView, NSWorkspace};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::BrowserWindowController;
@@ -136,7 +134,9 @@ fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSImageView>
         .imageWithSymbolConfiguration(&configuration)
         .unwrap_or(image);
     let view = NSImageView::imageViewWithImage(&image, mtm);
-    view.setContentTintColor(Some(&NSColor::controlAccentColor()));
+    // Neutral, like the downloads button it lands on (decision 55: the
+    // accent is not used for decoration).
+    view.setContentTintColor(Some(&crate::ui::design::colors::TEXT_PRIMARY.color()));
     view.setImageScaling(objc2_app_kit::NSImageScaling::ScaleProportionallyUpOrDown);
     view
 }

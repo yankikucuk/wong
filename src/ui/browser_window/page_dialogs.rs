@@ -6,18 +6,17 @@
 //! opened it, so a page cannot pretend to be wong or another site.
 
 use block2::RcBlock;
-use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSSecureTextField, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSWindow,
+    NSUserInterfaceLayoutOrientation, NSWindow,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSSize, NSString};
 use objc2_web_kit::WKFrameInfo;
 
 use crate::localization::{Text, text};
-use crate::ui::design::space;
+use crate::ui::design::{dialog, space};
 
 const PROMPT_FIELD_WIDTH: f64 = 300.0;
 
@@ -64,17 +63,16 @@ pub fn show_prompt(
     let alert = page_alert(frame, message, mtm);
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
-    let field = NSTextField::initWithFrame(
-        NSTextField::alloc(mtm),
-        NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(PROMPT_FIELD_WIDTH, 24.0),
-        ),
+    let answer = dialog::text_field(
+        &default_text
+            .map(|text| text.to_string())
+            .unwrap_or_default(),
+        None,
+        PROMPT_FIELD_WIDTH,
+        mtm,
     );
-    if let Some(default_text) = default_text {
-        field.setStringValue(default_text);
-    }
-    alert.setAccessoryView(Some(&field));
+    let field = answer.input;
+    alert.setAccessoryView(Some(&answer.surface));
     alert.window().setInitialFirstResponder(Some(&field));
 
     let completion = RcBlock::new(move |response: NSModalResponse| {
@@ -198,21 +196,20 @@ pub fn show_login(
     alert.addButtonWithTitle(&NSString::from_str(text(Text::AuthLogIn)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
 
-    let frame = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(PROMPT_FIELD_WIDTH, 24.0),
-    );
-    let user = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
-    user.setPlaceholderString(Some(&NSString::from_str(text(Text::AuthUser))));
-    let password: Retained<NSSecureTextField> =
-        NSSecureTextField::initWithFrame(NSSecureTextField::alloc(mtm), frame);
-    password.setPlaceholderString(Some(&NSString::from_str(text(Text::AuthPassword))));
+    let user_field = dialog::text_field("", Some(text(Text::AuthUser)), PROMPT_FIELD_WIDTH, mtm);
+    let user = user_field.input;
+    let password_field =
+        dialog::secure_field(Some(text(Text::AuthPassword)), PROMPT_FIELD_WIDTH, mtm);
+    let password: Retained<NSSecureTextField> = password_field.input;
     let fields = NSStackView::new(mtm);
     fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     fields.setSpacing(space::SMALL);
-    fields.addArrangedSubview(&user);
-    fields.addArrangedSubview(&password);
-    fields.setFrameSize(NSSize::new(PROMPT_FIELD_WIDTH, 56.0));
+    fields.addArrangedSubview(&user_field.surface);
+    fields.addArrangedSubview(&password_field.surface);
+    fields.setFrameSize(NSSize::new(
+        PROMPT_FIELD_WIDTH,
+        2.0 * dialog::FIELD_HEIGHT + space::SMALL,
+    ));
     alert.setAccessoryView(Some(&fields));
     alert.window().setInitialFirstResponder(Some(&user));
 

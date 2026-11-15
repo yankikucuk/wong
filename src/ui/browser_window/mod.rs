@@ -65,6 +65,7 @@ mod local_files;
 mod navigation;
 mod page_requests;
 mod page_security;
+mod page_theme;
 mod page_zoom;
 mod reader_detection;
 mod reader_view;
@@ -1919,6 +1920,7 @@ define_class!(
         #[unsafe(method(showFindBar:))]
         fn show_find_bar(&self, _sender: Option<&AnyObject>) {
             let (Some(window), Some(bar)) = (self.ivars().window.get(), self.ivars().find_bar.get()) else { return };
+            bar.set_accent(&self.accent());
             bar.show();
             window.makeFirstResponder(Some(&bar.field));
             unsafe { bar.field.selectText(None) };

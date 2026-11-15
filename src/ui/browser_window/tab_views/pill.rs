@@ -147,6 +147,10 @@ pub struct TabTitleButtonIvars {
     menu_source: std::cell::RefCell<Option<(TabSummary, usize)>>,
 }
 
+/// How strongly a tab is drawn while it is dragged: at rest, like a
+/// sleeping tab's icon.
+const DRAGGED_OPACITY: f64 = SLEEPING_ICON_OPACITY;
+
 /// How far (in points) the mouse must move before a press becomes a drag.
 pub(super) const DRAG_THRESHOLD: f64 = 4.0;
 
@@ -255,7 +259,7 @@ impl TabTitleButton {
                 dragging = true;
                 NSCursor::closedHandCursor().set();
                 if let Some((pill, _)) = &pill {
-                    pill.setAlphaValue(0.55);
+                    pill.setAlphaValue(DRAGGED_OPACITY);
                 }
             }
             if dragging && let Some(target) = self.target() {

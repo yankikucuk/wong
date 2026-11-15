@@ -7,14 +7,15 @@ use objc2::rc::Retained;
 use objc2::{MainThreadOnly, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSModalResponse,
-    NSPopUpButton, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
 use crate::services::browsing_data::{self, ClearChoices};
 use crate::services::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
-use crate::ui::design::space;
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::{dialog, space, type_size};
 
 const DIALOG_CONTROL_WIDTH: f64 = 260.0;
 const DIALOG_LABEL_WIDTH: f64 = 70.0;
@@ -33,14 +34,12 @@ pub fn show_add_bookmark_sheet(
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
 
-    let name_field = NSTextField::textFieldWithString(&NSString::from_str(page_title), mtm);
+    let name = dialog::text_field(page_title, None, DIALOG_CONTROL_WIDTH, mtm);
+    let name_field = name.input;
     let folder_popup = folder_picker(mtm);
     let form = form(
         &[
-            (
-                Text::AddBookmarkName,
-                Retained::into_super(Retained::into_super(name_field.clone())),
-            ),
+            (Text::AddBookmarkName, name.surface),
             (
                 Text::AddBookmarkFolder,
                 Retained::into_super(Retained::into_super(Retained::into_super(
@@ -103,20 +102,23 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     }
     popup.setAccessibilityLabel(Some(&NSString::from_str(text(Text::ClearHistoryTitle))));
 
+    // What to remove: the round's switches, not the system's checkboxes
+    // (which fill with the system accent).
     let defaults = ClearChoices::DEFAULT;
-    let history = checkbox(Text::ClearDataHistory, defaults.history, mtm);
-    let cookies = checkbox(Text::ClearDataCookies, defaults.cookies_and_site_data, mtm);
-    let cache = checkbox(Text::ClearDataCache, defaults.cache, mtm);
-    let downloads = checkbox(Text::ClearDataDownloads, defaults.downloads, mtm);
+    let choice = |title: Text, on: bool| dialog::switch_row(text(title), on, mtm);
+    let (history_row, history) = choice(Text::ClearDataHistory, defaults.history);
+    let (cookies_row, cookies) = choice(Text::ClearDataCookies, defaults.cookies_and_site_data);
+    let (cache_row, cache) = choice(Text::ClearDataCache, defaults.cache);
+    let (downloads_row, downloads) = choice(Text::ClearDataDownloads, defaults.downloads);
 
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
     stack.setSpacing(space::SMALL);
     stack.addArrangedSubview(&popup);
-    stack.setCustomSpacing_afterView(12.0, &popup);
-    for box_view in [&history, &cookies, &cache, &downloads] {
-        stack.addArrangedSubview(box_view);
+    stack.setCustomSpacing_afterView(space::MEDIUM, &popup);
+    for row in [&history_row, &cookies_row, &cache_row, &downloads_row] {
+        stack.addArrangedSubview(row);
     }
     stack.setFrameSize(stack.fittingSize());
     alert.setAccessoryView(Some(&stack));
@@ -140,18 +142,6 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
         .map_or(ClearRange::LastHour, |(_, range)| *range);
     let cutoff = range.cutoff(now(), start_of_today());
     browsing_data::clear(choices, cutoff, mtm);
-}
-
-fn checkbox(title: Text, on: bool, mtm: MainThreadMarker) -> Retained<NSButton> {
-    let button = unsafe {
-        NSButton::checkboxWithTitle_target_action(&NSString::from_str(text(title)), None, None, mtm)
-    };
-    button.setState(if on {
-        objc2_app_kit::NSControlStateValueOn
-    } else {
-        objc2_app_kit::NSControlStateValueOff
-    });
-    button
 }
 
 /// Local midnight today, in seconds since 1970.
@@ -193,7 +183,7 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setSpacing(space::SMALL);
     for (label, control) in rows {
-        let label = NSTextField::labelWithString(&NSString::from_str(text(*label)), mtm);
+        let label = controls::label(text(*label), type_size::BODY, Weight::Regular, mtm);
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
         label
             .widthAnchor()

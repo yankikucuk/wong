@@ -67,7 +67,7 @@
   // Whether the labels are on the page right now.
   let showing = false;
 
-  globalThis.wongShowHints = () => new Promise((resolve) => {
+  globalThis.wongShowHints = (theme) => new Promise((resolve) => {
     // Asked again while the labels are up (the command chosen twice):
     // the labels on the page stay the only ones. A second set used to be
     // laid over them, with a second set of listeners.
@@ -85,11 +85,19 @@
     const host = document.createElement("wong-hints");
     const shadow = host.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
+    // The labels are drawn with wong's colour tokens (`page_theme.rs`),
+    // the set for the window's appearance; no colour is written here.
+    // They are key labels turned inside out: the text colour as the
+    // fill and the card colour as the text, so a label stands out on a
+    // page of the same appearance, where a quiet chip would not.
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const colours = JSON.parse(theme)[dark ? "dark" : "light"];
     style.textContent = `
       :host { all: initial; }
-      .hint { position: fixed; z-index: 2147483647; padding: 1px 5px; border-radius: 6px;
+      .hint { position: fixed; z-index: 2147483647; padding: 1px 5px; border-radius: 5px;
         font: 600 12px/16px -apple-system, sans-serif; letter-spacing: 0.04em; text-transform: uppercase;
-        color: #1d1d1f; background: #ffd84d; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+        color: ${colours.card}; background: ${colours.text};
+        border: 1px solid ${colours.hairline}; box-shadow: 0 1px 3px ${colours.shadow}; }
       .hint .typed { opacity: 0.35; }
       .hint.hidden { display: none; }
     `;

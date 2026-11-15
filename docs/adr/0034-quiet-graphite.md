@@ -1,7 +1,7 @@
 # 0034: Quiet Graphite
 
 Date: 2026-11-15
-Status: built, steps S2 to S8 (project decision 55); nothing was used by hand yet, see `docs/KNOWN-ISSUES.md`
+Status: built, steps S2 to S8 (project decision 55) and the sweep (decision 56c); nothing was used by hand yet, see `docs/KNOWN-ISSUES.md`
 
 An audit of every surface in both appearances (37 captures) and a look at
 concept and shipping browser designs showed the same faults in many
@@ -956,6 +956,149 @@ Window captures without input:
   as it hid the header before.
 - A dark site icon on the dark strip (GitHub's) is as hard to see as
   in the sidebar.
+
+## Sweep (decision 56c)
+
+The owner's instruction after S8: "make sure the design is applied to
+every surface". Steps S2 to S8 covered the sidebar, the address
+palette, the new tab page, private windows, the panels, the library,
+the JSON viewer, Settings and tabs on top. The sweep went through
+everything else, searched the interface code for the old look (system
+materials, the system accent, `NSColor` system colours, numbers
+written into views) and brought what it found into the round's look.
+
+### New shared pieces
+
+- `design::fields`: text, password and search fields on a surface in
+  the field colour; outlined 1.5 pt in the accent, with the caret in
+  the accent, while they are edited; no system bezel or focus ring.
+  The search field is the system's without its magnifier, which a
+  field without a bezel draws over its own text.
+- `design::dialog`: the fields and switches wong puts into alerts.
+- `design::icon_plate` and `model::icon_contrast`: the light plate
+  under site icons that are too dark for a dark surface.
+- `controls::push_button`: a plain command as a small hairlined
+  surface (the welcome window).
+- `colors::SCRIM` (black 18%, what dims a page), `colors::ICON_PLATE`
+  (#EDEDEF in dark, clear in light) and `colors::FOCUS_OUTLINE_WIDTH`
+  (1.5), mirrored in the pages' style sheet with the other tokens.
+- `page_theme`: the colour tokens as JSON for the two scripts that
+  draw over web pages. A test fails when either script writes a
+  colour itself or asks for one wong does not send.
+- `controls::glass_surface` is gone: nothing is glass any more.
+
+### The table
+
+"Hook" in the last column means the surface was opened by a hook that
+existed only in the working tree while the sweep was built (it called
+the methods the menu commands and gestures call, four seconds after
+launch) and was captured without input. "Launch" means a capture of a
+plain launch. Every capture was taken in dark and in light unless a
+line says otherwise.
+
+| Surface | What it used | What it uses now | Seen on screen |
+|---|---|---|---|
+| Find bar | glass tinted with the system window colour, system search field and focus ring, a bare "Done" | `FloatingSurface` in the window's floating colour; the round's search field with the window's accent; arrows in the secondary colour; "Done" as a chip button; 12 from the card's corner | hook |
+| Tab switcher (⌃Tab) | glass, rows 32 high, the highlighted row in the system's selection blue, a site icon only when the tab was awake | `FloatingSurface`; rows 38 high and 6 from the edge like the palette's, radius 10; the highlighted row the selected-row fill with a hairline; every row leads with the site's icon or the globe, sleeping tabs included | hook |
+| Link preview (Glance) | a literal 35% black backdrop, a card with a literal shadow and radius 8, the buttons on a glass capsule | the `SCRIM` token; the card and the column of buttons are `FloatingSurface`s in the window's floating colour (a private window's in a private window); buttons secondary; insets from the spacing tokens | hook, also in a private window |
+| Media card | field fill (already), default button colours, radius 8 | the row radius, title primary, play and close secondary, icon at the rows' size | not seen: needs a tab playing sound |
+| Waiting note | card fill (already), the detail in the system's secondary label colour | the secondary text token, body size | not seen: shows only while the rules compile |
+| Split view, focused pane | 2 pt outline in the workspace's colour, else the system accent; literal radius 8 | 1.5 pt in the window's accent (workspace colour, private accent or default), resolved for the window's appearance; card radius; gap from the tokens | not seen: needs a split |
+| Drop hint of a dragged tab | 2 pt system accent outline over a 15% system accent fill | the `SCRIM` fill with a 1.5 pt outline in the secondary colour; card radius | hook |
+| Dragged tab | a literal 55% | the named constant the sleeping icon uses | not seen: needs a drag |
+| Focus mode | nothing of the old look: it hides the sidebar, the toolbar and the card's rounding | unchanged | not looked at again |
+| Icon rail | tiles in the tokens (S3); no "Private" in a private window | the "Private" tag alone in the footer's place (54 of the rail's 76 points) | hook, private window |
+| Floating sidebar (compact mode) | window colour and hairline (S2); a literal 30% shadow in both appearances | the floating shadow token for the appearance (40% dark, 22% light); radius and drop as named sizes | hook, dark only |
+| Tab folders | system label colour, an unsized symbol in the button's tint | name primary, folder symbol secondary at the row symbol size | hook |
+| Live folders | system secondary and tertiary label colours, unsized symbols | secondary text token for header, entries and the status line; symbols at the small symbol size | hook (header and the "Could not load" line; no entries) |
+| Tab rename field | the system's bezelled field and focus ring | the round's field over the title, outlined in the window's accent, caret in the accent | hook |
+| Several tabs selected | the selected-row fill (S2) | unchanged | not looked at again |
+| Download animation | the symbol in the system accent | the primary text colour | not seen: 0.6 s of motion |
+| Link hints | yellow labels (#FFD84D) with a literal shadow | key labels turned inside out: the text colour as fill, the card colour as text, hairline and the floating shadow, from the window's tokens | hook |
+| Zap picker | red outline (#FF3B30) over 12% red; a black hint | outline in the window's accent over the `SCRIM` colour; the hint a floating surface (floating colour, hairline, shadow) | hook: the hint; the outline needs the pointer |
+| Back, forward, reload in the toolbar (tabs on top) | image items: unavailable ones dimmed AppKit's way, all three in one glass capsule | items whose view is wong's icon button: unavailable back and forward at 30%; the three stand bare on the toolbar like the sidebar's | launch |
+| Site icons too dark for dark surfaces | shown as made: GitHub's mark nearly unseen | a light plate (`ICON_PLATE`, radius a quarter of the side, the icon inset an eighth) in dark appearance, decided from the pixels | launch: sidebar rows, the strip, the switcher, `wong://bookmarks` |
+| Dialogs (add bookmark, clear history, login, prompt, folder, live folder, workspace, container) | system text fields with the system focus ring, system checkboxes, system label colour | the alert stays the system's (see below); its fields are the round's, its on/off choices the round's switch, its form labels the primary text token | hook: add bookmark, clear history, login; the others share the same helpers and were not opened |
+| Permission question, confirmations, the insecure-page explanation, extension consent, import and export | system alerts and panels with nothing of wong's inside | unchanged, see below | not opened |
+| Welcome window | system window ground, layout as two system push buttons with the chosen one tinted in the system accent, symbols in the system accent, system push buttons | the window colour; the layout as the option cards of Settings; symbols secondary; texts in the text tokens; Skip, Back, Next as `push_button`, the one Return triggers on the selected-row fill | hook: pages 1 and 3 in dark, page 1 in light |
+| Settings, pane picker | a toolbar whose chosen pane AppKit tints with the system accent | no toolbar: the round's segmented picker at the top of the window, the shown pane a neutral fill with a hairline; the title bar takes the window colour | hook |
+| Settings, Shortcuts search field | the system's, with the system focus ring | the round's search field | hook, focused |
+| Settings, option cards | no keyboard focus shown | the card is outlined 1.5 pt in the accent while its button has the keyboard, and gets its own outline back after | hook, dark; the hook gave the button the keyboard directly |
+| Library search field | the system's | the round's search field, as high as the picker above it, with the window's accent | not seen |
+| `wong://bookmarks` | a letter badge in a hue per site | the site's cached icon (`api/icon`, as on the new tab page), else a neutral letter on the field colour; folders a plain arrow | launch |
+| `wong://history` | the same coloured badges | always the neutral letter: no icon is read or stored for a visit | launch |
+| Pages' style sheet | a tertiary grey, a hover grey, a 3 px accent glow on focused fields, two literal shadows | secondary text token, selected-row token for hover, a 1.5 px accent outline, the floating shadow token; the list's own shadow is gone | launch |
+| Error pages | tokens (S2); "Try Again" a capsule filled with the accent | a field-coloured button with a hairline; the accent only outlines it while it has the keyboard | launch |
+| Reader page | its own paper, ink and link colours | card, primary, secondary, hairline, field and accent tokens under its own names; a test keeps them in step; its typography untouched | not seen: no article was loaded; the test covers the colours |
+| Context menus, menu-bar menus | the system's | unchanged by design | - |
+
+### What stays the system's, and why
+
+- **Alerts and sheets.** Their window, title, icon and buttons are
+  AppKit's, like the menus. An alert's default button is drawn in the
+  system accent while its window is the key window; AppKit offers no
+  colour for it that survives being the default button, and replacing
+  some twenty alerts with windows of wong's own would be a rebuild of
+  every dialog's keyboard and sheet behaviour, with nothing of it
+  testable without input. What wong puts inside them is the round's.
+- **Open and save panels, the print panel, the colour panel** are the
+  system's and run outside wong's process.
+- **Pop-up buttons** (in dialogs, Settings, the Boost editor, the theme
+  panel) are the system's: their menus are system menus.
+- **The spinner** of the waiting note is the system's.
+- **The red of a warning** (the filled triangle on an insecure page
+  with a password field, the conflict line in Settings > Shortcuts,
+  "delete" under the pointer on wong's pages) is the system's red, not
+  a token: it is a state the words alone should not carry, and the
+  round has no second colour to give it.
+- **Workspace and container colours** are the user's choice among the
+  system's named colours, as before.
+
+### Decisions the specification did not cover
+
+- Settings lost its toolbar (decision 40 had it "like macOS's own
+  settings windows"). A toolbar cannot show its chosen item without
+  the system accent, and the picker is the control the library already
+  uses for the same job.
+- Reload became a bare icon button in the toolbar with back and
+  forward, because an item with a view loses its glass and one glass
+  circle beside two bare symbols looked like two kinds of button.
+- Link hints are light on dark and dark on light (the text colour as
+  the fill) rather than a quiet chip: they must be found at a glance
+  on any page.
+- A link preview's backdrop went from 35% to the palette's 18% black.
+- The plate rule: an icon gets one when what is visible of it has an
+  average luminance under 0.2 and it covers between 3% and 90% of its
+  square. An icon that fills its square (a dark tile with a light
+  letter) is left alone.
+
+### Also fixed
+
+- **Closing the library ended the app.** `toggle_library` kept the
+  library borrowed while it refreshed the sidebar's buttons, which ask
+  whether the library is open. The first close by hand panicked; the
+  captures of S6 only ever opened it. Found when a release build that
+  was being measured went down 41 seconds after launch.
+- **Downloads into a missing `~/Downloads`** failed. The folder is
+  created when a file is about to be saved or the folder is opened.
+- **The tab switcher** showed no icon for sleeping tabs, because it
+  asked the web view, which has no address while asleep.
+
+### What was not tried
+
+- Nothing was clicked, typed, hovered or dragged. Everything the
+  table marks "hook" was opened by code and looked at; none of it was
+  used.
+- The system accent on an alert's default button and on a focused
+  pop-up button was not seen, because wong's windows were never the
+  key window during a capture.
+- Turkish was not captured. The Settings picker has seven words in a
+  560 point window; in English "Containers" and "Extensions" nearly
+  touch.
+- An app-wide accent (`NSAccentColorName` in the bundle) would give
+  alerts and pop-up buttons the round's accent for users who keep the
+  system's multicolour setting. It needs an asset catalogue and a
+  packaged build and was not tried.
 
 ## Memory while the blocking rules compile
 

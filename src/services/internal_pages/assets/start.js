@@ -104,34 +104,8 @@ function favourite(bookmark) {
   // bookmark's name, so "Wikipedia" is a W even on en.wikipedia.org.
   const site = siteName(bookmark.url);
   const label = bookmark.title && bookmark.title.length <= 12 ? bookmark.title : site;
-  const tile = element("span", { className: "favourite-tile" }, siteMark(bookmark.icon, bookmark.title || site));
+  const tile = element("span", { className: "favourite-tile" }, siteMark(bookmark.icon, bookmark.title || site, bookmark.plate));
   return element("a", { className: "favourite", href: bookmark.url, title: bookmark.url }, tile, element("span", { className: "favourite-title", textContent: label }));
-}
-
-/**
- * What stands for a site: its own icon when wong keeps one, else the
- * first letter of `name`. An icon that fails to load gives way to the
- * letter.
- * @param {string | null} icon Where the cached icon is (`api/icon?host=…`).
- * @param {string} name
- */
-function siteMark(icon, name) {
-  const letter = element("span", { className: "site-letter", textContent: initial(name) });
-  if (!icon) return letter;
-  const image = element("img", { className: "site-icon", alt: "", src: icon });
-  image.addEventListener("error", () => image.replaceWith(letter));
-  return image;
-}
-
-/**
- * The host without "www." and without a short language or mobile prefix
- * ("en.", "m."), so en.wikipedia.org reads wikipedia.org.
- * @param {string} url
- */
-function siteName(url) {
-  const parts = displayHost(url).split(".");
-  if (parts.length > 2 && parts[0].length <= 3) parts.shift();
-  return parts.join(".");
 }
 
 /**
@@ -142,7 +116,7 @@ function chip(visit) {
   return element(
     "a",
     { className: "chip", href: visit.url, title: visit.url },
-    siteMark(visit.icon, siteName(visit.url)),
+    siteMark(visit.icon, siteName(visit.url), visit.plate),
     element("span", { textContent: displayHost(visit.url) }),
   );
 }
@@ -162,11 +136,6 @@ function note(title, body) {
   );
 }
 
-/** The first letter or digit of `label`, upper case. */
-function initial(label) {
-  const match = label.match(/[\p{L}\p{N}]/u);
-  return (match ? match[0] : "•").toLocaleUpperCase();
-}
 
 /**
  * A small line drawing (no external images on this page).

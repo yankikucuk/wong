@@ -470,16 +470,27 @@ pub fn switch(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSButton> {
+    let button = quiet_switch(on, accent, label, mtm);
+    unsafe {
+        button.setTarget(Some(target));
+        button.setAction(Some(action));
+    }
+    button
+}
+
+/// A [`switch`] that tells nobody when it is clicked: a dialog reads its
+/// `state()` when it is confirmed.
+pub fn quiet_switch(
+    on: bool,
+    accent: &NSColor,
+    label: &str,
+    mtm: MainThreadMarker,
+) -> Retained<NSButton> {
     let off_track = colors::TEXT_SECONDARY
         .color()
         .colorWithAlphaComponent(SWITCH_OFF_OPACITY);
     let button = unsafe {
-        NSButton::buttonWithImage_target_action(
-            &switch_image(&off_track, false),
-            Some(target),
-            Some(action),
-            mtm,
-        )
+        NSButton::buttonWithImage_target_action(&switch_image(&off_track, false), None, None, mtm)
     };
     button.setButtonType(NSButtonType::Toggle);
     button.setAlternateImage(Some(&switch_image(accent, true)));

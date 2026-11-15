@@ -36,8 +36,8 @@ pub mod radius {
     /// was measured from screenshots (ADR 0029).
     pub const WINDOW: f64 = 16.0;
     /// Floating surfaces (`design::surface`: the address palette and its
-    /// suggestions) and large glass inside the window (the tab switcher,
-    /// link previews): as round as the window.
+    /// suggestions, the tab switcher, link previews, the find bar): as
+    /// round as the window.
     pub const OVERLAY: f64 = WINDOW;
     /// Panels and popovers (library, find bar).
     pub const PANEL: f64 = 12.0;

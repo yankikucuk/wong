@@ -1,17 +1,16 @@
 //! Builders for controls that repeat across windows, so each looks and
 //! behaves the same everywhere: every symbol button has a tooltip and a
-//! spoken label, labels use the type scale, glass uses the radii.
+//! spoken label, labels use the type scale and the text colour tokens.
 
-use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControlSize, NSFont, NSFontWeight,
-    NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
-    NSGlassEffectView, NSImage, NSImageSymbolConfiguration, NSLayoutConstraintOrientation,
-    NSTextField, NSTitlePosition, NSView,
+    NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSImage,
+    NSImageSymbolConfiguration, NSLayoutConstraintOrientation, NSTextField, NSTitlePosition,
+    NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::colors;
 use super::tokens::{control_size, radius, space, symbol_size, type_size};
@@ -283,10 +282,78 @@ pub fn hairline(mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(line)
 }
 
-/// A piece of Liquid Glass rounded by `corner_radius` (one of `radius`).
-/// The caller sets its content view.
-pub fn glass_surface(corner_radius: f64, mtm: MainThreadMarker) -> Retained<NSGlassEffectView> {
-    let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
-    glass.setCornerRadius(corner_radius);
-    glass
+/// A push button in the round's look: `title` on a small rounded surface
+/// with a hairline, for the few places a window offers plain commands
+/// (the welcome window's Skip, Back and Next). The system's push button
+/// fills its default one with the system accent, which the round keeps
+/// out of its windows.
+///
+/// `prominent` is for the command Return triggers: the selected-row fill
+/// and a heavier word, where the others are on the field colour. Returns
+/// the surface to lay out and the button inside it, which the caller may
+/// give a key equivalent.
+pub fn push_button(
+    title: &str,
+    prominent: bool,
+    action: Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> (Retained<NSView>, Retained<NSButton>) {
+    let surface = NSBox::new(mtm);
+    surface.setBoxType(NSBoxType::Custom);
+    surface.setTitlePosition(NSTitlePosition::NoTitle);
+    surface.setContentViewMargins(objc2_foundation::NSSize::new(0.0, 0.0));
+    surface.setCornerRadius(radius::CONTROL);
+    surface.setBorderWidth(colors::HAIRLINE_WIDTH);
+    surface.setBorderColor(&colors::HAIRLINE.color());
+    surface.setFillColor(
+        &if prominent {
+            colors::SELECTED_ROW
+        } else {
+            colors::FIELD
+        }
+        .color(),
+    );
+    surface.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let button = unsafe {
+        NSButton::buttonWithTitle_target_action(
+            &NSString::from_str(title),
+            Some(target),
+            Some(action),
+            mtm,
+        )
+    };
+    button.setBordered(false);
+    let weight = if prominent {
+        Weight::Semibold
+    } else {
+        Weight::Regular
+    };
+    button.setFont(Some(&font(type_size::BODY, weight)));
+    button.setContentTintColor(Some(&colors::TEXT_PRIMARY.color()));
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    surface.addSubview(&button);
+    for constraint in [
+        button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&surface.leadingAnchor(), space::MEDIUM),
+        button
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&surface.trailingAnchor(), -space::MEDIUM),
+        button
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&surface.topAnchor(), space::EXTRA_SMALL),
+        button
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&surface.bottomAnchor(), -space::EXTRA_SMALL),
+    ] {
+        constraint.setActive(true);
+    }
+    for view in [&*surface as &NSView, &*button] {
+        view.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+    }
+    (Retained::into_super(surface), button)
 }

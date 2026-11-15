@@ -113,15 +113,7 @@ fn card(
     // only be read a second time.
     name.setAccessibilityElement(false);
 
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(""),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
-    button.setTransparent(true);
+    let button = CardButton::new(is_chosen, action, target, mtm);
     button.setTag(position as isize);
     button.setAccessibilityRole(Some(unsafe {
         objc2_app_kit::NSAccessibilityRadioButtonRole
@@ -171,6 +163,95 @@ fn card(
         constraint.setActive(true);
     }
     Retained::into_super(surface)
+}
+
+/// Whether the card the button covers is the chosen one, which decides
+/// what its outline goes back to when the keyboard leaves it.
+struct CardButtonIvars {
+    is_chosen: bool,
+}
+
+define_class!(
+    /// The see-through button over a card. A see-through button draws no
+    /// focus ring, so with full keyboard access a card could be reached
+    /// and pressed but not seen as focused. This one outlines its card in
+    /// the accent while it has the keyboard (decision 55: the accent
+    /// marks the keyboard focus), and puts the card's own outline back
+    /// when the keyboard moves on.
+    // SAFETY: NSButton allows subclassing; the ivars hold a plain flag.
+    #[unsafe(super(NSButton, objc2_app_kit::NSControl, NSView, objc2_app_kit::NSResponder))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongOptionCardButton"]
+    #[ivars = CardButtonIvars]
+    struct CardButton;
+
+    impl CardButton {
+        #[unsafe(method(becomeFirstResponder))]
+        fn become_first_responder(&self) -> bool {
+            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            if became {
+                self.outline_card(true);
+            }
+            became
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
+            if resigned {
+                self.outline_card(false);
+            }
+            resigned
+        }
+    }
+);
+
+impl CardButton {
+    fn new(
+        is_chosen: bool,
+        action: Sel,
+        target: &AnyObject,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(CardButtonIvars { is_chosen });
+        let button: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        button.setTitle(&NSString::from_str(""));
+        button.setTransparent(true);
+        // The card's outline is the focus mark; the system's ring (in the
+        // system accent) is not drawn.
+        button.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
+        unsafe {
+            button.setTarget(Some(target));
+            button.setAction(Some(action));
+        }
+        button
+    }
+
+    /// Outlines the card in the accent, or gives it back the outline of
+    /// its state: a hairline for the chosen card, none for the other.
+    fn outline_card(&self, focused: bool) {
+        // The card is the box around the button: its parent, or its
+        // grandparent, since a box puts its subviews into a content view.
+        // SAFETY: plain view hierarchy reads on the main thread.
+        let parent = unsafe { self.superview() };
+        let grandparent = parent.as_ref().and_then(|view| unsafe { view.superview() });
+        let Some(card) = [parent, grandparent]
+            .into_iter()
+            .flatten()
+            .find_map(|view| view.downcast::<NSBox>().ok())
+        else {
+            return;
+        };
+        if focused {
+            card.setBorderColor(&colors::ACCENT.color());
+            card.setBorderWidth(colors::FOCUS_OUTLINE_WIDTH);
+        } else if self.ivars().is_chosen {
+            card.setBorderColor(&colors::HAIRLINE.color());
+            card.setBorderWidth(colors::HAIRLINE_WIDTH);
+        } else {
+            card.setBorderWidth(0.0);
+        }
+    }
 }
 
 /// The fill and, where the real thing has one, the hairline of a part.

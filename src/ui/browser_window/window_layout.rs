@@ -30,8 +30,8 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSBox, NSBoxType, NSColor, NSCursor,
-    NSEvent, NSLayoutConstraint, NSResponder, NSTitlePosition, NSTrackingArea,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSAppearanceCustomization, NSBox, NSBoxType,
+    NSColor, NSCursor, NSEvent, NSLayoutConstraint, NSResponder, NSTitlePosition, NSTrackingArea,
     NSTrackingAreaOptions, NSView, NSWindow, NSWindowButton,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
@@ -55,6 +55,10 @@ const SIDEBAR_DEFAULT_WIDTH: f64 = 248.0;
 /// The icon rail (decision 50): wide enough for the window's three buttons
 /// at its top, with tab icons below.
 pub const RAIL_WIDTH: f64 = 76.0;
+/// How far the floating sidebar's shadow spreads and falls: less than a
+/// panel's, because the sidebar stands at the window's edge.
+const FLOATING_SHADOW_RADIUS: f64 = space::MEDIUM;
+const FLOATING_SHADOW_DROP: f64 = space::HAIRLINE;
 /// Width of the invisible drag area on the sidebar's right edge.
 const HANDLE_WIDTH: f64 = 6.0;
 /// Width of the invisible strip on the left edge that reveals the sidebar
@@ -438,12 +442,20 @@ impl WindowLayout {
     }
 
     /// Rounded corners and a shadow while floating; flat while docked.
+    /// The shadow is the floating surfaces' (decision 55: only what
+    /// floats has one), as strong as the appearance asks for at the
+    /// moment the sidebar comes out.
     fn set_floating_look(&self, floating: bool) {
         if let Some(layer) = self.sidebar.layer() {
             layer.setCornerRadius(if floating { PANEL_CORNER_RADIUS } else { 0.0 });
-            layer.setShadowOpacity(if floating { 0.3 } else { 0.0 });
-            layer.setShadowRadius(12.0);
-            layer.setShadowOffset(NSSize::new(0.0, -2.0));
+            let shadow = if colors::is_dark(&self.sidebar.effectiveAppearance()) {
+                colors::FLOATING_SHADOW.dark
+            } else {
+                colors::FLOATING_SHADOW.light
+            };
+            layer.setShadowOpacity(if floating { shadow.opacity as f32 } else { 0.0 });
+            layer.setShadowRadius(FLOATING_SHADOW_RADIUS);
+            layer.setShadowOffset(NSSize::new(0.0, -FLOATING_SHADOW_DROP));
         }
     }
 }

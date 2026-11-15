@@ -45,7 +45,8 @@ downloaded apps before they open. The downloads button (in the sidebar's
 footer, or in the toolbar with tabs on top) opens a panel with this
 session's most recent downloads: click a finished one to see it in Finder,
 stop a running one with its ×, open the Downloads folder or clear the
-list. The list is not kept after quitting.
+list. The list is not kept after quitting. If `~/Downloads` does not
+exist, wong creates it when a file is saved or the folder is opened.
 
 The first time a site starts a download, wong asks whether that site may
 download, with "Remember my decision" already ticked, so a page cannot fill
@@ -95,7 +96,12 @@ default) is removed at launch.
   menu.
 - `wong://history` and `wong://bookmarks` are wong's own pages for searching
   history and organising bookmarks (rename, delete, folders, drag to move).
-  Websites cannot open them or read their data.
+  A bookmark's row shows its site's icon when wong keeps one; a history
+  row always shows a neutral letter, because a visit is no reason to keep
+  an icon. Websites cannot open them or read their data.
+- A site icon that is a dark mark on a clear ground (GitHub's) stands on
+  a light plate in dark appearance, so it can be seen; in light
+  appearance it is shown as the site made it.
 
 ## New tab page
 
@@ -480,8 +486,8 @@ but the last can be skipped. **wong > Welcome to wong…** shows it again.
 
 ## Settings
 
-**wong > Settings…** (⌘,) has one pane per category, picked from its
-toolbar:
+**wong > Settings…** (⌘,) has one pane per category, picked from the
+row of names at the top of the window:
 
 - **General:** interface language, search engine, and which app opens web
   links, with a button that makes wong the default browser (macOS asks you
@@ -630,6 +636,7 @@ src/
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
     option_preview.rs        the shapes of Settings' option card previews (tested)
+    icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
@@ -725,9 +732,10 @@ src/
       find_bar.rs            find in page
       printing.rs            print and Export as PDF
       waiting_view.rs        note shown while a page waits for protection
+      page_theme.rs          the colour tokens handed to scripts that draw over pages (tested)
     settings_window/         the Settings window
-      mod.rs                 the window, its toolbar and actions
-      panes.rs               the panes and their toolbar items (tested)
+      mod.rs                 the window, its pane picker and actions
+      panes.rs               the panes (tested)
       *_pane.rs              one file per pane's rows
       form.rs                row helpers the panes share
     welcome_window.rs        the first-launch tour
@@ -742,7 +750,10 @@ src/
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
       segments.rs            a segmented picker with a neutral chosen segment
       option_cards.rs        a choice as cards with a small drawn preview
-      controls.rs            shared buttons, labels, key labels and glass
+      fields.rs              text, password and search fields with an accent outline
+      dialog.rs              the fields and switches wong puts into system alerts
+      icon_plate.rs          site icons as shown: a light plate under dark marks
+      controls.rs            shared buttons, labels, key labels, hairlines
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs

@@ -13,19 +13,26 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSImage, NSStackView, NSTextField,
+    NSBackingStoreType, NSButton, NSImage, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
+use crate::model::option_preview::Preview;
 use crate::services::settings::{self, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{space, symbol_size, type_size};
+use crate::ui::design::option_cards::{CardOption, OptionCards};
+use crate::ui::design::{colors, space, symbol_size, type_size};
 
 const WINDOW_WIDTH: f64 = 520.0;
 const WINDOW_HEIGHT: f64 = 420.0;
+/// How wide a paragraph may run: the window less its side padding and a
+/// little air.
+const TEXT_WIDTH: f64 = WINDOW_WIDTH - 2.0 * space::HUGE - 2.0 * space::LARGE;
+/// The room a tip's symbol takes before its text.
+const TIP_SYMBOL_WIDTH: f64 = space::EXTRA_LARGE;
 const PAGES: usize = 3;
 
 /// The window and the page shown.
@@ -156,6 +163,8 @@ impl WelcomeController {
         };
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitlebarAppearsTransparent(true);
+        // The window's ground, as in a browser window (decision 55).
+        window.setBackgroundColor(Some(&colors::WINDOW.color()));
         window.setTitle(&NSString::from_str(text(Text::WelcomeWindowTitle)));
         let _ = this.ivars().window.set(window);
         this
@@ -199,15 +208,13 @@ impl WelcomeController {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::SMALL);
-        let position = NSTextField::labelWithString(
-            &NSString::from_str(
-                &text(Text::WelcomePageOf)
-                    .replace("{page}", &(page + 1).to_string())
-                    .replace("{count}", &PAGES.to_string()),
-            ),
+        let position = controls::secondary_label(
+            &text(Text::WelcomePageOf)
+                .replace("{page}", &(page + 1).to_string())
+                .replace("{count}", &PAGES.to_string()),
+            type_size::BODY,
             mtm,
         );
-        position.setTextColor(Some(&NSColor::secondaryLabelColor()));
         row.addArrangedSubview(&position);
         let spacer = NSView::new(mtm);
         spacer.setContentHuggingPriority_forOrientation(
@@ -226,58 +233,48 @@ impl WelcomeController {
         } else {
             Text::WelcomeNext
         };
+        // Return moves on (`button`).
         let next = button(next_title, sel!(welcomeNext:), self, mtm);
-        if let Some(next) = next.downcast_ref::<NSButton>() {
-            // Return moves on.
-            next.setKeyEquivalent(&NSString::from_str("\r"));
-        }
         row.addArrangedSubview(&next);
         row.widthAnchor()
-            .constraintEqualToConstant(WINDOW_WIDTH - 72.0)
+            .constraintEqualToConstant(WINDOW_WIDTH - 2.0 * space::HUGE)
             .setActive(true);
         Retained::into_super(row)
     }
 }
 
 /// The first card: what wong is, and the tab layout choice under it.
+/// The choice is the same pair of option cards as in Settings > Tabs
+/// (`design::option_cards`): a drawn miniature of the window, the chosen
+/// one a neutral fill with a hairline.
 fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
-    let current = settings::tab_layout();
-    let cards = NSStackView::new(mtm);
-    cards.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    cards.setSpacing(space::LARGE);
-    for (tag, layout, symbol_name, label) in [
-        (0, TabLayout::Sidebar, "sidebar.left", Text::WelcomeSidebar),
+    // The card's position is the button's tag `welcomeChooseLayout:`
+    // reads: the sidebar first, as in Settings.
+    let layouts = [
         (
-            1,
-            TabLayout::Top,
-            "rectangle.topthird.inset.filled",
-            Text::WelcomeTop,
+            TabLayout::Sidebar,
+            Preview::TabsInSidebar,
+            Text::WelcomeSidebar,
         ),
-    ] {
-        let card = unsafe {
-            NSButton::buttonWithTitle_image_target_action(
-                &NSString::from_str(text(label)),
-                &welcome_symbol(symbol_name, symbol_size::ILLUSTRATION),
-                Some(target),
-                Some(sel!(welcomeChooseLayout:)),
-                mtm,
-            )
-        };
-        card.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageAbove);
-        card.setTag(tag);
-        card.setBezelStyle(objc2_app_kit::NSBezelStyle::FlexiblePush);
-        if current == layout {
-            // The layout in use is tinted with the accent colour.
-            card.setBezelColor(Some(&NSColor::controlAccentColor()));
-        }
-        card.widthAnchor()
-            .constraintEqualToConstant(170.0)
-            .setActive(true);
-        card.heightAnchor()
-            .constraintEqualToConstant(120.0)
-            .setActive(true);
-        cards.addArrangedSubview(&card);
-    }
+        (TabLayout::Top, Preview::TabsOnTop, Text::WelcomeTop),
+    ];
+    let current = settings::tab_layout();
+    let chosen = layouts
+        .iter()
+        .position(|(layout, _, _)| *layout == current)
+        .unwrap_or(0);
+    let options = layouts.map(|(_, preview, name)| CardOption {
+        preview,
+        name: text(name),
+    });
+    let cards = OptionCards::row(
+        &options,
+        chosen,
+        text(Text::WelcomeLayoutTitle),
+        sel!(welcomeChooseLayout:),
+        target,
+        mtm,
+    );
     let question = controls::label(
         text(Text::WelcomeLayoutTitle),
         type_size::BODY,
@@ -291,7 +288,7 @@ fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retaine
         Text::WelcomeIntro,
         vec![
             Retained::into_super(Retained::into_super(question)),
-            Retained::into_super(cards),
+            cards,
             Retained::into_super(Retained::into_super(note)),
         ],
         mtm,
@@ -314,18 +311,18 @@ fn bring_over_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView
             mtm,
         ));
     } else {
-        let note = NSTextField::wrappingLabelWithString(
-            &NSString::from_str(text(match state {
+        let note = wrapping_label(
+            text(match state {
                 crate::services::default_browser::DefaultBrowserState::IsDefault => {
                     Text::SettingsIsDefault
                 }
                 _ => Text::SettingsDefaultNotInstalled,
-            })),
+            }),
+            colors::TEXT_SECONDARY,
+            TEXT_WIDTH,
             mtm,
         );
-        note.setTextColor(Some(&NSColor::secondaryLabelColor()));
         note.setAlignment(objc2_app_kit::NSTextAlignment::Center);
-        note.setPreferredMaxLayoutWidth(WINDOW_WIDTH - 120.0);
         extras.push(Retained::into_super(Retained::into_super(note)));
     }
     page(
@@ -357,13 +354,19 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
             &welcome_symbol(symbol_name, symbol_size::EXTRA_LARGE),
             mtm,
         );
-        icon.setContentTintColor(Some(&NSColor::controlAccentColor()));
+        // Quiet symbols: the window has no colour of its own (decision
+        // 55: colour comes from content).
+        icon.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
         icon.widthAnchor()
-            .constraintEqualToConstant(26.0)
+            .constraintEqualToConstant(TIP_SYMBOL_WIDTH)
             .setActive(true);
         row.addArrangedSubview(&icon);
-        let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text(tip)), mtm);
-        label.setPreferredMaxLayoutWidth(WINDOW_WIDTH - 140.0);
+        let label = wrapping_label(
+            text(tip),
+            colors::TEXT_PRIMARY,
+            TEXT_WIDTH - TIP_SYMBOL_WIDTH - space::SMALL,
+            mtm,
+        );
         row.addArrangedSubview(&label);
         tips.addArrangedSubview(&row);
     }
@@ -390,15 +393,13 @@ fn page(
     stack.setSpacing(space::MEDIUM);
     if let Some(picture) = picture {
         let view = objc2_app_kit::NSImageView::imageViewWithImage(&picture, mtm);
-        view.setContentTintColor(Some(&NSColor::controlAccentColor()));
+        view.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
         stack.addArrangedSubview(&view);
     }
     let heading = controls::label(text(title), type_size::LARGE_TITLE, Weight::Bold, mtm);
     stack.addArrangedSubview(&heading);
-    let paragraph = NSTextField::wrappingLabelWithString(&NSString::from_str(text(body)), mtm);
+    let paragraph = wrapping_label(text(body), colors::TEXT_SECONDARY, TEXT_WIDTH, mtm);
     paragraph.setAlignment(objc2_app_kit::NSTextAlignment::Center);
-    paragraph.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    paragraph.setPreferredMaxLayoutWidth(WINDOW_WIDTH - 100.0);
     stack.addArrangedSubview(&paragraph);
     for extra in extras {
         stack.addArrangedSubview(&extra);
@@ -406,25 +407,39 @@ fn page(
     Retained::into_super(stack)
 }
 
+/// A text that wraps at `width`, in the body size and the colour `token`.
+fn wrapping_label(
+    content: &str,
+    token: colors::Token,
+    width: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSTextField> {
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
+    label.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
+    label.setTextColor(Some(&token.color()));
+    label.setPreferredMaxLayoutWidth(width);
+    label
+}
+
+/// One of the window's commands as the round's push button
+/// (`controls::push_button`). The one that moves on (Next, Get Started)
+/// is the prominent one and answers Return; Skip answers Esc.
 fn button(
     title: Text,
     action: objc2::runtime::Sel,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(title)),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
+    let moves_on = action == sel!(welcomeNext:);
+    let (surface, button) = controls::push_button(text(title), moves_on, action, target, mtm);
+    if moves_on {
+        button.setKeyEquivalent(&NSString::from_str("\r"));
+    }
     // Esc ends the tour like Skip does.
     if action == sel!(welcomeSkip:) {
         button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
     }
-    Retained::into_super(Retained::into_super(button))
+    surface
 }
 
 /// A decorative symbol: the text next to it says what it shows.

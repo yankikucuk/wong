@@ -15,7 +15,10 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSColor, NSView,
+};
 use objc2_foundation::NSArray;
 
 /// One colour: sRGB components and how opaque it is.
@@ -117,6 +120,23 @@ impl Token {
     }
 }
 
+/// `color` as the fixed colour it is in the appearance `view` is shown
+/// in, for a layer of that view. A dynamic colour (a token, a window's
+/// accent) asked outside of drawing answers for the app's appearance,
+/// which a window may differ from.
+pub fn resolved_for_view(color: &NSColor, view: &NSView) -> Retained<NSColor> {
+    let resolved: std::cell::RefCell<Option<Retained<NSColor>>> = std::cell::RefCell::new(None);
+    let resolve = block2::StackBlock::new(|| {
+        // Converting to a colour space fixes a dynamic colour's shade.
+        *resolved.borrow_mut() = color
+            .colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace())
+            .or_else(|| Some(color.into()));
+    });
+    view.effectiveAppearance()
+        .performAsCurrentDrawingAppearance(&resolve);
+    resolved.into_inner().unwrap_or_else(|| color.into())
+}
+
 /// Whether `appearance` is one of the dark ones.
 pub fn is_dark(appearance: &NSAppearance) -> bool {
     // SAFETY: the appearance names are constants AppKit exports.
@@ -189,6 +209,22 @@ pub const ACCENT: Token = Token {
 pub const FLOATING_SHADOW: Token = Token {
     dark: Shade::black(0.4),
     light: Shade::black(0.22),
+};
+
+/// What dims the page behind something that floats over all of it (the
+/// address palette, a link preview) and marks where a dragged tab would
+/// split the page.
+pub const SCRIM: Token = Token {
+    dark: Shade::black(0.18),
+    light: Shade::black(0.18),
+};
+
+/// The plate under a site icon that is too dark to be seen on a dark
+/// surface (`model::icon_contrast`): light in dark appearance, nothing
+/// in light appearance, where such an icon reads as its site made it.
+pub const ICON_PLATE: Token = Token {
+    dark: Shade::opaque(0xED_ED_EF),
+    light: Shade::white(0.0),
 };
 
 /// Private windows: the same steps in an ink tint, so a private window is
@@ -265,6 +301,10 @@ impl Surfaces {
 /// How wide a hairline is drawn, in points.
 pub const HAIRLINE_WIDTH: f64 = 1.0;
 
+/// How wide the accent outline of whatever has the keyboard focus is (a
+/// field being edited, the active pinned tile, a focused option card).
+pub const FOCUS_OUTLINE_WIDTH: f64 = 1.5;
+
 /// How strongly a control that cannot act right now is shown (back and
 /// forward without history): visible, so the row never changes shape, but
 /// clearly at rest.
@@ -296,6 +336,39 @@ mod tests {
         assert_ne!(surfaces.accent.dark, ACCENT.dark);
     }
 
+    /// The reader page keeps its own names for the colours it reads
+    /// with; each is one of the tokens, in both appearances.
+    #[test]
+    fn the_reader_uses_the_same_colours() {
+        let style_sheet = include_str!("../../services/reader/reader.css");
+        let (light_part, dark_part) = style_sheet
+            .split_once("@media (prefers-color-scheme: dark)")
+            .expect("reader.css has a dark block");
+        let dark_part = dark_part
+            .split_once("\n}\n")
+            .map_or(dark_part, |(block, _)| block);
+        let expected = [
+            ("--paper", CARD),
+            ("--ink", TEXT_PRIMARY),
+            ("--ink-soft", TEXT_SECONDARY),
+            ("--rule", HAIRLINE),
+            ("--block", FIELD),
+            ("--link", ACCENT),
+        ];
+        for (property, token) in expected {
+            for (part, shade, mode) in [
+                (light_part, token.light, "light"),
+                (dark_part, token.dark, "dark"),
+            ] {
+                let declaration = format!("{property}: {};", shade.css());
+                assert!(
+                    part.contains(&declaration),
+                    "reader.css should declare `{declaration}` for {mode} appearance"
+                );
+            }
+        }
+    }
+
     /// The internal pages' style sheet declares every colour token for both
     /// appearances: the light shades in `:root`, the dark ones in the first
     /// `prefers-color-scheme: dark` block.
@@ -318,6 +391,9 @@ mod tests {
             ("--color-selected-row", SELECTED_ROW),
             ("--color-field", FIELD),
             ("--color-accent", ACCENT),
+            ("--color-scrim", SCRIM),
+            ("--color-icon-plate", ICON_PLATE),
+            ("--color-floating-shadow", FLOATING_SHADOW),
             ("--color-private-window", private::WINDOW),
             ("--color-private-card", private::CARD),
             ("--color-private-floating", private::FLOATING),

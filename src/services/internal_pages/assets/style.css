@@ -19,6 +19,9 @@
   --color-selected-row: #ffffff;
   --color-field: rgba(0, 0, 0, 0.045);
   --color-accent: #3f5bd9;
+  --color-scrim: rgba(0, 0, 0, 0.18);
+  --color-icon-plate: rgba(255, 255, 255, 0);
+  --color-floating-shadow: rgba(0, 0, 0, 0.22);
   --color-private-window: #e4e2f3;
   --color-private-card: #f6f5fd;
   --color-private-floating: #ffffff;
@@ -27,10 +30,10 @@
   /* What the pages draw with: a page is a card, its controls are fields. */
   --page-background: var(--color-card);
   --surface: var(--color-field);
-  --surface-hover: rgba(0, 0, 0, 0.04);
+  /* A row under the pointer on a list (which is a field): one step up. */
+  --surface-hover: var(--color-selected-row);
   --text-primary: var(--color-text-primary);
   --text-secondary: var(--color-text-secondary);
-  --text-tertiary: #a1a1a6;
   --separator: var(--color-hairline);
   --accent: var(--color-accent);
   --danger: #d70015;
@@ -74,12 +77,13 @@
     --color-selected-row: rgba(255, 255, 255, 0.085);
     --color-field: rgba(255, 255, 255, 0.055);
     --color-accent: #8fa6ff;
+    --color-scrim: rgba(0, 0, 0, 0.18);
+    --color-icon-plate: #ededef;
+    --color-floating-shadow: rgba(0, 0, 0, 0.4);
     --color-private-window: #17172a;
     --color-private-card: #1d1d33;
     --color-private-floating: #222240;
     --color-private-accent: #b3a5ff;
-    --surface-hover: rgba(255, 255, 255, 0.06);
-    --text-tertiary: #6e6e73;
     --danger: #ff6961;
   }
 }
@@ -144,8 +148,10 @@ input[type="text"] {
 
 input[type="search"]:focus,
 input[type="text"]:focus {
+  /* The keyboard focus: a 1.5px outline in the accent, as on wong's own
+     fields (1px of border and half a pixel around it). */
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: 0 0 0 0.5px var(--accent);
 }
 
 header input[type="search"] {
@@ -171,7 +177,6 @@ button:hover {
   background: var(--surface);
   border-radius: var(--radius-panel);
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .row {
@@ -193,7 +198,10 @@ button:hover {
   background: var(--surface-hover);
 }
 
-/* Letter badge in place of a favicon (favicons would mean extra requests). */
+/* What a row starts with: a neutral letter where no site icon is kept
+   (history rows always; a bookmark until its site was opened once), on
+   the field colour like a favourite tile. No hue of its own: the only
+   colour on these pages is a site's own icon. */
 .badge {
   flex: none;
   display: grid;
@@ -201,9 +209,20 @@ button:hover {
   width: 26px;
   height: 26px;
   border-radius: var(--radius-control);
-  color: #ffffff;
+  background: var(--surface);
+  color: var(--text-secondary);
   font-size: var(--type-callout);
   font-weight: 600;
+}
+
+/* A bookmark's cached site icon in the badge's place. */
+.icon-badge {
+  background: none;
+}
+
+.icon-badge .site-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .row-text {
@@ -225,7 +244,7 @@ button:hover {
 
 .row-meta {
   flex: none;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--type-callout);
   font-variant-numeric: tabular-nums;
 }
@@ -261,8 +280,7 @@ button:hover {
 }
 
 .folder-badge {
-  color: var(--text-secondary);
-  background: var(--surface-hover);
+  background: none;
 }
 
 /* New tab page (wong://start), decisions 45 and 55: a search field and a
@@ -384,6 +402,21 @@ body.start h2 {
   height: 24px;
   border-radius: var(--space-extra-small);
   object-fit: contain;
+}
+
+/* An icon too dark to be seen on a dark surface (GitHub's black mark)
+   stands on the light plate there; the plate colour is clear in light
+   appearance, where the icon is drawn untouched. */
+.site-icon.plated {
+  background: var(--color-icon-plate);
+}
+
+@media (prefers-color-scheme: dark) {
+  .site-icon.plated {
+    box-sizing: border-box;
+    padding: 12.5%;
+    border-radius: 25%;
+  }
 }
 
 /* The site's initial, where no icon is kept for it: neutral, like the
@@ -532,7 +565,7 @@ body.start h2 {
   border-radius: var(--radius-panel);
   background: var(--color-floating);
   border: 1px solid var(--separator);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 12px 30px var(--color-floating-shadow);
   font-size: var(--type-body);
 }
 

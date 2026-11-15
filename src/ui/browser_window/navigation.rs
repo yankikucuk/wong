@@ -305,17 +305,15 @@ impl BrowserWindowController {
         self.refresh_loading_bar();
         self.refresh_sidebar_controls();
         if let Some(item) = self.ivars().reload_item.borrow().as_ref() {
+            // The item's view is wong's own icon button (`toolbar`).
             let (symbol, label, action) = reload_look(loading);
-            let label = NSString::from_str(text(label));
-            item.setToolTip(Some(&label));
-            item.setImage(
-                NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                    &NSString::from_str(symbol),
-                    Some(&label),
-                )
-                .as_deref(),
-            );
-            unsafe { item.setAction(Some(action)) };
+            let button = item
+                .view()
+                .and_then(|view| view.downcast::<NSButton>().ok());
+            if let Some(button) = button {
+                design::controls::set_symbol(&button, symbol, symbol_size::LARGE, text(label));
+                unsafe { button.setAction(Some(action)) };
+            }
         }
     }
 

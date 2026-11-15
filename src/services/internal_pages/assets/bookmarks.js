@@ -64,7 +64,7 @@ function bookmarkRow(node, parentId, position, depth) {
   const label = node.title || (isFolder ? strings.untitledFolder : displayHost(node.url));
   const icon = isFolder
     ? element("span", { className: "badge folder-badge", textContent: openFolders.has(node.id) ? "▾" : "▸" })
-    : letterBadge(label);
+    : rowMark(node.icon, label, node.plate);
 
   const row = element(
     isFolder ? "div" : "a",

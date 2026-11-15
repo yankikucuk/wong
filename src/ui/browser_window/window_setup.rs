@@ -246,16 +246,17 @@ impl BrowserWindowController {
         }
         let _ = ivars.loading_bar.set((bar, bar_width));
 
-        let find = find_bar::FindBar::new(self, mtm);
+        let find = find_bar::FindBar::new(self, surfaces.floating, mtm);
         unsafe { find.field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         page_container.addSubview(&find.root);
         for constraint in [
             find.root
                 .topAnchor()
-                .constraintEqualToAnchor_constant(&card_top, 10.0),
-            find.root
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&page_container.trailingAnchor(), -14.0),
+                .constraintEqualToAnchor_constant(&card_top, design::space::MEDIUM),
+            find.root.trailingAnchor().constraintEqualToAnchor_constant(
+                &page_container.trailingAnchor(),
+                -design::space::MEDIUM,
+            ),
         ] {
             constraint.setActive(true);
         }

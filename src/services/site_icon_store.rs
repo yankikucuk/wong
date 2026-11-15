@@ -40,6 +40,10 @@ use objc2_foundation::{NSData, NSDictionary, NSPoint, NSRect, NSSize};
 use crate::model::session::Session;
 use crate::model::site_icon_cache as rules;
 
+/// How many pixels a side an icon is drawn at to judge its contrast
+/// (`needs_light_plate`): enough to tell a dark mark from a light one.
+const CONTRAST_SAMPLE_PIXELS: isize = 32;
+
 thread_local! {
     /// Icons read from disk this run, by host, so drawing a row does not
     /// read a file each time. `None` remembers that a host has no file.
@@ -87,6 +91,39 @@ pub fn icon(host: &str) -> Option<Retained<NSImage>> {
         .and_then(|png| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png)));
     READ_ICONS.with_borrow_mut(|icons| icons.insert(host, image.clone()));
     image
+}
+
+/// Whether `host`'s cached icon needs a light plate under it on a dark
+/// surface (`model::icon_contrast`), for wong's own pages, which draw the
+/// plate themselves. `false` when no icon is kept for `host`.
+pub fn host_needs_light_plate(host: &str) -> bool {
+    icon(host).is_some_and(|image| needs_light_plate(&image))
+}
+
+/// Whether `image`, a site's icon, needs a light plate under it on a
+/// dark surface: its visible part is dark and it has no ground of its
+/// own. The icon is drawn small and the rule asked about those pixels
+/// (`model::icon_contrast::needs_light_plate`).
+pub fn needs_light_plate(image: &NSImage) -> bool {
+    let Some(bitmap) = drawn_into_bitmap(image, CONTRAST_SAMPLE_PIXELS) else {
+        return false;
+    };
+    let side = CONTRAST_SAMPLE_PIXELS as usize;
+    let row_bytes = usize::try_from(bitmap.bytesPerRow()).unwrap_or(0);
+    let data = bitmap.bitmapData();
+    if data.is_null() || row_bytes < side * 4 {
+        return false;
+    }
+    // SAFETY: the bitmap owns `bytesPerRow * pixelsHigh` bytes at
+    // `bitmapData` and lives until the end of this function.
+    let bytes = unsafe { std::slice::from_raw_parts(data, row_bytes * side) };
+    // Rows may be padded: only each row's pixels are handed on.
+    let pixels: Vec<u8> = bytes
+        .chunks_exact(row_bytes)
+        .flat_map(|row| &row[..side * 4])
+        .copied()
+        .collect();
+    crate::model::icon_contrast::needs_light_plate(&pixels)
 }
 
 /// The cached icon of `host` as PNG data, for wong's own pages.
@@ -243,6 +280,16 @@ fn encoded_as_png(image: &NSImage) -> Option<Vec<u8>> {
         .max()
         .unwrap_or(0);
     let side = rules::stored_side(usize::try_from(largest_side).unwrap_or(0)) as isize;
+    let bitmap = drawn_into_bitmap(image, side)?;
+    let data = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(data.to_vec()).filter(|png| rules::is_storable(png))
+}
+
+/// `image` drawn into a new square bitmap of `side` pixels: 8-bit red,
+/// green, blue and alpha, the colours premultiplied by alpha.
+fn drawn_into_bitmap(image: &NSImage, side: isize) -> Option<Retained<NSBitmapImageRep>> {
     // SAFETY: a null planes pointer asks AppKit to allocate the bitmap's
     // memory itself; the other arguments describe plain 8-bit RGBA.
     let bitmap = unsafe {
@@ -270,10 +317,7 @@ fn encoded_as_png(image: &NSImage) -> Option<Vec<u8>> {
         1.0,
     );
     NSGraphicsContext::restoreGraphicsState_class();
-    let data = unsafe {
-        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
-    }?;
-    Some(data.to_vec()).filter(|png| rules::is_storable(png))
+    Some(bitmap)
 }
 
 /// The rectangle a picture of `size` takes in a square of `side`: as

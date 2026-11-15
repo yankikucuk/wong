@@ -8,7 +8,7 @@
 //! scripts; "Try Again" is an ordinary link to the address.
 
 use crate::localization::{Text, text};
-use crate::ui::design::{colors, space, type_size};
+use crate::ui::design::{colors, radius, space, type_size};
 
 /// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
 const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
@@ -194,16 +194,22 @@ pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> Str
 
 /// The page's style sheet, built from the design tokens so the error page
 /// matches the internal pages (ADR 0030): a card with the token colours
-/// in both appearances (ADR 0034).
+/// in both appearances (ADR 0034). The button that tries again is a
+/// neutral field with a hairline; the accent only outlines it while it
+/// has the keyboard (decision 55: the accent is not a button's fill).
 fn style() -> String {
     format!(
         r#"
 :root {{
   color-scheme: light dark;
-  --card: {card_light}; --text: {text_light}; --quiet: {quiet_light}; --accent: {accent_light};
+  --card: {card_light}; --text: {text_light}; --quiet: {quiet_light};
+  --field: {field_light}; --hairline: {hairline_light}; --accent: {accent_light};
 }}
 @media (prefers-color-scheme: dark) {{
-  :root {{ --card: {card_dark}; --text: {text_dark}; --quiet: {quiet_dark}; --accent: {accent_dark}; }}
+  :root {{
+    --card: {card_dark}; --text: {text_dark}; --quiet: {quiet_dark};
+    --field: {field_dark}; --hairline: {hairline_dark}; --accent: {accent_dark};
+  }}
 }}
 body {{
   margin: 0; min-height: 100vh; display: grid; place-items: center;
@@ -218,9 +224,10 @@ p {{ margin: 0 0 {small}px; color: var(--quiet); }}
 .tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: var(--quiet); }}
 .retry {{
   display: inline-block; margin-top: {medium}px; padding: {small}px {large}px;
-  border-radius: 999px;
-  background: var(--accent); color: var(--card); text-decoration: none; font-weight: 500;
+  border-radius: {control}px; border: 1px solid var(--hairline);
+  background: var(--field); color: var(--text); text-decoration: none; font-weight: 500;
 }}
+.retry:focus-visible {{ outline: 1.5px solid var(--accent); outline-offset: 0; }}
 "#,
         card_light = colors::CARD.light.css(),
         card_dark = colors::CARD.dark.css(),
@@ -228,8 +235,13 @@ p {{ margin: 0 0 {small}px; color: var(--quiet); }}
         text_dark = colors::TEXT_PRIMARY.dark.css(),
         quiet_light = colors::TEXT_SECONDARY.light.css(),
         quiet_dark = colors::TEXT_SECONDARY.dark.css(),
+        field_light = colors::FIELD.light.css(),
+        field_dark = colors::FIELD.dark.css(),
+        hairline_light = colors::HAIRLINE.light.css(),
+        hairline_dark = colors::HAIRLINE.dark.css(),
         accent_light = colors::ACCENT.light.css(),
         accent_dark = colors::ACCENT.dark.css(),
+        control = radius::CONTROL,
         body = type_size::BODY,
         title = type_size::LARGE_TITLE,
         callout = type_size::CALLOUT,

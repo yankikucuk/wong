@@ -1,24 +1,32 @@
 /*
  * Reader view: one calm column of text in the system serif, following the
  * system light or dark appearance.
+ *
+ * The reading typography is the reader's own. Its colours are wong's
+ * colour tokens (`ui::design::colors`, decision 55, ADR 0034): the page
+ * is the card, like every page wong draws itself, so the reader sits in
+ * the page card without a seam. A test (`the_reader_uses_the_same_colours`)
+ * keeps these shades in step with the Rust tokens.
  */
 
 :root {
   color-scheme: light dark;
-  --paper: #fbfaf7;
-  --ink: #1f1e1c;
-  --ink-soft: #6b6862;
-  --rule: rgba(0, 0, 0, 0.1);
-  --link: #0a5bd3;
+  --paper: #ffffff;
+  --ink: #1d1e20;
+  --ink-soft: #6d7076;
+  --rule: rgba(0, 0, 0, 0.09);
+  --block: rgba(0, 0, 0, 0.045);
+  --link: #3f5bd9;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #1b1b1d;
-    --ink: #e9e7e2;
-    --ink-soft: #a19e97;
-    --rule: rgba(255, 255, 255, 0.12);
-    --link: #6ca8ff;
+    --paper: #232427;
+    --ink: #ededef;
+    --ink-soft: #8d8f94;
+    --rule: rgba(255, 255, 255, 0.09);
+    --block: rgba(255, 255, 255, 0.055);
+    --link: #8fa6ff;
   }
 }
 
@@ -116,7 +124,7 @@ pre {
   overflow-x: auto;
   padding: 16px;
   border-radius: 8px;
-  background: var(--rule);
+  background: var(--block);
 }
 
 table {

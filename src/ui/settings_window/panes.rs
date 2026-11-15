@@ -1,10 +1,10 @@
 //! The panes of the Settings window (project decision 40): one per
-//! category, chosen from the window's toolbar like macOS's own settings
-//! windows. Pure and tested; `settings_window` builds each pane's rows.
+//! category, chosen from the picker at the top of the window. Pure and
+//! tested; `settings_window` builds each pane's rows.
 
 use crate::localization::Text;
 
-/// One Settings pane, in toolbar order.
+/// One Settings pane, in the picker's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pane {
     /// Language, search engine, default browser.
@@ -35,7 +35,7 @@ impl Pane {
         Pane::Shortcuts,
     ];
 
-    /// The toolbar item identifier.
+    /// The name the shown pane is remembered under.
     pub fn identifier(self) -> &'static str {
         match self {
             Pane::General => "wong.settings.general",
@@ -54,19 +54,6 @@ impl Pane {
             .find(|pane| pane.identifier() == identifier)
     }
 
-    /// The SF Symbol on the toolbar item.
-    pub fn symbol(self) -> &'static str {
-        match self {
-            Pane::General => "gearshape",
-            Pane::Tabs => "square.on.square",
-            Pane::Websites => "globe",
-            Pane::Privacy => "hand.raised",
-            Pane::Containers => "shippingbox",
-            Pane::Extensions => "puzzlepiece.extension",
-            Pane::Shortcuts => "keyboard",
-        }
-    }
-
     /// How wide the Settings window is while the pane shows, in points.
     /// The form panes share one width; Shortcuts is wider, because its
     /// rows hold a command's name and several shortcuts side by side.
@@ -77,7 +64,7 @@ impl Pane {
         }
     }
 
-    /// The toolbar label, also the window title while shown.
+    /// The pane's word in the picker, also the window title while shown.
     pub fn title(self) -> Text {
         match self {
             Pane::General => Text::SettingsGeneral,

@@ -6,7 +6,7 @@ use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSColor, NSImage, NSImageSymbolConfiguration,
-    NSMenuItem, NSPopUpButton, NSTextField,
+    NSMenuItem, NSPopUpButton,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSRect, NSString};
 
@@ -140,6 +140,10 @@ pub fn picked_color(popup: &NSPopUpButton, with_none: bool) -> String {
     COLORS.get(index).unwrap_or(&COLORS[0]).to_string()
 }
 
+/// How wide the name field is (`library_dialogs::form` gives every
+/// control of a form this width).
+const NAME_FIELD_WIDTH: f64 = 260.0;
+
 /// Asks for a new container's name and colour. `None` when cancelled or
 /// left without a name.
 pub fn ask_new_container(mtm: MainThreadMarker) -> Option<(String, String)> {
@@ -147,14 +151,12 @@ pub fn ask_new_container(mtm: MainThreadMarker) -> Option<(String, String)> {
     alert.setMessageText(&NSString::from_str(text(Text::ContainerNewTitle)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceCreate)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
-    let name_field = NSTextField::textFieldWithString(&NSString::new(), mtm);
+    let name = crate::ui::design::dialog::text_field("", None, NAME_FIELD_WIDTH, mtm);
+    let name_field = name.input;
     let color_popup = color_picker("", false, mtm);
     let accessory = form(
         &[
-            (
-                Text::WorkspaceName,
-                Retained::into_super(Retained::into_super(name_field.clone())),
-            ),
+            (Text::WorkspaceName, name.surface),
             (
                 Text::ContainerColor,
                 Retained::into_super(Retained::into_super(Retained::into_super(

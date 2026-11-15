@@ -301,7 +301,9 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("delete", Text::PageDelete),
                     ("deleteFolderConfirm", Text::BookmarksPageDeleteFolderConfirm),
                 ]),
-                "tree": tree.iter().map(bookmark_node_json).collect::<Vec<_>>(),
+                // A bookmark's row shows its site's icon when one is
+                // kept (bookmarks are a reason to keep one, step S5).
+                "tree": tree.iter().map(bookmark_tree_json).collect::<Vec<_>>(),
             })
         }
     }
@@ -317,11 +319,26 @@ fn strings(entries: &[(&str, Text)]) -> Value {
 }
 
 /// `entry` (a bookmark or a visit as JSON) with `icon`: where the page
-/// finds the cached icon of `address`'s site, or null.
+/// finds the cached icon of `address`'s site, or null; and `plate`:
+/// whether that icon is too dark for a dark surface and wants the light
+/// plate under it (`model::icon_contrast`).
 fn with_icon(mut entry: Value, address: Option<&str>) -> Value {
+    let host = address.and_then(crate::model::site_icon_cache::host_of);
     entry["icon"] = address
         .and_then(icon_path)
         .map_or(Value::Null, Value::String);
+    entry["plate"] = Value::Bool(
+        host.is_some_and(|host| crate::services::site_icon_store::host_needs_light_plate(&host)),
+    );
+    entry
+}
+
+/// A bookmark or folder for the bookmarks page: as
+/// [`bookmark_node_json`], with every bookmark's icon ([`with_icon`]),
+/// folders' contents included.
+fn bookmark_tree_json(node: &BookmarkNode) -> Value {
+    let mut entry = with_icon(bookmark_node_json(node), node.url.as_deref());
+    entry["children"] = Value::Array(node.children.iter().map(bookmark_tree_json).collect());
     entry
 }
 

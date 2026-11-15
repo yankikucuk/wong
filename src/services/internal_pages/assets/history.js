@@ -165,7 +165,10 @@ function removeRow(row) {
 }
 
 /**
- * One visit: badge, title, host, time and a delete button.
+ * One visit: a neutral letter badge, title, host, time and a delete
+ * button. History rows never show a site icon: wong keeps icons for
+ * bookmarks and open tabs only, and a visit is not a reason to keep or
+ * to look one up.
  */
 function historyRow(entry, time, strings) {
   const host = displayHost(entry.url);

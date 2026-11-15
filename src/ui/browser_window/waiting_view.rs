@@ -10,7 +10,7 @@
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSLayoutAttribute, NSProgressIndicator, NSProgressIndicatorStyle,
+    NSBox, NSBoxType, NSLayoutAttribute, NSProgressIndicator, NSProgressIndicatorStyle,
     NSStackView, NSTextAlignment, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
@@ -39,7 +39,8 @@ impl WaitingView {
         title.setAlignment(NSTextAlignment::Center);
 
         let detail = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
-        detail.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        detail.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
+        detail.setTextColor(Some(&crate::ui::design::colors::TEXT_SECONDARY.color()));
         detail.setAlignment(NSTextAlignment::Center);
         detail.setPreferredMaxLayoutWidth(MESSAGE_WIDTH);
 
@@ -52,9 +53,6 @@ impl WaitingView {
         stack.addArrangedSubview(&detail);
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        // Filled with the window background colour (a dynamic system colour,
-        // so it follows light and dark mode), so the note reads as part of
-        // wong rather than as a web page.
         let root = NSBox::new(mtm);
         root.setBoxType(NSBoxType::Custom);
         root.setBorderWidth(0.0);

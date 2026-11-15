@@ -198,8 +198,16 @@ impl BrowserWindowController {
                 controller.open_in_background_tab(&address);
             }
         });
-        let body = format!("{LINK_HINTS_SCRIPT}\nreturn await globalThis.wongShowHints();");
-        let arguments = objc2_foundation::NSDictionary::<NSString, AnyObject>::new();
+        let body = format!("{LINK_HINTS_SCRIPT}\nreturn await globalThis.wongShowHints(theme);");
+        // The labels are drawn with the window's colour tokens.
+        let theme: Retained<AnyObject> = Retained::into_super(Retained::into_super(
+            NSString::from_str(&page_theme::json_text(self.surfaces())),
+        ));
+        let arguments =
+            objc2_foundation::NSDictionary::<NSString, AnyObject>::from_retained_objects(
+                &[&*NSString::from_str(page_theme::ARGUMENT)],
+                &[theme],
+            );
         let world =
             unsafe { WKContentWorld::worldWithName(&NSString::from_str(LINK_HINTS_WORLD), mtm) };
         unsafe {

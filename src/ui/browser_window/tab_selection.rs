@@ -13,13 +13,13 @@ use std::ptr;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSBox, NSBoxType, NSColor, NSView};
+use objc2_app_kit::{NSBox, NSBoxType, NSView};
 use objc2_foundation::{NSPoint, NSSize};
 use objc2_web_kit::WKWebView;
 
 use super::split_view::MAXIMUM_PANES;
 use super::{BrowserWindowController, page_key};
-use crate::ui::design::radius;
+use crate::ui::design::{colors, radius};
 
 impl BrowserWindowController {
     /// ⌘-click: the tab joins the selection or leaves it. The first
@@ -152,7 +152,8 @@ impl BrowserWindowController {
         self.open_in_split_view(index);
     }
 
-    /// A tinted right half of the page while a dropped tab would split.
+    /// A dimmed, outlined right half of the page while a dropped tab
+    /// would split.
     fn show_split_hint(&self, shown: bool) {
         let Some(container) = self.ivars().page_container.get() else {
             return;
@@ -182,10 +183,14 @@ impl BrowserWindowController {
 fn split_hint_view(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSView> {
     let hint = NSBox::new(mtm);
     hint.setBoxType(NSBoxType::Custom);
-    hint.setBorderWidth(2.0);
-    hint.setBorderColor(&NSColor::controlAccentColor());
-    hint.setCornerRadius(radius::CONTROL);
-    hint.setFillColor(&NSColor::controlAccentColor().colorWithAlphaComponent(0.15));
+    // Neutral, like every selection of the round: the scrim colour with
+    // an outline in the secondary colour, which shows over light and
+    // dark pages alike. The accent is kept for the pane that has the
+    // keyboard once the tab is dropped.
+    hint.setBorderWidth(colors::FOCUS_OUTLINE_WIDTH);
+    hint.setBorderColor(&colors::TEXT_SECONDARY.color());
+    hint.setCornerRadius(radius::CARD);
+    hint.setFillColor(&colors::SCRIM.color());
     hint.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     Retained::into_super(hint)
 }

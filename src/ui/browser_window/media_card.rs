@@ -17,13 +17,16 @@ use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSLineBreakMode, NSStackView, NSTextAlignment,
     NSUserInterfaceLayoutOrientation, NSView,
 };
+
+use super::tab_views::SITE_ICON_SIZE;
 use objc2_foundation::{NSEdgeInsets, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::tab_audio::{self, AudioIndicator};
 use super::{BrowserWindowController, page_key};
 use crate::localization::{Text, text};
-use crate::ui::design::{self, radius, space};
+use crate::ui::design::controls::Weight;
+use crate::ui::design::{self, colors, radius, space, type_size};
 
 /// The tab the card shows.
 pub struct MediaSession {
@@ -160,6 +163,11 @@ impl BrowserWindowController {
         };
         title.setBordered(false);
         title.setAlignment(NSTextAlignment::Left);
+        title.setFont(Some(&design::controls::font(
+            type_size::BODY,
+            Weight::Regular,
+        )));
+        title.setContentTintColor(Some(&colors::TEXT_PRIMARY.color()));
         if let Some(cell) = title.cell() {
             cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         }
@@ -178,7 +186,7 @@ impl BrowserWindowController {
             .and_then(|url| url.host())
             .map(|host| host.to_string());
         if let Some(icon) = host.as_deref().and_then(|host| self.site_icon(host)) {
-            icon.setSize(NSSize::new(16.0, 16.0));
+            icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
             title.setImage(Some(&icon));
             title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         }
@@ -201,6 +209,10 @@ impl BrowserWindowController {
             self,
             mtm,
         );
+        // Quiet controls beside the site's icon, the only colour here.
+        for button in [&play_pause, &close] {
+            button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+        }
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::HAIRLINE);
@@ -216,10 +228,12 @@ impl BrowserWindowController {
         let card = NSBox::new(mtm);
         card.setBoxType(NSBoxType::Custom);
         card.setBorderWidth(0.0);
-        card.setCornerRadius(radius::CARD);
+        // A row of the sidebar that stays: the rows' corner and the
+        // field fill, as a tile of the pinned grid.
+        card.setCornerRadius(radius::ROW);
         card.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
         card.setContentViewMargins(NSSize::new(0.0, 0.0));
-        card.setFillColor(&crate::ui::design::colors::FIELD.color());
+        card.setFillColor(&colors::FIELD.color());
         card.setContentView(Some(&row));
         card.setTranslatesAutoresizingMaskIntoConstraints(false);
         card.setAccessibilityLabel(Some(&NSString::from_str(text(Text::MediaCardLabel))));

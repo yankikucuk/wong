@@ -5,12 +5,19 @@
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSPopUpButton, NSTextField};
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSPopUpButton};
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::live_folders::{Source, feed_address, github_repository};
+use crate::ui::design::dialog;
 use crate::ui::dialogs::library_dialogs::form;
+
+/// How wide the name field of the folder dialog is.
+const NAME_FIELD_WIDTH: f64 = 240.0;
+/// How wide a field in a form row is (`library_dialogs::form` sets the
+/// same width on every control).
+const FORM_FIELD_WIDTH: f64 = 260.0;
 
 /// Asks for a folder's name, starting from `current`. `None` when
 /// cancelled or left empty.
@@ -19,9 +26,9 @@ pub fn ask_folder_name(current: &str, mtm: MainThreadMarker) -> Option<String> {
     alert.setMessageText(&NSString::from_str(text(Text::FolderNameTitle)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceSave)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
-    let field = NSTextField::textFieldWithString(&NSString::from_str(current), mtm);
-    field.setFrameSize(objc2_foundation::NSSize::new(240.0, 24.0));
-    alert.setAccessoryView(Some(&field));
+    let name = dialog::text_field(current, None, NAME_FIELD_WIDTH, mtm);
+    let field = name.input;
+    alert.setAccessoryView(Some(&name.surface));
     alert.window().setInitialFirstResponder(Some(&field));
     if alert.runModal() != NSAlertFirstButtonReturn {
         return None;
@@ -49,14 +56,20 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
     for kind in SOURCE_KINDS {
         kind_popup.addItemWithTitle(&NSString::from_str(text(kind)));
     }
-    let address_field = NSTextField::textFieldWithString(&NSString::new(), mtm);
-    address_field.setPlaceholderString(Some(&NSString::from_str(text(
-        Text::LiveFolderAddressPlaceholder,
-    ))));
-    let name_field = NSTextField::textFieldWithString(&NSString::new(), mtm);
-    name_field.setPlaceholderString(Some(&NSString::from_str(text(
-        Text::LiveFolderNamePlaceholder,
-    ))));
+    let address = dialog::text_field(
+        "",
+        Some(text(Text::LiveFolderAddressPlaceholder)),
+        FORM_FIELD_WIDTH,
+        mtm,
+    );
+    let address_field = address.input;
+    let name = dialog::text_field(
+        "",
+        Some(text(Text::LiveFolderNamePlaceholder)),
+        FORM_FIELD_WIDTH,
+        mtm,
+    );
+    let name_field = name.input;
     let mut message = text(Text::LiveFolderNewMessage).to_string();
     loop {
         let alert = NSAlert::new(mtm);
@@ -72,14 +85,8 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
                         kind_popup.clone(),
                     ))),
                 ),
-                (
-                    Text::LiveFolderAddress,
-                    Retained::into_super(Retained::into_super(address_field.clone())),
-                ),
-                (
-                    Text::WorkspaceName,
-                    Retained::into_super(Retained::into_super(name_field.clone())),
-                ),
+                (Text::LiveFolderAddress, address.surface.clone()),
+                (Text::WorkspaceName, name.surface.clone()),
             ],
             mtm,
         );

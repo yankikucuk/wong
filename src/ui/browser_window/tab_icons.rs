@@ -14,8 +14,10 @@ use crate::services::site_icon_store;
 
 impl BrowserWindowController {
     // MARK: Site icons
-    /// The icon of the site on `host`: the one this window loaded, else
-    /// the one kept on disk for a bookmark or a saved tab.
+    /// The icon of the site on `host` as it is shown: the one this
+    /// window loaded, else the one kept on disk for a bookmark or a
+    /// saved tab; on a light plate in dark appearance when it is too
+    /// dark to be seen there (`design::icon_plate`).
     pub(super) fn site_icon(&self, host: &str) -> Option<Retained<NSImage>> {
         let loaded = self
             .ivars()
@@ -24,7 +26,9 @@ impl BrowserWindowController {
             .get(host)
             .cloned()
             .flatten();
-        loaded.or_else(|| site_icon_store::icon(host))
+        loaded
+            .or_else(|| site_icon_store::icon(host))
+            .map(|icon| design::icon_plate::presentable(&icon))
     }
 
     /// The hosts whose icons may be kept on disk: the sites of bookmarks

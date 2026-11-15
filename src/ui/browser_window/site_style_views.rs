@@ -43,6 +43,7 @@ use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_styles::{ADJUSTMENT_RANGE, Boost, BoostFont, SiteStyles};
 use crate::services::settings;
+use crate::ui::design::colors::Surfaces;
 use crate::ui::design::panel::{self, Panel, RowContent};
 use crate::ui::design::{colors, radius, space, type_size};
 
@@ -269,10 +270,20 @@ fn pick_zap(web_view: &WKWebView, mtm: MainThreadMarker) {
     let message: Retained<AnyObject> = Retained::into_super(Retained::into_super(
         NSString::from_str(text(Text::ZapHint)),
     ));
-    let key = NSString::from_str("message");
+    // The outline and the hint are drawn with the colour tokens of the
+    // window the page is in (a private window's for a private page).
+    let surfaces = Surfaces::for_window(!unsafe {
+        web_view.configuration().websiteDataStore().isPersistent()
+    });
+    let theme: Retained<AnyObject> = Retained::into_super(Retained::into_super(
+        NSString::from_str(&super::page_theme::json_text(surfaces)),
+    ));
     let arguments = objc2_foundation::NSDictionary::<NSString, AnyObject>::from_retained_objects(
-        &[&*key],
-        &[message],
+        &[
+            &*NSString::from_str("message"),
+            &*NSString::from_str(super::page_theme::ARGUMENT),
+        ],
+        &[message, theme],
     );
     let target = web_view.retain();
     let handler = block2::RcBlock::new(

@@ -97,7 +97,7 @@ fn pinned_tile_height() -> f64 {
 }
 
 /// Site icons in tab rows, pinned tiles and bookmark rows, in points.
-const SITE_ICON_SIZE: f64 = 16.0;
+pub(in crate::ui::browser_window) const SITE_ICON_SIZE: f64 = 16.0;
 
 /// The outline of the active pinned tile, in the accent (decision 55).
 const ACTIVE_TILE_OUTLINE_WIDTH: f64 = 1.5;
@@ -193,7 +193,9 @@ impl FlippedView {
 
 /// The icon a row shows for a site: its own icon at row size when one is
 /// known, else the neutral placeholder.
-fn row_icon(icon: Option<&Retained<NSImage>>) -> Retained<NSImage> {
+pub(in crate::ui::browser_window) fn row_icon(
+    icon: Option<&Retained<NSImage>>,
+) -> Retained<NSImage> {
     match icon {
         Some(icon) => {
             icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));

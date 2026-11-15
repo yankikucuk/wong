@@ -12,8 +12,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSImage, NSLineBreakMode, NSMenu, NSStackView,
-    NSTextAlignment, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSLineBreakMode, NSMenu, NSStackView, NSTextAlignment,
+    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -27,7 +27,7 @@ use crate::model::live_folders::{LiveFolder, Source};
 use crate::services::live_folder_fetch::{self, FetchState};
 use crate::services::settings;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{space, type_size};
+use crate::ui::design::{colors, space, symbol_size, type_size};
 
 impl BrowserWindowController {
     /// Redraws the shown workspace's live folders at the top of the
@@ -208,16 +208,17 @@ fn header(folder: &LiveFolder, target: &AnyObject, mtm: MainThreadMarker) -> Ret
     };
     button.setBordered(false);
     button.setAlignment(NSTextAlignment::Left);
-    // Small and grey: live folders are a side section, not tabs.
+    // Small and in the secondary colour, like the sidebar's section
+    // labels: live folders are a side section, not tabs.
     button.setFont(Some(&controls::font(HEADING_SIZE, Weight::Semibold)));
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-    if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol_for(&folder.source)),
+    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    button.setImage(Some(&controls::symbol_image(
+        symbol_for(&folder.source),
+        symbol_size::SMALL,
+        Weight::Regular,
         None,
-    ) {
-        button.setImage(Some(&image));
-        button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    }
+    )));
+    button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     if let Some(cell) = button.cell() {
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     }
@@ -276,13 +277,13 @@ fn entry(
         Source::Feed { .. } => "doc.text",
         _ => symbol_for(source),
     };
-    if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(symbol),
+    button.setImage(Some(&controls::symbol_image(
+        symbol,
+        symbol_size::SMALL,
+        Weight::Regular,
         None,
-    ) {
-        button.setImage(Some(&image));
-        button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    }
+    )));
+    button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
     if let Some(cell) = button.cell() {
         cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     }
@@ -291,7 +292,7 @@ fn entry(
     button.setAccessibilityLabel(Some(&NSString::from_str(title)));
     button.setTag(index as isize);
     button.setIdentifier(Some(&NSString::from_str(folder_id)));
-    button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
     button
         .heightAnchor()
         .constraintEqualToConstant(LIVE_ENTRY_HEIGHT)
@@ -300,10 +301,9 @@ fn entry(
     Retained::into_super(Retained::into_super(button))
 }
 
-/// A grey line in place of entries: loading, failed or empty.
+/// A quiet line in place of entries: loading, failed or empty.
 fn status(message: Text, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = controls::label(text(message), type_size::CAPTION, Weight::Regular, mtm);
-    label.setTextColor(Some(&NSColor::tertiaryLabelColor()));
+    let label = controls::secondary_label(text(message), type_size::CAPTION, mtm);
     label.setTranslatesAutoresizingMaskIntoConstraints(false);
     Retained::into_super(Retained::into_super(label))
 }

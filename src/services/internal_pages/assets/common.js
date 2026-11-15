@@ -55,21 +55,57 @@ function element(tag, attributes = {}, ...children) {
   return node;
 }
 
+/** The first letter or digit of `label`, upper case. */
+function initial(label) {
+  const match = label.match(/[\p{L}\p{N}]/u);
+  return match ? match[0].toLocaleUpperCase() : "?";
+}
+
 /**
- * A coloured letter standing in for a site icon. Fetching favicons would
- * contact every site in the list, so wong draws its own.
+ * A neutral placeholder where a row has no site icon: the site's initial
+ * in the secondary colour on the field colour (decision 55: the only
+ * colour on wong's pages is a site's own icon). Nothing is fetched for
+ * it.
  * @param {string} label Site name or host.
  * @returns {HTMLElement}
  */
 function letterBadge(label) {
-  const letter = (label.trim()[0] || "?").toLocaleUpperCase();
-  let hash = 0;
-  for (const character of label) {
-    hash = (hash * 31 + character.codePointAt(0)) % 360;
-  }
-  const badge = element("span", { className: "badge", textContent: letter });
-  badge.style.background = `hsl(${hash}, 55%, 52%)`;
-  return badge;
+  return element("span", { className: "badge", textContent: initial(label) });
+}
+
+/**
+ * What stands for a site: its own icon when wong keeps one, else the
+ * first letter of `name`. An icon that fails to load gives way to the
+ * letter. The icon comes from wong's icon cache (`api/icon`), which
+ * holds icons of bookmarks and open tabs only and never contacts a site.
+ * @param {string | null} icon Where the cached icon is (`api/icon?host=…`).
+ * @param {string} name The site's name, for the letter.
+ * @param {boolean} [plate] Whether the icon is too dark for a dark
+ *   surface and gets the light plate there.
+ * @returns {HTMLElement}
+ */
+function siteMark(icon, name, plate = false) {
+  const letter = element("span", { className: "site-letter", textContent: initial(name) });
+  if (!icon) return letter;
+  const image = element("img", { className: plate ? "site-icon plated" : "site-icon", alt: "", src: icon });
+  image.addEventListener("error", () => image.replaceWith(letter));
+  return image;
+}
+
+/**
+ * The mark at the start of a list row: the site's cached icon in a
+ * badge-sized box when wong keeps one, else the neutral letter badge.
+ * @param {string | null} icon Where the cached icon is, if there is one.
+ * @param {string} label Site name or host, for the letter.
+ * @param {boolean} [plate] As for `siteMark`.
+ * @returns {HTMLElement}
+ */
+function rowMark(icon, label, plate = false) {
+  if (!icon) return letterBadge(label);
+  const image = element("img", { className: plate ? "site-icon plated" : "site-icon", alt: "", src: icon });
+  const box = element("span", { className: "badge icon-badge" }, image);
+  image.addEventListener("error", () => box.replaceWith(letterBadge(label)));
+  return box;
 }
 
 /**

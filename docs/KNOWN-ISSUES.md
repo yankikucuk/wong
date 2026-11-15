@@ -193,10 +193,6 @@ web view without a window:
   "This page stopped working" page (W: with a process ended on
   purpose, the callback still has the page's address and the page
   loaded from it shows).
-- **Dark site icons are hard to see in dark appearance.** A black icon
-  on a transparent ground (GitHub's) nearly vanishes on the sidebar and
-  on a favourite tile. Icons are shown as the sites made them. Noted
-  2026-11-15.
 - **Sites never opened since the icon cache exists show a globe.** A
   bookmark's icon is stored the first time its site is loaded in a
   standard window. Noted 2026-11-15.
@@ -245,28 +241,53 @@ web view without a window:
   the search and the filter in the wider Shortcuts pane, and the window
   changing width between panes. What the cards' previews consist of is
   unit tested (`model::option_preview`). Noted 2026-11-15.
-- **An option card shows no keyboard focus.** The cards for layout and
-  density take clicks through a see-through button, which draws no focus
-  ring; with full keyboard access a card can be reached and pressed but
-  not seen as focused. Noted 2026-11-15.
-- **Settings still shows the system accent in two places.** A focused
-  search field (Shortcuts) has the system focus ring, and the toolbar
-  tints the chosen pane while the window is the key window. Both are
-  drawn by AppKit. Noted 2026-11-15.
 
 - **The top layout's pills were only looked at.** Step S8 was seen in
   window captures (dark and light, four and twelve tabs, a private
   window opened by a temporary hook). Not yet tried by hand: selecting,
   closing and dragging a pill, pills under the pointer, pinned tabs and
   a tab playing sound in the strip, Compact density. Noted 2026-11-15.
-- **The icon rail of a private window does not say "Private".** The
-  label is in the sidebar's footer, which the rail hides (it was in the
-  header, which the rail hides too). The window's colours still tell.
-  Noted 2026-11-15.
-- **Back and forward in the toolbar dim the way AppKit dims them.** With
-  tabs on top, unavailable back and forward are disabled toolbar items;
-  their strength is AppKit's, not the 30% of the sidebar's buttons.
-  Noted 2026-11-15.
+
+### From the sweep (decision 56c, ADR 0034 "Sweep")
+
+- **The swept surfaces were only looked at, not used.** The find bar,
+  the tab switcher, link previews, the rename field, the drop hint,
+  folders, the icon rail and the floating sidebar, link hints, the zap
+  hint, three dialogs, the welcome window and Settings' pane picker
+  were opened by a temporary hook and seen in window captures (dark
+  and light, the floating sidebar in dark only). Not yet tried by
+  hand: typing in the find bar and the rename field, ⌃Tab with the
+  keys, ⌥-click and the preview's three buttons, dragging a tab over
+  the page, picking a pane in Settings, the welcome window's buttons
+  with mouse, Return and Esc, the switches in Clear History, and Tab
+  through the option cards with full keyboard access. Noted
+  2026-11-15.
+- **Not seen at all after the sweep:** the media card, the waiting
+  note, the split view's focus outline, the download animation, the
+  zap outline under the pointer, the library's search field, the
+  reader page, a favourite tile with a plated icon on the new tab
+  page, live folder entries, and the dialogs other than add bookmark,
+  clear history and login. Their colours and sizes come from the
+  tokens by construction; how they look was not checked. Noted
+  2026-11-15.
+- **Alerts keep the system accent on their default button,** and
+  pop-up buttons keep the system focus ring. Both are drawn by AppKit
+  (ADR 0034 says why they stay). Noted 2026-11-15.
+- **Settings' pane picker is tight.** Seven words share 504 points;
+  "Containers" and "Extensions" nearly touch in English, and Turkish
+  was not looked at. A word that does not fit is cut with an
+  ellipsis. Noted 2026-11-15.
+- **The floating sidebar's shadow does not follow a change of
+  appearance while it is out.** Its strength is set when the sidebar
+  comes out. Noted 2026-11-15.
+- **A plated icon is judged once per picture.** The rule looks at the
+  icon drawn at 32 pixels; an icon that is dark only in its small
+  sizes, or a mid-grey one (luminance 0.2 to 0.3), gets no plate and
+  can still be faint on a dark surface. Noted 2026-11-15.
+- **Toolbar back, forward and reload follow the page with the
+  sidebar's timing.** Their items have views, which AppKit does not
+  validate; they are refreshed when the loading state or the shown tab
+  changes, as the sidebar's buttons are. Noted 2026-11-15.
 
 ### From the decision 46 audits (2026-11-13), not done yet
 

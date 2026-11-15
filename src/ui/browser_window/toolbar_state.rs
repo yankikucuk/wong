@@ -105,11 +105,33 @@ impl BrowserWindowController {
         }
     }
 
-    /// Symbols, labels, menus and enabled state of the sidebar's buttons,
-    /// mirroring the toolbar items.
+    /// Whether back and forward of the top layout's toolbar can act
+    /// right now (their items have views, which AppKit does not
+    /// validate).
+    fn refresh_toolbar_navigation(&self) {
+        let Some(toolbar) = self
+            .ivars()
+            .window
+            .get()
+            .and_then(|window| window.toolbar())
+        else {
+            return;
+        };
+        for (identifier, action) in [
+            (toolbar::BACK, sel!(goBack:)),
+            (toolbar::FORWARD, sel!(goForward:)),
+        ] {
+            toolbar::set_navigation_available(&toolbar, identifier, self.can_perform(Some(action)));
+        }
+    }
+
+    /// Symbols, labels, menus and enabled state of the navigation
+    /// buttons: the toolbar's back and forward with tabs on top, the
+    /// sidebar's buttons (which mirror the toolbar items) otherwise.
     pub(super) fn refresh_sidebar_controls(&self) {
         let ivars = self.ivars();
         if ivars.layout.get() != TabLayout::Sidebar {
+            self.refresh_toolbar_navigation();
             return;
         }
         let Some(sidebar) = ivars.sidebar.get() else {

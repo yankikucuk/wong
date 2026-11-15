@@ -19,17 +19,16 @@ use std::ptr;
 use block2::RcBlock;
 use objc2::DefinedClass;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSColor, NSEvent, NSEventMask, NSLayoutConstraint, NSView};
+use objc2_app_kit::{NSEvent, NSEventMask, NSLayoutConstraint, NSView};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS};
+use crate::ui::design::{colors, radius};
 
 /// Most tabs in one split group.
 pub const MAXIMUM_PANES: usize = 4;
 /// Space between panes; the window background shows through it.
-const GAP: f64 = 6.0;
-/// Outline of the focused pane.
-const FOCUS_OUTLINE_WIDTH: f64 = 2.0;
+const GAP: f64 = crate::ui::design::space::TIGHT;
 
 thread_local! {
     /// Whether the click monitor that focuses panes is installed (once per
@@ -191,12 +190,18 @@ impl BrowserWindowController {
                 && selected
                     .as_ref()
                     .is_some_and(|selected| ptr::eq(&**selected, &**web_view));
-            layer.setBorderWidth(if focused { FOCUS_OUTLINE_WIDTH } else { 0.0 });
-            let outline = self
-                .workspace_accent()
-                .unwrap_or_else(NSColor::controlAccentColor);
+            // The pane that has the keyboard is outlined in the window's
+            // accent (decision 55: the accent marks the keyboard focus),
+            // never in the system's: the workspace's colour, a private
+            // window's accent or the default one.
+            layer.setBorderWidth(if focused {
+                colors::FOCUS_OUTLINE_WIDTH
+            } else {
+                0.0
+            });
+            let outline = colors::resolved_for_view(&self.accent(), web_view);
             layer.setBorderColor(Some(&outline.CGColor()));
-            layer.setCornerRadius(if split { 8.0 } else { 0.0 });
+            layer.setCornerRadius(if split { radius::CARD } else { 0.0 });
             layer.setMasksToBounds(split);
         }
     }

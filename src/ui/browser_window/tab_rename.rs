@@ -7,22 +7,31 @@
 //!
 //! While the field is open the tab list is not rebuilt (a page changing its
 //! own title would otherwise remove the field under the typing).
+//!
+//! The field is one of the round's (`design::fields`, decision 55): on the
+//! field colour, outlined in the window's accent while it is edited, with
+//! the caret in the accent, instead of the system's bezel and focus ring.
 
 use std::collections::HashMap;
 use std::ptr;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{NSButton, NSTextField, NSView};
-use objc2_foundation::{NSRect, NSString};
+use objc2_foundation::NSRect;
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, page_key, tab_title};
+use crate::ui::design::fields;
 
 /// An open rename field and the tab it renames.
 pub struct Renaming {
     pub field: Retained<NSTextField>,
+    /// The field's surface: what is put over the title and taken away.
+    surface: Retained<NSView>,
+    /// The title the field stands over; unseen while the field is open.
+    title: Retained<NSButton>,
     web_view: Retained<WKWebView>,
 }
 
@@ -75,12 +84,16 @@ impl BrowserWindowController {
             return;
         };
         let mtm = self.mtm();
-        let field = NSTextField::textFieldWithString(
-            &NSString::from_str(&self.display_title(&web_view)),
-            mtm,
-        );
+        let field = fields::text_field(&self.display_title(&web_view), &self.accent(), mtm);
+        let frame = field_frame(title_button);
+        let surface = fields::surface(&field, frame.size.height, mtm);
         field.setFont(title_button.font().as_deref());
-        field.setFrame(field_frame(title_button));
+        // Placed by its frame, over the title.
+        surface.setTranslatesAutoresizingMaskIntoConstraints(true);
+        surface.setFrame(frame);
+        // The field colour lets what is under it show: the title waits
+        // unseen (not hidden, which would move the row's other parts).
+        title_button.setAlphaValue(0.0);
         unsafe {
             field.setTarget(Some(self));
             field.setAction(Some(sel!(finishTabRename:)));
@@ -89,12 +102,17 @@ impl BrowserWindowController {
         if let Some(cell) = field.cell() {
             cell.setSendsActionOnEndEditing(true);
         }
-        row.addSubview(&field);
+        row.addSubview(&surface);
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&field));
         }
         unsafe { field.selectText(None) };
-        *self.ivars().renaming.borrow_mut() = Some(Renaming { field, web_view });
+        *self.ivars().renaming.borrow_mut() = Some(Renaming {
+            field,
+            surface,
+            title: title_button.retain(),
+            web_view,
+        });
     }
 
     /// Closes the rename field, keeping the typed name when `keep`.
@@ -108,7 +126,8 @@ impl BrowserWindowController {
                 &renaming.field.stringValue().to_string(),
             );
         }
-        renaming.field.removeFromSuperview();
+        renaming.surface.removeFromSuperview();
+        renaming.title.setAlphaValue(1.0);
         self.schedule_refresh();
     }
 

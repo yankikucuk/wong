@@ -2,6 +2,9 @@
 //! over the current page without opening a tab, like Zen's.
 //!
 //! ⌥-click on a link opens the page on a large card over a dimmed page.
+//! The card and the column of buttons beside it are floating surfaces of
+//! the round (decision 55, ADR 0034): opaque, hairlined, with the
+//! family's shadow, over the scrim colour.
 //! Three buttons beside it: Close, Open as Tab (the preview becomes a real
 //! tab next to the current one, page and history kept) and Open in Split
 //! View. A click on the dimmed area, Esc, or selecting another tab closes
@@ -17,23 +20,33 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSColor, NSEvent, NSEventMask, NSLayoutConstraint, NSStackView,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSEvent, NSEventMask, NSLayoutConstraint,
+    NSStackView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSSize, NSString, NSURLRequest};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
 use super::page_card::fill;
 use super::{BrowserWindowController, OPEN_WINDOWS};
 use crate::localization::{Text, text};
+use crate::ui::design::colors::{self, Token};
 use crate::ui::design::controls::{self};
+use crate::ui::design::surface::FloatingSurface;
 use crate::ui::design::{control_size, radius, space, symbol_size};
 
-/// Space around the preview card inside the page; the left side leaves
-/// room for the buttons.
-const INSET: f64 = 28.0;
-const INSET_LEADING: f64 = 64.0;
-const CORNER_RADIUS: f64 = radius::CARD;
+/// Space around the preview card inside the page.
+const INSET: f64 = space::EXTRA_LARGE;
+/// Between the column of buttons and the card, and around the buttons
+/// inside their column.
+const BUTTONS_GAP: f64 = space::SMALL;
+const BUTTONS_PADDING: f64 = space::EXTRA_SMALL;
+/// The card is a floating surface, as round as the others.
+const CORNER_RADIUS: f64 = radius::OVERLAY;
+
+/// The card's leading inset: room for the column of buttons beside it.
+fn leading_inset() -> f64 {
+    INSET + control_size::icon_button() + 2.0 * BUTTONS_PADDING + BUTTONS_GAP
+}
 /// Esc.
 const ESCAPE_KEY_CODE: u16 = 53;
 
@@ -62,7 +75,7 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let web_view = self.make_tab(None);
         super::load_request(&web_view, request);
-        let overlay = build_overlay(&web_view, self, mtm);
+        let overlay = build_overlay(&web_view, self, self.surfaces().floating, mtm);
         container.addSubview(&overlay);
         for constraint in fill(&overlay, container) {
             constraint.setActive(true);
@@ -149,10 +162,12 @@ impl BrowserWindowController {
 }
 
 /// The overlay: a dimmed backdrop that closes on click, the preview card
-/// with a shadow, and the three buttons beside it.
+/// and the three buttons beside it. `floating` is the window's floating
+/// colour: what shows before the previewed page paints.
 fn build_overlay(
     web_view: &WKWebView,
     target: &AnyObject,
+    floating: Token,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     let overlay = NSView::new(mtm);
@@ -169,27 +184,28 @@ fn build_overlay(
         )
     };
     backdrop.setBordered(false);
+    backdrop.setTransparent(true);
     backdrop.setTranslatesAutoresizingMaskIntoConstraints(false);
-    backdrop.setWantsLayer(true);
-    if let Some(layer) = backdrop.layer() {
-        layer.setBackgroundColor(Some(&NSColor::colorWithWhite_alpha(0.0, 0.35).CGColor()));
-    }
     backdrop.setAccessibilityLabel(Some(&NSString::from_str(text(Text::GlanceClose))));
+    // The dimming is a box in the scrim colour under the button; a box
+    // draws a colour token for the appearance it is shown in.
+    let scrim = NSBox::new(mtm);
+    scrim.setBoxType(NSBoxType::Custom);
+    scrim.setTitlePosition(NSTitlePosition::NoTitle);
+    scrim.setBorderWidth(0.0);
+    scrim.setFillColor(&colors::SCRIM.color());
+    scrim.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-    let card = NSView::new(mtm);
-    card.setWantsLayer(true);
-    card.setTranslatesAutoresizingMaskIntoConstraints(false);
-    if let Some(layer) = card.layer() {
-        layer.setShadowOpacity(0.35);
-        layer.setShadowRadius(16.0);
-        layer.setShadowOffset(NSSize::new(0.0, -4.0));
-        layer.setCornerRadius(CORNER_RADIUS);
-    }
+    // The surface draws the fill, the hairline and the shadow; the page
+    // is clipped to the same corners inside it. A layer's border is drawn
+    // over its sublayers, so the hairline stays on top of the page.
+    let card = FloatingSurface::new(floating, true, mtm);
     let clip = NSView::new(mtm);
     clip.setWantsLayer(true);
     clip.setTranslatesAutoresizingMaskIntoConstraints(false);
     if let Some(layer) = clip.layer() {
         layer.setCornerRadius(CORNER_RADIUS);
+        layer.setCornerCurve(unsafe { objc2_quartz_core::kCACornerCurveContinuous });
         layer.setMasksToBounds(true);
     }
     web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -199,6 +215,12 @@ fn build_overlay(
     let buttons = NSStackView::new(mtm);
     buttons.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     buttons.setSpacing(space::EXTRA_SMALL);
+    buttons.setEdgeInsets(NSEdgeInsets {
+        top: BUTTONS_PADDING,
+        left: BUTTONS_PADDING,
+        bottom: BUTTONS_PADDING,
+        right: BUTTONS_PADDING,
+    });
     for (symbol, label, action) in [
         ("xmark", Text::GlanceClose, sel!(closeGlance:)),
         (
@@ -214,13 +236,14 @@ fn build_overlay(
     ] {
         buttons.addArrangedSubview(&glance_button(symbol, label, action, target, mtm));
     }
-    let glass = controls::glass_surface(radius::capsule(control_size::icon_button()), mtm);
-    glass.setContentView(Some(&buttons));
-    glass.setTranslatesAutoresizingMaskIntoConstraints(false);
+    buttons.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let column = FloatingSurface::new(floating, true, mtm);
+    column.addSubview(&buttons);
 
+    overlay.addSubview(&scrim);
     overlay.addSubview(&backdrop);
     overlay.addSubview(&card);
-    overlay.addSubview(&glass);
+    overlay.addSubview(&column);
 
     let mut constraints: Vec<Retained<NSLayoutConstraint>> = vec![
         card.topAnchor()
@@ -228,17 +251,21 @@ fn build_overlay(
         card.bottomAnchor()
             .constraintEqualToAnchor_constant(&overlay.bottomAnchor(), -INSET),
         card.leadingAnchor()
-            .constraintEqualToAnchor_constant(&overlay.leadingAnchor(), INSET_LEADING),
+            .constraintEqualToAnchor_constant(&overlay.leadingAnchor(), leading_inset()),
         card.trailingAnchor()
             .constraintEqualToAnchor_constant(&overlay.trailingAnchor(), -INSET),
-        glass
+        column
             .trailingAnchor()
-            .constraintEqualToAnchor_constant(&card.leadingAnchor(), -10.0),
-        glass.topAnchor().constraintEqualToAnchor(&card.topAnchor()),
+            .constraintEqualToAnchor_constant(&card.leadingAnchor(), -BUTTONS_GAP),
+        column
+            .topAnchor()
+            .constraintEqualToAnchor(&card.topAnchor()),
     ];
+    constraints.extend(fill(&scrim, &overlay));
     constraints.extend(fill(&backdrop, &overlay));
     constraints.extend(fill(&clip, &card));
     constraints.extend(fill(web_view, &clip));
+    constraints.extend(fill(&buttons, &column));
     for constraint in constraints {
         constraint.setActive(true);
     }
@@ -254,6 +281,7 @@ fn glance_button(
 ) -> Retained<NSButton> {
     let button =
         controls::symbol_button(symbol, symbol_size::LARGE, text(label), action, target, mtm);
+    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
     for constraint in [
         button
             .widthAnchor()

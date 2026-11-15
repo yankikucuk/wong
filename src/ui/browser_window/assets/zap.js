@@ -6,17 +6,24 @@
 // and calls this again until Esc.
 //
 // `message` (argument): the hint shown at the top of the page.
+// `theme` (argument): wong's colour tokens for both appearances as JSON
+// text (`page_theme.rs`). No colour is written here: the outline is the
+// window's accent over the scrim colour, and the hint is a floating
+// surface like wong's own (floating colour, hairline, shadow).
 return await new Promise((resolve) => {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const colours = JSON.parse(theme)[dark ? "dark" : "light"];
   const box = document.createElement("div");
   box.style.cssText =
-    "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #ff3b30;" +
-    "background:rgba(255,59,48,0.12);border-radius:4px;transition:all 60ms ease-out;display:none";
+    `position:fixed;pointer-events:none;z-index:2147483647;border:2px solid ${colours.accent};` +
+    `background:${colours.scrim};border-radius:5px;transition:all 60ms ease-out;display:none`;
   const hint = document.createElement("div");
   hint.textContent = message;
   hint.style.cssText =
     "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
-    "font:13px -apple-system,system-ui,sans-serif;color:#fff;background:rgba(0,0,0,0.78);" +
-    "padding:8px 14px;border-radius:10px;pointer-events:none";
+    `font:13px -apple-system,system-ui,sans-serif;color:${colours.text};background:${colours.floating};` +
+    `border:1px solid ${colours.hairline};box-shadow:0 12px 30px ${colours.shadow};` +
+    "padding:8px 12px;border-radius:10px;pointer-events:none";
   document.documentElement.append(box, hint);
 
   let current = null;

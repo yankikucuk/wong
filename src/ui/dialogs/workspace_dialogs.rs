@@ -8,13 +8,16 @@ use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSMenuItem, NSPopUpButton,
-    NSTextField,
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::workspaces::{SYMBOLS, Workspace};
 use crate::ui::dialogs::library_dialogs::form;
+
+/// How wide the name field is (`library_dialogs::form` gives every
+/// control of a form this width).
+const NAME_FIELD_WIDTH: f64 = 260.0;
 
 /// What the user entered: a name and one of [`SYMBOLS`].
 pub struct WorkspaceDetails {
@@ -44,7 +47,8 @@ pub fn ask_details(
     let name = existing
         .map(|workspace| workspace.name.as_str())
         .unwrap_or("");
-    let name_field = NSTextField::textFieldWithString(&NSString::from_str(name), mtm);
+    let name_surface = crate::ui::design::dialog::text_field(name, None, NAME_FIELD_WIDTH, mtm);
+    let name_field = name_surface.input;
     let symbol = existing
         .map(|workspace| workspace.symbol.as_str())
         .unwrap_or(SYMBOLS[0]);
@@ -61,10 +65,7 @@ pub fn ask_details(
     let color_popup = crate::ui::dialogs::container_ui::color_picker(color, true, mtm);
     let accessory = form(
         &[
-            (
-                Text::WorkspaceName,
-                Retained::into_super(Retained::into_super(name_field.clone())),
-            ),
+            (Text::WorkspaceName, name_surface.surface),
             (
                 Text::WorkspaceIcon,
                 Retained::into_super(Retained::into_super(Retained::into_super(

@@ -19,6 +19,7 @@
 
 use super::*;
 use crate::model::shortcuts::{Preset, Shortcut};
+use crate::ui::design::fields;
 use objc2::runtime::Sel;
 
 /// Width of a main shortcut's chip, so the chips form a column.
@@ -150,7 +151,9 @@ impl SettingsWindowController {
     /// Search field and filter: the field takes the room the filter
     /// leaves, so its placeholder is never cut.
     fn shortcut_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let search = objc2_app_kit::NSSearchField::new(mtm);
+        // The round's search field: no system bezel and no focus ring in
+        // the system accent; an accent outline while it is typed in.
+        let search = fields::search_field(&colors::ACCENT.color(), mtm);
         search.setPlaceholderString(Some(&NSString::from_str(text(
             Text::SettingsShortcutSearch,
         ))));
@@ -160,7 +163,8 @@ impl SettingsWindowController {
             search.setAction(Some(sel!(shortcutSearchChanged:)));
         }
         search.setSendsSearchStringImmediately(true);
-        search.setContentHuggingPriority_forOrientation(
+        let search_surface = fields::surface(&search, fields::HEIGHT, mtm);
+        search_surface.setContentHuggingPriority_forOrientation(
             objc2_app_kit::NSLayoutPriorityDefaultLow,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
@@ -176,7 +180,7 @@ impl SettingsWindowController {
             mtm,
         );
         let row = tool_row(mtm);
-        row.addArrangedSubview(&search);
+        row.addArrangedSubview(&search_surface);
         row.addArrangedSubview(&filter);
         Retained::into_super(row)
     }

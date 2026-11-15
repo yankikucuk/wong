@@ -23,9 +23,9 @@ use crate::ui::design::{colors, radius, space, symbol_size, type_size};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSImageView, NSLayoutConstraint,
-    NSLayoutConstraintOrientation, NSLayoutGuide, NSStackView, NSStackViewDistribution,
-    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSBox, NSBoxType, NSButton, NSImageView, NSLayoutConstraint, NSLayoutConstraintOrientation,
+    NSLayoutGuide, NSStackView, NSStackViewDistribution, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -44,9 +44,6 @@ const INPUT_ROW_HEIGHT: f64 = 50.0;
 const INPUT_ROW_INSET: f64 = space::LARGE;
 /// Font size of the address while it floats.
 pub const FLOATING_FONT_SIZE: f64 = type_size::TITLE_2;
-/// How strongly the page is dimmed behind the panel.
-const DIMMER_OPACITY: f64 = 0.18;
-
 /// The panel, the veil behind it and the places the window controller
 /// fills.
 pub struct AddressPalette {
@@ -254,7 +251,7 @@ fn make_dimmer(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSBox> {
     dimmer.setBorderWidth(0.0);
     dimmer.setTitlePosition(NSTitlePosition::NoTitle);
     dimmer.setCornerRadius(radius::CARD);
-    dimmer.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(DIMMER_OPACITY));
+    dimmer.setFillColor(&colors::SCRIM.color());
     dimmer.setTranslatesAutoresizingMaskIntoConstraints(false);
     dimmer.setHidden(true);
     let button = unsafe {
