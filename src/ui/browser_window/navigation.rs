@@ -24,15 +24,10 @@ impl BrowserWindowController {
         content_blocking::set_enabled(enabled, mtm, Self::protection_ready);
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in &windows {
-            let tabs: Vec<Retained<WKWebView>> =
-                controller.ivars().tabs.borrow().iter().cloned().collect();
-            for web_view in tabs {
-                let host = unsafe { web_view.URL() }
-                    .and_then(|url| url.host())
-                    .map(|host| host.to_string());
-                let content_controller =
-                    unsafe { web_view.configuration().userContentController() };
-                content_blocking::configure_for_host(&content_controller, host.as_deref());
+            // Also the tabs waiting in workspaces that are not shown:
+            // they kept the old rules until their next navigation.
+            for web_view in controller.every_web_view() {
+                apply_blocking_for_shown_page(&web_view);
             }
         }
         if !enabled {
@@ -318,16 +313,6 @@ impl BrowserWindowController {
             return WKNavigationActionPolicy::Cancel;
         }
 
-        if is_main_frame_navigation(action) {
-            // Before the page starts loading.
-            let host = destination
-                .as_ref()
-                .and_then(|url| url.host())
-                .map(|host| host.to_string());
-            let controller = unsafe { web_view.configuration().userContentController() };
-            content_blocking::configure_for_host(&controller, host.as_deref());
-        }
-
         if unsafe { action.shouldPerformDownload() } {
             return WKNavigationActionPolicy::Download;
         }
@@ -347,6 +332,20 @@ impl BrowserWindowController {
             self.report_tab_opened(&tab);
             self.schedule_refresh();
             return WKNavigationActionPolicy::Cancel;
+        }
+
+        if is_main_frame_navigation(action) {
+            // Before the page starts loading, and only now that the
+            // page really loads in this tab. Done before the three
+            // returns above, a ⌘-click, a previewed link or a download
+            // switched the rules of the page that stays to the other
+            // site's setting (ADR 0035, F05).
+            let host = destination
+                .as_ref()
+                .and_then(|url| url.host())
+                .map(|host| host.to_string());
+            let controller = unsafe { web_view.configuration().userContentController() };
+            content_blocking::configure_for_host(&controller, host.as_deref());
         }
         WKNavigationActionPolicy::Allow
     }

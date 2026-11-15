@@ -612,6 +612,9 @@ define_class!(
         /// insecure connection, blocked address).
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn web_view_did_fail_provisional(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            // The rules were set for the page that did not come; the one
+            // still shown gets its own back (ADR 0035, F05).
+            apply_blocking_for_shown_page(web_view);
             self.show_failure(web_view, error);
             self.schedule_refresh();
         }
@@ -2139,6 +2142,17 @@ fn origin_of_url(url: &NSURL) -> Option<String> {
         .port()
         .and_then(|port| u16::try_from(port.integerValue()).ok());
     site_permissions::origin(&url.scheme()?.to_string(), &url.host()?.to_string(), port)
+}
+
+/// Attaches or removes the blocking rules for the page `web_view` shows
+/// now: after protection was switched, and after a navigation that set
+/// the rules for another site did not happen after all.
+fn apply_blocking_for_shown_page(web_view: &WKWebView) {
+    let host = unsafe { web_view.URL() }
+        .and_then(|url| url.host())
+        .map(|host| host.to_string());
+    let content_controller = unsafe { web_view.configuration().userContentController() };
+    content_blocking::configure_for_host(&content_controller, host.as_deref());
 }
 
 /// A navigation of the tab's top-level page (not an iframe).

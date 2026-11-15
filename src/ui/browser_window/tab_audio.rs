@@ -49,11 +49,26 @@ pub enum AudioIndicator {
     Muted,
 }
 
+/// At most this many frames are remembered per tab. A long-lived page
+/// that keeps creating frames (feeds, advertising slots) used to add an
+/// entry, and a retained frame handle, for every frame it ever had.
+/// Silent frames go first when the limit is reached: they are only kept
+/// to be told about muting, and they ask for the mute state themselves
+/// with their next report.
+const MAXIMUM_REMEMBERED_FRAMES: usize = 64;
+
+/// The script call that asks a frame whether it is audible right now
+/// (`BrowserWindowController::check_playing_tabs`).
+pub const IS_AUDIBLE_CALL: &str = "globalThis.wongIsAudible?.() === true";
+
 /// One message from the script: which frame, and whether it is audible.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct AudioReport {
     pub frame: String,
     pub audible: bool,
+    /// The frame's last message: its document is going away.
+    #[serde(default)]
+    pub gone: bool,
 }
 
 impl AudioReport {
@@ -101,8 +116,49 @@ impl<Frame: Clone> TabAudio<Frame> {
     /// script's answer).
     pub fn report(&mut self, tab: usize, report: AudioReport, frame: Frame) -> bool {
         let state = self.tabs.entry(tab).or_default();
+        if report.gone {
+            state.frames.remove(&report.frame);
+            return state.muted;
+        }
         state.frames.insert(report.frame, (report.audible, frame));
+        if state.frames.len() > MAXIMUM_REMEMBERED_FRAMES {
+            state.frames.retain(|_, (audible, _)| *audible);
+        }
         state.muted
+    }
+
+    /// The frames of the tab that last reported sound, with their ids:
+    /// the ones to ask whether they still play.
+    pub fn audible_frames(&self, tab: usize) -> Vec<(String, Frame)> {
+        self.tabs
+            .get(&tab)
+            .map(|state| {
+                state
+                    .frames
+                    .iter()
+                    .filter(|(_, (audible, _))| *audible)
+                    .map(|(id, (_, frame))| (id.clone(), frame.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Forgets a frame that no longer answers, or answers that it is
+    /// silent: it was removed from its page, or its sound ended without
+    /// an event reaching the script (ADR 0035, F14).
+    pub fn frame_fell_silent(&mut self, tab: usize, frame: &str) {
+        if let Some(state) = self.tabs.get_mut(&tab) {
+            state.frames.remove(frame);
+        }
+    }
+
+    /// The tabs that show the speaker right now.
+    pub fn playing_tabs(&self) -> Vec<usize> {
+        self.tabs
+            .keys()
+            .copied()
+            .filter(|tab| self.indicator(*tab) == AudioIndicator::Playing)
+            .collect()
     }
 
     pub fn is_muted(&self, tab: usize) -> bool {
@@ -248,7 +304,45 @@ mod tests {
         AudioReport {
             frame: frame.into(),
             audible,
+            gone: false,
         }
+    }
+
+    #[test]
+    fn a_frame_that_leaves_or_stops_answering_no_longer_plays() {
+        let mut audio = TabAudio::default();
+        audio.report(1, report("main", false), "main");
+        audio.report(1, report("player", true), "player");
+        audio.report(1, report("advert", true), "advert");
+        assert_eq!(audio.playing_tabs(), [1]);
+        let mut asked: Vec<String> = audio
+            .audible_frames(1)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        asked.sort();
+        assert_eq!(asked, ["advert", "player"]);
+
+        // The player's document was unloaded and said so.
+        let goodbye = AudioReport::parse(r#"{"frame":"player","audible":false,"gone":true}"#);
+        audio.report(1, goodbye.unwrap(), "player");
+        assert_eq!(audio.indicator(1), AudioIndicator::Playing);
+        // The advert's frame was removed without a word; asking it failed.
+        audio.frame_fell_silent(1, "advert");
+        assert_eq!(audio.indicator(1), AudioIndicator::None);
+        assert!(audio.playing_tabs().is_empty());
+        assert_eq!(audio.frames(1), ["main"]);
+    }
+
+    #[test]
+    fn the_remembered_frames_of_a_tab_are_bounded() {
+        let mut audio = TabAudio::default();
+        audio.report(1, report("player", true), 0);
+        for number in 1..=(MAXIMUM_REMEMBERED_FRAMES * 3) {
+            audio.report(1, report(&format!("slot-{number}"), false), number);
+        }
+        assert!(audio.frames(1).len() <= MAXIMUM_REMEMBERED_FRAMES);
+        assert_eq!(audio.indicator(1), AudioIndicator::Playing);
     }
 
     #[test]

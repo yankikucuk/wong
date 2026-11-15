@@ -57,18 +57,55 @@
   // Every report is answered with the tab's current mute state.
   const send = (audible) => {
     reportedAudible = audible;
+    watchWhileAudible();
     channel
       .postMessage(JSON.stringify({ frame, audible }))
       .then((muted) => setMuted(muted === true))
       .catch(() => {});
   };
 
+  const isFrameAudible = () => mediaElements().some(isAudible);
+
   const reportIfChanged = () => {
-    const audible = mediaElements().some(isAudible);
+    const audible = isFrameAudible();
     if (audible !== reportedAudible) {
       send(audible);
     }
   };
+
+  // Sound can end without any of the events below reaching the document:
+  // a playing element is taken out of the page, for one. While the frame
+  // counts as audible it is therefore looked at again every two seconds;
+  // a silent frame runs no timer.
+  const RECHECK_MILLISECONDS = 2000;
+  let recheckTimer = 0;
+  const watchWhileAudible = () => {
+    if (reportedAudible && !recheckTimer) {
+      recheckTimer = setInterval(reportIfChanged, RECHECK_MILLISECONDS);
+    } else if (!reportedAudible && recheckTimer) {
+      clearInterval(recheckTimer);
+      recheckTimer = 0;
+    }
+  };
+
+  // The document is going away (navigation, or its frame was removed):
+  // a last message lets wong forget the frame, so a removed player does
+  // not leave the tab's speaker on. A page kept for Back introduces
+  // itself again when it returns.
+  addEventListener("pagehide", () => {
+    reportedAudible = false;
+    watchWhileAudible();
+    channel.postMessage(JSON.stringify({ frame, audible: false, gone: true })).catch(() => {});
+  });
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      send(isFrameAudible());
+    }
+  });
+
+  // wong asks this of frames that said they play, in case neither the
+  // timer nor the last message got through.
+  globalThis.wongIsAudible = isFrameAudible;
 
   // Media events do not bubble, but they pass the document while
   // capturing.

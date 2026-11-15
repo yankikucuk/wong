@@ -376,10 +376,15 @@ impl BrowserWindowController {
         report: tab_audio::AudioReport,
         frame: Retained<objc2_web_kit::WKFrameInfo>,
     ) -> bool {
+        // Also for tabs of a workspace that is not shown and for a link
+        // preview. Looking in the shown tabs only, a muted tab that
+        // navigated while its workspace waited was told "not muted" and
+        // played aloud, and a tab whose sound ended there kept its
+        // speaker and never slept (ADR 0035, F06).
         let owner = OPEN_WINDOWS.with_borrow(|windows| {
             windows
                 .iter()
-                .find(|controller| controller.index_of_web_view(web_view).is_some())
+                .find(|controller| controller.holds_web_view(web_view))
                 .cloned()
         });
         let Some(controller) = owner else {
@@ -396,6 +401,64 @@ impl BrowserWindowController {
             controller.schedule_refresh();
         }
         muted
+    }
+
+    /// Asks every frame that said it plays sound whether it still does,
+    /// in all windows (a timer calls this once a minute). A frame that
+    /// was removed from its page cannot tell wong that its sound ended;
+    /// its tab then showed the speaker, and stayed awake, until the page
+    /// navigated (ADR 0035, F14). Such a frame fails to answer and is
+    /// forgotten here.
+    pub fn check_playing_tabs() {
+        let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
+        for controller in windows {
+            let playing = controller.ivars().tab_audio.borrow().playing_tabs();
+            if playing.is_empty() {
+                continue;
+            }
+            for web_view in controller.every_web_view() {
+                if playing.contains(&page_key(&web_view)) {
+                    controller.check_audible_frames(&web_view);
+                }
+            }
+        }
+    }
+
+    fn check_audible_frames(&self, web_view: &WKWebView) {
+        let key = page_key(web_view);
+        let frames = self.ivars().tab_audio.borrow().audible_frames(key);
+        let world = tab_audio::content_world(self.mtm());
+        let call = NSString::from_str(tab_audio::IS_AUDIBLE_CALL);
+        for (frame_id, frame) in frames {
+            let controller = self.retain();
+            let answered =
+                block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                    // SAFETY: WebKit passes the script's value, or null with
+                    // an error when the frame is gone.
+                    let still_audible = unsafe { result.as_ref() }
+                        .and_then(|value| value.downcast_ref::<objc2_foundation::NSNumber>())
+                        .is_some_and(|number| number.boolValue());
+                    if still_audible {
+                        return;
+                    }
+                    // The frame id is unique to one document, so an answer
+                    // that arrives after the tab moved on removes nothing.
+                    let audio = &controller.ivars().tab_audio;
+                    let before = audio.borrow().indicator(key);
+                    audio.borrow_mut().frame_fell_silent(key, &frame_id);
+                    if audio.borrow().indicator(key) != before {
+                        controller.schedule_refresh();
+                    }
+                });
+            unsafe {
+                web_view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &call,
+                    Some(&frame),
+                    &world,
+                    Some(&answered),
+                );
+            }
+        }
     }
 
     /// Window menu titles that follow the selected tab: Pin/Unpin and

@@ -17,7 +17,9 @@
 //!
 //! Protection can also be turned off per site. Rule lists are attached to or
 //! removed from a tab's `WKUserContentController` before each main-frame
-//! navigation, depending on the destination site.
+//! navigation, depending on the destination site. What a controller has
+//! attached is remembered on the controller itself, so a navigation that
+//! wants what is already there changes nothing (`configure_for_host`).
 
 pub mod filter_converter;
 
@@ -26,7 +28,7 @@ use std::rc::Rc;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSString};
+use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSNumber, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
 use crate::services::settings;
@@ -59,6 +61,23 @@ thread_local! {
     static PREPARING: Cell<bool> = const { Cell::new(false) };
     static STATE: Cell<ProtectionState> = const { Cell::new(ProtectionState::Starting) };
     static COMPILED_LISTS: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
+    /// Counts the changes of `COMPILED_LISTS`, starting at 1. A content
+    /// controller remembers the count its lists were attached at, so
+    /// lists attached before a change are replaced at its next use.
+    static LISTS_GENERATION: Cell<u64> = const { Cell::new(1) };
+}
+
+/// What a content controller remembers when no rule list is attached.
+const NOTHING_ATTACHED: u64 = 0;
+
+/// The key of the associated object that holds, on a content controller,
+/// the list generation attached to it. Only its address is used.
+static ATTACHED_GENERATION_KEY: u8 = 0;
+
+/// Changes the loaded lists and counts the change.
+fn change_compiled_lists(change: impl FnOnce(&mut Vec<Retained<WKContentRuleList>>)) {
+    COMPILED_LISTS.with_borrow_mut(change);
+    LISTS_GENERATION.set(LISTS_GENERATION.get() + 1);
 }
 
 pub fn state() -> ProtectionState {
@@ -96,12 +115,16 @@ struct Preparation {
 
 /// Starts protection at launch if the user has it on; otherwise records
 /// that it is off and compiles nothing. `on_ready` runs once the lists are
-/// ready (only when protection is on).
+/// ready, or at once when protection is off: a page may already be held
+/// back by then (a link that launched wong opens its window before this
+/// runs), and with protection off nothing else would ever release it
+/// (ADR 0035, F12).
 pub fn start(mtm: MainThreadMarker, on_ready: fn()) {
     if settings::protection_enabled() {
         prepare(mtm, on_ready);
     } else {
         STATE.set(ProtectionState::Off);
+        on_ready();
     }
 }
 
@@ -132,6 +155,10 @@ pub fn set_enabled(enabled: bool, mtm: MainThreadMarker, on_ready: fn()) {
 fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
     PREPARING.set(true);
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
+        // Nothing is being prepared any more; with the flag left set, a
+        // later `set_enabled(true)` waited for a result that never came
+        // and every page load was held.
+        PREPARING.set(false);
         STATE.set(ProtectionState::Failed);
         on_ready();
         return;
@@ -220,7 +247,7 @@ fn finish_one(
     error: Option<String>,
 ) {
     match list {
-        Some(list) => COMPILED_LISTS.with_borrow_mut(|lists| lists.push(list)),
+        Some(list) => change_compiled_lists(|lists| lists.push(list)),
         None => {
             eprintln!(
                 "wong: content blocking unavailable: {}",
@@ -237,7 +264,7 @@ fn finish_one(
 
     PREPARING.set(false);
     if preparation.failed.get() {
-        COMPILED_LISTS.with_borrow_mut(Vec::clear);
+        change_compiled_lists(Vec::clear);
         STATE.set(ProtectionState::Failed);
     } else {
         STATE.set(ProtectionState::Ready);
@@ -291,20 +318,80 @@ fn remove_stale_lists() {
 
 /// Attaches or removes the rule lists on a tab's content controller for a
 /// navigation to `host`. Call before the main frame loads.
+///
+/// Nothing is touched when the controller already has what is wanted.
+/// Taking the lists off and putting them back on every main-frame
+/// decision (redirects, back and forward, a link to a `#fragment` of the
+/// shown page) also took the element hiding rules away from a page that
+/// stays (ADR 0035, F05).
 pub fn configure_for_host(controller: &WKUserContentController, host: Option<&str>) {
+    let disabled_for_site =
+        host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
+    let wanted = wanted_generation(state(), disabled_for_site, LISTS_GENERATION.get());
+    if attached_generation(controller) == Some(wanted) {
+        return;
+    }
     unsafe { controller.removeAllContentRuleLists() };
-    if state() == ProtectionState::Off {
-        return;
+    if wanted != NOTHING_ATTACHED {
+        COMPILED_LISTS.with_borrow(|lists| {
+            for list in lists {
+                unsafe { controller.addContentRuleList(list) };
+            }
+        });
     }
-    let disabled = host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
-    if disabled {
-        return;
+    remember_attached_generation(controller, wanted);
+}
+
+/// The list generation a content controller should have attached:
+/// `lists_generation` while protection applies to the site, and
+/// [`NOTHING_ATTACHED`] when it is off, in Settings or for the site.
+fn wanted_generation(
+    state: ProtectionState,
+    disabled_for_site: bool,
+    lists_generation: u64,
+) -> u64 {
+    if state == ProtectionState::Off || disabled_for_site {
+        NOTHING_ATTACHED
+    } else {
+        lists_generation
     }
-    COMPILED_LISTS.with_borrow(|lists| {
-        for list in lists {
-            unsafe { controller.addContentRuleList(list) };
-        }
-    });
+}
+
+/// What `configure_for_host` last attached to `controller`; `None` for a
+/// controller it has not seen. The value lives on the controller (an
+/// associated object), so it cannot outlive it or be mistaken for
+/// another controller's, as an entry in a map keyed by address could.
+fn attached_generation(controller: &WKUserContentController) -> Option<u64> {
+    let object: *const WKUserContentController = controller;
+    // SAFETY: `controller` is a live object; the key is a static's
+    // address; only `remember_attached_generation` stores under it, and
+    // it stores an `NSNumber`.
+    let number = unsafe {
+        objc2::ffi::objc_getAssociatedObject(object.cast(), attached_generation_key())
+            .cast::<NSNumber>()
+            .as_ref()
+    };
+    number.map(NSNumber::as_u64)
+}
+
+fn remember_attached_generation(controller: &WKUserContentController, generation: u64) {
+    let object: *const WKUserContentController = controller;
+    let number = NSNumber::new_u64(generation);
+    // SAFETY: as in `attached_generation`; the controller retains the
+    // number and releases it with itself.
+    unsafe {
+        objc2::ffi::objc_setAssociatedObject(
+            object.cast_mut().cast(),
+            attached_generation_key(),
+            Retained::as_ptr(&number).cast_mut().cast(),
+            objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+        );
+    }
+}
+
+fn attached_generation_key() -> *const std::ffi::c_void {
+    let key: *const u8 = &ATTACHED_GENERATION_KEY;
+    key.cast()
 }
 
 /// The settings key for a site: lowercase host without a leading `www.`, so
@@ -334,6 +421,29 @@ fn content_hash() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_are_wanted_unless_protection_is_off_anywhere() {
+        let generation = 7;
+        for state in [
+            ProtectionState::Ready,
+            ProtectionState::Starting,
+            ProtectionState::Failed,
+        ] {
+            assert_eq!(wanted_generation(state, false, generation), generation);
+            assert_eq!(wanted_generation(state, true, generation), NOTHING_ATTACHED);
+        }
+        assert_eq!(
+            wanted_generation(ProtectionState::Off, false, generation),
+            NOTHING_ATTACHED
+        );
+        // Lists loaded later have another generation, so a controller
+        // that got the earlier ones is configured again.
+        assert_ne!(
+            wanted_generation(ProtectionState::Ready, false, generation + 1),
+            generation
+        );
+    }
 
     #[test]
     fn site_keys_ignore_www_and_case() {

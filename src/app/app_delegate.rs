@@ -340,10 +340,11 @@ fn start_session_autosave() {
     drop(timer);
 }
 
-/// Checks every minute for idle tabs to put to sleep and for live folders
-/// due a refresh (decision 39).
+/// Checks every minute for idle tabs to put to sleep, for tabs whose
+/// sound ended unnoticed and for live folders due a refresh (decision 39).
 fn start_tab_sleep_checks() {
     let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+        BrowserWindowController::check_playing_tabs();
         BrowserWindowController::sleep_idle_tabs();
         crate::services::live_folder_fetch::refresh_due(
             &crate::services::settings::live_folders().list,

@@ -9,6 +9,24 @@
 //! *same* list. The converter therefore emits blocks first and exceptions
 //! last, in each output list.
 //!
+//! Pages and pop-ups. An Adblock Plus filter without a type option covers
+//! what pages load (scripts, images, frames, …) but neither the page
+//! itself nor a pop-up window; those need `$document` or `$popup`. A
+//! WebKit trigger without `resource-type` covers every type. Written out
+//! one to one, each of the roughly 87,000 plain `||host^` filters also
+//! stopped main-frame navigation, so a link that only passes through a
+//! listed host (a search ad, an affiliate link) ended on the error page
+//! (ADR 0035, F25). The network list is therefore laid out in this
+//! order, which uses that `ignore-previous-rules` reaches backwards only:
+//!
+//! 1. ordinary blocks (what pages load),
+//! 2. ordinary exceptions,
+//! 3. two rules that lift everything above for main-frame documents and
+//!    for pop-ups ([`page_load_exemptions`]),
+//! 4. blocks that name `$document` or `$popup`,
+//! 5. exceptions that name `$popup`,
+//! 6. sites where blocking is off altogether (`@@||site^$document`).
+//!
 //! Only syntax that maps exactly is converted. Anything else (regex filters,
 //! scriptlets, `$redirect`, `$csp`, procedural cosmetics such as
 //! `:-abp-has`) is skipped: a skipped rule lets an ad through, while a
@@ -22,7 +40,10 @@ use serde_json::{Value, json};
 
 /// Bump when the conversion output changes, so compiled lists cached by
 /// WebKit from an older converter are rebuilt.
-pub const CONVERTER_VERSION: u32 = 1;
+///
+/// 2: plain filters no longer block pages and pop-ups; `$document` and
+/// `$popup` blocks are converted (ADR 0035, F25).
+pub const CONVERTER_VERSION: u32 = 2;
 
 /// WebKit refuses lists with more rules than this.
 pub const WEBKIT_RULE_LIMIT: usize = 150_000;
@@ -39,9 +60,12 @@ const SEPARATOR_CLASS: &str = "[^a-zA-Z0-9_.%-]";
 /// `||example.com` (domain anchor).
 const DOMAIN_ANCHOR_PREFIX: &str = "^[^:]+://+([^/:]*\\.)?";
 
-/// Every resource type WebKit knows; used to express negated types such as
-/// `$~script`.
-const ALL_RESOURCE_TYPES: [&str; 12] = [
+/// The WebKit resource types a filter without a type option stands for;
+/// negated types such as `$~script` are the rest of this set. `popup` is
+/// not part of it (Adblock Plus needs `$popup` for that). `document` is,
+/// for frames inside a page; the page's own document is taken out by
+/// [`page_load_exemptions`].
+const PLAIN_FILTER_RESOURCE_TYPES: [&str; 11] = [
     "document",
     "image",
     "style-sheet",
@@ -50,7 +74,6 @@ const ALL_RESOURCE_TYPES: [&str; 12] = [
     "raw",
     "svg-document",
     "media",
-    "popup",
     "ping",
     "fetch",
     "websocket",
@@ -87,8 +110,13 @@ pub struct ConvertedRules {
 /// Collects rules while reading the lists, in an order-independent way.
 #[derive(Default)]
 struct Collector {
+    /// Blocks and exceptions for what pages load.
     network_blocks: Vec<Value>,
     network_exceptions: Vec<Value>,
+    /// Blocks and exceptions that name the page's document or pop-ups;
+    /// they come after [`page_load_exemptions`] in the list.
+    page_blocks: Vec<Value>,
+    page_exceptions: Vec<Value>,
     /// Sites where all blocking is off (`@@||site^$document`). Applied at
     /// the end of both lists.
     document_exceptions: Vec<String>,
@@ -204,30 +232,41 @@ impl Collector {
             self.element_hiding_exceptions.push(site);
             return true;
         }
-        if options.document || options.element_hiding {
+        if options.element_hiding {
             return false;
         }
 
         let Some(url_filter) = pattern_to_url_filter(pattern) else {
             return false;
         };
-        let mut trigger = json!({ "url-filter": url_filter });
-        options.write_into(&mut trigger);
-        if is_exception {
-            self.network_exceptions
-                .push(json!({ "trigger": trigger, "action": { "type": "ignore-previous-rules" } }));
+        let action = if is_exception {
+            "ignore-previous-rules"
         } else {
-            self.network_blocks
-                .push(json!({ "trigger": trigger, "action": { "type": "block" } }));
-        }
+            "block"
+        };
+        let rule = |trigger: Value| json!({ "trigger": trigger, "action": { "type": action } });
+        let (ordinary, page) = if is_exception {
+            (&mut self.network_exceptions, &mut self.page_exceptions)
+        } else {
+            (&mut self.network_blocks, &mut self.page_blocks)
+        };
+        ordinary.extend(options.ordinary_triggers(&url_filter).into_iter().map(rule));
+        page.extend(options.page_triggers(&url_filter).into_iter().map(rule));
         true
     }
 
     // MARK: Output
 
     fn finish(self) -> ConvertedRules {
+        // The order is explained in the module documentation.
         let mut network = self.network_blocks;
+        let has_ordinary_blocks = !network.is_empty();
         network.extend(self.network_exceptions);
+        if has_ordinary_blocks {
+            network.extend(page_load_exemptions());
+        }
+        network.extend(self.page_blocks);
+        network.extend(self.page_exceptions);
         network.extend(page_exceptions(&self.document_exceptions));
 
         let mut cosmetic = Vec::new();
@@ -285,6 +324,22 @@ fn hide_rule(selectors: &[String], condition: Option<&DomainCondition>) -> Value
         "trigger": trigger,
         "action": { "type": "css-display-none", "selector": selectors.join(", ") },
     })
+}
+
+/// The two rules that keep ordinary filters away from the page itself
+/// and from pop-up windows: everything before them in the list is lifted
+/// for the main frame's document and for pop-ups. Blocks that name
+/// `$document` or `$popup` come after them and still apply.
+fn page_load_exemptions() -> [Value; 2] {
+    let lift = |trigger: Value| json!({ "trigger": trigger, "action": { "type": "ignore-previous-rules" } });
+    [
+        lift(json!({
+            "url-filter": ".*",
+            "resource-type": ["document"],
+            "load-context": ["top-frame"],
+        })),
+        lift(json!({ "url-filter": ".*", "resource-type": ["popup"] })),
+    ]
 }
 
 /// "Everything off on these sites" rules; must come last in a list. Sites
@@ -381,33 +436,81 @@ fn split_options(rule: &str) -> (&str, &str) {
 struct Options {
     /// `third-party` or `first-party`.
     load_type: Option<&'static str>,
+    /// The named types of what a page loads (never `document` or
+    /// `popup`, which have their own fields). Empty with all three other
+    /// type fields unset: a plain filter, for everything a page loads.
     resource_types: Vec<&'static str>,
-    child_frames_only: bool,
+    /// `$subdocument`: frames inside a page.
+    subdocument: bool,
+    /// `$popup`: pop-up windows.
+    popup: bool,
     domains: Option<DomainCondition>,
     case_sensitive: bool,
-    /// `$document`: exception for whole pages.
+    /// `$document`: the page itself (as a block), or everything off on a
+    /// site (as an exception).
     document: bool,
     /// `$elemhide` / `$generichide`: exception for element hiding.
     element_hiding: bool,
 }
 
 impl Options {
-    fn write_into(&self, trigger: &mut Value) {
+    /// The triggers for what pages load: one for the named types (or
+    /// one without types for a plain filter) and one for frames. Empty
+    /// when the filter names only the document or pop-ups.
+    fn ordinary_triggers(&self, url_filter: &str) -> Vec<Value> {
+        let names_a_type =
+            !self.resource_types.is_empty() || self.subdocument || self.popup || self.document;
+        let mut triggers = Vec::new();
+        if !names_a_type {
+            triggers.push(self.trigger(url_filter, &[], None));
+        }
+        if !self.resource_types.is_empty() {
+            triggers.push(self.trigger(url_filter, &self.resource_types, None));
+        }
+        if self.subdocument {
+            triggers.push(self.trigger(url_filter, &["document"], Some("child-frame")));
+        }
+        triggers
+    }
+
+    /// The triggers for the page's own document (`$document`) and for
+    /// pop-ups (`$popup`).
+    fn page_triggers(&self, url_filter: &str) -> Vec<Value> {
+        let mut triggers = Vec::new();
+        if self.document {
+            triggers.push(self.trigger(url_filter, &["document"], Some("top-frame")));
+        }
+        if self.popup {
+            triggers.push(self.trigger(url_filter, &["popup"], None));
+        }
+        triggers
+    }
+
+    /// One trigger with this filter's conditions, limited to
+    /// `resource_types` (every type when empty) and to `load_context`.
+    fn trigger(
+        &self,
+        url_filter: &str,
+        resource_types: &[&str],
+        load_context: Option<&str>,
+    ) -> Value {
+        let mut trigger = json!({ "url-filter": url_filter });
         if let Some(load_type) = self.load_type {
             trigger["load-type"] = json!([load_type]);
         }
-        if !self.resource_types.is_empty() {
-            trigger["resource-type"] = json!(self.resource_types);
+        if !resource_types.is_empty() {
+            trigger["resource-type"] = json!(resource_types);
         }
-        if self.child_frames_only {
-            trigger["load-context"] = json!(["child-frame"]);
+        if let Some(load_context) = load_context {
+            trigger["load-context"] = json!([load_context]);
         }
         if let Some(domains) = &self.domains {
-            write_domain_condition(trigger, domains);
+            write_domain_condition(&mut trigger, domains);
         }
         if self.case_sensitive {
             trigger["url-filter-is-case-sensitive"] = json!(true);
         }
+        trigger
     }
 }
 
@@ -452,10 +555,16 @@ fn parse_options(options: &str) -> Option<Options> {
             "elemhide" | "ehide" | "generichide" | "ghide" if !negated => {
                 parsed.element_hiding = true
             }
-            "subdocument" | "frame" if !negated => {
-                parsed.child_frames_only = true;
-                included_types.push("document");
+            "subdocument" | "frame" => {
+                if negated {
+                    excluded_types.push("document");
+                } else {
+                    parsed.subdocument = true;
+                }
             }
+            // A plain filter never covers pop-ups, so `~popup` adds
+            // nothing.
+            "popup" => parsed.popup |= !negated,
             _ => {
                 let resource_type = webkit_resource_type(name)?;
                 if negated {
@@ -468,10 +577,10 @@ fn parse_options(options: &str) -> Option<Options> {
     }
 
     if !excluded_types.is_empty() {
-        if !included_types.is_empty() {
+        if !included_types.is_empty() || parsed.subdocument {
             return None;
         }
-        included_types = ALL_RESOURCE_TYPES
+        included_types = PLAIN_FILTER_RESOURCE_TYPES
             .into_iter()
             .filter(|resource_type| !excluded_types.contains(resource_type))
             .collect();
@@ -492,7 +601,6 @@ fn webkit_resource_type(option: &str) -> Option<&'static str> {
         "xmlhttprequest" | "xhr" => "fetch",
         "websocket" => "websocket",
         "ping" | "beacon" => "ping",
-        "popup" => "popup",
         "other" | "object" => "raw",
         _ => return None,
     })
@@ -715,5 +823,151 @@ mod tests {
                 "bad filter {filter}"
             );
         }
+    }
+
+    /// What kind of load a test asks about: WebKit's resource type and
+    /// whether the main frame or a frame inside the page loads it.
+    #[derive(Clone, Copy)]
+    struct Load {
+        resource_type: &'static str,
+        load_context: &'static str,
+    }
+
+    const PAGE: Load = Load {
+        resource_type: "document",
+        load_context: "top-frame",
+    };
+    const FRAME: Load = Load {
+        resource_type: "document",
+        load_context: "child-frame",
+    };
+    const SCRIPT: Load = Load {
+        resource_type: "script",
+        load_context: "top-frame",
+    };
+    const IMAGE: Load = Load {
+        resource_type: "image",
+        load_context: "child-frame",
+    };
+    const POPUP: Load = Load {
+        resource_type: "popup",
+        load_context: "top-frame",
+    };
+
+    /// Applies `rules` the way WebKit applies one list to a load whose
+    /// address matches the Adblock Plus `pattern` (and the catch-all
+    /// `.*`): in order, a matching `block` blocks, a matching
+    /// `ignore-previous-rules` cancels what came before. Rules limited
+    /// to sites or to first or third parties are left out; the filters
+    /// tested here have none.
+    fn is_blocked(rules: &[Value], pattern: &str, load: Load) -> bool {
+        let filter = pattern_to_url_filter(pattern).unwrap();
+        let mut blocked = false;
+        for rule in rules {
+            let trigger = &rule["trigger"];
+            let address_matches = trigger["url-filter"] == filter || trigger["url-filter"] == ".*";
+            let lists = |key: &str, value: &str| {
+                trigger[key]
+                    .as_array()
+                    .is_none_or(|values| values.contains(&json!(value)))
+            };
+            let unconditional = ["if-domain", "unless-domain", "load-type"]
+                .iter()
+                .all(|key| trigger[*key].is_null());
+            if address_matches
+                && unconditional
+                && lists("resource-type", load.resource_type)
+                && lists("load-context", load.load_context)
+            {
+                blocked = rule["action"]["type"] == "block";
+            }
+        }
+        blocked
+    }
+
+    fn bundled_network_rules() -> Vec<Value> {
+        // The filters the tests below rely on are really in the lists.
+        for filter in [
+            "||ad.doubleclick.net^",
+            "||jdoqocy.com^",
+            "||redirectingat.com^",
+            "||redirectingat.com^$document",
+            "||content-loader.com^$document,popup",
+        ] {
+            assert!(
+                super::super::EASYLIST.lines().any(|line| line == filter),
+                "{filter} left the bundled list; pick another example"
+            );
+        }
+        convert(&[super::super::EASYLIST, super::super::EASYPRIVACY]).network
+    }
+
+    #[test]
+    fn plain_host_filters_do_not_block_the_page_itself() {
+        let rules = bundled_network_rules();
+        // A link that passes through a listed host opens (search ads,
+        // affiliate links) …
+        for host in ["||ad.doubleclick.net^", "||jdoqocy.com^"] {
+            assert!(!is_blocked(&rules, host, PAGE), "{host} as a page");
+            assert!(!is_blocked(&rules, host, POPUP), "{host} as a pop-up");
+            // … while everything a page loads from it stays blocked,
+            // frames included.
+            for load in [SCRIPT, IMAGE, FRAME] {
+                assert!(is_blocked(&rules, host, load), "{host} inside a page");
+            }
+        }
+    }
+
+    #[test]
+    fn filters_that_name_the_document_or_pop_ups_block_them() {
+        let rules = bundled_network_rules();
+        // The list carries `||redirectingat.com^$document` next to the
+        // plain filter: here the page itself is meant.
+        assert!(is_blocked(&rules, "||redirectingat.com^", PAGE));
+        assert!(is_blocked(&rules, "||redirectingat.com^", SCRIPT));
+        assert!(is_blocked(&rules, "||content-loader.com^", PAGE));
+        assert!(is_blocked(&rules, "||content-loader.com^", POPUP));
+    }
+
+    #[test]
+    fn negated_types_leave_pages_and_pop_ups_alone() {
+        let rules = convert(&["||cdn.ads.io^$~image"]).network;
+        assert!(is_blocked(&rules, "||cdn.ads.io^", SCRIPT));
+        assert!(is_blocked(&rules, "||cdn.ads.io^", FRAME));
+        assert!(!is_blocked(&rules, "||cdn.ads.io^", IMAGE));
+        assert!(!is_blocked(&rules, "||cdn.ads.io^", PAGE));
+        assert!(!is_blocked(&rules, "||cdn.ads.io^", POPUP));
+    }
+
+    #[test]
+    fn frame_filters_block_frames_only() {
+        let rules =
+            convert(&["/earn.php?z=$popup,subdocument", "||frames.io^$subdocument"]).network;
+        assert!(is_blocked(&rules, "/earn.php?z=", FRAME));
+        assert!(is_blocked(&rules, "/earn.php?z=", POPUP));
+        assert!(!is_blocked(&rules, "/earn.php?z=", PAGE));
+        assert!(!is_blocked(&rules, "/earn.php?z=", SCRIPT));
+        assert!(is_blocked(&rules, "||frames.io^", FRAME));
+        assert!(!is_blocked(&rules, "||frames.io^", PAGE));
+    }
+
+    #[test]
+    fn ordinary_exceptions_do_not_lift_page_blocks() {
+        let rules = convert(&[
+            "||ads.com^",
+            "||ads.com^$document",
+            "||ads.com^$popup",
+            "@@||ads.com^",
+            "||pop.com^$popup",
+            "@@||pop.com^$popup",
+        ])
+        .network;
+        // `@@||ads.com^` allows what pages load from there; it does not
+        // name the document or pop-ups, so those stay blocked.
+        assert!(!is_blocked(&rules, "||ads.com^", SCRIPT));
+        assert!(is_blocked(&rules, "||ads.com^", PAGE));
+        assert!(is_blocked(&rules, "||ads.com^", POPUP));
+        // An exception that names pop-ups lifts the pop-up block.
+        assert!(!is_blocked(&rules, "||pop.com^", POPUP));
     }
 }

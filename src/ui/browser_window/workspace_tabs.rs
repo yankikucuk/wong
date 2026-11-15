@@ -358,6 +358,24 @@ impl BrowserWindowController {
             .collect()
     }
 
+    /// Whether `web_view` belongs to this window: a shown tab, an open
+    /// tab of a workspace that is not shown, or the link preview. For
+    /// messages from pages, which arrive whether or not the page is on
+    /// screen.
+    pub(super) fn holds_web_view(&self, web_view: &WKWebView) -> bool {
+        let is_preview = self
+            .ivars()
+            .glance
+            .borrow()
+            .as_ref()
+            .is_some_and(|glance| std::ptr::eq(&*glance.web_view, web_view));
+        is_preview
+            || self
+                .every_web_view()
+                .iter()
+                .any(|held| std::ptr::eq(&**held, web_view))
+    }
+
     /// The workspace to show when the shown one just lost its last tab:
     /// the next one this window still holds tabs for
     /// (`Workspaces::next_with_tabs`). `None` in private windows, which
