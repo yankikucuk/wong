@@ -1057,6 +1057,11 @@ define_class!(
         fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
             if let Some(address) = Self::pop_closed_tab() {
                 self.open_new_tab(Some(&address));
+                // The floating address bar of the tab being left (an empty
+                // new tab keeps it open for typing) must not stay over the
+                // page that comes back: the page takes the keyboard, which
+                // ends the editing and puts the bar away.
+                self.give_page_focus();
             }
         }
 

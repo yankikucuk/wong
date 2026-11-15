@@ -110,8 +110,13 @@ impl TabRow {
         let delegate: &AnyObject = (*delegate).as_ref();
         let answers: bool = unsafe { msg_send![delegate, respondsToSelector: message] };
         if answers {
-            let _: Option<Retained<AnyObject>> =
-                unsafe { msg_send![delegate, performSelector: message, withObject: self] };
+            // Sent directly: the handlers return nothing, and
+            // `performSelector:withObject:` would hand back whatever was
+            // left in the return register as if it were an object (that
+            // crashed when a row was left while the list changed).
+            let _: () = unsafe {
+                objc2::runtime::MessageReceiver::send_message(delegate, message, (self,))
+            };
         }
     }
 
@@ -222,7 +227,9 @@ impl TabTitleButton {
     /// Sends `action` to the button's target with the button as sender.
     fn send_to_target(&self, action: objc2::runtime::Sel) {
         if let Some(target) = self.target() {
-            let _: Option<Retained<AnyObject>> =
+            // The actions return nothing; taking the result as a plain
+            // pointer keeps it from being treated as an object to retain.
+            let _: *mut AnyObject =
                 unsafe { msg_send![&*target, performSelector: action, withObject: self] };
         }
     }
@@ -635,7 +642,11 @@ pub(super) fn make_pill(
         colors::TEXT_PRIMARY.color()
     };
     title.setContentTintColor(Some(&title_color));
-    title.setToolTip(Some(&NSString::from_str(&tab.title)));
+    // The hover preview already names the tab; a tooltip on top of it
+    // would say the same thing twice, over the card.
+    if !crate::services::settings::tab_previews() {
+        title.setToolTip(Some(&NSString::from_str(&tab.title)));
+    }
     // The title takes all free width (pushing the close button to the
     // edge) and shrinks for long titles instead of widening the pill.
     title.setContentHuggingPriority_forOrientation(

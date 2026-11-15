@@ -229,13 +229,12 @@ impl BrowserWindowController {
         });
 
         menu.removeAllItems();
+        menu.setAutoenablesItems(false);
         let mtm = self.mtm();
         for entry in entries {
             match entry {
                 Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
                 Entry::Own { command, .. } => {
-                    // Whether it can be chosen is asked when the menu
-                    // shows (`page_menu_item_is_enabled`).
                     let item = folder_views::menu_item(
                         &page_menu_title(command),
                         sel!(pageMenuCommand:),
@@ -244,6 +243,10 @@ impl BrowserWindowController {
                         self,
                         mtm,
                     );
+                    // Set here as well as answered on validation: WebKit's
+                    // menu does not ask its items' targets, so Back and
+                    // Forward showed as available when they were not.
+                    item.setEnabled(self.page_menu_item_is_enabled(&item));
                     menu.addItem(&item);
                 }
                 Entry::WebKit { position, renamed } => {

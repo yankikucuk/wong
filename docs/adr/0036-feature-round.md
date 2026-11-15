@@ -985,3 +985,45 @@ of different containers (the rules are tested; the paths are the ones
 closing and opening a tab use). Web extensions being told of the move
 (they hear a tab closing and one opening). Light appearance for the
 moved windows (nothing new is drawn by a move).
+
+## Hands-on check (2026-11-15)
+
+Everything above had been looked at through captures only. This pass used
+the keyboard, the pointer and the camera on a development build with a
+throwaway home.
+
+Tried and working:
+
+- The page context menu opens as wong's own on a real right click, on a
+  link, an image and the page. Open Link in New Tab and Open Link in
+  Background Tab did what they say.
+- A live camera and microphone capture: wong's question, then the marks in
+  the tab row and in the address field; a click on the mark ended both
+  tracks and the marks went away.
+- With the Developer switch on, Safari's Develop menu lists wong's pages
+  under this Mac. The inspector itself was not opened.
+- The hover preview card, Clear, Reopen Closed Tab, opening and closing the
+  library, Command-W closing Settings, and dragging a tab out of the window
+  into a window of its own.
+
+Faults found and fixed in this pass:
+
+- **A crash.** Leaving a tab row with the pointer while the list changed
+  (for example on Clear) ended the app. The hover notice was sent with
+  `performSelector:withObject:` and its result taken as an object, but the
+  handlers return nothing, so whatever was left in the return register was
+  retained. The notice is now sent directly; the same mistake in the tab
+  title button's action was corrected.
+- Back and Forward in the page menu looked available when they were not:
+  WebKit's menu does not ask its items' targets, so wong sets the state
+  itself.
+- A tab's title showed as a tooltip on top of its preview card; the tooltip
+  now shows only while previews are off.
+- Reopening a closed tab from an empty new tab left the floating address
+  bar over the page that came back.
+
+Still not tried by hand: the other items of the page menu (private window,
+bookmark, save image, search, share, view source), pause and resume buttons
+and the save panel, the panels' controls, the Settings cards, closing the
+last tab of a workspace, cancelling a download, a cold launch from a link,
+and moving a tab into another window by dropping it there.
