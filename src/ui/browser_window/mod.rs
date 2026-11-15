@@ -677,13 +677,13 @@ define_class!(
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.download_list(), self.mtm());
+            downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
             self.animate_download_start();
         }
 
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
-            downloads::attach(download, unsafe { web_view.URL() }, self.download_list(), self.mtm());
+            downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
             self.animate_download_start();
         }
 
@@ -1725,12 +1725,31 @@ define_class!(
             self.show_downloads_panel();
         }
 
-        /// A running download's × in the downloads panel; its tag is the
-        /// download's index.
+        /// A download's stop button in the downloads panel and the
+        /// library; its tag is the download's index.
         #[unsafe(method(cancelDownloadFromRow:))]
         fn cancel_download_from_row_action(&self, sender: &NSButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
                 downloads::cancel(index, self.mtm());
+            }
+        }
+
+        /// A running download's pause button; its tag is the download's
+        /// index.
+        #[unsafe(method(pauseDownloadFromRow:))]
+        fn pause_download_from_row_action(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                downloads::pause(index, self.mtm());
+            }
+        }
+
+        /// A paused download's resume button; its tag is the download's
+        /// index. The download goes on in the web view it started in;
+        /// when that tab is closed, in this window's shown tab.
+        #[unsafe(method(resumeDownloadFromRow:))]
+        fn resume_download_from_row_action(&self, sender: &NSButton) {
+            if let (Ok(index), Some(web_view)) = (usize::try_from(sender.tag()), self.selected_web_view()) {
+                downloads::resume(index, &web_view, self.mtm());
             }
         }
 

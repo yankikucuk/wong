@@ -24,6 +24,8 @@ const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
 const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
 const DEVELOPER_TOOLS_KEY: &str = "DeveloperTools";
+const DOWNLOAD_FOLDER_KEY: &str = "DownloadFolder";
+const ASK_WHERE_TO_SAVE_KEY: &str = "AskWhereToSave";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
@@ -368,6 +370,31 @@ pub fn developer_tools() -> bool {
 /// someone who never used it hold nothing about it.
 pub fn set_developer_tools(on: bool) {
     write_string(DEVELOPER_TOOLS_KEY, on.then_some("on"));
+}
+
+/// The folder downloads are saved to when it is not the standard
+/// Downloads folder (decision 57): a plain path, since wong is not
+/// sandboxed (`model::download_rules::chosen_folder`).
+pub fn download_folder() -> Option<std::path::PathBuf> {
+    crate::model::download_rules::chosen_folder(read_string(DOWNLOAD_FOLDER_KEY).as_deref())
+}
+
+/// Saves the folder for downloads; `None` goes back to the standard
+/// Downloads folder and removes the key.
+pub fn set_download_folder(folder: Option<&std::path::Path>) {
+    let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
+    write_string(DOWNLOAD_FOLDER_KEY, folder.as_deref());
+}
+
+/// Whether a save panel names each download before it starts (off by
+/// default).
+pub fn ask_where_to_save() -> bool {
+    read_string(ASK_WHERE_TO_SAVE_KEY).is_some_and(|value| value == "on")
+}
+
+/// Saves "Ask where to save each file". Off removes the key.
+pub fn set_ask_where_to_save(ask: bool) {
+    write_string(ASK_WHERE_TO_SAVE_KEY, ask.then_some("on"));
 }
 
 /// Whether pages must wait for a click before playing sound (on by default).

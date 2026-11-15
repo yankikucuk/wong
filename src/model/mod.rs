@@ -10,6 +10,7 @@ pub mod command_palette;
 pub mod connection_warning;
 pub mod containers;
 pub mod developer_tools;
+pub mod download_rules;
 pub mod history_days;
 pub mod https_only;
 pub mod icon_contrast;

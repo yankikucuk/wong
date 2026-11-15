@@ -518,7 +518,6 @@ pub enum Text {
     LibraryNoHistory,
     LibraryNoBookmarks,
     LibraryFinished,
-    LibraryFailed,
     MenuWorkspaceTheme,
     ThemeTitle,
     ThemeColorCount,
@@ -719,6 +718,24 @@ pub enum Text {
     SettingsDeveloper,
     SettingsDeveloperSwitch,
     SettingsDeveloperNote,
+    // Downloads: pause, resume and where files go (decision 57).
+    DownloadPause,
+    DownloadResume,
+    DownloadPaused,
+    DownloadCannotResume,
+    DownloadSavedToStandardFolder,
+    SettingsDownloads,
+    SettingsDownloadsSaveTo,
+    SettingsDownloadsChoose,
+    SettingsDownloadsUseStandard,
+    SettingsDownloadsAsk,
+    SettingsDownloadsNote,
+    QuitDownloadsOne,
+    QuitDownloadsMany,
+    QuitDownloadsDetail,
+    QuitDownloadsQuit,
+    // Downloads: the short note of a fallback (decision 57).
+    DownloadInStandardFolder,
 }
 
 thread_local! {

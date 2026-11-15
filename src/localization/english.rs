@@ -515,7 +515,6 @@ pub fn text(key: Text) -> &'static str {
         Text::LibraryNoHistory => "Nothing found.",
         Text::LibraryNoBookmarks => "No bookmarks yet.",
         Text::LibraryFinished => "Finished — click to show in Finder",
-        Text::LibraryFailed => "Failed",
         Text::MenuWorkspaceTheme => "Workspace Theme…",
         Text::ThemeTitle => "Theme: {name}",
         Text::ThemeColorCount => "Colours",
@@ -754,5 +753,27 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsDeveloperNote => {
             "Off by default. While it is on, Safari's Web Inspector can open wong's pages (in Safari: Develop menu, this Mac, wong), and so can other developer tools on this Mac: they read a page, run scripts in it and see what it loads and stores. Pages in private windows can never be inspected. wong has no inspector window of its own."
         }
+        Text::DownloadPause => "Pause Download",
+        Text::DownloadResume => "Resume Download",
+        Text::DownloadPaused => "Paused",
+        Text::DownloadCannotResume => "Could not be resumed",
+        Text::DownloadSavedToStandardFolder => {
+            "Saved to Downloads: the chosen folder could not be used"
+        }
+        Text::SettingsDownloads => "Downloads:",
+        Text::SettingsDownloadsSaveTo => "Save downloads to {folder}",
+        Text::SettingsDownloadsChoose => "Choose…",
+        Text::SettingsDownloadsUseStandard => "Use Downloads",
+        Text::SettingsDownloadsAsk => "Ask where to save each file",
+        Text::SettingsDownloadsNote => {
+            "Wherever a file is saved, it keeps its safe name, never replaces another file and is checked by macOS before it first opens. A missing folder is created; if that cannot be done, the file goes to Downloads."
+        }
+        Text::QuitDownloadsOne => "Quit and stop the download?",
+        Text::QuitDownloadsMany => "Quit and stop {count} downloads?",
+        Text::QuitDownloadsDetail => {
+            "Running and paused downloads cannot go on after wong quits. Their unfinished files are removed."
+        }
+        Text::QuitDownloadsQuit => "Quit",
+        Text::DownloadInStandardFolder => "Saved to Downloads",
     }
 }

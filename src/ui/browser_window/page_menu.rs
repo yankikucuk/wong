@@ -414,11 +414,13 @@ impl BrowserWindowController {
     fn start_download(&self, web_view: &WKWebView, file: &NSURL) {
         let controller = self.retain();
         let page = unsafe { web_view.URL() };
+        let source = web_view.retain();
         let started = block2::RcBlock::new(move |download: ptr::NonNull<WKDownload>| {
             // SAFETY: WebKit passes the download it just started.
             let download = unsafe { download.as_ref() };
             downloads::attach(
                 download,
+                &source,
                 page.clone(),
                 controller.download_list(),
                 controller.mtm(),

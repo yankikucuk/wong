@@ -168,6 +168,34 @@ define_class!(
             BrowserWindowController::developer_tools_changed();
         }
 
+        /// Settings > General > Downloads > "Choose…" (decision 57).
+        #[unsafe(method(chooseDownloadFolder:))]
+        fn choose_download_folder(&self, _sender: Option<&AnyObject>) {
+            let current = settings::download_folder()
+                .unwrap_or_else(crate::services::downloads::file_names::downloads_folder);
+            let chosen = crate::ui::dialogs::download_dialogs::choose_download_folder(&current, self.mtm());
+            if let Some(chosen) = chosen {
+                let standard = crate::services::downloads::file_names::downloads_folder();
+                settings::set_download_folder((chosen != standard).then_some(chosen.as_path()));
+                self.rebuild();
+            }
+        }
+
+        /// Settings > General > Downloads > "Use Downloads": back to the
+        /// standard folder.
+        #[unsafe(method(useStandardDownloadFolder:))]
+        fn use_standard_download_folder(&self, _sender: Option<&AnyObject>) {
+            settings::set_download_folder(None);
+            self.rebuild();
+        }
+
+        /// Settings > General > Downloads > "Ask where to save each
+        /// file".
+        #[unsafe(method(askWhereToSaveToggled:))]
+        fn ask_where_to_save_toggled(&self, sender: &NSButton) {
+            settings::set_ask_where_to_save(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
@@ -664,6 +692,7 @@ impl SettingsWindowController {
                 (Text::SettingsLanguage, self.language_popup(mtm)),
                 (Text::SettingsSearchEngine, self.search_engine_popup(mtm)),
                 (Text::SettingsSearchEngines, self.custom_engines_list(mtm)),
+                (Text::SettingsDownloads, self.downloads_row(mtm)),
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
                 (Text::SettingsDeveloper, self.developer_row(mtm)),
             ],

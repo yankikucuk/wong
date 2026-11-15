@@ -641,6 +641,22 @@ pub fn list_row(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> (Retained<NSView>, Retained<NSButton>) {
+    list_row_with_controls(title, image, detail, None, indent, action, target, mtm)
+}
+
+/// A [`list_row`] with `controls` (a download's pause and stop buttons)
+/// after the detail, clickable by themselves.
+#[allow(clippy::too_many_arguments)]
+pub fn list_row_with_controls(
+    title: &str,
+    image: &NSImage,
+    detail: Option<&str>,
+    controls: Option<&NSView>,
+    indent: f64,
+    action: objc2::runtime::Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> (Retained<NSView>, Retained<NSButton>) {
     let button = row_button(title, image, action, target, mtm);
     button.setAccessibilityLabel(Some(&NSString::from_str(title)));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -658,39 +674,41 @@ pub fn list_row(
             .bottomAnchor()
             .constraintEqualToAnchor(&row.bottomAnchor()),
     ];
-    match detail {
-        Some(detail) => {
-            let detail = controls::label(detail, HEADING_SIZE, Weight::Regular, mtm);
-            detail.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
-            detail.setTranslatesAutoresizingMaskIntoConstraints(false);
-            // The title shortens; the detail stays whole.
-            detail.setContentCompressionResistancePriority_forOrientation(
-                objc2_app_kit::NSLayoutPriorityRequired,
-                NSLayoutConstraintOrientation::Horizontal,
-            );
-            detail.setContentHuggingPriority_forOrientation(
-                objc2_app_kit::NSLayoutPriorityRequired,
-                NSLayoutConstraintOrientation::Horizontal,
-            );
-            row.addSubview(&detail);
-            constraints.extend([
-                detail
-                    .trailingAnchor()
-                    .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
-                detail
-                    .centerYAnchor()
-                    .constraintEqualToAnchor(&row.centerYAnchor()),
-                button
-                    .trailingAnchor()
-                    .constraintEqualToAnchor_constant(&detail.leadingAnchor(), -space::SMALL),
-            ]);
-        }
-        None => constraints.push(
-            button
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
-        ),
+    // What stands at the far end, last first: the controls, then the
+    // detail before them. The title's button ends where they begin.
+    let mut far_end = row.trailingAnchor();
+    let mut gap = ROW_INSET;
+    let detail = detail.map(|detail| {
+        let detail = controls::label(detail, HEADING_SIZE, Weight::Regular, mtm);
+        detail.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+        Retained::into_super(Retained::into_super(detail))
+    });
+    for view in [controls, detail.as_deref()].into_iter().flatten() {
+        view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        // The title shortens; what is at the far end stays whole.
+        view.setContentCompressionResistancePriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        view.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        row.addSubview(view);
+        constraints.extend([
+            view.trailingAnchor()
+                .constraintEqualToAnchor_constant(&far_end, -gap),
+            view.centerYAnchor()
+                .constraintEqualToAnchor(&row.centerYAnchor()),
+        ]);
+        far_end = view.leadingAnchor();
+        gap = space::SMALL;
     }
+    constraints.push(
+        button
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&far_end, -gap),
+    );
     activate(&constraints);
     (row, button)
 }

@@ -477,4 +477,18 @@ Performance:
   without its source). Seen with a temporary hook (dark, and light in a
   private window); the menu items and ⌥⌘U were not tried by hand.
   Noted 2026-11-15.
-
+- **Paused downloads end when wong quits.** What resumes a download is
+  kept in memory only, so that nothing about downloads is written to
+  disk; quitting asks first and then stops them. Noted 2026-11-15.
+- **Pause, resume and the save panel were driven by a hook, not by
+  hand.** Pausing, resuming, stopping and the fallback folder were seen
+  and read back from disk with a temporary hook. Not tried by hand: the
+  buttons themselves, the folder picker in Settings, the quit question's
+  buttons, and the save panel's answer. Replacing an existing file
+  through the panel (it should go to the Trash) and the save panel not
+  remembering a private window's folder are written but unverified.
+  Noted 2026-11-15.
+- **The save panel still asks "Replace?" in the system's words.** wong
+  then moves the old file to the Trash instead of overwriting it; if
+  that fails the download gets a numbered name beside it. Noted
+  2026-11-15.

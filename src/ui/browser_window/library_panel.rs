@@ -425,7 +425,8 @@ fn download_rows(
     rows
 }
 
-/// One download: its name, how it stands at the far end, and its file in
+/// One download: its name, how it stands at the far end with the
+/// buttons its stage allows (pause, resume, stop), and its file in
 /// Finder on a click once it is finished.
 fn download_row(
     download: &DownloadSummary,
@@ -433,13 +434,7 @@ fn download_row(
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     let finished = download.state == DownloadState::Finished;
-    let status = match download.state {
-        DownloadState::InProgress { fraction } => {
-            Some(super::downloads_panel::progress_text(fraction))
-        }
-        DownloadState::Failed => Some(text(Text::LibraryFailed).to_string()),
-        DownloadState::Finished => None,
-    };
+    let status = super::downloads_panel::short_status_text(download);
     let name = if download.file_name.is_empty() {
         text(Text::DownloadPreparing)
     } else {
@@ -459,10 +454,12 @@ fn download_row(
         Some(picture) => tab_views::list_picture(picture),
         None => tab_views::list_symbol("doc"),
     };
-    let (row, button) = tab_views::list_row(
+    let controls = super::downloads_panel::row_controls(download, target, mtm);
+    let (row, button) = tab_views::list_row_with_controls(
         name,
         &image,
         status.as_deref(),
+        controls.as_deref(),
         0.0,
         sel!(revealLibraryDownload:),
         target,
@@ -472,6 +469,9 @@ fn download_row(
     button.setEnabled(finished);
     if finished {
         button.setToolTip(Some(&NSString::from_str(text(Text::LibraryFinished))));
+    }
+    if let Some(explanation) = super::downloads_panel::note_explanation(download.note) {
+        row.setToolTip(Some(&NSString::from_str(explanation)));
     }
     row
 }

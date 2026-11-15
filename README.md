@@ -44,9 +44,30 @@ one is marked with the macOS quarantine attribute, so Gatekeeper checks
 downloaded apps before they open. The downloads button (in the sidebar's
 footer, or in the toolbar with tabs on top) opens a panel with this
 session's most recent downloads: click a finished one to see it in Finder,
-stop a running one with its ×, open the Downloads folder or clear the
-list. The list is not kept after quitting. If `~/Downloads` does not
-exist, wong creates it when a file is saved or the folder is opened.
+pause a running one or stop it with its ×, open the Downloads folder or
+clear the list. The list is not kept after quitting. If `~/Downloads` does
+not exist, wong creates it when a file is saved or the folder is opened.
+
+**Pause and resume.** A running download has a pause button in the panel
+and in the library's list; a paused one says how far it was and has a
+resume button. What WebKit needs to go on is kept in memory only, so a
+paused download does not survive quitting: wong asks once before it quits
+with running or paused downloads, and stops them when you agree. When a
+server cannot continue a transfer, the download is listed as failed
+("Could not be resumed") instead of paused. A stopped download's
+unfinished file is removed.
+
+**Where files go.** Settings > General > Downloads has "Save downloads
+to" with **Choose…** (and **Use Downloads** to go back). A chosen folder
+that is missing is created; if it cannot be, the file goes to
+`~/Downloads` and its row says so. **Ask where to save each file** (off
+by default) shows a save panel before each download starts, with the
+file's name already made safe; a file you agree to replace there is moved
+to the Trash, not overwritten. Wherever a file goes it keeps the
+quarantine attribute and a safe, unused name. Private windows follow the
+same rules and nothing about where their files went is kept: not in the
+list after the window closes, not in the quarantine record, and not as
+the folder the save panel opens in next time.
 
 The first time a site starts a download, wong asks whether that site may
 download, with "Remember my decision" already switched on, so a page cannot fill
@@ -613,7 +634,8 @@ but the last can be skipped. **wong > Welcome to wong…** shows it again.
 row of names at the top of the window:
 
 - **General:** interface language, search engine, the search engines you
-  added (with their keywords), and which app opens web links, with a button that makes wong the default browser (macOS asks you
+  added (with their keywords), where downloads are saved and whether each
+  file's place is asked for, and which app opens web links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
   The Developer switch (off by default) lets Safari's Web Inspector
   look into pages; never into private windows.

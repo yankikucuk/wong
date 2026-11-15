@@ -1,5 +1,6 @@
 //! The General pane: language, search engine, the search engines the
-//! user added, default browser and the Developer switch.
+//! user added, where downloads go, default browser and the Developer
+//! switch.
 
 use super::*;
 
@@ -108,6 +109,65 @@ impl SettingsWindowController {
                 }
             }
         }
+    }
+
+    /// Where downloads go (decision 57): the folder with "Choose…"
+    /// (and "Use Downloads" while another folder is chosen), the switch
+    /// that asks for each file's place, and a note on what stays the
+    /// same wherever a file is saved.
+    pub(super) fn downloads_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let standard = crate::services::downloads::file_names::downloads_folder();
+        let chosen = settings::download_folder();
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let shown = crate::model::download_rules::display_folder(
+            chosen.as_deref().unwrap_or(&standard),
+            &home,
+        );
+        let description = text(Text::SettingsDownloadsSaveTo).replace("{folder}", &shown);
+        let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
+        // A long path is cut in its middle, so the folder's own name
+        // stays readable; the tooltip has it all.
+        label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
+        label.setToolTip(Some(&NSString::from_str(&description)));
+        label
+            .widthAnchor()
+            .constraintLessThanOrEqualToConstant(CONTROL_WIDTH + 60.0)
+            .setActive(true);
+        let buttons = NSStackView::new(mtm);
+        buttons.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        buttons.setSpacing(space::SMALL);
+        let (choose, _) = self.row_button(
+            text(Text::SettingsDownloadsChoose),
+            sel!(chooseDownloadFolder:),
+            mtm,
+        );
+        buttons.addArrangedSubview(&choose);
+        if chosen.is_some() {
+            let (use_standard, _) = self.row_button(
+                text(Text::SettingsDownloadsUseStandard),
+                sel!(useStandardDownloadFolder:),
+                mtm,
+            );
+            buttons.addArrangedSubview(&use_standard);
+        }
+        let ask = self.switch_row(
+            text(Text::SettingsDownloadsAsk),
+            settings::ask_where_to_save(),
+            sel!(askWhereToSaveToggled:),
+            None,
+            mtm,
+        );
+        stacked(
+            vec![
+                into_view(label),
+                Retained::into_super(buttons),
+                ask,
+                note(Text::SettingsDownloadsNote, mtm),
+            ],
+            mtm,
+        )
     }
 
     /// The Developer switch (decision 57): off by default, with a note

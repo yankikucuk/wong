@@ -5,8 +5,10 @@
 //!
 //! The panel lists this session's most recent downloads, newest first. A
 //! finished one shows its file in Finder when clicked (a finished picture
-//! leads with a small preview); a running one shows how far it is and a
-//! button that stops it; a failed one says so. Under the list: the
+//! leads with a small preview); a running one shows how far it is, with
+//! buttons that pause and stop it; a paused one says so, with buttons
+//! that resume and stop it; a failed one says so and, when there is one,
+//! why (`download_rules::Note`). Under the list: the
 //! Downloads folder and clearing the list. The whole list is in the
 //! library's Downloads section.
 //!
@@ -16,16 +18,19 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadOnly, sel};
-use objc2_app_kit::{NSControlSize, NSImage, NSView};
+use objc2_app_kit::{
+    NSControlSize, NSImage, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
+};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::BrowserWindowController;
 use super::floating_panel::PanelKind;
 use crate::localization::{Text, text};
+use crate::model::download_rules::{self, Note};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{colors, symbol_size};
+use crate::ui::design::{colors, space, symbol_size};
 
 /// Most downloads the panel lists; older ones are in the library.
 const MAXIMUM_ROWS: usize = 8;
@@ -109,55 +114,129 @@ fn download_row(
         &download.file_name
     };
     let icon = file_icon(download);
-    match download.state {
-        DownloadState::Finished => {
-            let (row, button) = panel::action_row(
-                &RowContent {
-                    icon: Some(&icon),
-                    title: name,
-                    ..RowContent::default()
-                },
-                sel!(revealLibraryDownload:),
-                target,
-                mtm,
-            );
-            button.setTag(download.index as isize);
-            button.setToolTip(Some(&NSString::from_str(text(Text::LibraryFinished))));
-            row
-        }
-        DownloadState::Failed => panel::row(
-            &RowContent {
-                icon: Some(&icon),
-                title: name,
-                detail: Some(text(Text::DownloadFailed)),
-                ..RowContent::default()
-            },
-            mtm,
-        ),
-        DownloadState::InProgress { fraction } => {
-            let progress = progress_text(fraction);
-            let stop = controls::symbol_button(
-                "xmark.circle.fill",
-                symbol_size::MEDIUM,
-                text(Text::DownloadCancel),
-                sel!(cancelDownloadFromRow:),
-                target,
-                mtm,
-            );
-            stop.setControlSize(NSControlSize::Small);
-            stop.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
-            stop.setTag(download.index as isize);
-            panel::row(
-                &RowContent {
-                    icon: Some(&icon),
-                    title: name,
-                    detail: Some(&progress),
-                    trailing: Some(&stop),
-                },
-                mtm,
-            )
-        }
+    let status = status_text(download);
+    let controls = row_controls(download, target, mtm);
+    let content = RowContent {
+        icon: Some(&icon),
+        title: name,
+        detail: status.as_deref(),
+        trailing: controls.as_deref(),
+    };
+    let row = if download.state == DownloadState::Finished {
+        let (row, button) = panel::action_row(&content, sel!(revealLibraryDownload:), target, mtm);
+        button.setTag(download.index as isize);
+        button.setToolTip(Some(&NSString::from_str(text(Text::LibraryFinished))));
+        row
+    } else {
+        panel::row(&content, mtm)
+    };
+    if let Some(explanation) = note_explanation(download.note) {
+        row.setToolTip(Some(&NSString::from_str(explanation)));
     }
+    row
+}
+
+/// What a download's row says at its far end: how far it is, that it is
+/// paused, or how it ended when that needs saying. The library's
+/// Downloads section says it the same way.
+pub(super) fn status_text(download: &DownloadSummary) -> Option<String> {
+    match (download.state, download.note) {
+        (DownloadState::InProgress { fraction }, _) => Some(progress_text(fraction)),
+        (DownloadState::Paused { fraction }, _) => {
+            Some(paused_text(text(Text::DownloadPaused), fraction))
+        }
+        (DownloadState::Failed, Some(Note::CannotResume)) => {
+            Some(text(Text::DownloadCannotResume).to_string())
+        }
+        (DownloadState::Failed, _) => Some(text(Text::DownloadFailed).to_string()),
+        (DownloadState::Finished, Some(Note::SavedToStandardFolder)) => {
+            Some(text(Text::DownloadInStandardFolder).to_string())
+        }
+        (DownloadState::Finished, _) => None,
+    }
+}
+
+/// What the row says in the library's list, which is narrow: the same,
+/// but how a download ended in one word. The reason is the row's
+/// tooltip ([`note_explanation`]).
+pub(super) fn short_status_text(download: &DownloadSummary) -> Option<String> {
+    match download.state {
+        DownloadState::Failed => Some(text(Text::DownloadFailed).to_string()),
+        DownloadState::Finished => None,
+        _ => status_text(download),
+    }
+}
+
+/// The whole sentence behind a note, for the row's tooltip.
+pub(super) fn note_explanation(note: Option<Note>) -> Option<&'static str> {
+    match note? {
+        Note::CannotResume => Some(text(Text::DownloadCannotResume)),
+        Note::SavedToStandardFolder => Some(text(Text::DownloadSavedToStandardFolder)),
+    }
+}
+
+/// "Paused" and how far the download was, when that is known.
+fn paused_text(paused: &str, fraction: Option<f64>) -> String {
+    match fraction {
+        Some(_) => format!("{paused} · {}", progress_text(fraction)),
+        None => paused.to_string(),
+    }
+}
+
+/// The buttons at the end of a download's row, as its stage allows
+/// (`download_rules::controls`): pause or resume, then stop. Each
+/// button's tag is the download's index. `None` for a download that has
+/// ended.
+pub(super) fn row_controls(
+    download: &DownloadSummary,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSView>> {
+    let offered = download_rules::controls(download.state.stage());
+    let buttons = [
+        (
+            offered.pause,
+            "pause.circle.fill",
+            Text::DownloadPause,
+            sel!(pauseDownloadFromRow:),
+        ),
+        (
+            offered.resume,
+            "play.circle.fill",
+            Text::DownloadResume,
+            sel!(resumeDownloadFromRow:),
+        ),
+        (
+            offered.stop,
+            "xmark.circle.fill",
+            Text::DownloadCancel,
+            sel!(cancelDownloadFromRow:),
+        ),
+    ];
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    stack.setSpacing(space::EXTRA_SMALL);
+    // A stack view stretches unless told not to; the buttons stay
+    // together at the row's far end.
+    stack.setHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+    );
+    for (_, symbol, label, action) in buttons.iter().filter(|(offered, ..)| *offered) {
+        let button = controls::symbol_button(
+            symbol,
+            symbol_size::MEDIUM,
+            text(*label),
+            *action,
+            target,
+            mtm,
+        );
+        button.setControlSize(NSControlSize::Small);
+        button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+        button.setTag(download.index as isize);
+        stack.addArrangedSubview(&button);
+    }
+    (!stack.arrangedSubviews().is_empty()).then(|| Retained::into_super(stack))
 }
 
 /// How far a running download is: a percentage, or an ellipsis while its
@@ -196,7 +275,13 @@ fn file_icon(download: &DownloadSummary) -> Retained<NSImage> {
 
 #[cfg(test)]
 mod tests {
-    use super::progress_text;
+    use super::{paused_text, progress_text};
+
+    #[test]
+    fn a_paused_download_says_how_far_it_was() {
+        assert_eq!(paused_text("Paused", Some(0.426)), "Paused · 43 %");
+        assert_eq!(paused_text("Paused", None), "Paused");
+    }
 
     #[test]
     fn progress_reads_as_a_whole_percentage() {

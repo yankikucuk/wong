@@ -528,7 +528,6 @@ pub fn text(key: Text) -> &'static str {
         Text::LibraryNoHistory => "Bir şey bulunamadı.",
         Text::LibraryNoBookmarks => "Henüz yer işareti yok.",
         Text::LibraryFinished => "Bitti — Finder'da göstermek için tıklayın",
-        Text::LibraryFailed => "Başarısız",
         Text::MenuWorkspaceTheme => "Çalışma Alanı Teması…",
         Text::ThemeTitle => "Tema: {name}",
         Text::ThemeColorCount => "Renkler",
@@ -767,5 +766,27 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsDeveloperNote => {
             "Varsayılan olarak kapalı. Açıkken Safari'nin Web Denetçisi wong'un sayfalarını açabilir (Safari'de: Geliştir menüsü, bu Mac, wong); bu Mac'teki diğer geliştirici araçları da açabilir: sayfayı okur, içinde betik çalıştırır, yüklediklerini ve sakladıklarını görürler. Gizli pencerelerdeki sayfalar hiçbir zaman incelenemez. wong'un kendi denetçi penceresi yoktur."
         }
+        Text::DownloadPause => "İndirmeyi Duraklat",
+        Text::DownloadResume => "İndirmeyi Sürdür",
+        Text::DownloadPaused => "Duraklatıldı",
+        Text::DownloadCannotResume => "Sürdürülemedi",
+        Text::DownloadSavedToStandardFolder => {
+            "İndirilenler'e kaydedildi: seçilen klasör kullanılamadı"
+        }
+        Text::SettingsDownloads => "İndirmeler:",
+        Text::SettingsDownloadsSaveTo => "İndirilenleri şuraya kaydet: {folder}",
+        Text::SettingsDownloadsChoose => "Seç…",
+        Text::SettingsDownloadsUseStandard => "İndirilenler'i Kullan",
+        Text::SettingsDownloadsAsk => "Her dosyanın nereye kaydedileceğini sor",
+        Text::SettingsDownloadsNote => {
+            "Dosya nereye kaydedilirse kaydedilsin güvenli adını korur, başka bir dosyanın yerini almaz ve ilk açılışından önce macOS tarafından denetlenir. Klasör yoksa oluşturulur; oluşturulamazsa dosya İndirilenler'e gider."
+        }
+        Text::QuitDownloadsOne => "Çıkılsın ve indirme durdurulsun mu?",
+        Text::QuitDownloadsMany => "Çıkılsın ve {count} indirme durdurulsun mu?",
+        Text::QuitDownloadsDetail => {
+            "Süren ve duraklatılmış indirmeler wong kapandıktan sonra devam edemez. Bitmemiş dosyaları silinir."
+        }
+        Text::QuitDownloadsQuit => "Çık",
+        Text::DownloadInStandardFolder => "İndirilenler'e kaydedildi",
     }
 }

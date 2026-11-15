@@ -30,7 +30,7 @@ use crate::services::session_store;
 use crate::services::settings::{self, LanguagePreference, TabLayout};
 use crate::services::web_view_configuration::BrowsingMode;
 use crate::ui::browser_window::BrowserWindowController;
-use crate::ui::dialogs::library_dialogs;
+use crate::ui::dialogs::{download_dialogs, library_dialogs};
 
 define_class!(
     // SAFETY: NSObject has no subclassing requirements and AppDelegate does
@@ -55,6 +55,7 @@ define_class!(
             let mtm = self.mtm();
             apply_density();
             downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
+            downloads::set_destination_asker(download_dialogs::ask_where_to_save, mtm);
             change_notices::set_handler(forward_change);
             // Windows open at once. Until the blocking rules are ready,
             // page loads are held back (see `decide_navigation`), so no page
@@ -113,6 +114,24 @@ define_class!(
             // The first launch shows a short tour (decision 42).
             crate::ui::welcome_window::show_once(mtm);
             NSApplication::sharedApplication(mtm).activate();
+        }
+
+        /// Quitting with running or paused downloads asks first, once
+        /// (decision 57): they cannot go on in the next run, because
+        /// what resumes a download is never written to disk. On "Quit"
+        /// they are stopped and their unfinished files removed.
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn application_should_terminate(&self, _application: &NSApplication) -> objc2_app_kit::NSApplicationTerminateReply {
+            let mtm = self.mtm();
+            let unfinished = downloads::unfinished_count(mtm);
+            if unfinished == 0 {
+                return objc2_app_kit::NSApplicationTerminateReply::TerminateNow;
+            }
+            if !download_dialogs::confirm_quit_with_downloads(unfinished, mtm) {
+                return objc2_app_kit::NSApplicationTerminateReply::TerminateCancel;
+            }
+            downloads::stop_all(mtm);
+            objc2_app_kit::NSApplicationTerminateReply::TerminateNow
         }
 
         /// Saves the open standard windows for the next launch and

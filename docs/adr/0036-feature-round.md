@@ -758,3 +758,99 @@ and, with a stored "allow" for that origin, a private window still
 asking, without the switch (light). **Not tried:** answering a
 question (it takes a click), and the camera, microphone and location
 questions, which are the same alert with other words.
+
+## Downloads: pause and resume, and where files go
+
+**Pause and resume.** A running download's row (downloads panel and
+library list) has a pause button beside the stop button; a paused one
+shows "Paused" with how far it was and a resume button. Which buttons a
+row has is a pure rule (`model::download_rules::controls`, tested).
+
+- Pausing is `WKDownload.cancel` with a block that receives resume data.
+  With data the download is paused; without it (measured with a local
+  server that ignores `Range`) it is listed as failed with "Could not be
+  resumed", because a paused row that can never go on would mislead
+  (`download_rules::stage_after_pause`).
+- Resuming is `WKWebView.resumeDownloadFromResumeData`, in the web view
+  the download started in while that tab is open (so the request uses
+  the same cookies and data store), else in the shown tab of the window
+  that lists it. WebKit asks for the destination again; wong answers
+  with the file the download began, and WebKit appends to it. Measured:
+  a 4 MB file paused at 20 % and resumed was requested again with
+  `Range: bytes=819200-` and came out byte for byte the same, with the
+  quarantine attribute.
+- **Resume data lives in memory only.** It holds the address and where
+  the half file is; written to disk it would be a record of a download,
+  which wong does not keep (ADR 0006). So a paused download ends when
+  wong quits, and closing a private window stops its paused downloads.
+- **Quitting asks once** (`applicationShouldTerminate`) when anything
+  is running or paused, saying that those downloads stop. "Quit" stops
+  them and removes their unfinished files; "Cancel" keeps wong open.
+  Downloads of a private window that was closed while they ran count
+  too.
+- **Unfinished files are removed.** Measured: WebKit leaves the part it
+  received at the destination, also after a plain cancel. That was true
+  before this round (the old comment said WebKit removed it): a stopped
+  download left a half file that looked whole, and the next download of
+  that name became `name (2)`. Now stopping a download, a pause that
+  yields no resume data, closing a private window with a paused
+  download, and quitting all remove the partial file. A "finished" that
+  WebKit still reports for a download the user stopped is ignored.
+
+**Where files go.** Settings > General > Downloads.
+
+- *Save downloads to:* `~/Downloads` unless a folder was chosen. The
+  choice is stored as a plain absolute path (`DownloadFolder`; wong is
+  not sandboxed, so no security-scoped bookmark is needed) and only
+  while it differs from the standard folder. Anything stored that is
+  not an absolute path counts as "not chosen". At download time a
+  missing folder is created; if that fails the file goes to
+  `~/Downloads` and the row says "Saved to Downloads"
+  (`download_rules::save_folder`, tested with the file system check
+  passed in).
+- *Ask where to save each file:* off by default, and the key
+  (`AskWhereToSave`) exists only while it is on. When on, a save panel
+  opens in the folder above with the sanitised name filled in, before
+  WebKit gets a destination. The answer's name is sanitised again and
+  made unique like any other, so the rules do not depend on where the
+  file goes. A file the user agreed to replace in the panel is moved to
+  the Trash first: "never overwrite" holds, and nothing is lost if the
+  agreement was a slip. Cancelling the panel cancels the download and
+  takes it off the list. The panel is the system's and is not restyled
+  (as the other system panels are not); `services::downloads` asks for
+  it through a registered function, since a service shows no windows.
+- *The site question stays in front* (decision 53b): the folder and the
+  save panel come only after the site may download.
+- *Quarantine and names* are applied where the file ends up, whichever
+  folder that is.
+- *Private windows:* same rules. Their list ends with the window, the
+  quarantine record leaves out the addresses (as before), and the folder
+  AppKit remembers for save panels (`NSNavLastRootDirectory`) is put
+  back to what it was when a private window's panel closes, so the next
+  panel does not open where a private file went. The panel always opens
+  in the folder from Settings in any case.
+
+**Seen on screen** (all with a temporary hook that started, paused,
+resumed and stopped downloads from a local slow server, into a throwaway
+home): a paused download in the downloads panel (dark); a running
+download with its pause and stop buttons in the library list (light); a
+failed "could not be resumed" row in the library (light); the question
+before quitting (light); the Downloads rows in Settings > General with a
+chosen folder (light); "Saved to Downloads" after a folder that cannot
+be made (dark); the save panel with the name and folder filled in
+(dark). Read back from the hook's log and the disk: the resumed file
+whole, a chosen folder created, the fallback, partial files gone after
+stop and after "stop all", a name with a leading dot and a colon made
+safe after the panel's answer, a cancelled panel leaving no row and no
+file.
+
+**Not tried.** Every button with the mouse (pause, resume, stop,
+Choose…, Use Downloads, the switch); answering the save panel by hand
+(a stand-in answered for it; the system panel could not be confirmed
+without input), and so replacing an existing file through it (the move
+to the Trash) and whether AppKit's remembered folder really is put back
+after a private window's panel; the panel as a sheet (the test window
+was not in front, so it opened on its own); "Quit" and "Cancel" in the
+question; resuming after the original tab was closed; a download paused
+in a container workspace; a server whose file changed between pause and
+resume; a very large file.
