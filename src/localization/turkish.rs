@@ -735,5 +735,17 @@ pub fn text(key: Text) -> &'static str {
             "Yalnızca yüklü wong.app varsayılan tarayıcı olabilir."
         }
         Text::SettingsDefaultNote => "macOS bu değişikliği onaylamanı ister.",
+
+        Text::PageMenuOpenLinkInNewTab => "Bağlantıyı Yeni Sekmede Aç",
+        Text::PageMenuOpenLinkInBackgroundTab => "Bağlantıyı Arka Planda Yeni Sekmede Aç",
+        Text::PageMenuOpenLinkInPrivateWindow => "Bağlantıyı Gizli Pencerede Aç",
+        Text::PageMenuDownloadLinkedFile => "Bağlantılı Dosyayı İndir",
+        Text::PageMenuBookmarkLink => "Bağlantıyı Yer İmlerine Ekle…",
+        Text::PageMenuCopyLink => "Bağlantıyı Kopyala",
+        Text::PageMenuOpenImageInNewTab => "Görüntüyü Yeni Sekmede Aç",
+        Text::PageMenuSaveImage => "Görüntüyü Kaydet…",
+        Text::PageMenuCopyImage => "Görüntüyü Kopyala",
+        Text::PageMenuSearchWith => "{engine} ile Ara",
+        Text::PageMenuBookmarkPage => "Bu Sayfayı Yer İmlerine Ekle…",
     }
 }

@@ -410,6 +410,14 @@ impl SearchEngines {
                 url: engine.search_url(words),
             };
         }
+        self.default_search(text)
+    }
+
+    /// A search for `text` with the default engine, whatever its first
+    /// word is: for words that were not typed into the address field (a
+    /// selection on a page), where a keyword would be a surprise.
+    pub fn default_search(&self, text: &str) -> SearchPlan {
+        let text = text.trim();
         match self.default_custom_engine() {
             Some(engine) => SearchPlan {
                 engine_name: engine.name.clone(),
@@ -652,5 +660,19 @@ mod tests {
             SearchEngine::DuckDuckGo.search_url("ığ"),
             "https://duckduckgo.com/?q=%C4%B1%C4%9F"
         );
+    }
+
+    #[test]
+    fn a_selection_is_searched_with_the_default_engine_even_after_a_keyword() {
+        let mut engines = engines_with_wiki();
+        let plan = engines.default_search("  w tab sleeping ");
+        assert_eq!(plan.engine_name, "DuckDuckGo");
+        assert_eq!(plan.query, "w tab sleeping");
+        assert!(plan.url.starts_with("https://duckduckgo.com/"));
+        // An added engine as the default is used, and named.
+        engines.set_default("custom:Wiki");
+        let plan = engines.default_search("w tab");
+        assert_eq!(plan.engine_name, "Wiki");
+        assert_eq!(plan.url, "https://wiki.example/search?q=w%20tab&lang=en");
     }
 }

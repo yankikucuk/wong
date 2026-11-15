@@ -376,6 +376,115 @@ workspaces that are not shown, sleeping tabs after they wake, and how
 wong's own pages look while a minimum is set: the new tab page was
 opened, but the address palette covered it in the capture.
 
+## Page context menu
+
+**What it does.** A right click on a page shows wong's own items first
+and then what is kept of WebKit's menu:
+
+| Clicked | wong's items |
+|---------|--------------|
+| A link | Open Link in New Tab, Open Link in Background Tab, Open Link in Private Window; Download Linked File, Bookmark Link…, Copy Link |
+| A picture | Open Image in New Tab, Save Image…, Copy Image |
+| Selected text | Search with *engine* (the default one, also an added one), Copy |
+| The page itself | Back, Forward, Reload; Bookmark This Page…, Save Screenshot… |
+
+A picture inside a link gets both groups. A click in a text field gets
+none of them: WebKit's editing items stay as they are.
+
+**How.** WebKit has no public delegate method for the menu on the Mac.
+What a view can do is override `NSView`'s `willOpenMenu:withEvent:`, so
+every tab's web view is now a small `WKWebView` subclass
+(`page_menu::PageWebView`) that hands the menu to its window before it
+opens. WebKit names its items with identifiers
+(`WKMenuItemIdentifierCopyLink` and so on); by those wong tells them
+apart. What was under the pointer WebKit does not say, so a script in
+wong's own content world (`assets/page_menu.js`, in every frame) reports
+the link, the picture and the selection at each `contextmenu` event. The
+report and WebKit's request for the menu leave the page's process in
+that order, so the report is there when the menu opens; it is used for
+one menu and only when it is at most two seconds old. Which items the
+menu has is decided by a pure function, `model::page_menu::menu_entries`.
+
+**What goes and what stays of WebKit's menu.**
+
+- *Always taken out:* the items that act outside wong. "Open … in New
+  Window" (link, picture, frame, media) would go around the tabs;
+  "Download Linked File", "Save Image to Downloads" and "Download Video"
+  would save without the download question; "Search with …" opens the
+  system's search in another app; the Share item shares whatever was
+  under the pointer; "Inspect Element" opens developer tools.
+- *Replaced by wong's own, once the click is known:* Open Link, Copy
+  Link, Back, Forward, Reload.
+- *Kept and renamed:* Copy and Copy Image are WebKit's items, which
+  WebKit carries out, with wong's words on them, so the menu reads in
+  the interface language.
+- *Kept as they are:* everything else, in WebKit's order. That is Look
+  Up, Translate, Speech, Services, spelling and grammar, Paste and the
+  other editing items, and the controls of a video or sound. These come
+  in the system's language.
+- *In a private window* the two "Add to Quick Note" items go as well: a
+  note would keep the page's address in another app.
+
+**The safer defaults.**
+
+- *Only web addresses are opened.* The open, download and bookmark
+  items exist only for a link or picture whose address is `http` or
+  `https`. A link to `wong://`, a local file, `javascript:`, `data:`,
+  `blob:` or `mailto:` gets Copy Link and nothing else. The address is
+  checked again when the item is chosen, and a new tab loads it the way
+  a clicked link is loaded: the https-only rule and the blocking rules
+  apply, and one of wong's own pages cannot open.
+- *The report is not trusted.* It comes from wong's script, on a channel
+  the page's scripts cannot post on, but what it carries (addresses,
+  link words, the selection) is the page's. Addresses over 8,192
+  characters or with control characters count as absent; the words are
+  put on one line and cut (120 characters for a bookmark's name, 300 for
+  a search).
+- *Downloads ask.* Download Linked File and Save Image… go through the
+  question every site's first download gets, asked about the site the
+  tab shows, and the file is then fetched with that tab's cookies and
+  listed with the window's downloads. A plain http address the
+  https-only rule refuses is not fetched: it opens in a new tab, which
+  explains and offers "Open Anyway".
+- *Without a report, nothing is added.* On a PDF, or when the report
+  did not arrive, wong does not guess: it only takes out the items that
+  act outside it, and WebKit's Open Link, Copy Link, Back, Forward and
+  Reload stay.
+- *Private windows.* "Open Link in Private Window" opens a new private
+  window from a standard one. In a private window it opens a new tab in
+  that window, in its own store: another private window would not have
+  the session the link may belong to, and nothing leaves the window.
+- *A selection is searched with the default engine*, whatever its first
+  word is; keywords are for what is typed into the address field.
+
+**What is stored.** Nothing. The last report of each tab is kept in
+memory until its menu opens or the tab closes.
+
+**Measured (2026-11-15, development build, a local test page).** A real
+context menu was not opened: it needs a click. Instead a temporary hook
+dispatched `contextmenu` events from the page's own script and then
+built the menu from a made-up WebKit menu carrying WebKit's identifiers.
+Seen that way: the reports for a link (with its words), a picture inside
+a link, a selection, the page, a text field, a link to `wong://` and a
+link inside a frame; the item lists for each, as in the table; Back and
+Forward off on a tab without history. Chosen by the hook: Open Link in
+Background Tab (the tab appeared in the list), Open Link in Private
+Window (a private window opened on the address) and Download Linked
+File (the download question appeared).
+
+**Not tried.** The menu itself, opened by a right click, was never seen:
+that `willOpenMenu:withEvent:` is called for WebKit's menu, that the
+report is there before it, and which items and identifiers this
+system's WebKit really offers are from WebKit's source and from other
+browsers that do the same, not from a look. Not tried either: choosing
+any item with the mouse, Copy and Copy Image under their new names,
+Save Image…, Bookmark Link…, Search with an engine, a finished
+download, the menu on a PDF, in a link preview, in split view, and on a
+page that shows a menu of its own.
+
+**Not done.** A video or sound has no "Open in New Tab" or "Download"
+item of wong's own; WebKit's were taken out with the others.
+
 ## Small fixes after the first five features
 
 - **The warning triangle only where something was loaded.** See "The

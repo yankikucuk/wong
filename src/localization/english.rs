@@ -722,5 +722,17 @@ pub fn text(key: Text) -> &'static str {
             "Only the installed wong.app can become the default browser."
         }
         Text::SettingsDefaultNote => "macOS asks you to confirm the change.",
+
+        Text::PageMenuOpenLinkInNewTab => "Open Link in New Tab",
+        Text::PageMenuOpenLinkInBackgroundTab => "Open Link in Background Tab",
+        Text::PageMenuOpenLinkInPrivateWindow => "Open Link in Private Window",
+        Text::PageMenuDownloadLinkedFile => "Download Linked File",
+        Text::PageMenuBookmarkLink => "Bookmark Link…",
+        Text::PageMenuCopyLink => "Copy Link",
+        Text::PageMenuOpenImageInNewTab => "Open Image in New Tab",
+        Text::PageMenuSaveImage => "Save Image…",
+        Text::PageMenuCopyImage => "Copy Image",
+        Text::PageMenuSearchWith => "Search with {engine}",
+        Text::PageMenuBookmarkPage => "Bookmark This Page…",
     }
 }

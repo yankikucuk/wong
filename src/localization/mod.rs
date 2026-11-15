@@ -688,6 +688,18 @@ pub enum Text {
     MenuUnmuteTab,
     TabPlayingSound,
     TabMuted,
+    // The page context menu (decision 57)
+    PageMenuOpenLinkInNewTab,
+    PageMenuOpenLinkInBackgroundTab,
+    PageMenuOpenLinkInPrivateWindow,
+    PageMenuDownloadLinkedFile,
+    PageMenuBookmarkLink,
+    PageMenuCopyLink,
+    PageMenuOpenImageInNewTab,
+    PageMenuSaveImage,
+    PageMenuCopyImage,
+    PageMenuSearchWith,
+    PageMenuBookmarkPage,
 }
 
 thread_local! {

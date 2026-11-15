@@ -431,7 +431,7 @@ impl BrowserWindowController {
 
     /// wong's https-only rule for a navigation of the tab's own page
     /// (`model::https_only`).
-    fn http_verdict(&self, destination: &NSURL) -> HttpVerdict {
+    pub(super) fn http_verdict(&self, destination: &NSURL) -> HttpVerdict {
         let scheme = destination
             .scheme()
             .map(|scheme| scheme.to_string())

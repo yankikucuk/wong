@@ -426,3 +426,19 @@ Performance:
   engine), opened by a temporary hook; the live folder, workspace and
   container dialogs use the same form and were not opened. Noted
   2026-11-15.
+- **The page context menu was never opened.** A context menu needs a
+  right click, which the automated checks do not make. What the script
+  reports and which items wong builds were seen with a temporary hook
+  on a made-up WebKit menu (ADR 0036); the real menu, WebKit's real
+  items, and every item chosen by hand are untried. If the report of a
+  click does not reach wong in time, the menu has WebKit's items minus
+  those that act outside wong, in the system's language. Noted
+  2026-11-15.
+- **The system's items in the page menu are in the system's language.**
+  Look Up, Translate, Speech and the like are WebKit's and are not
+  renamed, so with wong set to another language than macOS the menu
+  mixes two. Noted 2026-11-15.
+- **No menu items for video and sound.** WebKit's "Open Video in New
+  Window" and "Download Video" are taken out (they go around the tabs
+  and the download question) and wong has no items of its own for them
+  yet; the playback controls stay. Noted 2026-11-15.

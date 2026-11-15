@@ -521,6 +521,24 @@ password field (also one the page adds later). Clicking it explains the
 risk. The check for password fields runs where the page's own scripts
 cannot see it.
 
+## Context menu
+
+A right click on a page shows wong's own items first: for a link, Open
+Link in New Tab, in a Background Tab or in a Private Window, Download
+Linked File, Bookmark Link… and Copy Link; for a picture, Open Image in
+New Tab, Save Image… and Copy Image; for selected text, Search with your
+default search engine and Copy; for the page itself, Back, Forward,
+Reload, Bookmark This Page… and Save Screenshot…. Below them stay the
+system's items as WebKit provides them (Look Up, Translate, Speech,
+Services, spelling), in the system's language.
+
+Only web addresses (`http`, `https`) can be opened, saved or bookmarked
+from the menu; a link to anything else can only be copied. Saving a file
+asks like any download. In a private window, Open Link in Private Window
+opens a tab in that same window. WebKit's own items that open separate
+windows, download without asking or search in another app are not
+shown. See [ADR 0036](docs/adr/0036-feature-round.md).
+
 ## Site logins
 
 Sites that ask for a user name and password with HTTP authentication (router
@@ -709,6 +727,7 @@ src/
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
     option_preview.rs        the shapes of Settings' option card previews (tested)
+    page_menu.rs             what a page's context menu offers for what was clicked (tested)
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
@@ -803,6 +822,8 @@ src/
       glance.rs              link previews over the page (⌥-click)
       address_suggestions.rs the suggestion list, in the palette or under the field
       page_dialogs.rs        JavaScript alert, confirm and prompt as sheets
+      page_menu.rs           the page context menu: the web view class, wong's items
+      assets/page_menu.js    reports what was right-clicked, in its own content world
       page_overrides.rs      tabs showing a generated page (reader, error)
       error_page.rs          explanation page for failed loads (tested)
       find_bar.rs            find in page

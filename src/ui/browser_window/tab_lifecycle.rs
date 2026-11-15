@@ -21,6 +21,7 @@ impl BrowserWindowController {
         tab_audio::install(&configuration, mtm);
         site_style_views::install(&configuration, self.ivars().mode, mtm);
         page_scroll::install(&configuration, mtm);
+        page_menu::install(&configuration, mtm);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
         }
@@ -51,6 +52,8 @@ impl BrowserWindowController {
                 tab_audio::install(configuration, mtm);
                 site_style_views::install(configuration, self.ivars().mode, mtm);
                 page_scroll::install(configuration, mtm);
+                // What was right-clicked, for the context menu.
+                page_menu::install(configuration, mtm);
                 json_viewer::install(configuration, mtm);
                 configuration
             }
@@ -71,6 +74,8 @@ impl BrowserWindowController {
                 // Boosts and Zaps (decision 39).
                 site_style_views::install(&own_configuration, self.ivars().mode, mtm);
                 page_scroll::install(&own_configuration, mtm);
+                // What was right-clicked, for the context menu.
+                page_menu::install(&own_configuration, mtm);
                 // Readable JSON pages and files (decision 48).
                 json_viewer::install(&own_configuration, mtm);
                 // Web extensions run in standard windows only.
@@ -81,9 +86,8 @@ impl BrowserWindowController {
             }
         };
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
-        let web_view = unsafe {
-            WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, configuration)
-        };
+        // A web view whose context menu wong can change (`page_menu`).
+        let web_view = page_menu::PageWebView::for_tab(frame, configuration, mtm);
         unsafe {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
@@ -348,6 +352,7 @@ impl BrowserWindowController {
             .tab_audio
             .borrow_mut()
             .forget(page_key(web_view));
+        page_menu::forget(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }

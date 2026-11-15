@@ -34,7 +34,8 @@
 //!   `essentials`, `folder_*`, `live_folder_views`, `split_view`
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
-//!   `page_overrides`, `page_dialogs`, `reader_view`, `find_bar`, `find_in_page`,
+//!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
+//!   `reader_view`, `find_bar`, `find_in_page`,
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
 //!   `address_suggestions`
@@ -92,6 +93,7 @@ mod media_card;
 mod motion;
 mod page_card;
 mod page_dialogs;
+mod page_menu;
 mod page_overrides;
 mod page_scroll;
 mod printing;
@@ -346,6 +348,9 @@ pub struct BrowserWindowState {
     /// Whether the "may this site open a pop-up window?" question is on
     /// screen; further windows are dropped until it is answered.
     pop_up_question_open: Cell<bool>,
+    /// The right click the page's context menu was last built for
+    /// (`page_menu`); its commands act on it.
+    page_menu_click: RefCell<Option<page_menu::MenuClick>>,
     /// The secure connections that failed, by the tab that shows the
     /// explanation, and the connection the certificate panel shows while
     /// it is open (`certificate_panel`).
@@ -1158,14 +1163,7 @@ define_class!(
         #[unsafe(method(reloadPage:))]
         fn reload_page(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.selected_web_view() {
-                // An error page is retried by loading the address that failed.
-                let failed = self.ivars().error_pages.borrow().original(page_key(&web_view));
-                match failed {
-                    Some(address) => load_url(&web_view, &address),
-                    None => unsafe {
-                        web_view.reload();
-                    },
-                }
+                self.reload_tab(&web_view);
             }
         }
 
@@ -1214,9 +1212,15 @@ define_class!(
         /// Bookmarks > Add Bookmark… (⌘D) for the selected tab's page.
         #[unsafe(method(addBookmark:))]
         fn add_bookmark(&self, _sender: Option<&AnyObject>) {
-            let (Some(window), Some(web_view)) = (self.ivars().window.get(), self.selected_web_view()) else { return };
-            let Some(url) = web_page_url(&web_view) else { return };
-            library_dialogs::show_add_bookmark_sheet(window, &tab_title(&web_view), &url, self.mtm());
+            if let Some(web_view) = self.selected_web_view() {
+                self.bookmark_page(&web_view);
+            }
+        }
+
+        /// An item wong added to a page's context menu (`page_menu`).
+        #[unsafe(method(pageMenuCommand:))]
+        fn page_menu_command(&self, sender: &NSMenuItem) {
+            self.perform_page_menu_command(sender);
         }
 
         /// View > Show Reader (⇧⌘R) and the toolbar button.
@@ -2034,7 +2038,12 @@ define_class!(
                     objc2_app_kit::NSControlStateValueOff
                 });
             }
-            self.can_perform(item.action())
+            if item.action() == Some(sel!(pageMenuCommand:)) {
+                // An item of a page's context menu (`page_menu`).
+                self.page_menu_item_is_enabled(item)
+            } else {
+                self.can_perform(item.action())
+            }
         }
 
         /// Enables toolbar buttons only when they can act (back, forward).
