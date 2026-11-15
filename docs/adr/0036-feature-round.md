@@ -386,7 +386,7 @@ and then what is kept of WebKit's menu:
 | A link | Open Link in New Tab, Open Link in Background Tab, Open Link in Private Window; Download Linked File, Bookmark Link…, Copy Link, Share… |
 | A picture | Open Image in New Tab, Save Image…, Copy Image |
 | Selected text | Search with *engine* (the default one, also an added one), Copy |
-| The page itself | Back, Forward, Reload; Bookmark This Page…, Save Screenshot…, Share… |
+| The page itself | Back, Forward, Reload; Bookmark This Page…, Save Screenshot…, Share…; View Page Source |
 
 A picture inside a link gets both groups. A click in a text field gets
 none of them: WebKit's editing items stay as they are.
@@ -412,7 +412,9 @@ menu has is decided by a pure function, `model::page_menu::menu_entries`.
   "Download Linked File", "Save Image to Downloads" and "Download Video"
   would save without the download question; "Search with …" opens the
   system's search in another app; the Share item shares whatever was
-  under the pointer; "Inspect Element" opens developer tools.
+  under the pointer. "Inspect Element", where WebKit offers it,
+  stays only on a page that is inspectable (see "Developer tools and
+  View Source").
 - *Replaced by wong's own, once the click is known:* Open Link, Copy
   Link, Back, Forward, Reload.
 - *Kept and renamed:* Copy and Copy Image are WebKit's items, which
@@ -608,6 +610,106 @@ preview of its own once it is chosen (what a service does with an
 address is the service's). Share… in the context menu, with its picker
 at the click; a page whose site icon wong has; File > Share… from the
 menu bar with the mouse.
+
+## Developer tools and View Source
+
+### The Developer switch
+
+**What it does.** Settings > General > Developer has one switch, "Let
+Web Inspector look into pages", off by default. While it is on, the web
+views of standard windows are inspectable (`WKWebView.isInspectable`):
+Safari's Web Inspector can attach to a page from Safari's Develop menu
+(the entry for this Mac, then wong), and so can any other tool on this
+Mac that speaks WebKit's inspection protocol. Open tabs follow the
+switch at once, also those of workspaces that are not shown.
+
+**No inspector window of wong's own.** WebKit's public interface lets
+an app allow inspection; it has no call to open an inspector and no
+context menu item for it. Measured: with `isInspectable` on, WebKit's
+"developer extras", which put Inspect Element into the page menu, stay
+off. Switching them on, or opening the inspector directly, takes
+private interfaces, which wong does not use. So there is no "Show Web
+Inspector" in the View menu and no "Inspect Element" of wong's in the
+page menu: a menu item that cannot do what it says would be worse than
+none. The note under the switch says how to get to the inspector from
+Safari and that wong has no window of its own for it. Should WebKit
+offer its own Inspect Element item on a system set up for it, wong
+keeps that item on inspectable pages and takes it out everywhere else.
+
+**The safer defaults.**
+
+- *Off by default,* and the setting is kept only while it is on.
+  An inspectable page can be read, scripted and watched by other
+  software on the Mac: wanted by someone building a site, a hole for
+  everyone else. The note under the switch says so in plain words.
+- *Private windows are never inspectable,* whatever the switch says
+  (`model::developer_tools`). A private window's pages, cookies and
+  requests stay out of other tools' reach.
+- *Development builds are no exception.* Until now a development build
+  made every web view inspectable; it follows the switch like the
+  packaged app.
+
+**What is stored.** `NSUserDefaults`, key `DeveloperTools`: `on`, or
+absent.
+
+### View Page Source
+
+**What it does.** **View > View Page Source** (⌥⌘U) and the item of
+the same name in a page's context menu open the page's source in a new
+tab next to it: the text in the system's monospaced font beside line
+numbers, under a quiet bar that names the address and the number of
+lines, in the round's colours (a private window's in a private window).
+It needs no Developer switch.
+
+**Where the text comes from.** From the document the tab already
+shows: a script in a content world of wong's, which the page cannot
+see, returns the doctype and the root element as text
+(`model::page_source`). No request is made, so the site learns nothing
+and a page behind a form or a login shows what the tab has. The price
+is that this is the document as it is now, after the page's scripts
+changed it, and written out again by WebKit: not byte for byte what the
+server sent. A plain text or JSON address shows the small document
+WebKit wraps it in.
+
+**How it is shown.** By one of wong's own pages, `wong://source/`,
+served like the history page. The source is kept in memory for the tab
+that shows it and for no other; the page is made of escaped text and
+one style sheet link. Its content security policy is narrower than the
+other internal pages': `default-src 'none'; style-src 'self'`. Nothing
+in the source runs or loads, whatever it contains.
+
+**The safer defaults.**
+
+- *Read-only, no scripts.* The page has none and its policy allows
+  none.
+- *Not recorded.* `wong://` pages never enter the history. The source
+  tab is not saved with the session and not kept for Reopen Closed Tab
+  either: its text is in memory only, so there would be nothing to come
+  back to. A tab that slept keeps its source.
+- *Only real pages.* Websites and local files. Not wong's own pages,
+  not an empty tab, and not a page wong made in a site's place (an
+  error explanation, the reader).
+- *Bounded.* Beyond 4 MB the text is cut at a line end and the bar
+  says so.
+- *Private windows* keep the source in memory like everything else;
+  it is gone with the tab.
+
+**What is stored.** Nothing on disk.
+
+**Measured (2026-11-15, development build).** The switch in Settings >
+General, off (dark) and on (light). With a temporary hook: a web view
+was not inspectable with the switch off, was with it on, and was not
+in a private window with it on; the developer extras were off in all
+three. View Page Source, run by the hook, opened the source tab for a
+local test page (dark) and in a private window (light, its colours);
+the test server logged the page's one request and no second one.
+
+**Not tried.** Attaching Safari's Web Inspector to a page with the
+switch on (it needs Safari's Develop menu and a click), flipping the
+switch by hand and its effect on open tabs, the menu items with the
+mouse or ⌥⌘U, a very long page, a page whose scripts are switched off
+for its site, a local file, a page inside a frame (the tab's main
+document is what is shown), and a source tab after sleeping.
 
 ## Small fixes after the first five features
 

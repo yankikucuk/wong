@@ -11,6 +11,7 @@
 //! wong://history/api/data      GET  JSON for the page (q=search text)
 //! wong://history/api/action    POST change something (op=..., arguments)
 //! wong://start/api/icon        GET  a site's cached icon as PNG (host=...)
+//! wong://source/               the source of a page, as text (decision 57)
 //! ```
 //!
 //! `api/` routes only answer requests made by a `wong://` page; a website
@@ -21,6 +22,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use crate::localization::{Text, active_language, text};
+use crate::model::page_source::{self, PageSource};
 use crate::services::library::{
     BookmarkNode, HistoryEntry, Library, LibraryResult, NodeKind, with_library,
 };
@@ -51,6 +53,20 @@ const HTML: &str = "text/html; charset=utf-8";
 /// Internal pages run only their own script and styles.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:";
 
+/// The source page shows text a website wrote, so it gets less than
+/// wong's other pages: its style sheet and nothing else. No script runs
+/// there, whatever the text contains.
+pub const SOURCE_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; style-src 'self'";
+
+/// The security policy for the pages of `page` (the address's host).
+pub fn content_security_policy(page: &str) -> &'static str {
+    if Page::from_host(page) == Some(Page::Source) {
+        SOURCE_CONTENT_SECURITY_POLICY
+    } else {
+        CONTENT_SECURITY_POLICY
+    }
+}
+
 /// A parsed `wong://` request.
 pub struct Request<'a> {
     pub method: &'a str,
@@ -59,6 +75,9 @@ pub struct Request<'a> {
     pub query: HashMap<String, String>,
     /// The request came from a `wong://` page (or is the page itself).
     pub from_internal_page: bool,
+    /// The page source kept for the asking tab, when it is a source tab
+    /// (`wong://source/`, decision 57).
+    pub page_source: Option<&'a PageSource>,
 }
 
 /// What to send back.
@@ -102,6 +121,9 @@ enum Page {
     Bookmarks,
     /// The new tab page (7h).
     Start,
+    /// A page's source as text (decision 57). It has no script and no
+    /// `api/` routes: the text is in the page wong serves.
+    Source,
 }
 
 impl Page {
@@ -110,6 +132,7 @@ impl Page {
             "history" => Some(Page::History),
             "bookmarks" => Some(Page::Bookmarks),
             "start" => Some(Page::Start),
+            "source" => Some(Page::Source),
             _ => None,
         }
     }
@@ -127,6 +150,10 @@ pub fn respond(request: &Request) -> Response {
             Page::Bookmarks => Response::text(HTML, BOOKMARKS_HTML),
             Page::Start if is_private(request) => Response::text(HTML, &private_start_html()),
             Page::Start => Response::text(HTML, START_HTML),
+            Page::Source => Response::text(
+                HTML,
+                &page_source::render(request.page_source, is_private(request)),
+            ),
         },
         ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
@@ -136,11 +163,15 @@ pub fn respond(request: &Request) -> Response {
                 Page::History => HISTORY_JS,
                 Page::Bookmarks => BOOKMARKS_JS,
                 Page::Start => START_JS,
+                // The source page has no script.
+                Page::Source => return Response::error(404),
             },
         ),
         (_, path) if path.starts_with("/api/") && !request.from_internal_page => {
             Response::error(403)
         }
+        // The source page has nothing to ask for and nothing to change.
+        (_, path) if page == Page::Source && path.starts_with("/api/") => Response::error(404),
         ("GET", "/api/data") => Response::json(&page_data(page, request)),
         ("GET", "/api/icon") => site_icon(request),
         ("POST", "/api/action") => match perform_action(page, &request.query) {
@@ -212,6 +243,8 @@ fn private_start_html() -> String {
 fn page_data(page: Page, request: &Request) -> Value {
     let language = active_language().code();
     match page {
+        // Never asked: the source page has no `api/` routes (`respond`).
+        Page::Source => Value::Null,
         Page::History => {
             let query = request.query.get("q").map(String::as_str).unwrap_or("");
             let before = request
@@ -513,7 +546,60 @@ mod tests {
             path,
             query: HashMap::new(),
             from_internal_page,
+            page_source: None,
         }
+    }
+
+    #[test]
+    fn the_source_page_shows_the_tabs_source_and_runs_nothing() {
+        let source = PageSource {
+            address: "https://example.com/".to_string(),
+            text: "<script>alert(1)</script>".to_string(),
+        };
+        let mut asked = request("GET", "source", "/", true);
+        asked.page_source = Some(&source);
+        let page = respond(&asked);
+        assert_eq!(page.status, 200);
+        assert!(page.content_type.starts_with("text/html"));
+        let html = String::from_utf8(page.body).expect("text");
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script"));
+
+        // Its policy allows the style sheet and nothing else; the other
+        // pages keep theirs.
+        assert_eq!(
+            content_security_policy("source"),
+            "default-src 'none'; style-src 'self'"
+        );
+        assert_eq!(content_security_policy("history"), CONTENT_SECURITY_POLICY);
+        assert_eq!(
+            respond(&request("GET", "source", "/style.css", true)).status,
+            200
+        );
+        // No script, no data, no actions.
+        assert_eq!(
+            respond(&request("GET", "source", "/page.js", true)).status,
+            404
+        );
+        assert_eq!(
+            respond(&request("GET", "source", "/api/data", true)).status,
+            404
+        );
+        assert_eq!(
+            respond(&request("POST", "source", "/api/action", true)).status,
+            404
+        );
+
+        // A tab without a kept source says so instead of showing one,
+        // and a private window's page takes the private colours.
+        let gone =
+            String::from_utf8(respond(&request("GET", "source", "/", true)).body).expect("text");
+        assert!(gone.contains(r#"<p class="source-gone">"#));
+        let mut private = request("GET", "source", "/", true);
+        private.query.insert("private".to_string(), "1".to_string());
+        private.page_source = Some(&source);
+        let html = String::from_utf8(respond(&private).body).expect("text");
+        assert!(html.contains(r#"<body class="source private">"#));
     }
 
     #[test]

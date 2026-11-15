@@ -108,6 +108,11 @@ pub struct PageState {
     pub can_go_forward: bool,
     /// The menu is opened in a private window.
     pub is_private: bool,
+    /// The page's source can be shown (`page_source::can_view_source`).
+    pub can_view_source: bool,
+    /// The page is inspectable (`developer_tools::pages_are_inspectable`):
+    /// an item of WebKit's that opens developer tools may stay.
+    pub is_inspectable: bool,
 }
 
 /// One of wong's own menu commands.
@@ -134,11 +139,13 @@ pub enum Command {
     /// The macOS share picker, for the link under the pointer or else
     /// for the page (`model::page_share`).
     Share,
+    /// The page's source as text in a new tab (`model::page_source`).
+    ViewSource,
 }
 
 impl Command {
     /// Every command, for telling a chosen menu item's tag apart.
-    pub const ALL: [Command; 17] = [
+    pub const ALL: [Command; 18] = [
         Command::OpenLinkInNewTab,
         Command::OpenLinkInBackgroundTab,
         Command::OpenLinkInPrivateWindow,
@@ -156,6 +163,7 @@ impl Command {
         Command::BookmarkPage,
         Command::SaveScreenshot,
         Command::Share,
+        Command::ViewSource,
     ];
 
     /// The words on the menu item. [`Command::SearchSelection`]'s contain
@@ -179,6 +187,7 @@ impl Command {
             Command::BookmarkPage => Text::PageMenuBookmarkPage,
             Command::SaveScreenshot => Text::MenuScreenshot,
             Command::Share => Text::MenuShare,
+            Command::ViewSource => Text::MenuViewPageSource,
         }
     }
 
@@ -249,7 +258,9 @@ const REPLACED_BY_OWN: [&str; 5] = [
     "WKMenuItemIdentifierReload",
 ];
 
-/// Opens WebKit's developer tools on the page; not shown.
+/// Opens WebKit's developer tools on the page. Kept only on a page that
+/// is inspectable. WebKit's public interface does not make it offer the
+/// item, so it shows only where the system is set up to.
 const INSPECT_ELEMENT: &str = "WKMenuItemIdentifierInspectElement";
 
 /// Adds the page, with its address, to a note in the Notes app.
@@ -335,8 +346,13 @@ fn is_kept(item: &WebKitItem, click_known: bool, page: PageState) -> bool {
     let Some(identifier) = item.identifier.as_deref() else {
         return true;
     };
-    if OUTSIDE_WONG.contains(&identifier) || identifier == INSPECT_ELEMENT {
+    if OUTSIDE_WONG.contains(&identifier) {
         return false;
+    }
+    // Developer tools only where the page may be inspected: with the
+    // Developer switch on, outside private windows.
+    if identifier == INSPECT_ELEMENT {
+        return page.is_inspectable;
     }
     // A note in another app would keep the address of a page seen in a
     // private window.
@@ -446,6 +462,10 @@ fn page_entries(page: PageState) -> Vec<Entry> {
     if page.is_web_page {
         entries.push(own(Command::Share));
     }
+    if page.can_view_source {
+        entries.push(Entry::Separator);
+        entries.push(own(Command::ViewSource));
+    }
     entries
 }
 
@@ -495,6 +515,8 @@ mod tests {
             can_go_back: true,
             can_go_forward: false,
             is_private: false,
+            can_view_source: true,
+            is_inspectable: false,
         }
     }
 
@@ -735,18 +757,38 @@ mod tests {
                 own(Command::BookmarkPage),
                 own(Command::SaveScreenshot),
                 own(Command::Share),
+                Entry::Separator,
+                own(Command::ViewSource),
             ]
+        );
+
+        // With the Developer switch on, WebKit's Inspect Element stays
+        // where WebKit put it; a private window never has it.
+        let inspectable = PageState {
+            is_inspectable: true,
+            ..page()
+        };
+        let entries = menu_entries(Some(&Click::default()), inspectable, &webkit);
+        assert_eq!(kept_identifiers(&entries, &webkit), [INSPECT_ELEMENT]);
+        assert_eq!(
+            entries.last(),
+            Some(&Entry::WebKit {
+                position: 4,
+                renamed: None
+            })
         );
 
         // A page that is not a website (a local file, one of wong's own
         // pages) cannot be bookmarked.
         let local = PageState {
             is_web_page: false,
+            can_view_source: false,
             ..page()
         };
         let commands = own_commands(&menu_entries(Some(&Click::default()), local, &webkit));
         assert!(!commands.contains(&Command::BookmarkPage));
         assert!(!commands.contains(&Command::Share));
+        assert!(!commands.contains(&Command::ViewSource));
         assert!(commands.contains(&Command::SaveScreenshot));
     }
 

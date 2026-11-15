@@ -741,5 +741,18 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuStopMicrophone => "Stop Microphone",
         Text::MenuStopCameraAndMicrophone => "Stop Camera and Microphone",
         Text::MenuShare => "Share…",
+        Text::MenuViewPageSource => "View Page Source",
+        Text::SourcePageTitle => "Source of {address}",
+        Text::SourcePageLabel => "Source of",
+        Text::SourcePageLines => "{count} lines",
+        Text::SourcePageCut => "Only the beginning is shown; the page is very long.",
+        Text::SourcePageGone => {
+            "This page's source is no longer here. Open the page again and choose View > View Page Source."
+        }
+        Text::SettingsDeveloper => "Developer:",
+        Text::SettingsDeveloperSwitch => "Let Web Inspector look into pages",
+        Text::SettingsDeveloperNote => {
+            "Off by default. While it is on, Safari's Web Inspector can open wong's pages (in Safari: Develop menu, this Mac, wong), and so can other developer tools on this Mac: they read a page, run scripts in it and see what it loads and stores. Pages in private windows can never be inspected. wong has no inspector window of its own."
+        }
     }
 }

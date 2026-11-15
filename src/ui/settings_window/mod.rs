@@ -160,6 +160,14 @@ define_class!(
             }
         }
 
+        /// Settings > General > Developer (decision 57): open tabs
+        /// become inspectable, or stop being so, at once.
+        #[unsafe(method(developerToolsToggled:))]
+        fn developer_tools_toggled(&self, sender: &NSButton) {
+            settings::set_developer_tools(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            BrowserWindowController::developer_tools_changed();
+        }
+
         /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
@@ -657,6 +665,7 @@ impl SettingsWindowController {
                 (Text::SettingsSearchEngine, self.search_engine_popup(mtm)),
                 (Text::SettingsSearchEngines, self.custom_engines_list(mtm)),
                 (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
+                (Text::SettingsDeveloper, self.developer_row(mtm)),
             ],
             Pane::Tabs => vec![
                 (Text::SettingsTabLayout, self.tab_layout_cards(mtm)),

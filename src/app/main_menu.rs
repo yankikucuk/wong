@@ -315,6 +315,14 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "",
         mtm,
     ));
+    // Same shortcut as Safari's Show Page Source.
+    menu.addItem(&item_with_modifiers(
+        Text::MenuViewPageSource,
+        sel!(viewPageSource:),
+        "u",
+        NSEventModifierFlags::Command | NSEventModifierFlags::Option,
+        mtm,
+    ));
     menu.addItem(&item(Text::MenuBoostSite, sel!(boostSite:), "", mtm));
     menu.addItem(&item(Text::MenuZapElements, sel!(zapElements:), "", mtm));
     menu.addItem(&item(

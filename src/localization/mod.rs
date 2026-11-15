@@ -709,6 +709,16 @@ pub enum Text {
     MenuStopCameraAndMicrophone,
     // Share (decision 57)
     MenuShare,
+    // Developer tools and View Source (decision 57)
+    MenuViewPageSource,
+    SourcePageTitle,
+    SourcePageLabel,
+    SourcePageLines,
+    SourcePageCut,
+    SourcePageGone,
+    SettingsDeveloper,
+    SettingsDeveloperSwitch,
+    SettingsDeveloperNote,
 }
 
 thread_local! {

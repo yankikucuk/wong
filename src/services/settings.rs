@@ -23,6 +23,7 @@ const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
 const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
+const DEVELOPER_TOOLS_KEY: &str = "DeveloperTools";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
@@ -354,6 +355,19 @@ pub fn minimum_font_size() -> crate::model::minimum_font_size::MinimumFontSize {
 
 pub fn set_minimum_font_size(choice: crate::model::minimum_font_size::MinimumFontSize) {
     write_string(MINIMUM_FONT_SIZE_KEY, Some(&choice.code()));
+}
+
+/// Whether the Developer switch is on (decision 57; off by default):
+/// web views outside private windows are then inspectable
+/// (`model::developer_tools`). Anything but a stored "on" counts as off.
+pub fn developer_tools() -> bool {
+    read_string(DEVELOPER_TOOLS_KEY).is_some_and(|value| value == "on")
+}
+
+/// Saves the Developer switch. Off removes the key, so the settings of
+/// someone who never used it hold nothing about it.
+pub fn set_developer_tools(on: bool) {
+    write_string(DEVELOPER_TOOLS_KEY, on.then_some("on"));
 }
 
 /// Whether pages must wait for a click before playing sound (on by default).

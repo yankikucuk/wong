@@ -298,6 +298,8 @@ impl BrowserWindowController {
     /// mute, split view membership and place in the recent-use order.
     fn move_tab_identity(&self, old: &WKWebView, new: &Retained<WKWebView>) {
         let ivars = self.ivars();
+        // A source tab that slept shows its source again when it wakes.
+        crate::services::internal_pages::move_page_source(old, new);
         let custom = self.custom_title(old);
         if !custom.is_empty() {
             self.set_custom_title(new, &custom);

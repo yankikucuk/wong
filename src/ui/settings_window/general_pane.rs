@@ -1,5 +1,5 @@
 //! The General pane: language, search engine, the search engines the
-//! user added, and default browser.
+//! user added, default browser and the Developer switch.
 
 use super::*;
 
@@ -108,6 +108,19 @@ impl SettingsWindowController {
                 }
             }
         }
+    }
+
+    /// The Developer switch (decision 57): off by default, with a note
+    /// that says what switching it on opens up.
+    pub(super) fn developer_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let switch = self.switch_row(
+            text(Text::SettingsDeveloperSwitch),
+            settings::developer_tools(),
+            sel!(developerToolsToggled:),
+            None,
+            mtm,
+        );
+        stacked(vec![switch, note(Text::SettingsDeveloperNote, mtm)], mtm)
     }
 
     /// The current default browser and the button that makes wong the

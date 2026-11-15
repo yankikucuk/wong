@@ -754,5 +754,18 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuStopMicrophone => "Mikrofonu Durdur",
         Text::MenuStopCameraAndMicrophone => "Kamerayı ve Mikrofonu Durdur",
         Text::MenuShare => "Paylaş…",
+        Text::MenuViewPageSource => "Sayfa Kaynağını Göster",
+        Text::SourcePageTitle => "{address} adresinin kaynağı",
+        Text::SourcePageLabel => "Kaynak:",
+        Text::SourcePageLines => "{count} satır",
+        Text::SourcePageCut => "Sayfa çok uzun; yalnızca başı gösteriliyor.",
+        Text::SourcePageGone => {
+            "Bu sayfanın kaynağı artık burada değil. Sayfayı yeniden açıp Görüntü > Sayfa Kaynağını Göster'i seç."
+        }
+        Text::SettingsDeveloper => "Geliştirici:",
+        Text::SettingsDeveloperSwitch => "Web Denetçisi sayfaları inceleyebilsin",
+        Text::SettingsDeveloperNote => {
+            "Varsayılan olarak kapalı. Açıkken Safari'nin Web Denetçisi wong'un sayfalarını açabilir (Safari'de: Geliştir menüsü, bu Mac, wong); bu Mac'teki diğer geliştirici araçları da açabilir: sayfayı okur, içinde betik çalıştırır, yüklediklerini ve sakladıklarını görürler. Gizli pencerelerdeki sayfalar hiçbir zaman incelenemez. wong'un kendi denetçi penceresi yoktur."
+        }
     }
 }

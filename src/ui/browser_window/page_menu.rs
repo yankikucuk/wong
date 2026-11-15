@@ -202,6 +202,8 @@ impl BrowserWindowController {
             can_go_back: unsafe { web_view.canGoBack() },
             can_go_forward: unsafe { web_view.canGoForward() },
             is_private: self.is_private(),
+            can_view_source: self.can_view_source(web_view),
+            is_inspectable: unsafe { web_view.isInspectable() },
         }
     }
 
@@ -337,6 +339,7 @@ impl BrowserWindowController {
                     self.show_share_picker(&item, &web_view, location);
                 }
             }
+            Command::ViewSource => self.view_page_source(&web_view),
             // WebKit's own items, carried out by WebKit.
             Command::Copy | Command::CopyImage => {}
         }

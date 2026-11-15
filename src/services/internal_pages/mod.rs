@@ -1,5 +1,6 @@
 //! Built-in pages under the `wong://` scheme: `wong://history`,
-//! `wong://bookmarks` and the new tab page `wong://start`.
+//! `wong://bookmarks`, the new tab page `wong://start` and
+//! `wong://source`, which shows a page's source as text.
 //!
 //! The pages are HTML, CSS and JavaScript compiled into the binary
 //! (`assets/`), served by a `WKURLSchemeHandler`. Their data and actions go
@@ -12,6 +13,10 @@
 
 mod routes;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use crate::model::page_source::PageSource;
 use crate::services::change_notices::{self, Change};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -28,6 +33,12 @@ pub const BOOKMARKS_URL: &str = "wong://bookmarks/";
 /// The new tab page; private windows add `?private=1` (no history shown).
 pub const START_URL: &str = "wong://start/";
 pub const PRIVATE_START_URL: &str = "wong://start/?private=1";
+/// The page that shows the source of another page as text (decision 57,
+/// `model::page_source`); a private window's adds `?private=1`. The
+/// source is the one kept for the tab that asks ([`keep_page_source`]).
+pub const SOURCE_URL: &str = "wong://source/";
+pub const PRIVATE_SOURCE_URL: &str = "wong://source/?private=1";
+
 /// A link on the new tab page that focuses the address field (decision
 /// 43); never loaded, the window answers it.
 pub const FOCUS_ADDRESS_URL: &str = "wong://action/focus-address";
@@ -126,6 +137,51 @@ pub fn is_start_page(url: &NSURL) -> bool {
     is_internal_url(url) && url.host().is_some_and(|host| host.to_string() == "start")
 }
 
+/// Whether `url` is the page that shows another page's source. Like the
+/// new tab page it is nothing to come back to: the source is kept in
+/// memory only, so the page is neither saved with the session nor
+/// reopened as a closed tab.
+pub fn is_source_page(url: &NSURL) -> bool {
+    is_internal_url(url) && url.host().is_some_and(|host| host.to_string() == "source")
+}
+
+thread_local! {
+    /// The source each source tab shows, by the tab's web view (its
+    /// address as a number, as the window identifies its tabs). In
+    /// memory only; an entry goes when its tab closes.
+    static PAGE_SOURCES: RefCell<HashMap<usize, PageSource>> = RefCell::new(HashMap::new());
+}
+
+/// The number a tab's web view is known by here.
+fn tab_key(web_view: &WKWebView) -> usize {
+    web_view as *const WKWebView as usize
+}
+
+/// Keeps `source` for the tab `web_view`, which is about to load
+/// [`SOURCE_URL`]. Nothing is written to disk.
+pub fn keep_page_source(web_view: &WKWebView, source: PageSource) {
+    PAGE_SOURCES.with_borrow_mut(|sources| {
+        sources.insert(tab_key(web_view), source);
+    });
+}
+
+/// Forgets the source kept for the tab `web_view`; call when it closes.
+pub fn forget_page_source(web_view: &WKWebView) {
+    PAGE_SOURCES.with_borrow_mut(|sources| {
+        sources.remove(&tab_key(web_view));
+    });
+}
+
+/// Hands the source kept for `old` to `new`, the web view that takes
+/// its tab's place (a tab that goes to sleep gets a new web view).
+pub fn move_page_source(old: &WKWebView, new: &WKWebView) {
+    PAGE_SOURCES.with_borrow_mut(|sources| {
+        if let Some(source) = sources.remove(&tab_key(old)) {
+            sources.insert(tab_key(new), source);
+        }
+    });
+}
+
 /// Whether `url` is an internal page.
 pub fn is_internal_url(url: &NSURL) -> bool {
     url.scheme()
@@ -210,12 +266,16 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
         .is_some_and(|document| is_internal_url(&document))
         && unsafe { web_view.URL() }.is_some_and(|shown| is_internal_url(&shown));
 
+    // The source this tab shows, when it is a source tab. Only the tab
+    // the source was kept for gets it.
+    let page_source = PAGE_SOURCES.with_borrow(|sources| sources.get(&tab_key(web_view)).cloned());
     let response = routes::respond(&routes::Request {
         method: &method,
         page: &page,
         path: &path,
         query,
         from_internal_page,
+        page_source: page_source.as_ref(),
     });
 
     let headers = NSDictionary::from_retained_objects(
@@ -226,7 +286,7 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
         ],
         &[
             NSString::from_str(response.content_type),
-            NSString::from_str(routes::CONTENT_SECURITY_POLICY),
+            NSString::from_str(routes::content_security_policy(&page)),
             NSString::from_str("no-store"),
         ],
     );

@@ -462,3 +462,19 @@ Performance:
   in the context menu, and the menu item with the mouse. A service the
   user picks may still load the address to make a preview of its own;
   that is outside wong. Noted 2026-11-15.
+- **No inspector window; the Developer switch was not tried with
+  Safari.** WebKit's public interface lets wong allow inspection but
+  not open an inspector, so pages are inspected from Safari's Develop
+  menu (ADR 0036). That a web view is inspectable with the switch on
+  and never in a private window was read back from WebKit by a
+  temporary hook; attaching Safari's Web Inspector, and the switch
+  flipped by hand, are untried. Noted 2026-11-15.
+- **View Page Source shows the document as it is now.** The text is
+  written out from the loaded page, after its scripts ran, not the
+  bytes the server sent; a plain text or JSON address shows WebKit's
+  wrapper document. A page inside a frame is not offered on its own.
+  The source tab is gone after a restart (it says so when reloaded
+  without its source). Seen with a temporary hook (dark, and light in a
+  private window); the menu items and ⌥⌘U were not tried by hand.
+  Noted 2026-11-15.
+

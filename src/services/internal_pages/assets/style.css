@@ -574,3 +574,81 @@ body.start h2 {
   align-items: center;
   gap: var(--space-small);
 }
+
+/*
+ * A page's source as text (decision 57): a quiet bar saying what it is
+ * the source of, then the text in the system's monospaced font beside
+ * its line numbers. Lines are not wrapped, so the numbers stay beside
+ * their lines; long ones scroll sideways. The page has no script.
+ */
+body.source {
+  min-height: 100vh;
+}
+
+body.source.private {
+  --page-background: var(--color-private-card);
+  --accent: var(--color-private-accent);
+}
+
+.source-bar {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: var(--space-small) var(--space-large);
+  gap: var(--space-small);
+  background: var(--page-background);
+  border-bottom: 1px solid var(--separator);
+  color: var(--text-secondary);
+  font-size: var(--type-callout);
+}
+
+.source-address {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.source-note,
+.source-count {
+  white-space: nowrap;
+}
+
+.source-code {
+  display: flex;
+  align-items: flex-start;
+  padding: var(--space-medium) 0 var(--space-huge);
+  font: var(--type-callout)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.source-code pre {
+  margin: 0;
+  font: inherit;
+  tab-size: 4;
+}
+
+.source-numbers {
+  flex: none;
+  padding: 0 var(--space-medium) 0 var(--space-large);
+  border-right: 1px solid var(--separator);
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.source-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-large) 0 var(--space-medium);
+  overflow-x: auto;
+  color: var(--text-primary);
+}
+
+.source-gone {
+  color: var(--text-secondary);
+  text-align: center;
+}

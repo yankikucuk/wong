@@ -255,6 +255,8 @@ impl BrowserWindowController {
             .or_else(|| {
                 self.page_url(web_view)
                     .filter(|url| !internal_pages::is_start_page(url))
+                    // A page's source is kept in memory only.
+                    .filter(|url| !internal_pages::is_source_page(url))
             })
             .and_then(|url| url.absoluteString())
             .map(|address| address.to_string())

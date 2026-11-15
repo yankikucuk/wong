@@ -35,7 +35,8 @@
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
-//!   `page_sharing` (the share picker),
+//!   `page_sharing` (the share picker), `developer_tools` (inspectable
+//!   pages, View Page Source),
 //!   `reader_view`, `find_bar`, `find_in_page`,
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
@@ -52,6 +53,7 @@ mod address_field;
 mod address_palette;
 mod address_suggestions;
 mod certificate_panel;
+mod developer_tools;
 mod download_animation;
 mod downloads_panel;
 mod error_page;
@@ -2004,6 +2006,15 @@ define_class!(
             let Some(web_view) = self.selected_web_view() else { return };
             if let Some(url) = web_page_url(&web_view) {
                 copy_to_clipboard(&crate::model::share_text::markdown_link(&tab_title(&web_view), &url));
+            }
+        }
+
+        /// View > View Page Source (⌥⌘U): the selected tab's page as
+        /// text, in a new tab (`developer_tools`).
+        #[unsafe(method(viewPageSource:))]
+        fn view_page_source_action(&self, _sender: Option<&AnyObject>) {
+            if let Some(web_view) = self.selected_web_view() {
+                self.view_page_source(&web_view);
             }
         }
 

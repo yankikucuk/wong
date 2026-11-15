@@ -93,9 +93,10 @@ impl BrowserWindowController {
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setAllowsBackForwardNavigationGestures(true);
             web_view.setAllowsMagnification(true);
-            // Safari's Web Inspector, only for development builds.
-            web_view.setInspectable(cfg!(debug_assertions));
         }
+        // Inspectable only with the Developer switch on, and never in a
+        // private window (decision 57).
+        self.apply_inspectability(&web_view);
         web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe {
@@ -353,6 +354,7 @@ impl BrowserWindowController {
             .borrow_mut()
             .forget(page_key(web_view));
         page_menu::forget(web_view);
+        internal_pages::forget_page_source(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }

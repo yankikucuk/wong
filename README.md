@@ -536,8 +536,8 @@ Link in New Tab, in a Background Tab or in a Private Window, Download
 Linked File, Bookmark Link… and Copy Link; for a picture, Open Image in
 New Tab, Save Image… and Copy Image; for selected text, Search with your
 default search engine and Copy; for the page itself, Back, Forward,
-Reload, Bookmark This Page…, Save Screenshot… and Share…; a link has
-Share… too. Below them stay the
+Reload, Bookmark This Page…, Save Screenshot…, Share… and View Page
+Source; a link has Share… too. Below them stay the
 system's items as WebKit provides them (Look Up, Translate, Speech,
 Services, spelling), in the system's language.
 
@@ -559,6 +559,23 @@ shared by its address alone. wong's own pages and local files are not
 shared. wong gives the picker the title and the site's icon itself, so
 macOS does not load the page a second time to show them. See
 [ADR 0036](docs/adr/0036-feature-round.md).
+
+## Page source and developer tools
+
+**View > View Page Source** (⌥⌘U), also in a page's context menu,
+opens the page's source in a new tab: plain text in a monospaced font
+with line numbers, read-only, with nothing in it that runs. The text is
+taken from the page as the tab has it, so nothing is requested again;
+it is the document as it is now, after the page's scripts ran. The
+source tab is not recorded in the history and not restored after a
+restart.
+
+**Settings > General > Developer** (off by default) lets Safari's Web
+Inspector look into wong's pages: in Safari, Develop menu, this Mac,
+wong. Other developer tools on the Mac can then do the same, which is
+why it is a switch. Pages in private windows can never be inspected.
+wong has no inspector window of its own: WebKit gives apps no public
+way to open one. See [ADR 0036](docs/adr/0036-feature-round.md).
 
 ## Site logins
 
@@ -596,6 +613,8 @@ row of names at the top of the window:
 - **General:** interface language, search engine, the search engines you
   added (with their keywords), and which app opens web links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
+  The Developer switch (off by default) lets Safari's Web Inspector
+  look into pages; never into private windows.
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
   two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
@@ -711,6 +730,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘O | Open a local file |
 | ⌘. | Stop loading |
 | ⇧⌘R | Show or hide the reader view |
+| ⌥⌘U | View the page's source in a new tab |
 | ⌘[ / ⌘] | Back / forward |
 | ⇧⌘W | Close window |
 | ⌃⌘F | Enter or leave full screen |
@@ -741,6 +761,7 @@ src/
     workspaces.rs            the workspace list and its rules (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
+    developer_tools.rs       which pages developer tools may look into (tested)
     address_input.rs         typed text -> URL or DuckDuckGo search (tested)
     certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
     https_only.rs            which plain http pages open, and "Open Anyway" hosts (tested)
@@ -751,6 +772,7 @@ src/
     option_preview.rs        the shapes of Settings' option card previews (tested)
     page_menu.rs             what a page's context menu offers for what was clicked (tested)
     page_share.rs            what Share hands to the macOS share picker (tested)
+    page_source.rs           View Page Source: reading and rendering a page's source (tested)
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
@@ -771,7 +793,7 @@ src/
     library/                 history, bookmarks, suggestions in SQLite (tested)
       bookmarks_html.rs      bookmark file import/export format (tested)
     browsing_data.rs         clearing history, site data, cache, downloads (tested)
-    internal_pages/          wong://history, wong://bookmarks, wong://start
+    internal_pages/          wong://history, wong://bookmarks, wong://start, wong://source
       routes.rs              request routing and api/ (tested)
       assets/                the pages' HTML, CSS and JavaScript
     downloads/               saving files, quarantine, the downloads list
@@ -821,6 +843,7 @@ src/
       site_panel.rs          the site information panel (tested)
       site_settings_views.rs applying per-site settings: scripts, pop-ups, autoplay
       certificate_panel.rs   the certificates of a connection, and why one was refused
+      developer_tools.rs     inspectable pages (the Developer switch), View Page Source
       share_actions.rs       exporting and importing shared setups
       download_animation.rs  the download symbol's flight to the button (tested)
       folder_actions.rs      tab folders: adding, removing, renaming
