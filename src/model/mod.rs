@@ -18,6 +18,7 @@ pub mod media_capture;
 pub mod minimum_font_size;
 pub mod option_preview;
 pub mod page_menu;
+pub mod page_share;
 pub mod pending_titles;
 pub mod search_engine;
 pub mod session;

@@ -131,11 +131,14 @@ pub enum Command {
     Reload,
     BookmarkPage,
     SaveScreenshot,
+    /// The macOS share picker, for the link under the pointer or else
+    /// for the page (`model::page_share`).
+    Share,
 }
 
 impl Command {
     /// Every command, for telling a chosen menu item's tag apart.
-    pub const ALL: [Command; 16] = [
+    pub const ALL: [Command; 17] = [
         Command::OpenLinkInNewTab,
         Command::OpenLinkInBackgroundTab,
         Command::OpenLinkInPrivateWindow,
@@ -152,6 +155,7 @@ impl Command {
         Command::Reload,
         Command::BookmarkPage,
         Command::SaveScreenshot,
+        Command::Share,
     ];
 
     /// The words on the menu item. [`Command::SearchSelection`]'s contain
@@ -174,6 +178,7 @@ impl Command {
             Command::Reload => Text::ToolbarReload,
             Command::BookmarkPage => Text::PageMenuBookmarkPage,
             Command::SaveScreenshot => Text::MenuScreenshot,
+            Command::Share => Text::MenuShare,
         }
     }
 
@@ -375,6 +380,7 @@ fn link_entries(click: &Click) -> Vec<Entry> {
         own(Command::DownloadLinkedFile),
         own(Command::BookmarkLink),
         own(Command::CopyLink),
+        own(Command::Share),
     ]
 }
 
@@ -436,6 +442,10 @@ fn page_entries(page: PageState) -> Vec<Entry> {
         entries.push(own(Command::BookmarkPage));
     }
     entries.push(own(Command::SaveScreenshot));
+    // Only a website has an address to share.
+    if page.is_web_page {
+        entries.push(own(Command::Share));
+    }
     entries
 }
 
@@ -553,6 +563,7 @@ mod tests {
                 Command::DownloadLinkedFile,
                 Command::BookmarkLink,
                 Command::CopyLink,
+                Command::Share,
             ]
         );
         // Only the item without an identifier (Services) is left of
@@ -723,6 +734,7 @@ mod tests {
                 Entry::Separator,
                 own(Command::BookmarkPage),
                 own(Command::SaveScreenshot),
+                own(Command::Share),
             ]
         );
 
@@ -734,6 +746,7 @@ mod tests {
         };
         let commands = own_commands(&menu_entries(Some(&Click::default()), local, &webkit));
         assert!(!commands.contains(&Command::BookmarkPage));
+        assert!(!commands.contains(&Command::Share));
         assert!(commands.contains(&Command::SaveScreenshot));
     }
 

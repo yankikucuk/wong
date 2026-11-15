@@ -69,7 +69,8 @@ define_class!(
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
-            BrowserWindowController::prepare_page_menu(self, menu);
+            let location = self.convertPoint_fromView(event.locationInWindow(), None);
+            BrowserWindowController::prepare_page_menu(self, menu, location);
         }
     }
 );
@@ -173,13 +174,16 @@ fn take_report(web_view: &WKWebView) -> Option<Click> {
 pub struct MenuClick {
     web_view: Retained<WKWebView>,
     click: Click,
+    /// Where the pointer was, in the web view's coordinates: where the
+    /// share picker points.
+    location: NSPoint,
 }
 
 impl BrowserWindowController {
     /// Rebuilds the context menu WebKit is about to show for `web_view`,
-    /// in the window that holds it. A web view no window holds keeps
-    /// WebKit's menu.
-    fn prepare_page_menu(web_view: &WKWebView, menu: &NSMenu) {
+    /// in the window that holds it; `location` is where the pointer is
+    /// in the web view. A web view no window holds keeps WebKit's menu.
+    fn prepare_page_menu(web_view: &WKWebView, menu: &NSMenu, location: NSPoint) {
         let owner = OPEN_WINDOWS.with_borrow(|windows| {
             windows
                 .iter()
@@ -187,7 +191,7 @@ impl BrowserWindowController {
                 .cloned()
         });
         if let Some(controller) = owner {
-            controller.rebuild_page_menu(web_view, menu);
+            controller.rebuild_page_menu(web_view, menu, location);
         }
     }
 
@@ -203,7 +207,7 @@ impl BrowserWindowController {
 
     /// Puts wong's items into `menu` and takes out what
     /// `model::page_menu` does not keep of WebKit's.
-    fn rebuild_page_menu(&self, web_view: &WKWebView, menu: &NSMenu) {
+    fn rebuild_page_menu(&self, web_view: &WKWebView, menu: &NSMenu, location: NSPoint) {
         let click = take_report(web_view);
         let webkit_items: Vec<Retained<NSMenuItem>> = menu.itemArray().iter().collect();
         let described: Vec<WebKitItem> = webkit_items
@@ -219,6 +223,7 @@ impl BrowserWindowController {
         *self.ivars().page_menu_click.borrow_mut() = Some(MenuClick {
             web_view: web_view.retain(),
             click: click.unwrap_or_default(),
+            location,
         });
 
         menu.removeAllItems();
@@ -272,7 +277,11 @@ impl BrowserWindowController {
         let Some(command) = Command::from_code(item.tag()) else {
             return;
         };
-        let Some(MenuClick { web_view, click }) = self.ivars().page_menu_click.borrow().clone()
+        let Some(MenuClick {
+            web_view,
+            click,
+            location,
+        }) = self.ivars().page_menu_click.borrow().clone()
         else {
             return;
         };
@@ -316,6 +325,16 @@ impl BrowserWindowController {
                         false,
                         self.mtm(),
                     );
+                }
+            }
+            Command::Share => {
+                // The link under the pointer, or else the page.
+                let item = match click.web_link() {
+                    Some(link) => crate::model::page_share::link_item(link),
+                    None => self.shared_page(&web_view),
+                };
+                if let Some(item) = item {
+                    self.show_share_picker(&item, &web_view, location);
                 }
             }
             // WebKit's own items, carried out by WebKit.

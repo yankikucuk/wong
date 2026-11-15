@@ -383,10 +383,10 @@ and then what is kept of WebKit's menu:
 
 | Clicked | wong's items |
 |---------|--------------|
-| A link | Open Link in New Tab, Open Link in Background Tab, Open Link in Private Window; Download Linked File, Bookmark Link…, Copy Link |
+| A link | Open Link in New Tab, Open Link in Background Tab, Open Link in Private Window; Download Linked File, Bookmark Link…, Copy Link, Share… |
 | A picture | Open Image in New Tab, Save Image…, Copy Image |
 | Selected text | Search with *engine* (the default one, also an added one), Copy |
-| The page itself | Back, Forward, Reload; Bookmark This Page…, Save Screenshot… |
+| The page itself | Back, Forward, Reload; Bookmark This Page…, Save Screenshot…, Share… |
 
 A picture inside a link gets both groups. A click in a text field gets
 none of them: WebKit's editing items stay as they are.
@@ -546,6 +546,68 @@ the muted state, a capture inside a frame, a capturing tab left alone
 past the sleep time, a capturing tab in a workspace that is not shown
 (nothing shows it there), and the tab menu's two items. A click on a
 mark was not made.
+
+## Share
+
+**What it does.** **File > Share…** opens the macOS share picker
+(`NSSharingServicePicker`) for the page the selected tab shows, pointing
+at the top of the page. A page's context menu has **Share…** too: for a
+link it shares the link, on the page itself the page, and the picker
+points at where the click was. The picker and every service in it
+(AirDrop, Mail, Messages, Notes, extensions the user installed) are the
+system's; wong only decides what is handed over
+(`model::page_share`).
+
+**What is handed over.**
+
+| Shared | Address | Subject for the chosen service | Heading in the picker |
+|--------|---------|-------------------------------|-----------------------|
+| A page, standard window | the page's | the page's title | the title |
+| A page, private window | the page's | none | the address, short |
+| A link | the link's | none | the address, short |
+
+**The safer defaults.**
+
+- *Websites only.* Share is offered for `http` and `https` addresses.
+  wong's own pages have nothing to share, an empty tab neither, and a
+  `file:` address is left out because a service would send the file
+  itself. The menu item is switched off and the context menu has no
+  Share… where it does not apply.
+- *A private window shares the address and nothing else.* The title is
+  what the history would have kept of the visit; a private window keeps
+  no history, and so the title does not leave it either, neither as a
+  subject nor as the picker's heading. A link is shared by its address
+  alone in every window: its words are the page's, not the user's.
+- *The system does not load the page again.* Handed a bare address, the
+  picker fetches the page itself to show a title and a picture above its
+  list. Measured: one request for the page with a link-preview user
+  agent and three for icons, made by the system outside wong's tabs,
+  without the blocking rules and without the private window's store.
+  wong therefore hands over the address together with a heading and a
+  picture of its own (`NSPreviewRepresentingActivityItem`: the title or
+  the short address, and the site icon the window has, else a globe).
+  With that the picker made no request.
+- *WebKit's own Share item is not shown* in the context menu (see "Page
+  context menu"): it shares whatever is under the pointer, the selected
+  text or a picture included, and takes no account of private windows.
+
+**What is stored.** Nothing. The picker and its delegate are kept in
+memory until the next one replaces them.
+
+**Measured (2026-11-15, development build, a local server that logs
+requests).** File > Share… was run by a temporary hook, not from the
+menu. The picker appeared at the top of the page with the system's
+services, headed by the page's title in a standard window (dark and
+light) and by the short address in a private one. The server saw the
+second request for the page with a bare address and none with wong's
+heading and picture.
+
+**Not tried.** Choosing a service: that it gets the address, that Mail
+or Messages take the subject, and that no service loads the page for a
+preview of its own once it is chosen (what a service does with an
+address is the service's). Share… in the context menu, with its picker
+at the click; a page whose site icon wong has; File > Share… from the
+menu bar with the mouse.
 
 ## Small fixes after the first five features
 

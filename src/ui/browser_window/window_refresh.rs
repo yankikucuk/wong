@@ -39,6 +39,9 @@ impl BrowserWindowController {
             || action == sel!(copyPageAddressAsMarkdown:)
         {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
+        } else if action == sel!(sharePage:) {
+            // Only a website has an address to share (`model::page_share`).
+            selected.is_some_and(|web_view| self.shared_page(&web_view).is_some())
         } else if action == sel!(closeTab:) {
             // Off when ⌘W would do nothing: only pinned tabs are open.
             !matches!(

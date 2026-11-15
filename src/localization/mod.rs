@@ -707,6 +707,8 @@ pub enum Text {
     MenuStopCamera,
     MenuStopMicrophone,
     MenuStopCameraAndMicrophone,
+    // Share (decision 57)
+    MenuShare,
 }
 
 thread_local! {

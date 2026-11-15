@@ -35,6 +35,7 @@
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
+//!   `page_sharing` (the share picker),
 //!   `reader_view`, `find_bar`, `find_in_page`,
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
@@ -68,6 +69,7 @@ mod local_files;
 mod navigation;
 mod page_requests;
 mod page_security;
+mod page_sharing;
 mod page_theme;
 mod page_zoom;
 mod reader_detection;
@@ -364,6 +366,9 @@ pub struct BrowserWindowState {
     /// The right click the page's context menu was last built for
     /// (`page_menu`); its commands act on it.
     page_menu_click: RefCell<Option<page_menu::MenuClick>>,
+    /// The share picker shown last, kept alive with its delegate
+    /// (`page_sharing`).
+    share_picker: RefCell<Option<page_sharing::OpenSharePicker>>,
     /// The secure connections that failed, by the tab that shows the
     /// explanation, and the connection the certificate panel shows while
     /// it is open (`certificate_panel`).
@@ -2000,6 +2005,13 @@ define_class!(
             if let Some(url) = web_page_url(&web_view) {
                 copy_to_clipboard(&crate::model::share_text::markdown_link(&tab_title(&web_view), &url));
             }
+        }
+
+        /// File > Share…: the macOS share picker for the selected tab's
+        /// page (`page_sharing`).
+        #[unsafe(method(sharePage:))]
+        fn share_page(&self, _sender: Option<&AnyObject>) {
+            self.share_selected_page();
         }
 
         /// File > Export as PDF….

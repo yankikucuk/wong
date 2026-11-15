@@ -740,5 +740,6 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuStopCamera => "Stop Camera",
         Text::MenuStopMicrophone => "Stop Microphone",
         Text::MenuStopCameraAndMicrophone => "Stop Camera and Microphone",
+        Text::MenuShare => "Share…",
     }
 }

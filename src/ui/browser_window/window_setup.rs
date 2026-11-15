@@ -104,6 +104,7 @@ impl BrowserWindowController {
             posted_pages: RefCell::new(std::collections::HashSet::new()),
             pop_up_question_open: Cell::new(false),
             page_menu_click: RefCell::new(None),
+            share_picker: RefCell::new(None),
             failed_connections: RefCell::new(std::collections::HashMap::new()),
             shown_connection: RefCell::new(None),
             generated_page_loads: RefCell::new(std::collections::HashMap::new()),

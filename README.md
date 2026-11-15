@@ -536,7 +536,8 @@ Link in New Tab, in a Background Tab or in a Private Window, Download
 Linked File, Bookmark Link… and Copy Link; for a picture, Open Image in
 New Tab, Save Image… and Copy Image; for selected text, Search with your
 default search engine and Copy; for the page itself, Back, Forward,
-Reload, Bookmark This Page… and Save Screenshot…. Below them stay the
+Reload, Bookmark This Page…, Save Screenshot… and Share…; a link has
+Share… too. Below them stay the
 system's items as WebKit provides them (Look Up, Translate, Speech,
 Services, spelling), in the system's language.
 
@@ -546,6 +547,18 @@ asks like any download. In a private window, Open Link in Private Window
 opens a tab in that same window. WebKit's own items that open separate
 windows, download without asking or search in another app are not
 shown. See [ADR 0036](docs/adr/0036-feature-round.md).
+
+## Sharing a page
+
+**File > Share…** opens the macOS share picker (AirDrop, Mail, Messages,
+Notes and so on) for the page you are looking at; **Share…** in a
+page's context menu does the same for the page or, on a link, for the
+link. What is shared is the address, with the page's title as the
+subject. A private window shares the address only, and a link is always
+shared by its address alone. wong's own pages and local files are not
+shared. wong gives the picker the title and the site's icon itself, so
+macOS does not load the page a second time to show them. See
+[ADR 0036](docs/adr/0036-feature-round.md).
 
 ## Site logins
 
@@ -737,6 +750,7 @@ src/
     command_palette.rs       which menu commands match typed text (tested)
     option_preview.rs        the shapes of Settings' option card previews (tested)
     page_menu.rs             what a page's context menu offers for what was clicked (tested)
+    page_share.rs            what Share hands to the macOS share picker (tested)
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
@@ -783,6 +797,7 @@ src/
       assets/json_viewer.js  the viewer itself, in its own content world
       page_requests.rs       camera, microphone, location, logins, uploads
       page_security.rs       insecure pages and the warning symbol in the address field
+      page_sharing.rs        File > Share… and the context menu's Share…: the share picker
       page_zoom.rs           page zoom per site; the minimum font size
       reader_view.rs         switching the reader view
       find_in_page.rs        the window's side of find in page

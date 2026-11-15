@@ -455,3 +455,10 @@ Performance:
   The workspace switcher shows nothing about its tabs. The tab stays
   awake and keeps capturing; its mark shows when the workspace is shown
   again. Noted 2026-11-15.
+- **Share was opened, never used.** The share picker was shown by a
+  temporary hook (dark and light, a private window) and seen to make no
+  request of its own with wong's heading and picture. Not tried:
+  choosing a service, the subject arriving in Mail or Messages, Share…
+  in the context menu, and the menu item with the mouse. A service the
+  user picks may still load the address to make a preview of its own;
+  that is outside wong. Noted 2026-11-15.

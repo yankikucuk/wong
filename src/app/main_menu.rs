@@ -159,6 +159,8 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         mtm,
     ));
     menu.addItem(&item(Text::MenuPrint, sel!(printPage:), "p", mtm));
+    // The macOS share picker for the page's address (decision 57).
+    menu.addItem(&item(Text::MenuShare, sel!(sharePage:), "", mtm));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     menu.addItem(&item(Text::MenuCloseTab, sel!(closeTab:), "w", mtm));
     menu.addItem(&item_with_modifiers(

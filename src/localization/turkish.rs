@@ -753,5 +753,6 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuStopCamera => "Kamerayı Durdur",
         Text::MenuStopMicrophone => "Mikrofonu Durdur",
         Text::MenuStopCameraAndMicrophone => "Kamerayı ve Mikrofonu Durdur",
+        Text::MenuShare => "Paylaş…",
     }
 }
