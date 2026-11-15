@@ -196,6 +196,13 @@ define_class!(
             settings::set_ask_where_to_save(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// Settings > Tabs > tab previews (decision 57). A card that is
+        /// on screen goes by itself: it asks the setting while it shows.
+        #[unsafe(method(tabPreviewsToggled:))]
+        fn tab_previews_toggled(&self, sender: &NSButton) {
+            settings::set_tab_previews(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
@@ -702,6 +709,7 @@ impl SettingsWindowController {
                 (Text::SettingsHideSidebar, self.sidebar_hiding_popup(mtm)),
                 (Text::SettingsControlTab, self.control_tab_popup(mtm)),
                 (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
+                (Text::SettingsTabPreviews, self.tab_previews_row(mtm)),
                 (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
             ],
             Pane::Websites => vec![

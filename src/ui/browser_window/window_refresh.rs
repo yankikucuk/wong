@@ -50,6 +50,9 @@ impl BrowserWindowController {
                 self.ivars().tabs.borrow().close_shortcut(),
                 Some(CloseShortcut::Stay) | None
             )
+        } else if action == sel!(moveTabToNewWindow:) {
+            let selected = self.ivars().tabs.borrow().selected_index();
+            selected.is_some_and(|index| self.can_move_to_new_window(index))
         } else if action == sel!(clearWorkspaceTabs:) {
             self.clear_plan().is_some()
         } else if action == sel!(exportWorkspace:) {
@@ -230,6 +233,7 @@ impl BrowserWindowController {
                         // Every pane of a shown split view looks selected.
                         is_selected: Some(index) == selected || self.is_in_shown_split(web_view),
                         can_split: self.can_split_with(index),
+                        can_move_to_new_window: self.can_move_to_new_window(index),
                         is_pinned: tabs.is_pinned(index),
                         is_essential: self.is_essential(web_view),
                         accent: accent.clone(),

@@ -89,15 +89,27 @@ impl BrowserWindowController {
         // A web view whose context menu wong can change (`page_menu`).
         let web_view = page_menu::PageWebView::for_tab(frame, configuration, mtm);
         unsafe {
-            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
-            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setAllowsBackForwardNavigationGestures(true);
             web_view.setAllowsMagnification(true);
         }
+        web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        self.wire_web_view(&web_view);
+        web_view
+    }
+
+    /// Makes this controller the one `web_view` answers to: its
+    /// delegates and the observer of its title, address and progress.
+    /// For a web view made here, and for one that arrives from another
+    /// window with its page (`tab_moving`); [`Self::unwire_web_view`]
+    /// undoes it.
+    pub(super) fn wire_web_view(&self, web_view: &WKWebView) {
+        unsafe {
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+        }
         // Inspectable only with the Developer switch on, and never in a
         // private window (decision 57).
-        self.apply_inspectability(&web_view);
-        web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
+        self.apply_inspectability(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe {
                 web_view.addObserver_forKeyPath_options_context(
@@ -109,8 +121,7 @@ impl BrowserWindowController {
             }
         }
         // Idle time for tab sleeping counts from here until first shown.
-        self.stamp_left(page_key(&web_view));
-        web_view
+        self.stamp_left(page_key(web_view));
     }
 
     /// Adds a tab at the end, selects it and loads `url` or focuses the
@@ -164,7 +175,7 @@ impl BrowserWindowController {
     /// otherwise it shows the next workspace that does. Closing it there
     /// discarded those workspaces' tabs, pins and folders without a word
     /// (ADR 0035, F02).
-    fn after_last_tab_closed(&self) {
+    pub(super) fn after_last_tab_closed(&self) {
         if let Some(next) = self.next_workspace_with_tabs() {
             self.switch_workspace(&next);
         } else if let Some(window) = self.ivars().window.get() {
@@ -294,8 +305,20 @@ impl BrowserWindowController {
     }
 
     /// Detaches everything that points back at this controller before the
-    /// web view is released.
+    /// web view is released, and stops what it loads.
     pub(super) fn release_web_view(&self, web_view: &WKWebView) {
+        page_menu::forget(web_view);
+        internal_pages::forget_page_source(web_view);
+        unsafe { web_view.stopLoading() };
+        self.unwire_web_view(web_view);
+    }
+
+    /// Takes `web_view` out of this window without touching its page:
+    /// everything this controller keeps about the tab is forgotten and
+    /// the web view no longer answers to it. A released tab goes through
+    /// here, and so does one that moves to another window with its page
+    /// (`tab_moving`), which that window then wires to itself.
+    pub(super) fn unwire_web_view(&self, web_view: &WKWebView) {
         HELD_LOADS.with_borrow_mut(|held| held.retain(|(tab, _)| !ptr::eq(&**tab, web_view)));
         self.forget_in_split(web_view);
         self.forget_custom_title(web_view);
@@ -353,13 +376,10 @@ impl BrowserWindowController {
             .tab_audio
             .borrow_mut()
             .forget(page_key(web_view));
-        page_menu::forget(web_view);
-        internal_pages::forget_page_source(web_view);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }
         unsafe {
-            web_view.stopLoading();
             web_view.setNavigationDelegate(None);
             web_view.setUIDelegate(None);
         }

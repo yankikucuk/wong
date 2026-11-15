@@ -37,6 +37,8 @@ pub mod site_styles;
 pub mod suggestion_list;
 pub mod tab_folders;
 pub mod tab_list;
+pub mod tab_moves;
+pub mod tab_preview;
 pub mod tab_sleep;
 pub mod text_folding;
 pub mod workspace_themes;

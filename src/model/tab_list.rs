@@ -119,6 +119,16 @@ impl<T> TabList<T> {
         index
     }
 
+    /// Inserts `item` at `index` and selects it: a tab that arrives from
+    /// another window at the place it was dropped. The place is kept
+    /// after the pinned tabs and within the list.
+    pub fn insert_and_select(&mut self, index: usize, item: T) -> usize {
+        let index = index.clamp(self.pinned_count, self.items.len());
+        self.items.insert(index, item);
+        self.selected = index;
+        index
+    }
+
     /// Selects `index`; out-of-range indices are ignored.
     pub fn select(&mut self, index: usize) -> bool {
         if index < self.items.len() {
@@ -341,6 +351,29 @@ impl<T> Default for TabList<T> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_arriving_tab_is_inserted_after_the_pinned_tabs_and_selected() {
+        let mut tabs = TabList::new();
+        for tab in ["pin", "a", "b"] {
+            tabs.push_and_select(tab);
+        }
+        tabs.set_pinned(0, true);
+        assert_eq!(tabs.insert_and_select(2, "moved"), 2);
+        assert_eq!(
+            tabs.iter().copied().collect::<Vec<_>>(),
+            ["pin", "a", "moved", "b"]
+        );
+        assert_eq!(tabs.selected(), Some(&"moved"));
+        // Never among the pinned tabs, never past the end.
+        assert_eq!(tabs.insert_and_select(0, "front"), 1);
+        assert_eq!(tabs.insert_and_select(99, "last"), 5);
+        assert_eq!(tabs.selected(), Some(&"last"));
+        assert_eq!(tabs.pinned_count(), 1);
+        let mut empty = TabList::new();
+        assert_eq!(empty.insert_and_select(3, "only"), 0);
+        assert_eq!(empty.selected(), Some(&"only"));
+    }
 
     #[test]
     fn clear_closes_the_unpinned_tabs_and_keeps_the_pinned_ones() {

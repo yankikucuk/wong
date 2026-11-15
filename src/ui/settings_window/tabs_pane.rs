@@ -1,4 +1,5 @@
-//! The Tabs pane: tab layout, density, sleeping tabs and site routes.
+//! The Tabs pane: tab layout, density, sleeping tabs, tab previews and
+//! site routes.
 
 use super::*;
 use crate::model::option_preview::Preview;
@@ -15,6 +16,20 @@ pub(super) const TAB_LAYOUT_CARDS: [(TabLayout, Preview, Text); 2] = [
 ];
 
 impl SettingsWindowController {
+    /// Whether resting the pointer on a tab shows its preview card
+    /// (decision 57; on by default), with a note on what the card holds
+    /// and that its picture is not kept.
+    pub(super) fn tab_previews_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let switch = self.switch_row(
+            text(Text::SettingsTabPreviewsSwitch),
+            settings::tab_previews(),
+            sel!(tabPreviewsToggled:),
+            None,
+            mtm,
+        );
+        stacked(vec![switch, note(Text::SettingsTabPreviewsNote, mtm)], mtm)
+    }
+
     /// The tab layout as two option cards, each with a drawn miniature
     /// of the window (decision 55, step S7). The card's position is the
     /// index into [`TAB_LAYOUT_CARDS`].

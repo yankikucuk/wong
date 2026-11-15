@@ -68,11 +68,13 @@ define_class!(
         #[unsafe(method(mouseEntered:))]
         fn mouse_entered(&self, _event: &NSEvent) {
             self.show_hover(true);
+            self.tell_window_about_hover(sel!(tabHoverBegan:));
         }
 
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
             self.show_hover(false);
+            self.tell_window_about_hover(sel!(tabHoverEnded:));
         }
     }
 );
@@ -96,6 +98,21 @@ impl TabRow {
         let row: Retained<Self> = unsafe { msg_send![super(this), init] };
         row.show_hover(false);
         row
+    }
+
+    /// Tells the window's controller (its delegate) that the pointer
+    /// entered or left this tab, for the hover preview
+    /// (`browser_window::tab_preview`). `message` takes this row.
+    fn tell_window_about_hover(&self, message: objc2::runtime::Sel) {
+        let Some(delegate) = self.window().and_then(|window| window.delegate()) else {
+            return;
+        };
+        let delegate: &AnyObject = (*delegate).as_ref();
+        let answers: bool = unsafe { msg_send![delegate, respondsToSelector: message] };
+        if answers {
+            let _: Option<Retained<AnyObject>> =
+                unsafe { msg_send![delegate, performSelector: message, withObject: self] };
+        }
     }
 
     fn set_close_button(&self, close: &NSButton) {
@@ -278,6 +295,24 @@ impl TabTitleButton {
         }
         let Some((pill, stack)) = pill else { return };
         pill.setAlphaValue(1.0);
+        // Let go over anything but this window: the tab may move to the
+        // window under the pointer or get a window of its own
+        // (decision 57, `tab_moving`).
+        let screen_point = window.convertPointToScreen(last);
+        let window_under_pointer =
+            objc2_app_kit::NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
+                screen_point,
+                0,
+                self.mtm(),
+            );
+        if window_under_pointer != window.windowNumber() {
+            if let Some(target) = self.target() {
+                let _: () = unsafe {
+                    msg_send![&*target, tabDroppedOutsideFrom: self.tag(), at: screen_point]
+                };
+            }
+            return;
+        }
         if over_page {
             if let Some(target) = self.target() {
                 let _: () = unsafe { msg_send![&*target, splitTabFromDrag: self] };
@@ -361,6 +396,26 @@ pub(super) fn drop_index(
         })
         .map(|view| crate::ui::browser_window::folder_views::tab_weight(&view))
         .sum()
+}
+
+/// Where `point` (in `stack`'s coordinates) falls in the tab list that
+/// `stack` shows, counted in tabs from the start of the window's list:
+/// the place a tab from another window lands when dropped there.
+/// `first_if_empty` is the index the stack's first tab would have while
+/// it shows none.
+pub fn tab_position_at(
+    stack: &NSStackView,
+    point: objc2_foundation::NSPoint,
+    first_if_empty: usize,
+) -> usize {
+    let first_in_stack = stack
+        .arrangedSubviews()
+        .iter()
+        .filter_map(|view| crate::ui::browser_window::folder_views::first_tab_index(&view))
+        .min()
+        .unwrap_or(first_if_empty);
+    // No row of this list is being dragged, so none is left out.
+    first_in_stack + drop_index(stack, stack, point)
 }
 
 /// "Always Open This Site In": one item per workspace (the current route
@@ -933,6 +988,21 @@ pub(super) fn tab_menu(
                 2,
             );
         }
+    }
+    if tab.can_move_to_new_window {
+        // Above the separator, after Pin and Mute: the tab keeps its
+        // page and gets a window of its own (decision 57).
+        menu.insertItem_atIndex(
+            &crate::ui::browser_window::folder_views::menu_item(
+                text(Text::TabMenuMoveToNewWindow),
+                sel!(moveTabToNewWindowFromMenu:),
+                "",
+                index as isize,
+                target,
+                mtm,
+            ),
+            2,
+        );
     }
     if let Some(move_menu) = move_menu {
         // Above the separator, after Pin and Mute.

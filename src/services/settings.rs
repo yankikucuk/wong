@@ -25,6 +25,7 @@ const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
 const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
 const DEVELOPER_TOOLS_KEY: &str = "DeveloperTools";
 const DOWNLOAD_FOLDER_KEY: &str = "DownloadFolder";
+const TAB_PREVIEWS_KEY: &str = "TabPreviews";
 const ASK_WHERE_TO_SAVE_KEY: &str = "AskWhereToSave";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
@@ -395,6 +396,17 @@ pub fn ask_where_to_save() -> bool {
 /// Saves "Ask where to save each file". Off removes the key.
 pub fn set_ask_where_to_save(ask: bool) {
     write_string(ASK_WHERE_TO_SAVE_KEY, ask.then_some("on"));
+}
+
+/// Whether resting the pointer on a tab shows its preview card (on by
+/// default; decision 57).
+pub fn tab_previews() -> bool {
+    read_string(TAB_PREVIEWS_KEY).is_none_or(|value| value != "off")
+}
+
+/// Saves the tab preview switch. On is the default and removes the key.
+pub fn set_tab_previews(on: bool) {
+    write_string(TAB_PREVIEWS_KEY, (!on).then_some("off"));
 }
 
 /// Whether pages must wait for a click before playing sound (on by default).

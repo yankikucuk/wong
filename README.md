@@ -151,7 +151,9 @@ is drawn in its own ink-tinted colours (window, page card, address
 palette) and carries a small **Private** label in the middle of the
 sidebar's footer, or in the toolbar when tabs are on top. Its new tab page says what a
 private window keeps and shows favourites only. A private window never
-adds to the site icon cache.
+adds to the site icon cache. A tab dragged out of a private window gets
+a private window that shares its cookies (see **Tabs**); no other two
+private windows share anything.
 
 ## Loading and errors
 
@@ -374,6 +376,31 @@ Settings > Websites lists boosted and zapped sites. Private windows offer
 neither, so they never store which sites you visited, and show every site
 as it is: a saved Boost or Zap is not applied there, because a site can
 notice it.
+
+**Tab previews:** rest the pointer on a tab that is not the one on screen
+and, after half a second, a small card shows the page's title, its site
+and a picture of the page. The picture is taken at that moment and
+dropped when the card closes; nothing is cached, so a private window's
+pages are never pictured anywhere else. A sleeping tab is not woken: its
+card has the title and the site only. Settings > Tabs turns previews
+off. With Reduce Motion on the card appears without a fade.
+
+**Moving a tab to another window:** drag a tab out of the sidebar or the
+tab strip and let go over the desktop (or another app) and it opens in a
+new window where you dropped it; let go over another wong window and it
+moves there, at the place in the tab list you dropped it on (at the end
+when dropped elsewhere on that window). Without dragging: **Move to New
+Window** in the tab's menu and **Window > Move Tab to New Window**. The
+page moves as it is, without reloading: its history, what you typed and
+what it plays come along. A sleeping tab, one of wong's own pages and a
+tab going to a workspace with another container move as an address,
+which is opened in the other window. Pinned tabs and Essentials stay in
+their window; a tab leaves its folder and its split view behind (a split
+view of two ends). A standard tab never enters a private window and a
+private tab never leaves its own: its new window shares the private
+window's cookies and is the only window that does. The window's only tab
+can be dropped on another window (its window then closes) but gets no
+new window of its own.
 
 Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
 in its menu) to give it your own name; an empty name goes back to the page
@@ -642,7 +669,8 @@ row of names at the top of the window:
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
   two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
-  when idle tabs go to sleep, and which sites open in which workspace.
+  when idle tabs go to sleep, whether a tab shows a preview under a
+  resting pointer (on by default), and which sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
   by default; muted previews still play), the minimum font size for web
   pages (off by default, or 9 to 24 points; open tabs follow at once and
@@ -771,6 +799,8 @@ src/
     menu_shortcuts.rs        puts the user's shortcuts on the menu bar
   model/                     pure rules and data, no AppKit (tested)
     tab_list.rs              tab order, pinned tabs, selection, Clear (tested)
+    tab_moves.rs             moving a tab to another window: who may, what travels, where it lands (tested)
+    tab_preview.rs           when a tab's hover preview may show and what it holds (tested)
     tab_folders.rs           which tab is in which folder (tested)
     live_folders.rs          live folder sources, feed and GitHub parsers (tested)
     media_capture.rs         camera and microphone in use: what a tab shows and offers (tested)
@@ -778,6 +808,12 @@ src/
     site_styles.rs           per-site Boosts and Zaps as CSS (tested)
     share_format.rs          the .wong share file format and its checks (tested)
     tab_sleep.rs             when idle tabs go to sleep (tested)
+    download_rules.rs        downloads: the folder, what a row offers, pausing, quitting (tested)
+    history_days.rs          which day a visit belongs to, for the history's day headings (tested)
+    pending_titles.rs        page titles waiting to be written to the history (tested)
+    suggestion_list.rs       what the address field suggests, and in which order (tested)
+    text_folding.rs          matching typed text whatever its case or Turkish letters (tested)
+    share_text.rs            the Markdown link of Copy Address as Markdown (tested)
     site_routes.rs           which sites open in which workspace (tested)
     site_settings.rs         pop-ups, autoplay and JavaScript per site (tested)
     site_status.rs           the lines of the site information panel (tested)
@@ -815,12 +851,15 @@ src/
     content_blocking/        tracker and ad blocking: list loading, per-site switch
       filter_converter.rs    Adblock Plus -> WebKit rules (tested)
     library/                 history, bookmarks, suggestions in SQLite (tested)
+      history.rs             browsing history: one row per visit (tested)
+      bookmarks.rs           bookmarks and their folders as a tree (tested)
+      suggestions.rs         address field suggestions from bookmarks and history (tested)
       bookmarks_html.rs      bookmark file import/export format (tested)
     browsing_data.rs         clearing history, site data, cache, downloads (tested)
     internal_pages/          wong://history, wong://bookmarks, wong://start, wong://source
       routes.rs              request routing and api/ (tested)
       assets/                the pages' HTML, CSS and JavaScript
-    downloads/               saving files, quarantine, the downloads list
+    downloads/               saving files, pause and resume, quarantine, the downloads list
       file_names.rs          safe, unique destination names (tested)
     reader/                  reader view
       page.rs                reader page HTML (tested)
@@ -836,6 +875,8 @@ src/
       window_refresh.rs      keeping controls in step; which commands apply
       toolbar_state.rs       toolbar items and sidebar controls kept current
       tab_lifecycle.rs       creating, showing and closing tabs; pin, mute
+      tab_moving.rs          moving a tab into a new window or another open one
+      tab_preview.rs         the preview card of a tab under a resting pointer
       tab_icons.rs           loading site icons for tabs, keeping them on disk
       navigation.rs          where navigations go, visits, failures, loading
       local_files.rs         loading local files with folder-only read access
@@ -860,6 +901,8 @@ src/
       tab_switcher.rs        the Control-Tab list of recently used tabs
       tab_rename.rs          renaming tabs in place
       tab_selection.rs       selecting several tabs; dragging a tab to split
+      keyboard_commands.rs   commands made for the keyboard: move tab, search tabs, click by letters
+      keyboard_focus.rs      F6 between address field, sidebar and page; keys in the sidebar
       essentials.rs          Essentials and pinned tabs' home pages
       theme_panel.rs         the workspace theme panel
       downloads_panel.rs     the downloads list (tested)
@@ -928,6 +971,7 @@ src/
       workspace_dialogs.rs   new / edit / delete workspace dialogs
       container_ui.rs        container colours, picker and dialogs
       library_dialogs.rs     Add Bookmark and Clear History dialogs
+      download_dialogs.rs    the save panel for a download, the folder picker, the quit question
       search_engine_dialog.rs  the dialog that adds a search engine
   localization/              interface strings, one file per language (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence

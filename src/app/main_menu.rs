@@ -520,6 +520,13 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "",
         mtm,
     ));
+    // The menu way of dragging a tab out of its window (decision 57).
+    menu.addItem(&item(
+        Text::MenuMoveTabToNewWindow,
+        sel!(moveTabToNewWindow:),
+        "",
+        mtm,
+    ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
     // Workspaces (decision 37). ⌃⌘] and ⌃⌘[ mirror the tab shortcuts.
     menu.addItem(&item(Text::MenuNewWorkspace, sel!(newWorkspace:), "", mtm));

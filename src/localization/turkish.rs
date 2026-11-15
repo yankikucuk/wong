@@ -788,5 +788,12 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::QuitDownloadsQuit => "Çık",
         Text::DownloadInStandardFolder => "İndirilenler'e kaydedildi",
+        Text::MenuMoveTabToNewWindow => "Sekmeyi Yeni Pencereye Taşı",
+        Text::TabMenuMoveToNewWindow => "Yeni Pencereye Taşı",
+        Text::SettingsTabPreviews => "Sekme önizlemeleri:",
+        Text::SettingsTabPreviewsSwitch => "Üzerine gelince sekme önizlemesi göster",
+        Text::SettingsTabPreviewsNote => {
+            "Sayfanın başlığını, sitesini ve bir görüntüsünü gösteren küçük bir kart. Görüntü kart açılınca alınır, kapanınca atılır; uyuyan sekme bunun için uyandırılmaz."
+        }
     }
 }

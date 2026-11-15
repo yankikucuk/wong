@@ -854,3 +854,134 @@ was not in front, so it opened on its own); "Quit" and "Cancel" in the
 question; resuming after the original tab was closed; a download paused
 in a container workspace; a server whose file changed between pause and
 resume; a very large file.
+
+## Tab preview on hover
+
+**What it does.** Resting the pointer for half a second on a tab's row,
+pill or pinned tile, other than a tab that is on screen, shows a card
+of the floating family (floating colour, hairline, shadow) beside the
+row in the sidebar and under the pill with tabs on top: a picture of the
+page, the title (two lines at most) and the host. A tab titled by its
+host says it once. Settings > Tabs > "Show tab previews on hover", on by
+default; the key (`TabPreviews`) exists only while it is off.
+
+**The rules** are pure (`model::tab_preview`, tested): a preview may
+show, and stay, while previews are on, the tab is not shown (selected
+or a pane of the shown split), the pointer is on the tab's row and no
+mouse button is down.
+
+- *The picture* is `WKWebView.takeSnapshot` with a width of 280 points,
+  asked for when the card opens. It works for a tab that is not in the
+  window (measured). It fills the card's width; a page taller than
+  three quarters of its width shows its top.
+- *Never wake a sleeping tab.* A sleeping tab's card has the title and
+  the host and no picture.
+- *Nothing is kept.* The picture is the contents of one layer in the
+  card. There is no cache, no file and nothing shared between windows,
+  so a private window's page cannot turn up in anything shared, and the
+  picture is gone when the card closes.
+- *Reduce Motion:* the card appears at once instead of fading in
+  (`tab_preview::fade_seconds`).
+- *Why a watch timer.* The tab list is rebuilt from the model on every
+  change, and a rebuilt row under a pointer that does not move sends no
+  "left" message. While a card is up, the rule is asked again five
+  times a second (and when the row reports that the pointer left), so
+  the card goes when the pointer leaves, a button is pressed, the tab
+  is selected or the setting is switched off.
+
+**Seen on screen** (a temporary hook stood in for the resting pointer:
+it started the hover and answered "the pointer is on the row"): the
+card with the picture of an awake tab in the sidebar (dark and light)
+and under a pill with tabs on top (light); the card of a sleeping tab
+without a picture in a private window, in its colours (dark); the
+switch in Settings > Tabs (dark).
+
+**Not tried.** A real pointer: the half second, the card going when
+the pointer leaves or a button goes down, hovering a pinned tile or a
+tab in a folder, and a card near the window's lower edge. Reduce Motion
+(the rule is tested; the system setting was not changed). The card
+while the tab list is being rebuilt by a loading page.
+
+## Moving tabs between windows
+
+**What it does.** A tab dragged out of the sidebar or the tab strip and
+let go outside its window moves: over another browser window of wong
+into that window, over anything else (the desktop, another app) into a
+new window whose corner is at the drop point. Menu equivalents: the
+tab's menu has **Move to New Window** and the Window menu **Move Tab to
+New Window** (the shown tab); the latter is a command with a name, so
+the shortcut editor and the address field's command list find it. No
+default shortcut.
+
+**The rules** are pure (`model::tab_moves`, tested):
+
+| Question | Rule |
+|----------|------|
+| Which tabs may leave | Any but pinned tabs and Essentials: a pin is a place in its window's grid, an Essential belongs to its workspaces. |
+| New window | Always of the tab's kind. Not for the window's only tab (it would be the same window again). |
+| Another window | Only of the same kind: standard to standard, private to a window with the same private data store. The window's only tab may go; its window then closes as when its last tab is closed (or shows its next workspace with tabs). |
+| What travels | The web view with its page when the page is loaded and the target gives its tabs the same data store; else the address. |
+| Where it lands | At the place in the tab list it was dropped on, never among the pinned tabs; at the end when dropped elsewhere on the window or moved by a menu. It is selected and its window comes to the front. |
+| Dropped on a wong window without tabs (Settings) | Nothing happens. |
+
+- **The page moves as it is.** The web view is taken out of the old
+  controller (`unwire_web_view`: delegates, observers and everything
+  the window kept about the tab) and wired to the new one
+  (`wire_web_view`). Nothing reloads: measured, text a script had put
+  into the page was still there after the move, in a new window, in
+  another open window and in a private window. The script message
+  handlers already find a web view's window by asking every open
+  window, so they follow by themselves. The tab's own name, its sound
+  state (so a muted tab can be unmuted in the new window) and the site
+  icon the old window had loaded come along.
+- **When only the address moves.** A sleeping tab (it is not woken for
+  the move; its address is opened in the target), wong's own pages and
+  pages wong generated in the tab (the new tab page, the reader, an
+  explanation page, a source view), and a tab going to a window whose
+  shown workspace uses another container: a web view cannot change its
+  data store, and keeping the old container's cookies in a workspace
+  of another container would break what containers are for. The
+  address is opened in the target and the original tab closed, without
+  being added to the closed-tabs list.
+- **A new standard window** shows the workspace the tab came from, so
+  the store matches and the page itself moves.
+- **Private windows.** A private tab's new window is created with the
+  data store of the window it came from, so the page stays signed in
+  and can move as it is. This is the one case where two private
+  windows share a store; windows opened with New Private Window still
+  never do. The new window has its own downloads list, its own
+  "Open Anyway" hosts and its own per-site choices, like any private
+  window. The store lives as long as one of its windows.
+- **Folders, splits, selections.** The tab leaves its folder; it leaves
+  its split view, which ends when fewer than two panes remain; a
+  selection of several tabs is not moved together, only the dragged
+  tab.
+- **Why not a drag session with a picture of the tab.** Reordering a
+  tab was already a mouse-tracking loop on the title button; the drop
+  outside the window is decided at the end of the same loop from the
+  window under the pointer
+  (`NSWindow.windowNumber(at:belowWindowWithWindowNumber:)`), so the
+  two cannot disagree. No picture of the tab follows the pointer
+  outside the window; the row stays dimmed until the button is let go.
+
+**Seen on screen and read back** (with a temporary hook that called
+the move methods; captures in dark): a tab moved to a new window with
+its page state, the old window showing its next tab; a tab moved into
+another open window at the first place of its list, selected; a private
+tab moved to a new private window, both windows reporting the same
+store; a sleeping tab moved as an address and loaded in the new window;
+a drop at a screen point outside every wong window opening the new
+window with its corner there (moved by the system to fit the screen); a
+move between a standard and a private window refused in both
+directions.
+
+**Not tried.** The drag itself: dragging a tab out of the list, the
+drop on another window's tab list at a place between two rows (the
+place was given by the hook), the drop on Settings, and a drop on a
+window of wong that another app's window covers. The two menu items
+with the mouse. Moving a tab that plays sound, one that uses the
+camera, one in a folder or a split view, and a tab between workspaces
+of different containers (the rules are tested; the paths are the ones
+closing and opening a tab use). Web extensions being told of the move
+(they hear a tab closing and one opening). Light appearance for the
+moved windows (nothing new is drawn by a move).

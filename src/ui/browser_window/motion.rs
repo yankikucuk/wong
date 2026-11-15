@@ -80,7 +80,7 @@ impl BrowserWindowController {
 }
 
 /// Every tab row below `root`.
-fn tab_rows(root: &NSView) -> Vec<objc2::rc::Retained<TabRow>> {
+pub(super) fn tab_rows(root: &NSView) -> Vec<objc2::rc::Retained<TabRow>> {
     let mut rows = Vec::new();
     for child in root.subviews().iter() {
         match child.downcast::<TabRow>() {

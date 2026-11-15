@@ -775,5 +775,12 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::QuitDownloadsQuit => "Quit",
         Text::DownloadInStandardFolder => "Saved to Downloads",
+        Text::MenuMoveTabToNewWindow => "Move Tab to New Window",
+        Text::TabMenuMoveToNewWindow => "Move to New Window",
+        Text::SettingsTabPreviews => "Tab previews:",
+        Text::SettingsTabPreviewsSwitch => "Show tab previews on hover",
+        Text::SettingsTabPreviewsNote => {
+            "A small card with the page's title, its site and a picture of the page. The picture is taken when the card opens and dropped when it closes; a sleeping tab is not woken for it."
+        }
     }
 }

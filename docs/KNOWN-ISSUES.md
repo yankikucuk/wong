@@ -492,3 +492,25 @@ Performance:
   then moves the old file to the Trash instead of overwriting it; if
   that fails the download gets a numbered name beside it. Noted
   2026-11-15.
+- **Tab previews and moving a tab were shown by a hook, never with a
+  pointer.** The preview card (sidebar and tabs on top, dark and light,
+  a private window, a sleeping tab) and the moves (new window, another
+  window, private, a sleeping tab, a refused move) were run through a
+  temporary hook. Hovering and dragging by hand, the tab menu's Move to
+  New Window and Window > Move Tab to New Window are untried. Noted
+  2026-11-15.
+- **A dragged tab shows nothing under the pointer outside its window.**
+  The row stays dimmed until the button is let go; there is no picture
+  of the tab that follows the pointer and no mark on the window it
+  would land in. Noted 2026-11-15.
+- **A tab dragged out of a private window shares that window's cookies
+  in its new window.** Meant so (the page stays signed in and does not
+  reload), and the only case of two private windows sharing data; the
+  new window does not share the old one's downloads list or its
+  "Open Anyway" hosts. Noted 2026-11-15.
+- **Several selected tabs do not move together** to another window;
+  only the dragged one does. Pinned tabs and Essentials do not move at
+  all. Noted 2026-11-15.
+- **A reader view, an explanation page or a source view does not move
+  as it is.** The tab's address is opened in the other window instead.
+  Noted 2026-11-15.

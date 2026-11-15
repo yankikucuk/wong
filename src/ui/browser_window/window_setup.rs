@@ -32,7 +32,16 @@ impl BrowserWindowController {
         }
     }
 
-    pub(super) fn new(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<Self> {
+    /// A controller for a window in `mode`. `shared_store` is only for
+    /// the window a private tab is moved into (`tab_moving`): it uses
+    /// the data store of the private window the tab came from. Every
+    /// other window gets the store its mode calls for: the standard
+    /// one, or a fresh private one of its own.
+    pub(super) fn new(
+        mode: BrowsingMode,
+        shared_store: Option<Retained<WKWebsiteDataStore>>,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(BrowserWindowState {
             mode,
             download_list: match mode {
@@ -40,7 +49,8 @@ impl BrowserWindowController {
                 BrowsingMode::Private => downloads::DownloadList::new_private(),
             },
             window_is_closing: Cell::new(false),
-            data_store: web_view_configuration::make_data_store(mode, mtm),
+            data_store: shared_store
+                .unwrap_or_else(|| web_view_configuration::make_data_store(mode, mtm)),
             tabs: RefCell::new(TabList::new()),
             layout: Cell::new(settings::tab_layout()),
             refresh_scheduled: Cell::new(false),
@@ -115,6 +125,7 @@ impl BrowserWindowController {
             address_container: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
             download_question_open: Cell::new(false),
+            tab_preview: RefCell::new(None),
             navigation_alignment_due: Cell::new(false),
             reload_item: RefCell::new(None),
             tab_audio: RefCell::new(tab_audio::TabAudio::default()),
@@ -464,6 +475,8 @@ impl BrowserWindowController {
     /// stops the object from being freed while this method is still running.
     pub(super) fn tear_down(&self) {
         let keep_alive = self.retain();
+        // The preview's timer holds this controller.
+        self.dismiss_tab_preview();
         // Web extensions hear of the tabs first, each closing with its
         // window, and of the window last. They used to be told that the
         // window was gone and then that its tabs closed on their own.

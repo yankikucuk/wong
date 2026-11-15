@@ -134,6 +134,8 @@ impl BrowserWindowController {
     /// A tab is dragged; `point` is in window coordinates. Shows the split
     /// hint while it is over the page. Returns whether it is.
     pub(super) fn tab_drag_moved(&self, point: NSPoint) -> bool {
+        // A dragged tab needs no preview of its neighbours.
+        self.dismiss_tab_preview();
         let Some(container) = self.ivars().page_container.get() else {
             return false;
         };

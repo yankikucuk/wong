@@ -137,6 +137,9 @@ pub struct TabSummary {
     /// Whether the tab menu offers Open in Split View (not the selected
     /// tab, not already in its group, group not full).
     pub can_split: bool,
+    /// Whether the tab menu offers Move to New Window (not for pinned
+    /// tabs or the window's only tab; `model::tab_moves`).
+    pub can_move_to_new_window: bool,
     /// The site's initial, shown instead of the title on compact pinned
     /// tabs without a site icon (see `pinned_badge`).
     pub badge: String,

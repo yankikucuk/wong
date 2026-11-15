@@ -162,7 +162,7 @@ impl BrowserWindowController {
                 .map(|window| window.workspace_id())
                 .unwrap_or_default()
         });
-        let controller = Self::new(mode, mtm);
+        let controller = Self::new(mode, None, mtm);
         controller.start_in_workspace(&workspace);
         controller.build_window(mtm);
         OPEN_WINDOWS.with_borrow_mut(|windows| windows.push(controller.clone()));

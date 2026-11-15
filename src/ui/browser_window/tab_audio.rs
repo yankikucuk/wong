@@ -86,8 +86,11 @@ pub struct TabAudio<Frame> {
     tabs: HashMap<usize, TabAudioState<Frame>>,
 }
 
+/// One tab's sound: whether it is muted and which of its frames
+/// reported. It travels with a tab that moves to another window
+/// ([`TabAudio::take`], [`TabAudio::put`]).
 #[derive(Debug)]
-struct TabAudioState<Frame> {
+pub struct TabAudioState<Frame> {
     muted: bool,
     /// Every frame that reported since the page loaded, with whether it is
     /// audible right now.
@@ -212,6 +215,19 @@ impl<Frame: Clone> TabAudio<Frame> {
     /// The tab closed.
     pub fn forget(&mut self, tab: usize) {
         self.tabs.remove(&tab);
+    }
+
+    /// Takes a tab's sound state out, for a tab that leaves the window
+    /// with its page: the other window must still reach the frames, or
+    /// a muted tab could never be unmuted there.
+    pub fn take(&mut self, tab: usize) -> Option<TabAudioState<Frame>> {
+        self.tabs.remove(&tab)
+    }
+
+    /// Takes in the sound state of a tab that arrived from another
+    /// window.
+    pub fn put(&mut self, tab: usize, state: TabAudioState<Frame>) {
+        self.tabs.insert(tab, state);
     }
 }
 
@@ -364,6 +380,22 @@ mod tests {
         assert_eq!(audio.indicator(1), AudioIndicator::Playing);
         audio.report(1, report("video-frame", false), "video-frame");
         assert_eq!(audio.indicator(1), AudioIndicator::None);
+    }
+
+    #[test]
+    fn a_moved_tab_keeps_its_mute_and_its_frames() {
+        let mut old_window = TabAudio::default();
+        old_window.report(7, report("main", true), "main");
+        old_window.set_muted(7, true);
+        let state = old_window.take(7).expect("the tab had a sound state");
+        assert!(!old_window.is_muted(7));
+        assert_eq!(old_window.take(7).map(|_| ()), None);
+
+        let mut new_window = TabAudio::default();
+        new_window.put(7, state);
+        assert_eq!(new_window.indicator(7), AudioIndicator::Muted);
+        // Unmuting there still reaches the page's frame.
+        assert_eq!(new_window.set_muted(7, false), ["main"]);
     }
 
     #[test]

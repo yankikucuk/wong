@@ -31,7 +31,9 @@
 //!   `sidebar_controls`
 //! - tabs: `tab_lifecycle`, `tab_views/`, `tab_icons`, `tab_audio`,
 //!   `tab_capture` (camera and microphone in use), `tab_sleeping`, `tab_selection`, `tab_rename`, `tab_switcher`,
-//!   `essentials`, `folder_*`, `live_folder_views`, `split_view`
+//!   `essentials`, `folder_*`, `live_folder_views`, `split_view`,
+//!   `tab_moving` (a tab into another window), `tab_preview` (the hover
+//!   card)
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
@@ -82,6 +84,7 @@ mod site_settings_views;
 mod site_style_views;
 mod tab_icons;
 mod tab_lifecycle;
+mod tab_moving;
 mod toolbar_state;
 mod window_refresh;
 mod window_session;
@@ -106,6 +109,7 @@ mod sidebar_metrics;
 mod split_view;
 mod tab_audio;
 mod tab_capture;
+mod tab_preview;
 mod tab_rename;
 mod tab_selection;
 mod tab_sleeping;
@@ -391,6 +395,8 @@ pub struct BrowserWindowState {
     /// Whether the "Allow downloads from this site?" question is on
     /// screen; further downloads are refused until it is answered.
     download_question_open: Cell<bool>,
+    /// The hover preview of a tab, waiting or on screen (`tab_preview`).
+    tab_preview: RefCell<Option<tab_preview::TabPreview>>,
     /// Set when the layout changed: the next scheduled refresh lines the
     /// sidebar's navigation row up with the window buttons once more.
     navigation_alignment_due: Cell<bool>,
@@ -1051,6 +1057,44 @@ define_class!(
         fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
             if let Some(address) = Self::pop_closed_tab() {
                 self.open_new_tab(Some(&address));
+            }
+        }
+
+        /// The pointer entered a tab's row (`tab_preview`).
+        #[unsafe(method(tabHoverBegan:))]
+        fn tab_hover_began_action(&self, row: &tab_views::TabRow) {
+            self.tab_hover_began(row.ivars().tab_index);
+        }
+
+        /// The pointer left a tab's row.
+        #[unsafe(method(tabHoverEnded:))]
+        fn tab_hover_ended_action(&self, row: &tab_views::TabRow) {
+            self.tab_hover_ended(row.ivars().tab_index);
+        }
+
+        /// A dragged tab was let go outside this window, at a point in
+        /// screen coordinates (`tab_moving`).
+        #[unsafe(method(tabDroppedOutsideFrom:at:))]
+        fn tab_dropped_outside_action(&self, index: isize, screen_point: NSPoint) {
+            if let Ok(index) = usize::try_from(index) {
+                self.tab_dropped_outside(index, screen_point);
+            }
+        }
+
+        /// Window > Move Tab to New Window: the shown tab.
+        #[unsafe(method(moveTabToNewWindow:))]
+        fn move_tab_to_new_window_action(&self, _sender: Option<&AnyObject>) {
+            let selected = self.ivars().tabs.borrow().selected_index();
+            if let Some(index) = selected {
+                self.move_tab_to_new_window(index, None);
+            }
+        }
+
+        /// A tab's menu > Move to New Window; the tag is the tab index.
+        #[unsafe(method(moveTabToNewWindowFromMenu:))]
+        fn move_tab_to_new_window_from_menu(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.move_tab_to_new_window(index, None);
             }
         }
 

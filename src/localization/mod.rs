@@ -736,6 +736,12 @@ pub enum Text {
     QuitDownloadsQuit,
     // Downloads: the short note of a fallback (decision 57).
     DownloadInStandardFolder,
+    // Moving tabs between windows and tab previews (decision 57).
+    MenuMoveTabToNewWindow,
+    TabMenuMoveToNewWindow,
+    SettingsTabPreviews,
+    SettingsTabPreviewsSwitch,
+    SettingsTabPreviewsNote,
 }
 
 thread_local! {
