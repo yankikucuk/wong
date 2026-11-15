@@ -37,6 +37,7 @@ are Friday's defaults, reported to the owner.
   Selectors that could break out of their rule (`{`, `}`, `;`, `<`) are
   refused, and a site keeps at most 100.
 - **Private windows** offer neither editor, so they never store which
-  sites were visited; existing Boosts and Zaps still apply there.
+  sites were visited. Saved Boosts and Zaps are not applied there either
+  (changed by ADR 0033): the style element is visible to the site.
 - **Undo.** View > Show Hidden Elements forgets the shown site's Zaps;
   Settings > Websites > Site looks removes a site's Boost and Zaps.

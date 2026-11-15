@@ -69,37 +69,27 @@ Things found but not fixed yet. Each entry says how it was found.
   `NSImage::imageWithSystemSymbolName` without a point size, because
   toolbars and menus scale their images themselves; only symbols in
   wong's own views use `symbol_size` (ADR 0030). Noted 2026-11-13.
+- **`wong wong://history/` on the command line opens an empty tab.**
+  Internal pages given as launch arguments are not loaded; menus, the
+  address field and shortcuts open them as usual. Found 2026-11-15 while
+  testing ADR 0033; the same happens without those changes.
 
 ### From the decision 46 audits (2026-11-13), not done yet
 
+The other privacy and security findings were closed on 2026-11-15 (ADR
+0033).
+
 Privacy and security:
 
-- **Downloads start without asking.** A page can start downloads on its
-  own and fill ~/Downloads. File names are cleaned (folders, hidden names,
-  control and invisible direction characters), but there is no per-site
-  "allow automatic downloads" question yet.
-- **The internal pages' trust flag belongs to the window.** The flag that
-  lets a wong:// page call its own `api/` is set per window, not per tab
-  and address. No way to abuse it was found; tying it to one web view and
-  URL would be tidier.
-- **Permissions are remembered per host, not per origin.** Camera,
-  microphone and location answers for `example.com` also apply to
-  `example.com:8443`. WebKit's secure-context rule already keeps plain
-  http pages out.
-- **Password fields added after the page loaded are not checked.** The
-  "password on an insecure page" warning looks once, when the page
-  finishes loading.
-- **A Boost's style element is visible to the site.** Sites can read the
-  `<style>` wong adds for a Boost (in private windows too), a small
-  fingerprinting signal.
-- **The user agent's Safari version is fixed** (`Version/27.0`) and will
-  drift from the real Safari after system updates.
-- **Reader pages keep `<meta http-equiv=refresh>`** if Readability leaves
-  one in the article; the stricter policy blocks scripts, forms and
-  plain-http resources but not a refresh.
-- **Not confirmed at runtime:** that Intelligent Tracking Prevention blocks
-  third-party cookies inside container data stores, and how App Transport
-  Security applies to web views without an `NSAppTransportSecurity` key.
+- **Password fields inside shadow roots are not seen.** The "password on
+  an insecure page" warning watches the page's own document, also for
+  fields added later (ADR 0033), but not inside components' shadow roots.
+- **Local addresses over plain http are untried in the packaged app.** The
+  packaged app refuses plain `http://` sites (App Transport Security, ADR
+  0033); a public http-only site was measured. Whether router and device
+  pages on local addresses (`192.168.…`, `.local`) still open there has
+  not been tried: the development build has no such rule, so it cannot
+  show it.
 
 Performance:
 

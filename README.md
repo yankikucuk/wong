@@ -37,6 +37,12 @@ one is marked with the macOS quarantine attribute, so Gatekeeper checks
 downloaded apps before they open. The toolbar's downloads button lists this
 session's downloads; the list is not kept after quitting.
 
+The first time a site starts a download, wong asks whether that site may
+download, with "Remember my decision" already ticked, so a page cannot fill
+the folder on its own. Remembered answers are listed in Settings > Websites
+and in the site information panel, and can be forgotten there. Private
+windows ask every time.
+
 ## Reader view
 
 **View > Show Reader** (⇧⌘R) or the page button next to the address field
@@ -246,7 +252,9 @@ that site. **View > Zap Elements…** hides parts of a site: the element
 under the pointer is outlined, a click hides it (now and on later visits),
 and Esc ends picking; **View > Show Hidden Elements** brings them back.
 Settings > Websites lists boosted and zapped sites. Private windows offer
-neither, so they never store which sites you visited.
+neither, so they never store which sites you visited, and show every site
+as it is: a saved Boost or Zap is not applied there, because a site can
+notice it.
 
 Drag a tab to reorder it. Double-click a tab's title (or choose Rename Tab
 in its menu) to give it your own name; an empty name goes back to the page
@@ -295,8 +303,16 @@ that still needs translating.
   sources and licence). Blocking is on by default and can be turned off
   for every site in Settings.
 - Hosts on WebKit's list of sites known to support HTTPS are upgraded from
-  `http://` to `https://` before any request is sent. Other `http://` pages
-  stay on HTTP, and the address field marks them Not Secure.
+  `http://` to `https://` before any request is sent. The packaged app
+  opens no other `http://` site: macOS refuses the connection (App
+  Transport Security) and the tab says the site has no secure connection.
+  A development build (`cargo run`) has no such rule, loads `http://`
+  pages and marks them Not Secure.
+- The user agent carries the version of the Safari installed on this Mac
+  (read from disk at launch), so wong keeps looking like the Safari most
+  people have.
+- A site's first download asks "Allow downloads from this site?"; the
+  answer is remembered for that site (never in private windows).
 - WebKit's Intelligent Tracking Prevention stays on, which blocks
   third-party cookies.
 - Private windows (⇧⌘N) use a fresh in-memory data store each; no history,
@@ -338,11 +354,16 @@ answers. Location requests are refused by default; Settings > Privacy >
 Location: Ask turns on the same kind of question for location. Remembered
 answers are listed in Settings and can be forgotten.
 
+An answer belongs to one origin: the scheme, the host and the port
+together. Allowing `example.com` says nothing about `www.example.com` or
+`example.com:8443`; each is asked on its own. See
+[ADR 0033](docs/adr/0033-privacy-round.md).
+
 ## Insecure pages
 
 Pages loaded over plain `http://` show a "Not Secure" badge before the
-address; it turns red when the page has a password field, and clicking it
-explains the risk. The check runs where the page's own scripts cannot see
+address; it turns red when the page has a password field (also one the
+page adds later), and clicking it explains the risk. The check runs where the page's own scripts cannot see
 it.
 
 ## Site logins
@@ -668,6 +689,7 @@ docs/adr/                    architecture decisions
 - [0030: Architecture layers and design system](docs/adr/0030-architecture-and-design-system.md)
 - [0031: Local files, the JSON viewer, images and media](docs/adr/0031-local-files-json-and-media.md)
 - [0032: The airy interface round](docs/adr/0032-airy-interface-round.md)
+- [0033: The privacy round](docs/adr/0033-privacy-round.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
