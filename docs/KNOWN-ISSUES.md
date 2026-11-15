@@ -304,6 +304,12 @@ Performance:
   the whole table; a summary table kept current on each visit would
   remove it.
 - **Measured, not worth changing:** converting the bundled filter lists
-  takes about 0.1 s in a release build (WebKit's own compile, which runs in
-  its process, is the long part), and hashing them at launch takes a few
-  milliseconds.
+  takes about 0.1 s in a release build (WebKit's own compile is the long
+  part), and hashing them at launch takes a few milliseconds.
+- **The first launch after the filter lists change still needs about
+  590 MB for a while.** WebKit compiles the blocking rules inside
+  wong's process, and its compiler takes about 380 MB by itself for
+  half a minute. wong's own share of that launch went from 246 MB to
+  15 MB (ADR 0034, "Memory while the blocking rules compile"); the
+  rest is outside wong's control. Measured 2026-11-15 with a release
+  build.

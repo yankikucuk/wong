@@ -24,6 +24,7 @@
 pub mod filter_converter;
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use block2::RcBlock;
@@ -86,7 +87,7 @@ pub fn state() -> ProtectionState {
 
 /// The two compiled lists wong keeps (WebKit caps one list at 150 000
 /// rules).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RuleListKind {
     Network,
     Cosmetic,
@@ -106,10 +107,20 @@ impl RuleListKind {
 
 /// Shared between the asynchronous WebKit callbacks of one `prepare` call.
 struct Preparation {
+    store: Retained<WKContentRuleListStore>,
+    /// The lists' identifiers are made from this hash of their text.
+    content_hash: u64,
+    /// Lists not yet looked up or compiled.
     pending: Cell<usize>,
+    /// Lists WebKit has not answered the lookup for yet.
+    lookups_pending: Cell<usize>,
     failed: Cell<bool>,
-    /// Converted lazily: only needed when a cached list is missing.
-    converted: RefCell<Option<filter_converter::ConvertedRules>>,
+    /// The lists WebKit has no compiled form of.
+    missing: RefCell<Vec<RuleListKind>>,
+    /// The JSON text of the missing lists that are not handed to WebKit
+    /// yet. Each text leaves here, and is dropped, when its compile
+    /// starts; WebKit compiles one list at a time.
+    waiting: RefCell<VecDeque<(RuleListKind, String)>>,
     on_ready: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
@@ -163,81 +174,117 @@ fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
         on_ready();
         return;
     };
-    let hash = content_hash();
     let preparation = Rc::new(Preparation {
+        store,
+        content_hash: content_hash(),
         pending: Cell::new(RuleListKind::ALL.len()),
+        lookups_pending: Cell::new(RuleListKind::ALL.len()),
         failed: Cell::new(false),
-        converted: RefCell::new(None),
+        missing: RefCell::new(Vec::new()),
+        waiting: RefCell::new(VecDeque::new()),
         on_ready: RefCell::new(Some(Box::new(on_ready))),
     });
 
     for kind in RuleListKind::ALL {
-        let identifier = NSString::from_str(&kind.identifier(hash));
-        let preparation = preparation.clone();
-        let store_for_compile = store.clone();
-        let identifier_for_compile = identifier.clone();
+        let identifier = NSString::from_str(&kind.identifier(preparation.content_hash));
+        let answered = preparation.clone();
         let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
             // SAFETY: WebKit passes a valid list or null.
             match unsafe { Retained::retain(list) } {
-                Some(list) => finish_one(&preparation, Some(list), None),
-                None => compile(
-                    &store_for_compile,
-                    &identifier_for_compile,
-                    kind,
-                    preparation.clone(),
-                ),
+                Some(list) => finish_one(&answered, Some(list), None),
+                None => answered.missing.borrow_mut().push(kind),
+            }
+            let lookups_pending = answered.lookups_pending.get() - 1;
+            answered.lookups_pending.set(lookups_pending);
+            // Compiling starts once every lookup has answered, so the
+            // lists are converted once and only the missing ones kept.
+            if lookups_pending == 0 {
+                convert_missing(&answered);
+                compile_next(&answered);
             }
         });
         unsafe {
-            store.lookUpContentRuleListForIdentifier_completionHandler(
-                Some(&identifier),
-                Some(&looked_up),
-            )
+            preparation
+                .store
+                .lookUpContentRuleListForIdentifier_completionHandler(
+                    Some(&identifier),
+                    Some(&looked_up),
+                )
         };
     }
 }
 
-/// Converts the bundled lists (once per launch) and compiles one rule list.
-fn compile(
-    store: &WKContentRuleListStore,
-    identifier: &NSString,
-    kind: RuleListKind,
-    preparation: Rc<Preparation>,
-) {
-    let encoded = {
-        let mut converted = preparation.converted.borrow_mut();
-        let rules = converted.get_or_insert_with(|| {
-            let rules = filter_converter::convert(&[EASYLIST, EASYPRIVACY]);
-            eprintln!(
-                "wong: converted filter lists: {} network rules, {} element hiding rules, {} filters skipped",
-                rules.network.len(),
-                rules.cosmetic.len(),
-                rules.skipped
-            );
-            rules
-        });
-        let list = match kind {
-            RuleListKind::Network => &rules.network,
-            RuleListKind::Cosmetic => &rules.cosmetic,
-        };
-        // A unit test keeps the bundled lists under the limit; the cut is a
-        // guard so an oversized list degrades instead of failing to compile.
-        let list = &list[..list.len().min(filter_converter::WEBKIT_RULE_LIMIT)];
-        serde_json::to_string(list).unwrap_or_else(|_| "[]".to_string())
+/// Converts the bundled lists and keeps the JSON text of the lists WebKit
+/// has to compile. Nothing is converted when every list was found.
+///
+/// What is alive afterwards is the text alone (about 13.5 MB for the
+/// network list and 1.2 MB for element hiding): the converter writes each
+/// rule into its list's text as it goes and builds no tree of values
+/// (`filter_converter::RuleList`).
+fn convert_missing(preparation: &Preparation) {
+    let missing = preparation.missing.take();
+    if missing.is_empty() {
+        return;
+    }
+    let rules = filter_converter::convert(&[EASYLIST, EASYPRIVACY]);
+    eprintln!(
+        "wong: converted filter lists: {} network rules, {} element hiding rules, {} filters skipped, {} bytes of rule text",
+        rules.network.len(),
+        rules.cosmetic.len(),
+        rules.skipped,
+        rules.network.text_bytes() + rules.cosmetic.text_bytes()
+    );
+    let filter_converter::ConvertedRules {
+        network, cosmetic, ..
+    } = rules;
+    let mut texts = [
+        (RuleListKind::Network, Some(network)),
+        (RuleListKind::Cosmetic, Some(cosmetic)),
+    ];
+    let mut waiting = preparation.waiting.borrow_mut();
+    for kind in missing {
+        let list = texts
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == kind)
+            .and_then(|(_, list)| list.take());
+        if let Some(list) = list {
+            waiting.push_back((kind, list.into_json()));
+        }
+    }
+    // A list that was found compiled is dropped here with `texts`.
+}
+
+/// Hands the next missing list to WebKit, if one waits. The following
+/// one starts when this one is done, so only one list's text is in
+/// WebKit's hands (and compiler) at a time.
+fn compile_next(preparation: &Rc<Preparation>) {
+    let Some((kind, text)) = preparation.waiting.borrow_mut().pop_front() else {
+        return;
     };
+    let identifier = NSString::from_str(&kind.identifier(preparation.content_hash));
+    let encoded = NSString::from_str(&text);
+    // WebKit has its own copy from here on; wong's goes now rather than
+    // when this function returns.
+    drop(text);
+    let compiled = preparation.clone();
     let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
         // SAFETY: WebKit passes a valid list or error, or null.
         let list = unsafe { Retained::retain(list) };
         let error = unsafe { Retained::retain(error) }
             .map(|error| error.localizedDescription().to_string());
-        finish_one(&preparation, list, error);
+        // The next list starts before this one is reported: the report
+        // of the last list ends the preparation.
+        compile_next(&compiled);
+        finish_one(&compiled, list, error);
     });
     unsafe {
-        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-            Some(identifier),
-            Some(&NSString::from_str(&encoded)),
-            Some(&done),
-        );
+        preparation
+            .store
+            .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                Some(&identifier),
+                Some(&encoded),
+                Some(&done),
+            );
     }
 }
 
@@ -274,8 +321,9 @@ fn finish_one(
     if !settings::protection_enabled() {
         STATE.set(ProtectionState::Off);
     }
-    // The converted rules are only needed while compiling.
-    preparation.converted.borrow_mut().take();
+    // Every text was handed to WebKit and dropped by now; after a
+    // failure nothing is left waiting either.
+    preparation.waiting.borrow_mut().clear();
     if let Some(on_ready) = preparation.on_ready.borrow_mut().take() {
         on_ready();
     }

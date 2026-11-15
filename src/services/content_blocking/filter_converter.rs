@@ -32,6 +32,14 @@
 //! `:-abp-has`) is skipped: a skipped rule lets an ad through, while a
 //! wrongly converted one can break a site.
 //!
+//! Memory. The bundled lists become about 115,000 rules. Kept as a tree
+//! of JSON values they took about 250 MB (1.2 million small allocations)
+//! for as long as WebKit compiled, and left the allocator's pages dirty
+//! afterwards. Each rule is therefore written into its list's text the
+//! moment it is made ([`RuleList`]): the text of all rules is a few
+//! megabytes in a handful of buffers, and nothing else outlives the
+//! conversion (ADR 0034, "Memory while the blocking rules compile").
+//!
 //! Pure Rust, no AppKit: unit tested below and over the bundled lists.
 
 use std::collections::BTreeMap;
@@ -97,12 +105,117 @@ const UNSUPPORTED_SELECTOR_MARKERS: [&str; 12] = [
     ":others(",
 ];
 
+/// Roughly how many bytes of rule text one byte of filter list becomes.
+/// The bundled lists (3.6 MB) become 13.5 MB of network rules; the
+/// buffer for those is sized once from this, so it does not grow (and
+/// copy itself) while the lists are read. A test keeps the estimate
+/// above what the bundled lists need.
+const RULE_TEXT_BYTES_PER_LIST_BYTE: usize = 4;
+
+/// One WebKit rule list as JSON text. A rule is serialised when it is
+/// added and its value dropped at once, so a list of a hundred thousand
+/// rules is one buffer rather than a tree of values.
+#[derive(Debug)]
+pub struct RuleList {
+    /// The opening bracket and the rules, separated by commas. The
+    /// closing bracket is added when the text is handed out.
+    text: Vec<u8>,
+    count: usize,
+}
+
+impl Default for RuleList {
+    fn default() -> RuleList {
+        RuleList::with_capacity(0)
+    }
+}
+
+impl RuleList {
+    /// An empty list with room for `bytes` of rule text.
+    fn with_capacity(bytes: usize) -> RuleList {
+        // Room for the two brackets as well, so handing the text out
+        // never makes the buffer grow.
+        let mut text = Vec::with_capacity(bytes + 2);
+        text.push(b'[');
+        RuleList { text, count: 0 }
+    }
+
+    /// Adds `rule` at the end. A rule past [`WEBKIT_RULE_LIMIT`] is left
+    /// out: a unit test keeps the bundled lists under the limit, and the
+    /// cut is a guard so an oversized list degrades instead of failing to
+    /// compile.
+    fn push(&mut self, rule: &Value) {
+        if self.count >= WEBKIT_RULE_LIMIT {
+            return;
+        }
+        if self.count > 0 {
+            self.text.push(b',');
+        }
+        // Writing into a vector cannot fail, and a value built by `json!`
+        // always serialises.
+        serde_json::to_writer(&mut self.text, rule).expect("a JSON value serialises");
+        self.count += 1;
+    }
+
+    /// Moves the rules of `other` to the end of this list, up to the
+    /// limit as in [`Self::push`].
+    fn append(&mut self, other: RuleList) {
+        if other.count == 0 {
+            return;
+        }
+        if self.count + other.count > WEBKIT_RULE_LIMIT {
+            // Rare enough to take the slow way: rule by rule.
+            for rule in other.rules() {
+                self.push(&rule);
+            }
+            return;
+        }
+        if self.count > 0 {
+            self.text.push(b',');
+        }
+        // Without the other list's opening bracket.
+        self.text.extend_from_slice(&other.text[1..]);
+        self.count += other.count;
+    }
+
+    /// How many rules the list holds.
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// Whether the list holds no rule.
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// How many bytes the list's JSON text has.
+    pub fn text_bytes(&self) -> usize {
+        self.text.len() + 1
+    }
+
+    /// The list as the JSON array WebKit compiles. The buffer itself is
+    /// handed out; the rules are not copied.
+    pub fn into_json(self) -> String {
+        let mut text = self.text;
+        text.push(b']');
+        // `serde_json` writes UTF-8 only.
+        String::from_utf8(text).expect("serialised JSON is UTF-8")
+    }
+
+    /// The rules as values again, for code that reads single rules (the
+    /// unit tests, and the limit's slow path).
+    pub fn rules(&self) -> Vec<Value> {
+        let mut array = self.text.clone();
+        array.push(b']');
+        serde_json::from_slice(&array).unwrap_or_default()
+    }
+}
+
 /// The converted rules, split into two WebKit lists to stay under the rule
 /// limit: network requests and element hiding.
 #[derive(Debug, Default)]
 pub struct ConvertedRules {
-    pub network: Vec<Value>,
-    pub cosmetic: Vec<Value>,
+    pub network: RuleList,
+    pub cosmetic: RuleList,
     /// Filter lines that were understood but could not be expressed.
     pub skipped: usize,
 }
@@ -110,13 +223,15 @@ pub struct ConvertedRules {
 /// Collects rules while reading the lists, in an order-independent way.
 #[derive(Default)]
 struct Collector {
-    /// Blocks and exceptions for what pages load.
-    network_blocks: Vec<Value>,
-    network_exceptions: Vec<Value>,
+    /// Blocks and exceptions for what pages load. The blocks are nine
+    /// tenths of all rules and come first in the network list, so their
+    /// buffer is the one the finished list is built in.
+    network_blocks: RuleList,
+    network_exceptions: RuleList,
     /// Blocks and exceptions that name the page's document or pop-ups;
     /// they come after [`page_load_exemptions`] in the list.
-    page_blocks: Vec<Value>,
-    page_exceptions: Vec<Value>,
+    page_blocks: RuleList,
+    page_exceptions: RuleList,
     /// Sites where all blocking is off (`@@||site^$document`). Applied at
     /// the end of both lists.
     document_exceptions: Vec<String>,
@@ -141,7 +256,11 @@ enum DomainCondition {
 
 /// Converts the given filter lists (their full text) into WebKit rules.
 pub fn convert(lists: &[&str]) -> ConvertedRules {
-    let mut collector = Collector::default();
+    let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
+    let mut collector = Collector {
+        network_blocks: RuleList::with_capacity(list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE),
+        ..Collector::default()
+    };
     for list in lists {
         for line in list.lines() {
             collector.add_line(line.trim());
@@ -250,8 +369,12 @@ impl Collector {
         } else {
             (&mut self.network_blocks, &mut self.page_blocks)
         };
-        ordinary.extend(options.ordinary_triggers(&url_filter).into_iter().map(rule));
-        page.extend(options.page_triggers(&url_filter).into_iter().map(rule));
+        for trigger in options.ordinary_triggers(&url_filter) {
+            ordinary.push(&rule(trigger));
+        }
+        for trigger in options.page_triggers(&url_filter) {
+            page.push(&rule(trigger));
+        }
         true
     }
 
@@ -261,19 +384,34 @@ impl Collector {
         // The order is explained in the module documentation.
         let mut network = self.network_blocks;
         let has_ordinary_blocks = !network.is_empty();
-        network.extend(self.network_exceptions);
+        network.append(self.network_exceptions);
         if has_ordinary_blocks {
-            network.extend(page_load_exemptions());
+            for rule in page_load_exemptions() {
+                network.push(&rule);
+            }
         }
-        network.extend(self.page_blocks);
-        network.extend(self.page_exceptions);
-        network.extend(page_exceptions(&self.document_exceptions));
+        network.append(self.page_blocks);
+        network.append(self.page_exceptions);
+        for rule in page_exceptions(&self.document_exceptions) {
+            network.push(&rule);
+        }
 
-        let mut cosmetic = Vec::new();
+        // The selectors are the bulk of the element hiding list's text.
+        let selector_bytes = |selectors: &[String]| -> usize {
+            selectors.iter().map(|selector| selector.len() + 2).sum()
+        };
+        let mut cosmetic = RuleList::with_capacity(
+            selector_bytes(&self.generic_selectors)
+                + self
+                    .site_selectors
+                    .values()
+                    .map(|selectors| selector_bytes(selectors))
+                    .sum::<usize>(),
+        );
         let mut batched = Vec::new();
         for selector in self.generic_selectors {
             match self.generic_selector_exceptions.get(&selector) {
-                Some(sites) => cosmetic.push(hide_rule(
+                Some(sites) => cosmetic.push(&hide_rule(
                     &[selector],
                     Some(&DomainCondition::Except(sites.clone())),
                 )),
@@ -281,14 +419,17 @@ impl Collector {
             }
         }
         for chunk in batched.chunks(SELECTORS_PER_RULE) {
-            cosmetic.push(hide_rule(chunk, None));
+            cosmetic.push(&hide_rule(chunk, None));
         }
+        drop(batched);
         for (condition, selectors) in &self.site_selectors {
             for chunk in selectors.chunks(SELECTORS_PER_RULE) {
-                cosmetic.push(hide_rule(chunk, Some(condition)));
+                cosmetic.push(&hide_rule(chunk, Some(condition)));
             }
         }
-        cosmetic.extend(page_exceptions(&self.element_hiding_exceptions));
+        for rule in page_exceptions(&self.element_hiding_exceptions) {
+            cosmetic.push(&rule);
+        }
 
         ConvertedRules {
             network,
@@ -703,7 +844,7 @@ mod tests {
     fn options_map_to_trigger_fields() {
         let rules = convert(&["||tracker.net^$third-party,script,domain=a.com|b.org"]);
         assert_eq!(
-            rules.network[0],
+            rules.network.rules()[0],
             json!({
                 "trigger": {
                     "url-filter": "^[^:]+://+([^/:]*\\.)?tracker\\.net([^a-zA-Z0-9_.%-].*)?$",
@@ -719,9 +860,8 @@ mod tests {
     #[test]
     fn negated_types_become_the_complement() {
         let rules = convert(&["||cdn.ads.io^$~image"]);
-        let types = rules.network[0]["trigger"]["resource-type"]
-            .as_array()
-            .unwrap();
+        let network = rules.network.rules();
+        let types = network[0]["trigger"]["resource-type"].as_array().unwrap();
         assert!(!types.contains(&json!("image")));
         assert!(types.contains(&json!("script")));
     }
@@ -740,16 +880,19 @@ mod tests {
     #[test]
     fn exceptions_come_after_blocks() {
         let rules = convert(&["@@||good.com/ads.js", "||ads.com^"]);
-        assert_eq!(rules.network[0]["action"]["type"], "block");
-        assert_eq!(rules.network[1]["action"]["type"], "ignore-previous-rules");
+        assert_eq!(rules.network.rules()[0]["action"]["type"], "block");
+        assert_eq!(
+            rules.network.rules()[1]["action"]["type"],
+            "ignore-previous-rules"
+        );
     }
 
     #[test]
     fn document_exceptions_apply_to_both_lists() {
         let rules = convert(&["##.ad", "||ads.com^", "@@||bank.com^$document"]);
-        let last_network = rules.network.last().unwrap();
-        let last_cosmetic = rules.cosmetic.last().unwrap();
-        for rule in [last_network, last_cosmetic] {
+        let network = rules.network.rules();
+        let cosmetic = rules.cosmetic.rules();
+        for rule in [network.last().unwrap(), cosmetic.last().unwrap()] {
             assert_eq!(rule["action"]["type"], "ignore-previous-rules");
             assert_eq!(rule["trigger"]["if-domain"], json!(["*bank.com"]));
         }
@@ -764,15 +907,15 @@ mod tests {
             "~shop.com##.side-ad",
         ]);
         assert_eq!(
-            rules.cosmetic[0]["action"]["selector"],
+            rules.cosmetic.rules()[0]["action"]["selector"],
             ".ad-banner, .sponsored"
         );
         assert_eq!(
-            rules.cosmetic[1]["trigger"]["if-domain"],
+            rules.cosmetic.rules()[1]["trigger"]["if-domain"],
             json!(["*news.com", "*blog.org"])
         );
         assert_eq!(
-            rules.cosmetic[2]["trigger"]["unless-domain"],
+            rules.cosmetic.rules()[2]["trigger"]["unless-domain"],
             json!(["*shop.com"])
         );
     }
@@ -782,7 +925,7 @@ mod tests {
         let rules = convert(&["##.ad-box", "example.com#@#.ad-box"]);
         assert_eq!(rules.cosmetic.len(), 1);
         assert_eq!(
-            rules.cosmetic[0]["trigger"]["unless-domain"],
+            rules.cosmetic.rules()[0]["trigger"]["unless-domain"],
             json!(["*example.com"])
         );
     }
@@ -816,7 +959,7 @@ mod tests {
         );
         assert!(rules.network.len() < WEBKIT_RULE_LIMIT);
         assert!(rules.cosmetic.len() < WEBKIT_RULE_LIMIT);
-        for rule in rules.network.iter().chain(&rules.cosmetic) {
+        for rule in rules.network.rules().iter().chain(&rules.cosmetic.rules()) {
             let filter = rule["trigger"]["url-filter"].as_str().unwrap();
             assert!(
                 filter.is_ascii() && !filter.contains('{'),
@@ -899,7 +1042,9 @@ mod tests {
                 "{filter} left the bundled list; pick another example"
             );
         }
-        convert(&[super::super::EASYLIST, super::super::EASYPRIVACY]).network
+        convert(&[super::super::EASYLIST, super::super::EASYPRIVACY])
+            .network
+            .rules()
     }
 
     #[test]
@@ -931,7 +1076,7 @@ mod tests {
 
     #[test]
     fn negated_types_leave_pages_and_pop_ups_alone() {
-        let rules = convert(&["||cdn.ads.io^$~image"]).network;
+        let rules = convert(&["||cdn.ads.io^$~image"]).network.rules();
         assert!(is_blocked(&rules, "||cdn.ads.io^", SCRIPT));
         assert!(is_blocked(&rules, "||cdn.ads.io^", FRAME));
         assert!(!is_blocked(&rules, "||cdn.ads.io^", IMAGE));
@@ -941,8 +1086,9 @@ mod tests {
 
     #[test]
     fn frame_filters_block_frames_only() {
-        let rules =
-            convert(&["/earn.php?z=$popup,subdocument", "||frames.io^$subdocument"]).network;
+        let rules = convert(&["/earn.php?z=$popup,subdocument", "||frames.io^$subdocument"])
+            .network
+            .rules();
         assert!(is_blocked(&rules, "/earn.php?z=", FRAME));
         assert!(is_blocked(&rules, "/earn.php?z=", POPUP));
         assert!(!is_blocked(&rules, "/earn.php?z=", PAGE));
@@ -961,7 +1107,8 @@ mod tests {
             "||pop.com^$popup",
             "@@||pop.com^$popup",
         ])
-        .network;
+        .network
+        .rules();
         // `@@||ads.com^` allows what pages load from there; it does not
         // name the document or pop-ups, so those stay blocked.
         assert!(!is_blocked(&rules, "||ads.com^", SCRIPT));
@@ -969,5 +1116,65 @@ mod tests {
         assert!(is_blocked(&rules, "||ads.com^", POPUP));
         // An exception that names pop-ups lifts the pop-up block.
         assert!(!is_blocked(&rules, "||pop.com^", POPUP));
+    }
+
+    #[test]
+    fn a_rule_list_is_the_json_array_of_its_rules() {
+        let mut list = RuleList::default();
+        assert_eq!(RuleList::default().into_json(), "[]");
+        list.push(&json!({ "a": 1 }));
+        list.push(&json!({ "b": [2, 3] }));
+        let mut more = RuleList::default();
+        more.push(&json!({ "c": "d" }));
+        list.append(more);
+        list.append(RuleList::default());
+        assert_eq!(list.len(), 3);
+        assert_eq!(
+            list.rules(),
+            vec![
+                json!({ "a": 1 }),
+                json!({ "b": [2, 3] }),
+                json!({ "c": "d" })
+            ]
+        );
+        assert_eq!(
+            list.text_bytes(),
+            r#"[{"a":1},{"b":[2,3]},{"c":"d"}]"#.len()
+        );
+        assert_eq!(list.into_json(), r#"[{"a":1},{"b":[2,3]},{"c":"d"}]"#);
+    }
+
+    #[test]
+    fn a_rule_list_stops_at_the_webkit_limit() {
+        let mut list = RuleList::default();
+        for _ in 0..WEBKIT_RULE_LIMIT - 1 {
+            list.push(&json!(0));
+        }
+        let mut more = RuleList::default();
+        more.push(&json!(1));
+        more.push(&json!(2));
+        list.append(more);
+        list.push(&json!(3));
+        assert_eq!(list.len(), WEBKIT_RULE_LIMIT);
+        assert_eq!(list.rules().last(), Some(&json!(1)));
+    }
+
+    /// The buffer the network rules are written into is sized once, from
+    /// the lists' length: it must not have to grow, which would copy
+    /// megabytes and leave the old buffer behind for a moment. The text
+    /// is also plain ASCII, which the system's string type keeps at one
+    /// byte a character.
+    #[test]
+    fn the_bundled_lists_fit_the_buffer_sized_for_them() {
+        let lists = [super::super::EASYLIST, super::super::EASYPRIVACY];
+        let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
+        let rules = convert(&lists);
+        assert!(
+            rules.network.text_bytes() <= list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE,
+            "network rule text: {} bytes from {list_bytes} bytes of lists",
+            rules.network.text_bytes()
+        );
+        assert!(rules.network.into_json().is_ascii());
+        assert!(rules.cosmetic.into_json().is_ascii());
     }
 }

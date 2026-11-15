@@ -956,3 +956,91 @@ Window captures without input:
   as it hid the header before.
 - A dark site icon on the dark strip (GitHub's) is as hard to see as
   in the sidebar.
+
+## Memory while the blocking rules compile
+
+Not part of the look, but measured and changed in the same round
+(decision 56c).
+
+### What was found
+
+The main process is small while the compiled blocking rules are cached
+and large on the first launch after the filter lists change, when the
+lists are converted and WebKit compiles them. `vmmap --summary` of the
+main process during such a launch (release build) showed two allocators
+at work:
+
+| Zone | Whose | Before, while compiling | Before, after the compile |
+|---|---|---|---|
+| `DefaultMallocZone` | wong (Rust) and Foundation | 246 MB in 1.2 million allocations, from the first second until the last list was compiled | 14 MB allocated, 134 MB of freed pages still dirty |
+| `WebKit Malloc` | WebKit | growing to 380 to 424 MB | 0.3 MB allocated |
+
+- **wong's part** was the converted rules: about 115,000 rules as a
+  tree of JSON values (`Vec<serde_json::Value>`), kept until both lists
+  were compiled, and beside them each list's JSON text and its copy as
+  a system string. Both lists were handed to WebKit at once.
+- **WebKit's part** is its rule compiler. It runs in the app's process,
+  not in a helper (the zone that grows is the main process's), parses
+  the JSON into its own tree and builds the matching automata. Nothing
+  wong passes changes how much that needs, short of fewer rules.
+
+### What changed
+
+`services/content_blocking/filter_converter.rs`, `mod.rs`.
+
+- **No tree of values.** A rule is written into its list's text the
+  moment it is made (`RuleList`) and its value dropped. The network
+  list's text is built in one buffer sized once from the lists' length
+  (13.5 MB of text from 3.6 MB of lists; a test keeps the estimate
+  large enough), the element hiding list's in another (1.2 MB). The
+  text is byte for byte what the old code produced (compared once over
+  the bundled lists), so the converter's version and the compiled
+  lists' names did not change.
+- **One list at a time.** wong first asks WebKit for both compiled
+  lists. Only when both answers are in does it convert, keep the text
+  of the lists that are missing and drop the rest; then it hands WebKit
+  one list, and the next when that one is done.
+- **Dropped at once.** A list's text is dropped as soon as the system
+  string for WebKit exists, and wong's reference to that string goes
+  when the call returns. Nothing of the conversion is alive after the
+  last list is compiled.
+
+### What was measured
+
+Release build (`cargo build --release`), a throwaway home, no page
+loaded but the new tab page. The recompile was forced by moving the two
+compiled lists out of WebKit's store
+(`~/Library/WebKit/wong/ContentRuleLists/ContentRuleList-wong.*`, which
+`HOME` does not redirect) before the launch; nothing in the code was
+changed for it. Resident size is `ps -o rss` of the main process, ten
+times a second; the footprint is the "Physical footprint" line of
+`vmmap --summary`. The Mac was in use and short of memory during the
+runs (macOS was swapping), so resident size moved by itself between
+runs; the footprint, which counts swapped pages, is the steadier number.
+The two lines marked "pair" were taken back to back.
+
+| Launch | Resident, peak | Footprint, peak | wong's zone while compiling | 86 s after launch |
+|---|---|---|---|---|
+| Lists cached, after | 156 MB | 76 MB | 14 MB | 91 MB resident, 71 MB footprint at 26 s |
+| Recompile, before | 1061 MB | at least 637 MB (read at 40 s) | 246 MB | 337 MB resident at 70 s |
+| Recompile, before (pair) | 807 MB | 881 MB | 246 MB | 144 MB resident, 153 MB footprint |
+| Recompile, after (pair) | 570 MB | 586 MB | 15 MB | 72 MB resident, 145 MB footprint |
+| Recompile, after | 490 MB | 593 MB (read at 45 s) | 15 MB | 59 MB resident at 118 s |
+
+So the peak fell by about 300 MB in footprint, which is wong's 246 MB
+and the copies beside it. What is left of the peak is WebKit's own
+compile: its zone reaches about 380 MB with wong's at 15 MB. The
+compile also finished sooner in the paired runs (about 35 s instead of
+70 s), which is the swapping it no longer caused, not a faster
+compiler.
+
+### What was not tried
+
+- Fewer rules. The lists are converted whole; splitting them or
+  leaving rules out is a protection decision, not a memory one.
+- Compiling in a helper process, so that the memory is returned to
+  the system when the helper ends. WebKit offers no way to move its
+  compiler; wong would have to run a second process with its own
+  WebKit and share the store.
+- A debug build was not measured again; the 1.24 GB the round started
+  from was a debug build's number.
