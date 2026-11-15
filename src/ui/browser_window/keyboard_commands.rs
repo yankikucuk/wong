@@ -36,9 +36,7 @@ impl BrowserWindowController {
                 .map(|(_, tab)| tab.clone())
                 .collect()
         };
-        for tab in others {
-            self.close_web_view(&tab);
-        }
+        self.close_tabs_together(&others);
     }
 
     /// Window > Move Tab Left / Right (⌃⇧⇞ / ⌃⇧⇟).

@@ -96,6 +96,12 @@ impl BrowserWindowController {
         if let Some(bar) = ivars.find_bar.get() {
             bar.hide();
         }
+        // The tabs on screen are left now: their idle time for tab
+        // sleeping counts from here, not from when they were last left
+        // inside their workspace.
+        for shown in self.shown_web_views() {
+            self.stamp_left(page_key(&shown));
+        }
         // Each workspace keeps its own split view (as in Zen).
         let current_split = std::mem::take(&mut *ivars.split_group.borrow_mut());
         // Essentials go along to the workspace shown next (decision 42).
@@ -181,15 +187,25 @@ impl BrowserWindowController {
     }
 
     /// Opens saved tabs as the shown tab list, with their pins and mutes.
+    ///
+    /// Like a restored window (`open_selecting`), every tab starts asleep
+    /// and only the one shown loads. Opening each as a new tab loaded all
+    /// of a workspace's pages at once, forty pages and forty rebuilds of
+    /// the tab list for a workspace of forty tabs (ADR 0035, F08).
     fn open_saved_tabs(&self, saved: &[SavedTab], selected: usize) {
         for tab in saved {
-            self.open_new_tab(Some(&tab.address));
+            self.add_sleeping_tab(&tab.address);
         }
-        if saved.is_empty() {
+        if self.ivars().tabs.borrow().is_empty() {
             self.open_new_tab(None);
             return;
         }
-        self.ivars().tabs.borrow_mut().select(selected);
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            if !tabs.select(selected) {
+                tabs.select(0);
+            }
+        }
         self.restore_tab_states(saved);
     }
 

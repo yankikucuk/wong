@@ -19,6 +19,7 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::{NSString, NSURL};
 use objc2_web_kit::WKWebView;
 
+use super::workspace_tabs::WaitingTabs;
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
 use crate::model::address_input;
 use crate::model::tab_sleep::{TabState, should_sleep};
@@ -39,7 +40,10 @@ pub struct SleepBook {
 }
 
 impl BrowserWindowController {
-    /// Runs the rule over every window's tabs (a timer calls this).
+    /// Runs the rule over every window's tabs (a timer calls this): the
+    /// shown workspace's and those of the workspaces that wait. The
+    /// waiting ones used to be skipped, so exactly the tabs left alone
+    /// longest kept their pages and processes (ADR 0035, F07).
     pub fn sleep_idle_tabs() {
         let setting = settings::sleep_tabs_after();
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
@@ -48,6 +52,51 @@ impl BrowserWindowController {
             for index in 0..count {
                 if should_sleep(setting, controller.sleep_state(index)) {
                     controller.sleep_tab(index);
+                }
+            }
+            controller.sleep_idle_waiting_tabs(setting);
+        }
+    }
+
+    /// The rule for the open tabs of workspaces that are not shown.
+    fn sleep_idle_waiting_tabs(&self, setting: crate::model::tab_sleep::SleepAfter) {
+        // Collected first: putting a tab to sleep creates and releases
+        // web views, which must not happen while the list is borrowed.
+        let idle: Vec<(String, usize, Retained<WKWebView>)> = self
+            .ivars()
+            .waiting_workspaces
+            .borrow()
+            .iter()
+            .filter_map(|workspace| match &workspace.tabs {
+                WaitingTabs::Open(tabs) => Some((workspace, tabs)),
+                WaitingTabs::Saved { .. } => None,
+            })
+            .flat_map(|(workspace, tabs)| {
+                tabs.iter()
+                    .enumerate()
+                    .filter(|(index, web_view)| {
+                        let state = self.tab_state(web_view, tabs.is_pinned(*index), false);
+                        should_sleep(setting, state)
+                    })
+                    .map(|(index, web_view)| (workspace.id.clone(), index, web_view.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for (workspace_id, index, old) in idle {
+            let new = self.asleep_replacement(&old);
+            let mut waiting = self.ivars().waiting_workspaces.borrow_mut();
+            let Some(workspace) = waiting
+                .iter_mut()
+                .find(|workspace| workspace.id == workspace_id)
+            else {
+                continue;
+            };
+            if let WaitingTabs::Open(tabs) = &mut workspace.tabs {
+                tabs.replace(index, new.clone());
+            }
+            for member in workspace.split.iter_mut() {
+                if ptr::eq(&**member, &*old) {
+                    *member = new.clone();
                 }
             }
         }
@@ -156,11 +205,17 @@ impl BrowserWindowController {
                 ..TabState::default()
             };
         };
-        let key = page_key(&web_view);
         let shown = self
             .shown_web_views()
             .iter()
             .any(|shown| ptr::eq(&**shown, &*web_view));
+        self.tab_state(&web_view, tabs.is_pinned(index), shown)
+    }
+
+    /// What the sleep rule needs to know about `web_view`, a tab of the
+    /// shown workspace or of a waiting one.
+    fn tab_state(&self, web_view: &WKWebView, is_pinned: bool, is_shown: bool) -> TabState {
+        let key = page_key(web_view);
         TabState {
             away_for: self
                 .ivars()
@@ -169,12 +224,12 @@ impl BrowserWindowController {
                 .last_left
                 .get(&key)
                 .map(|left| left.elapsed()),
-            is_shown: shown,
-            is_pinned: tabs.is_pinned(index),
+            is_shown,
+            is_pinned,
             is_loading: unsafe { web_view.isLoading() },
             is_playing_sound: self.ivars().tab_audio.borrow().indicator(key)
                 == super::tab_audio::AudioIndicator::Playing,
-            is_asleep: self.is_asleep(&web_view),
+            is_asleep: self.is_asleep(web_view),
         }
     }
 
@@ -182,24 +237,33 @@ impl BrowserWindowController {
         let Some(old) = self.ivars().tabs.borrow().get(index).cloned() else {
             return;
         };
+        let new = self.asleep_replacement(&old);
+        self.ivars().tabs.borrow_mut().replace(index, new.clone());
+        self.report_tab_opened(&new);
+        self.schedule_refresh();
+    }
+
+    /// Puts the tab `old` to sleep: makes the empty web view that takes
+    /// its place, hands it what the window keeps about the tab, notes
+    /// what the tab needs to come back and releases `old`. The caller
+    /// puts the returned web view where `old` was in its tab list.
+    fn asleep_replacement(&self, old: &Retained<WKWebView>) -> Retained<WKWebView> {
         let info = SleepInfo {
             history: unsafe { old.interactionState() },
-            url: self.page_url(&old),
-            title: self.display_title(&old),
+            url: self.page_url(old),
+            title: self.display_title(old),
         };
         // Same data store (a container's stays a container's).
         let store = unsafe { old.configuration().websiteDataStore() };
         let new = self.make_tab_in_store(&store);
-        self.move_tab_identity(&old, &new);
-        self.ivars().tabs.borrow_mut().replace(index, new.clone());
-        self.release_web_view(&old);
-        self.report_tab_opened(&new);
+        self.move_tab_identity(old, &new);
+        self.release_web_view(old);
         self.ivars()
             .sleep
             .borrow_mut()
             .sleeping
             .insert(page_key(&new), info);
-        self.schedule_refresh();
+        new
     }
 
     /// Moves what the window keeps about `old` to `new`: the user's name,
@@ -221,6 +285,12 @@ impl BrowserWindowController {
             }
         }
         for key in ivars.recent_tabs.borrow_mut().iter_mut() {
+            if *key == page_key(old) {
+                *key = page_key(new);
+            }
+        }
+        // A tab selected together with others stays selected.
+        for key in ivars.multi_selection.borrow_mut().iter_mut() {
             if *key == page_key(old) {
                 *key = page_key(new);
             }

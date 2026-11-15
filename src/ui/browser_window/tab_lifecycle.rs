@@ -171,11 +171,11 @@ impl BrowserWindowController {
     }
 
     /// The sidebar's "Clear" and Window > Clear Tabs (decision 55): closes
-    /// the shown workspace's unpinned tabs without asking. Each one goes
-    /// through the normal close path, so Reopen Closed Tab brings them
-    /// back one by one, last closed first. Pinned tabs and Essentials
-    /// stay; when none would be left, a new tab opens first, because
-    /// closing a window's last tab closes the window.
+    /// the shown workspace's unpinned tabs without asking. Each one is
+    /// remembered like a tab closed by hand, so Reopen Closed Tab brings
+    /// them back one by one, last closed first. Pinned tabs and
+    /// Essentials stay; when none would be left, a new tab opens first,
+    /// because a window does not stay open without a tab.
     pub(super) fn clear_workspace_tabs(&self) {
         let Some(plan) = self.clear_plan() else {
             return;
@@ -190,8 +190,36 @@ impl BrowserWindowController {
         if plan.opens_new_tab {
             self.open_new_tab(None);
         }
-        for tab in targets {
-            self.close_web_view(&tab);
+        self.close_tabs_together(&targets);
+    }
+
+    /// Closes `targets` in one step: they leave the tab list together,
+    /// each is remembered for Reopen Closed Tab and released, and the
+    /// window is brought up to date once.
+    ///
+    /// Closing them one after the other rebuilt the tab list once per
+    /// tab, and each close showed the next tab, which woke a sleeping one
+    /// and started its page load only for it to be closed by the next
+    /// step (ADR 0035, F09).
+    pub(super) fn close_tabs_together(&self, targets: &[Retained<WKWebView>]) {
+        let indices: Vec<usize> = targets
+            .iter()
+            .filter_map(|target| self.index_of_web_view(target))
+            .collect();
+        if indices.is_empty() {
+            return;
+        }
+        let closed = self.ivars().tabs.borrow_mut().close_many(&indices);
+        for web_view in &closed {
+            if let Some(address) = self.address_to_keep(web_view) {
+                self.remember_closed(address);
+            }
+            self.release_web_view(web_view);
+        }
+        if self.ivars().tabs.borrow().is_empty() {
+            self.after_last_tab_closed();
+        } else {
+            self.show_selected_tab();
         }
     }
 
@@ -265,6 +293,13 @@ impl BrowserWindowController {
             .remove(&page_key(web_view));
         self.ivars()
             .recent_tabs
+            .borrow_mut()
+            .retain(|key| *key != page_key(web_view));
+        // A page key is the web view's address, which a later tab can get
+        // again: left in the selection, a closed tab's key made that new
+        // tab "selected" with the others (ADR 0035, F19).
+        self.ivars()
+            .multi_selection
             .borrow_mut()
             .retain(|key| *key != page_key(web_view));
         if self.ivars().mode == BrowsingMode::Standard {

@@ -306,12 +306,15 @@ impl BrowserWindowController {
             .members_in(id, &order)
             .into_iter()
             .collect();
-        // From the end, so earlier indices stay valid.
-        for (index, key) in order.iter().enumerate().rev() {
-            if members.contains(key) {
-                self.close_tab_at(index);
-            }
-        }
+        let tabs_in_folder: Vec<objc2::rc::Retained<WKWebView>> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|tab| members.contains(&page_key(tab)))
+            .cloned()
+            .collect();
+        self.close_tabs_together(&tabs_in_folder);
     }
 
     fn tab_keys(&self) -> Vec<usize> {

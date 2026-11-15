@@ -265,6 +265,41 @@ impl<T> TabList<T> {
         Some(AfterClose::Closed(removed))
     }
 
+    /// Removes the tabs at `indices` in one step and returns them in list
+    /// order. The selected tab stays selected when it is not among them;
+    /// otherwise the nearest tab after it that stays is selected, or
+    /// failing that the nearest before it, as when tabs are closed one
+    /// by one. Indices outside the list are ignored.
+    ///
+    /// For Clear, Close Other Tabs and the like: closing one by one
+    /// selected, showed and (for a sleeping tab) started loading each tab
+    /// that was closed a moment later (ADR 0035, F09).
+    pub fn close_many(&mut self, indices: &[usize]) -> Vec<T> {
+        let closing = |index: usize| indices.contains(&index);
+        let count = self.items.len();
+        // Where the selection goes, as an index in the list before anything
+        // is removed.
+        let kept_selection = (self.selected..count)
+            .chain((0..self.selected).rev())
+            .find(|index| !closing(*index));
+        let selected_after = kept_selection.map_or(0, |kept| {
+            kept - (0..kept).filter(|index| closing(*index)).count()
+        });
+        self.pinned_count -= (0..self.pinned_count)
+            .filter(|index| closing(*index))
+            .count();
+        let mut removed = Vec::new();
+        for (index, item) in std::mem::take(&mut self.items).into_iter().enumerate() {
+            if closing(index) {
+                removed.push(item);
+            } else {
+                self.items.push(item);
+            }
+        }
+        self.selected = selected_after;
+        removed
+    }
+
     /// What "Clear" would do now: close every unpinned tab. `None` when
     /// there is nothing to clear, which is when no tab is unpinned or the
     /// only unpinned tab is blank (`is_blank`: a tab with no page worth
@@ -335,6 +370,50 @@ mod tests {
                 opens_new_tab: true,
             })
         );
+    }
+
+    #[test]
+    fn closing_many_tabs_keeps_the_selected_one() {
+        let mut list = list_of(&["a", "b", "c", "d", "e"], 2);
+        assert_eq!(list.close_many(&[0, 3, 4, 9]), ["a", "d", "e"]);
+        assert_eq!(order(&list), ["b", "c"]);
+        assert_eq!(list.selected(), Some(&"c"));
+    }
+
+    #[test]
+    fn closing_many_tabs_with_the_selected_one_selects_a_neighbour() {
+        // The next tab that stays …
+        let mut list = list_of(&["a", "b", "c", "d", "e"], 1);
+        assert_eq!(list.close_many(&[1, 2]), ["b", "c"]);
+        assert_eq!(list.selected(), Some(&"d"));
+        // … or, when none follows, the nearest before.
+        let mut list = list_of(&["a", "b", "c", "d", "e"], 3);
+        assert_eq!(list.close_many(&[2, 3, 4]), ["c", "d", "e"]);
+        assert_eq!(list.selected(), Some(&"b"));
+    }
+
+    #[test]
+    fn clear_as_one_step_keeps_the_pinned_tabs_and_shows_one_of_them() {
+        let mut list = pinned_list(&["mail", "chat", "a", "b", "c"], 2, 3);
+        let plan = list.clear_plan(|_| false).unwrap();
+        assert_eq!(list.close_many(&plan.close), ["a", "b", "c"]);
+        assert_eq!(order(&list), ["mail", "chat"]);
+        assert_eq!(list.pinned_count(), 2);
+        assert_eq!(list.selected(), Some(&"chat"));
+        // Pinned tabs can be among the closed ones.
+        assert_eq!(list.close_many(&[0]), ["mail"]);
+        assert_eq!(list.pinned_count(), 1);
+        assert_eq!(list.selected(), Some(&"chat"));
+    }
+
+    #[test]
+    fn closing_every_tab_at_once_leaves_an_empty_list() {
+        let mut list = pinned_list(&["mail", "a"], 1, 1);
+        assert_eq!(list.close_many(&[0, 1]), ["mail", "a"]);
+        assert!(list.is_empty());
+        assert_eq!(list.selected(), None);
+        assert_eq!(list.pinned_count(), 0);
+        assert!(list.close_many(&[0]).is_empty());
     }
 
     #[test]

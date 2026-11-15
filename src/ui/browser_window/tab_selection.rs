@@ -112,10 +112,14 @@ impl BrowserWindowController {
     pub(super) fn close_multi_selection(&self) {
         let indices = self.multi_selected_indices();
         self.clear_multi_selection();
-        // From the end, so earlier indices stay valid.
-        for index in indices.into_iter().rev() {
-            self.close_tab_at(index);
-        }
+        let selected: Vec<Retained<WKWebView>> = {
+            let tabs = self.ivars().tabs.borrow();
+            indices
+                .iter()
+                .filter_map(|index| tabs.get(*index).cloned())
+                .collect()
+        };
+        self.close_tabs_together(&selected);
     }
 
     /// Move to Workspace with several tabs selected.
