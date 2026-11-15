@@ -338,7 +338,7 @@ impl BrowserWindowController {
             constraint.setActive(false);
         }
         palette.open(container);
-        self.show_sidebar_address_slot(true);
+        self.refresh_sidebar_address_slot();
         field.setFont(Some(&controls::font(
             address_palette::FLOATING_FONT_SIZE,
             Weight::Regular,
@@ -346,14 +346,21 @@ impl BrowserWindowController {
         field.setAlignment(objc2_app_kit::NSTextAlignment::Natural);
     }
 
-    /// Shows or hides the empty field shape that keeps the address
-    /// field's place in the sidebar while the field floats.
-    fn show_sidebar_address_slot(&self, shown: bool) {
-        if let Some(sidebar) = self.ivars().sidebar.get() {
-            // The icon rail has no address row to keep a place in.
-            let shown = shown && !sidebar.rail.get();
-            sidebar.controls.address_slot.setHidden(!shown);
-        }
+    /// Shows the empty field shape that keeps the address field's place
+    /// in the sidebar exactly while the field floats in the palette and
+    /// the sidebar has an address row on screen: the icon rail has none,
+    /// and the library stands in its place.
+    pub(super) fn refresh_sidebar_address_slot(&self) {
+        let ivars = self.ivars();
+        let Some(sidebar) = ivars.sidebar.get() else {
+            return;
+        };
+        let floating = ivars
+            .address_palette
+            .get()
+            .is_some_and(|palette| palette.is_open());
+        let shown = floating && !sidebar.rail.get() && !self.is_library_open();
+        sidebar.controls.address_slot.setHidden(!shown);
     }
 
     /// Puts the address field back in the toolbar or sidebar after it
@@ -371,7 +378,7 @@ impl BrowserWindowController {
             return;
         }
         palette.close();
-        self.show_sidebar_address_slot(false);
+        self.refresh_sidebar_address_slot();
         container.removeFromSuperview();
         field.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
         match ivars.layout.get() {

@@ -1,136 +1,130 @@
-//! The library panel (project decision 42), like Zen's Library: downloads,
-//! history and bookmarks in a glass panel that slides over the sidebar, so
-//! they are at hand without opening a page or a window.
+//! The library (project decision 42; a mode of the sidebar since decision
+//! 55, ADR 0034 step S6): downloads, history and bookmarks at hand
+//! without opening a page or a window.
 //!
-//! - **Downloads:** newest first, with progress; finished pictures show a
-//!   small preview (Zen's media preview). Clicking a finished one shows it
-//!   in Finder.
-//! - **History:** recent pages, or those matching the search field.
-//! - **Bookmarks:** the bookmark tree, folders as headings.
+//! The library is not a panel over the sidebar any more. While it is
+//! open the sidebar keeps its header row (the window buttons, back,
+//! forward, reload) and its footer, and between them the library stands
+//! where the address field and the tabs were: a picker of three segments
+//! in the address field's place, then the chosen section's list, its
+//! rows like tab rows. Nothing of the tab list is on screen meanwhile.
 //!
-//! Pages open in a new tab. View > Show Library (⌥⌘L) and the panel's ×
-//! open and close it; it is offered in the sidebar layout only.
+//! - **Downloads:** newest first, with progress; a finished picture
+//!   leads with a small preview. Clicking a finished one shows it in
+//!   Finder.
+//! - **History:** recent pages under day headings, or those matching the
+//!   search field.
+//! - **Bookmarks:** the bookmark tree, folders as labels.
+//!
+//! Rows lead with the site's icon when the window has loaded it or it is
+//! kept on disk for a bookmark or a saved tab (`tab_icons`), else with a
+//! globe. Showing a row only reads: a site that is merely in the history
+//! never gets its icon stored by being listed here.
+//!
+//! Pages open in a new tab. Back to the tabs: the footer's library
+//! button (which opened it), View > Show Library (⌥⌘L) again, or Esc.
+//! The library is offered in the sidebar layout only.
 
 use std::cell::Cell;
+use std::ptr;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSButton, NSColor, NSFont, NSImage, NSLineBreakMode, NSScrollView, NSSearchField,
-    NSSegmentSwitchTracking, NSSegmentedControl, NSStackView, NSTextAlignment, NSTextField,
+    NSControl, NSImage, NSScrollView, NSSearchField, NSStackView, NSTextView,
     NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSString};
 
-use std::ptr;
-
-use objc2_app_kit::NSControl;
-
-use super::sidebar_metrics;
+use super::sidebar_metrics::{self, ROW_GAP, SECTION_GAP};
+use super::tab_views::{self, FlippedView};
 use super::{BrowserWindowController, TabLayout};
 use crate::localization::{Text, text};
-use crate::model::history_days;
-use crate::services::downloads::{self, DownloadState};
+use crate::model::library_list::{self, HistoryLine, Section};
+use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
-use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{radius, space, symbol_size, type_size};
-
-/// The panel covers the sidebar; its content starts below the window
-/// buttons' row, like the sidebar's own controls.
-const LIBRARY_TOP_INSET: f64 = 44.0;
+use crate::ui::design::segments::Segments;
 
 /// Most history entries listed.
 const HISTORY_LIMIT: usize = 60;
-const PREVIEW_SIZE: f64 = 28.0;
 
-/// The panel's sections, in the picker's order.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    Downloads,
-    History,
-    Bookmarks,
-}
-
-impl Section {
-    const ALL: [Section; 3] = [Section::Downloads, Section::History, Section::Bookmarks];
-
-    fn title(self) -> Text {
-        match self {
-            Section::Downloads => Text::LibraryDownloads,
-            Section::History => Text::LibraryHistory,
-            Section::Bookmarks => Text::LibraryBookmarks,
-        }
-    }
-}
-
-/// The open panel.
+/// The open library.
 pub struct LibraryPanel {
     root: Retained<NSView>,
     section: Cell<Section>,
+    picker: Segments,
     search: Retained<NSSearchField>,
     list: Retained<NSStackView>,
 }
 
 impl BrowserWindowController {
-    /// View > Show Library: opens the panel over the sidebar, or closes it.
+    /// View > Show Library and the footer's library button: puts the
+    /// sidebar into library mode, or back to the tabs.
     pub(super) fn toggle_library(&self) {
-        if self
-            .ivars()
-            .library_panel
-            .borrow_mut()
-            .take()
-            .is_some_and(|open| {
-                open.root.removeFromSuperview();
-                true
-            })
-        {
-            return;
-        }
-        if self.ivars().layout.get() != TabLayout::Sidebar {
-            return;
-        }
         let Some(sidebar) = self.ivars().sidebar.get() else {
             return;
         };
-        let panel = build_panel(self, self.mtm());
-        // Esc on an empty search closes the panel (`handle_library_field_command`).
+        if let Some(open) = self.ivars().library_panel.borrow_mut().take() {
+            sidebar.hide_library(&open.root);
+            self.refresh_sidebar_address_slot();
+            self.refresh_sidebar_controls();
+            return;
+        }
+        // The icon rail has no room for a list.
+        if self.ivars().layout.get() != TabLayout::Sidebar || sidebar.rail.get() {
+            return;
+        }
+        let library = build_library(self, self.mtm());
+        // Esc on an empty search leaves the library (`handle_library_field_command`).
         unsafe {
-            panel
+            library
                 .search
                 .setDelegate(Some(ProtocolObject::from_ref(self)))
         };
-        sidebar.root.addSubview(&panel.root);
-        for constraint in super::page_card::fill(&panel.root, &sidebar.root) {
-            constraint.setActive(true);
-        }
-        *self.ivars().library_panel.borrow_mut() = Some(panel);
+        sidebar.show_library(&library.root);
+        *self.ivars().library_panel.borrow_mut() = Some(library);
+        super::floating_panel::install_escape_monitor();
         self.refresh_library();
+        self.refresh_sidebar_controls();
     }
 
     pub(super) fn is_library_open(&self) -> bool {
         self.ivars().library_panel.borrow().is_some()
     }
 
-    pub(super) fn library_section_changed(&self, index: isize) {
+    /// Whether Esc should take the sidebar back to the tabs: the library
+    /// is open and no text is being edited (Esc in the search field
+    /// clears the search first, and Esc in the address field ends that).
+    pub(super) fn escape_closes_library(&self) -> bool {
+        if !self.is_library_open() {
+            return false;
+        }
+        let editing_text = self
+            .ivars()
+            .window
+            .get()
+            .and_then(|window| window.firstResponder())
+            .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some());
+        !editing_text
+    }
+
+    /// A segment of the picker was clicked; `position` is its place.
+    pub(super) fn library_section_changed(&self, position: usize) {
         if let Some(open) = self.ivars().library_panel.borrow().as_ref() {
-            let section = usize::try_from(index)
-                .ok()
-                .and_then(|index| Section::ALL.get(index).copied())
-                .unwrap_or(Section::Downloads);
+            let section = Section::at(position);
             open.section.set(section);
-            open.search.setHidden(section != Section::History);
-            if let Ok(index) = usize::try_from(index) {
-                settings::set_last_library_section(index);
-            }
+            open.picker.choose(section.position());
+            open.search.setHidden(!section.is_searchable());
+            settings::set_last_library_section(section.position());
         }
         self.refresh_library();
     }
 
-    /// Esc in the library's search field: clears the search, or closes the
-    /// panel when there is nothing to clear. `None` when `control` is not
-    /// that field.
+    /// Esc in the library's search field: clears the search, or leaves
+    /// the library when there is nothing to clear. `None` when `control`
+    /// is not that field.
     pub(super) fn handle_library_field_command(
         &self,
         control: &NSControl,
@@ -155,7 +149,7 @@ impl BrowserWindowController {
         Some(true)
     }
 
-    /// Whether the library panel is open on its Downloads section.
+    /// Whether the library is open on its Downloads section.
     pub(super) fn library_shows_downloads(&self) -> bool {
         self.ivars()
             .library_panel
@@ -166,8 +160,8 @@ impl BrowserWindowController {
 
     /// Redraws the list of the chosen section (also when downloads change).
     pub(super) fn refresh_library(&self) {
-        let panel = self.ivars().library_panel.borrow();
-        let Some(open) = panel.as_ref() else {
+        let library = self.ivars().library_panel.borrow();
+        let Some(open) = library.as_ref() else {
             return;
         };
         let mtm = self.mtm();
@@ -177,8 +171,8 @@ impl BrowserWindowController {
         }
         let rows = match open.section.get() {
             Section::Downloads => download_rows(self.is_private(), self, mtm),
-            Section::History => history_rows(&open.search.stringValue().to_string(), self, mtm),
-            Section::Bookmarks => bookmark_rows(self, mtm),
+            Section::History => self.history_rows(&open.search.stringValue().to_string()),
+            Section::Bookmarks => self.bookmark_rows(),
         };
         for row in rows {
             open.list.addArrangedSubview(&row);
@@ -194,45 +188,110 @@ impl BrowserWindowController {
         self.show_selected_tab();
         self.schedule_refresh();
     }
+
+    /// The history section: recent visits, or those matching `query`,
+    /// under day headings (Today, Yesterday, then dates; decision 50).
+    fn history_rows(&self, query: &str) -> Vec<Retained<NSView>> {
+        let mtm = self.mtm();
+        let entries = library::with_library(|library| {
+            if query.trim().is_empty() {
+                library.recent_visits(HISTORY_LIMIT)
+            } else {
+                library.search_visits(query.trim(), HISTORY_LIMIT)
+            }
+        })
+        .unwrap_or_default();
+        if entries.is_empty() {
+            return vec![tab_views::list_note(text(Text::LibraryNoHistory), mtm)];
+        }
+        let visit_times: Vec<i64> = entries.iter().map(|entry| entry.visited_at).collect();
+        let offset = objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i64;
+        library_list::history_lines(&visit_times, library::now(), offset)
+            .into_iter()
+            .map(|line| match line {
+                HistoryLine::Day {
+                    days_ago,
+                    visited_at,
+                } => tab_views::list_heading(&day_title(days_ago, visited_at), 0.0, mtm),
+                HistoryLine::Visit(position) => {
+                    let entry = &entries[position];
+                    self.page_row(
+                        library_list::row_title(&entry.title, &entry.url),
+                        &entry.url,
+                        0.0,
+                    )
+                }
+            })
+            .collect()
+    }
+
+    /// The bookmarks section: the bookmark tree, a folder as a label and
+    /// what is in it moved in under it.
+    fn bookmark_rows(&self) -> Vec<Retained<NSView>> {
+        let tree = library::with_library(library::Library::bookmark_tree).unwrap_or_default();
+        let mut rows = Vec::new();
+        self.add_bookmark_rows(&tree, 0, &mut rows);
+        if rows.is_empty() {
+            rows.push(tab_views::list_note(
+                text(Text::LibraryNoBookmarks),
+                self.mtm(),
+            ));
+        }
+        rows
+    }
+
+    fn add_bookmark_rows(
+        &self,
+        nodes: &[BookmarkNode],
+        depth: usize,
+        rows: &mut Vec<Retained<NSView>>,
+    ) {
+        let indent = depth as f64 * sidebar_metrics::INDENT;
+        for node in nodes {
+            match (&node.kind, &node.url) {
+                (NodeKind::Folder, _) => {
+                    rows.push(tab_views::list_heading(&node.title, indent, self.mtm()));
+                    self.add_bookmark_rows(&node.children, depth + 1, rows);
+                }
+                (_, Some(address)) => rows.push(self.page_row(&node.title, address, indent)),
+                _ => {}
+            }
+        }
+    }
+
+    /// A row that opens `address` in a new tab; the address rides in the
+    /// button's identifier. The row leads with the site's icon when the
+    /// window has one for it (looking it up never stores one).
+    fn page_row(&self, title: &str, address: &str, indent: f64) -> Retained<NSView> {
+        let icon = tab_views::list_site_icon(self.icon_for_address(address).as_ref());
+        let (row, button) = tab_views::list_row(
+            title,
+            &icon,
+            None,
+            indent,
+            sel!(openLibraryPage:),
+            self,
+            self.mtm(),
+        );
+        button.setIdentifier(Some(&NSString::from_str(address)));
+        button.setToolTip(Some(&NSString::from_str(address)));
+        row
+    }
 }
 
-fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
-    let labels: Vec<Retained<NSString>> = Section::ALL
-        .iter()
-        .map(|section| NSString::from_str(text(section.title())))
-        .collect();
-    // SAFETY: the target is the window controller, which outlives the
-    // panel; the action exists on it.
-    let picker = unsafe {
-        NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
-            &objc2_foundation::NSArray::from_retained_slice(&labels),
-            NSSegmentSwitchTracking::SelectOne,
-            Some(target),
-            Some(sel!(librarySectionChanged:)),
-            mtm,
-        )
-    };
+/// The library's views: the picker in the address field's place, the
+/// search field of the history section, and the scrolling list.
+fn build_library(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
     // Reopens on the section last shown (decision 50).
-    let section_index = settings::last_library_section().min(Section::ALL.len() - 1);
-    picker.setSelectedSegment(section_index as isize);
-    picker.setControlSize(objc2_app_kit::NSControlSize::Small);
-    let close = unsafe {
-        NSButton::buttonWithImage_target_action(
-            &NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str("xmark"),
-                Some(&NSString::from_str(text(Text::LibraryClose))),
-            )
-            .expect("SF Symbols ship with macOS"),
-            Some(target),
-            Some(sel!(toggleLibrary:)),
-            mtm,
-        )
-    };
-    close.setBordered(false);
-    let header = NSStackView::new(mtm);
-    header.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    header.addArrangedSubview(&picker);
-    header.addArrangedSubview(&close);
+    let section = Section::at(settings::last_library_section());
+    let titles = Section::ALL.map(|section| text(section_title(section)));
+    let picker = Segments::new(
+        &titles,
+        section.position(),
+        sel!(librarySectionChanged:),
+        target,
+        mtm,
+    );
 
     let search = NSSearchField::new(mtm);
     search.setPlaceholderString(Some(&NSString::from_str(text(Text::LibrarySearchHistory))));
@@ -240,176 +299,172 @@ fn build_panel(target: &AnyObject, mtm: MainThreadMarker) -> LibraryPanel {
         search.setTarget(Some(target));
         search.setAction(Some(sel!(librarySearchChanged:)));
     }
-    search.setHidden(Section::ALL[section_index] != Section::History);
+    search.setHidden(!section.is_searchable());
 
     let list = NSStackView::new(mtm);
     list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    list.setSpacing(space::HAIRLINE);
+    list.setSpacing(ROW_GAP);
     list.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let document = super::tab_views::FlippedView::new(mtm);
+    let document = FlippedView::new(mtm);
+    document.setTranslatesAutoresizingMaskIntoConstraints(false);
     document.addSubview(&list);
     let scroll = NSScrollView::new(mtm);
     scroll.setDrawsBackground(false);
     scroll.setHasVerticalScroller(true);
     scroll.setAutohidesScrollers(true);
+    scroll.setHorizontalScrollElasticity(objc2_app_kit::NSScrollElasticity::None);
     scroll.setDocumentView(Some(&document));
-    document.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for constraint in [
-        list.topAnchor()
-            .constraintEqualToAnchor(&document.topAnchor()),
-        list.leadingAnchor()
-            .constraintEqualToAnchor(&document.leadingAnchor()),
-        list.trailingAnchor()
-            .constraintEqualToAnchor(&document.trailingAnchor()),
-        list.bottomAnchor()
-            .constraintEqualToAnchor(&document.bottomAnchor()),
-        document
-            .widthAnchor()
-            .constraintEqualToAnchor(&scroll.contentView().widthAnchor()),
+
+    // The picker and the search field stay; only the list scrolls. A
+    // hidden search field gives its room to the list.
+    let column = NSStackView::new(mtm);
+    column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    column.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
+    column.setSpacing(SECTION_GAP);
+    column.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let padding = sidebar_metrics::side_padding();
+    let clip = scroll.contentView();
+    let parts: [(&NSView, f64); 3] = [
+        (picker.view(), 2.0 * padding),
+        (&search, 2.0 * padding),
+        (&scroll, 0.0),
+    ];
+    let mut constraints = Vec::new();
+    for (part, inset) in parts {
+        column.addArrangedSubview(part);
+        constraints.push(
+            part.widthAnchor()
+                .constraintEqualToAnchor_constant(&column.widthAnchor(), -inset),
+        );
+    }
+    let root = NSView::new(mtm);
+    root.addSubview(&column);
+    constraints.extend(super::page_card::fill(&column, &root));
+    constraints.extend([
         document
             .topAnchor()
-            .constraintEqualToAnchor(&scroll.contentView().topAnchor()),
-    ] {
+            .constraintEqualToAnchor(&clip.topAnchor()),
+        document
+            .leadingAnchor()
+            .constraintEqualToAnchor(&clip.leadingAnchor()),
+        document
+            .widthAnchor()
+            .constraintEqualToAnchor(&clip.widthAnchor()),
+        list.topAnchor()
+            .constraintEqualToAnchor(&document.topAnchor()),
+        list.bottomAnchor()
+            .constraintEqualToAnchor(&document.bottomAnchor()),
+        // The rows start where the tab rows do.
+        list.leadingAnchor()
+            .constraintEqualToAnchor_constant(&document.leadingAnchor(), padding),
+        list.trailingAnchor()
+            .constraintEqualToAnchor_constant(&document.trailingAnchor(), -padding),
+    ]);
+    for constraint in constraints {
         constraint.setActive(true);
     }
-
-    let content = NSStackView::new(mtm);
-    content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    content.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    content.setSpacing(space::MEDIUM);
-    content.setEdgeInsets(NSEdgeInsets {
-        top: LIBRARY_TOP_INSET,
-        left: sidebar_metrics::side_padding(),
-        bottom: sidebar_metrics::side_padding(),
-        right: sidebar_metrics::side_padding(),
-    });
-    content.addArrangedSubview(&header);
-    content.addArrangedSubview(&search);
-    content.addArrangedSubview(&scroll);
-    for view in [&*search as &NSView, &*scroll] {
-        view.widthAnchor()
-            .constraintEqualToAnchor_constant(&content.widthAnchor(), -20.0)
-            .setActive(true);
-    }
-
-    let glass = controls::glass_surface(radius::PANEL, mtm);
-    glass.setContentView(Some(&content));
-    glass.setTranslatesAutoresizingMaskIntoConstraints(false);
     LibraryPanel {
-        root: Retained::into_super(glass),
-        section: Cell::new(Section::ALL[section_index]),
+        root,
+        section: Cell::new(section),
+        picker,
         search,
         list,
     }
 }
 
+fn section_title(section: Section) -> Text {
+    match section {
+        Section::Downloads => Text::LibraryDownloads,
+        Section::History => Text::LibraryHistory,
+        Section::Bookmarks => Text::LibraryBookmarks,
+    }
+}
+
+/// The downloads section: this session's downloads, newest first, and
+/// the Downloads folder as a quiet last row.
 fn download_rows(
     private: bool,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Vec<Retained<NSView>> {
-    let downloads = downloads::summaries(private, mtm);
-    if downloads.is_empty() {
-        return vec![empty_line(Text::LibraryNoDownloads, mtm)];
-    }
-    let mut rows: Vec<Retained<NSView>> = downloads
-        .iter()
-        .rev()
-        .map(|download| {
-            let index = download.index;
-            let status = match download.state {
-                DownloadState::InProgress {
-                    fraction: Some(fraction),
-                } => format!("{:.0} %", fraction * 100.0),
-                DownloadState::InProgress { fraction: None } => {
-                    text(Text::LibraryDownloading).to_string()
-                }
-                DownloadState::Finished => text(Text::LibraryFinished).to_string(),
-                DownloadState::Failed => text(Text::LibraryFailed).to_string(),
-            };
-            let preview = download
-                .path
-                .as_deref()
-                .filter(|path| {
-                    download.state == DownloadState::Finished
-                        && downloads::is_previewable_image(path)
-                })
-                .and_then(|path| {
-                    NSImage::initWithContentsOfFile(
-                        NSImage::alloc(),
-                        &NSString::from_str(&path.to_string_lossy()),
-                    )
-                });
-            let row = row(
-                &download.file_name,
-                &status,
-                preview.unwrap_or_else(|| {
-                    controls::symbol_image("doc", symbol_size::MEDIUM, Weight::Regular, None)
-                }),
-                sel!(revealLibraryDownload:),
-                target,
-                mtm,
-            );
-            if let Some(button) = row.downcast_ref::<NSButton>() {
-                button.setTag(index as isize);
-                button.setEnabled(download.state == DownloadState::Finished);
-            }
-            row
-        })
-        .collect();
-    let folder = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(Text::LibraryShowFolder)),
-            Some(target),
-            Some(sel!(showDownloadsFolder:)),
-            mtm,
-        )
+    let summaries = downloads::summaries(private, mtm);
+    let mut rows: Vec<Retained<NSView>> = if summaries.is_empty() {
+        vec![tab_views::list_note(text(Text::LibraryNoDownloads), mtm)]
+    } else {
+        summaries
+            .iter()
+            .rev()
+            .map(|download| download_row(download, target, mtm))
+            .collect()
     };
-    rows.push(Retained::into_super(Retained::into_super(folder)));
+    let (folder, _) = tab_views::list_row(
+        text(Text::DownloadsShowFolder),
+        &tab_views::list_symbol("folder"),
+        None,
+        0.0,
+        sel!(showDownloadsFolder:),
+        target,
+        mtm,
+    );
+    rows.push(folder);
     rows
 }
 
-fn history_rows(query: &str, target: &AnyObject, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
-    let entries = library::with_library(|library| {
-        if query.trim().is_empty() {
-            library.recent_visits(HISTORY_LIMIT)
-        } else {
-            library.search_visits(query.trim(), HISTORY_LIMIT)
+/// One download: its name, how it stands at the far end, and its file in
+/// Finder on a click once it is finished.
+fn download_row(
+    download: &DownloadSummary,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let finished = download.state == DownloadState::Finished;
+    let status = match download.state {
+        DownloadState::InProgress { fraction } => {
+            Some(super::downloads_panel::progress_text(fraction))
         }
-    })
-    .unwrap_or_default();
-    if entries.is_empty() {
-        return vec![empty_line(Text::LibraryNoHistory, mtm)];
+        DownloadState::Failed => Some(text(Text::LibraryFailed).to_string()),
+        DownloadState::Finished => None,
+    };
+    let name = if download.file_name.is_empty() {
+        text(Text::DownloadPreparing)
+    } else {
+        &download.file_name
+    };
+    let preview = download
+        .path
+        .as_deref()
+        .filter(|path| finished && downloads::is_previewable_image(path))
+        .and_then(|path| {
+            NSImage::initWithContentsOfFile(
+                NSImage::alloc(),
+                &NSString::from_str(&path.to_string_lossy()),
+            )
+        });
+    let image = match &preview {
+        Some(picture) => tab_views::list_picture(picture),
+        None => tab_views::list_symbol("doc"),
+    };
+    let (row, button) = tab_views::list_row(
+        name,
+        &image,
+        status.as_deref(),
+        0.0,
+        sel!(revealLibraryDownload:),
+        target,
+        mtm,
+    );
+    button.setTag(download.index as isize);
+    button.setEnabled(finished);
+    if finished {
+        button.setToolTip(Some(&NSString::from_str(text(Text::LibraryFinished))));
     }
-    // Under day headings: Today, Yesterday, then dates (decision 50).
-    let now = library::now();
-    let offset = objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i64;
-    let mut rows = Vec::new();
-    let mut shown_day: Option<i64> = None;
-    for entry in &entries {
-        let day = history_days::days_ago(entry.visited_at, now, offset);
-        if shown_day != Some(day) {
-            rows.push(day_heading(day, entry.visited_at, mtm));
-            shown_day = Some(day);
-        }
-        let host = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&entry.url))
-            .and_then(|url| url.host())
-            .map(|host| host.to_string())
-            .unwrap_or_default();
-        let title = if entry.title.trim().is_empty() {
-            &entry.url
-        } else {
-            &entry.title
-        };
-        rows.push(page_row(title, &host, &entry.url, "clock", target, mtm));
-    }
-    rows
+    row
 }
 
-/// A day's heading in the history list.
-fn day_heading(days_ago: i64, visited_at: i64, mtm: MainThreadMarker) -> Retained<NSView> {
-    let title = match days_ago {
+/// What a day's heading in the history list says.
+fn day_title(days_ago: i64, visited_at: i64) -> String {
+    match days_ago {
         0 => text(Text::HistoryPageToday).to_string(),
         1 => text(Text::HistoryPageYesterday).to_string(),
         _ => {
@@ -423,114 +478,5 @@ fn day_heading(days_ago: i64, visited_at: i64, mtm: MainThreadMarker) -> Retaine
             let date = objc2_foundation::NSDate::dateWithTimeIntervalSince1970(visited_at as f64);
             formatter.stringFromDate(&date).to_string()
         }
-    };
-    let label = controls::secondary_label(&title, type_size::CAPTION, mtm);
-    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
-    Retained::into_super(Retained::into_super(label))
-}
-
-fn bookmark_rows(target: &AnyObject, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
-    let tree = library::with_library(library::Library::bookmark_tree).unwrap_or_default();
-    let mut rows = Vec::new();
-    add_bookmarks(&tree, 0, &mut rows, target, mtm);
-    if rows.is_empty() {
-        rows.push(empty_line(Text::LibraryNoBookmarks, mtm));
     }
-    rows
-}
-
-fn add_bookmarks(
-    nodes: &[BookmarkNode],
-    depth: usize,
-    rows: &mut Vec<Retained<NSView>>,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) {
-    let indent = "    ".repeat(depth);
-    for node in nodes {
-        match (&node.kind, &node.url) {
-            (NodeKind::Folder, _) => {
-                let heading = NSTextField::labelWithString(
-                    &NSString::from_str(&format!("{indent}{}", node.title)),
-                    mtm,
-                );
-                heading.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
-                heading.setTextColor(Some(&NSColor::secondaryLabelColor()));
-                rows.push(Retained::into_super(Retained::into_super(heading)));
-                add_bookmarks(&node.children, depth + 1, rows, target, mtm);
-            }
-            (_, Some(url)) => {
-                let title = format!("{indent}{}", node.title);
-                rows.push(page_row(&title, "", url, "star", target, mtm));
-            }
-            _ => {}
-        }
-    }
-}
-
-/// A row that opens `address`; the address rides in the identifier.
-fn page_row(
-    title: &str,
-    detail: &str,
-    address: &str,
-    symbol_name: &str,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSView> {
-    let row = row(
-        title,
-        detail,
-        controls::symbol_image(symbol_name, symbol_size::MEDIUM, Weight::Regular, None),
-        sel!(openLibraryPage:),
-        target,
-        mtm,
-    );
-    if let Some(button) = row.downcast_ref::<NSButton>() {
-        button.setIdentifier(Some(&NSString::from_str(address)));
-        button.setToolTip(Some(&NSString::from_str(address)));
-    }
-    row
-}
-
-/// One borderless row: picture, title and a grey detail line.
-fn row(
-    title: &str,
-    detail: &str,
-    image: Retained<NSImage>,
-    action: objc2::runtime::Sel,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSView> {
-    let shown = if detail.is_empty() {
-        format!(" {title}")
-    } else {
-        format!(" {title}\n {detail}")
-    };
-    let button = unsafe {
-        NSButton::buttonWithTitle_image_target_action(
-            &NSString::from_str(&shown),
-            &image,
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
-    image.setSize(NSSize::new(PREVIEW_SIZE, PREVIEW_SIZE));
-    button.setBordered(false);
-    button.setAlignment(NSTextAlignment::Left);
-    button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
-    button.setFont(Some(&controls::font(type_size::CALLOUT, Weight::Regular)));
-    if let Some(cell) = button.cell() {
-        cell.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-    }
-    objc2_app_kit::NSAccessibility::setAccessibilityLabel(
-        &*button,
-        Some(&NSString::from_str(title)),
-    );
-    Retained::into_super(Retained::into_super(button))
-}
-
-fn empty_line(message: Text, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = controls::secondary_label(text(message), type_size::BODY, mtm);
-    Retained::into_super(Retained::into_super(label))
 }

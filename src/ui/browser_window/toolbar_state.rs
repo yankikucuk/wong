@@ -135,13 +135,30 @@ impl BrowserWindowController {
         let (symbol, label) = reader_look(self.selected_shows_reader());
         design::controls::set_symbol(&controls.reader, symbol, symbol_size::LARGE, text(label));
         // The footer's buttons keep their symbols; their labels follow
-        // the interface language.
+        // the interface language. The library button is the way back to
+        // the tabs while the library is open, and says so.
+        let (library_symbol, library_label, library_tint) = if self.is_library_open() {
+            (
+                "books.vertical.fill",
+                Text::LibraryBackToTabs,
+                design::colors::TEXT_PRIMARY,
+            )
+        } else {
+            (
+                "books.vertical",
+                Text::MenuShowLibrary,
+                design::colors::TEXT_SECONDARY,
+            )
+        };
         design::controls::set_symbol(
             &controls.library,
-            "books.vertical",
+            library_symbol,
             symbol_size::LARGE,
-            text(Text::MenuShowLibrary),
+            text(library_label),
         );
+        controls
+            .library
+            .setContentTintColor(Some(&library_tint.color()));
         design::controls::set_symbol(
             &controls.downloads,
             "arrow.down.circle",
@@ -171,6 +188,10 @@ impl BrowserWindowController {
 
     /// Shows the sidebar as the icon rail or in full (decision 50).
     pub(super) fn set_rail(&self, on: bool) {
+        // The rail has no room for the library's lists.
+        if on && self.is_library_open() {
+            self.toggle_library();
+        }
         let ivars = self.ivars();
         if let Some(window_layout) = ivars.window_layout.get() {
             window_layout.set_rail(on);

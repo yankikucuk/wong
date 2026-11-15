@@ -379,6 +379,10 @@ impl BrowserWindowController {
         }
         match layout {
             TabLayout::Top => {
+                // The library is a mode of the sidebar, which is going.
+                if self.is_library_open() {
+                    self.toggle_library();
+                }
                 *ivars.sidebar_downloads_button.borrow_mut() = None;
                 window.setTitlebarAppearsTransparent(false);
                 window

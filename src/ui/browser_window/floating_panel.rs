@@ -207,8 +207,9 @@ fn make_click_catcher(
     button
 }
 
-/// Installs, once, the key watcher that lets Esc close a window's open
-/// panel. Other keys, and Esc without a panel, pass through unchanged.
+/// Installs, once, the key watcher that lets Esc close what is open in a
+/// window: first its panel, then the library in the sidebar. Other keys,
+/// and Esc with neither open, pass through unchanged.
 pub(super) fn install_escape_monitor() {
     if ESCAPE_MONITOR_INSTALLED.get() {
         return;
@@ -241,6 +242,10 @@ pub(super) fn install_escape_monitor() {
         match controller {
             Some(controller) if controller.open_panel_kind().is_some() => {
                 controller.dismiss_panel();
+                ptr::null_mut()
+            }
+            Some(controller) if controller.escape_closes_library() => {
+                controller.toggle_library();
                 ptr::null_mut()
             }
             _ => event.as_ptr(),

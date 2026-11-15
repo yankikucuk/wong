@@ -255,7 +255,8 @@ pub struct BrowserWindowState {
     pinned_book: RefCell<essentials::PinnedBook>,
     /// The open workspace theme panel (`theme_panel`).
     theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
-    /// The library panel over the sidebar, when open (`library_panel`).
+    /// The library, while the sidebar shows it instead of the tabs
+    /// (`library_panel`).
     library_panel: RefCell<Option<library_panel::LibraryPanel>>,
     /// The panel shown over the page card, while one is open
     /// (`floating_panel`): site information, Boost, theme or downloads.
@@ -1401,15 +1402,18 @@ define_class!(
             self.remove_site_data();
         }
 
-        /// View > Show Library (⌥⌘L) and the library panel's ×.
+        /// View > Show Library (⌥⌘L) and the footer's library button.
         #[unsafe(method(toggleLibrary:))]
         fn toggle_library_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_library();
         }
 
+        /// A segment of the library's picker; its tag is its position.
         #[unsafe(method(librarySectionChanged:))]
-        fn library_section_changed_action(&self, sender: &objc2_app_kit::NSSegmentedControl) {
-            self.library_section_changed(sender.selectedSegment());
+        fn library_section_changed_action(&self, sender: &NSButton) {
+            if let Ok(position) = usize::try_from(sender.tag()) {
+                self.library_section_changed(position);
+            }
         }
 
         #[unsafe(method(librarySearchChanged:))]
@@ -1886,7 +1890,7 @@ define_class!(
                 });
             }
             if item.action() == Some(sel!(toggleLibrary:)) {
-                // A check mark while the library panel is open.
+                // A check mark while the sidebar shows the library.
                 item.setState(if self.is_library_open() {
                     objc2_app_kit::NSControlStateValueOn
                 } else {

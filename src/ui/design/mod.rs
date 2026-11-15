@@ -15,6 +15,8 @@
 //! - `panel`: the one component small floating panels are built from: a
 //!   header, groups of rows, an optional hint, and the switch, chip
 //!   button and slider their rows carry.
+//! - `segments`: a segmented picker whose chosen segment is a neutral
+//!   fill, not the system accent.
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
 //!   scale, key labels, glass surfaces.
@@ -29,6 +31,7 @@ pub mod controls;
 pub mod corners;
 pub mod density;
 pub mod panel;
+pub mod segments;
 pub mod surface;
 pub mod tokens;
 

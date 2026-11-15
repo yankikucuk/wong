@@ -161,8 +161,8 @@ fn download_row(
 }
 
 /// How far a running download is: a percentage, or an ellipsis while its
-/// size is unknown.
-fn progress_text(fraction: Option<f64>) -> String {
+/// size is unknown. The library's Downloads section says it the same way.
+pub(super) fn progress_text(fraction: Option<f64>) -> String {
     match fraction {
         Some(fraction) => format!("{:.0} %", fraction.clamp(0.0, 1.0) * 100.0),
         None => "…".to_string(),

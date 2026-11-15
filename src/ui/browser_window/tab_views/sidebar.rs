@@ -8,6 +8,11 @@
 //!   "New Tab" as a quiet last row, and the bookmarks under a hairline;
 //! - a one-line footer above a hairline: the library button, the
 //!   workspace switcher in the middle, the downloads button.
+//!
+//! The library (`library_panel`) is a mode of this sidebar: it takes the
+//! place of the address field and the list, between the same header and
+//! footer ([`TabSidebar::show_library`]), and builds its rows with the
+//! `list_*` functions here so they match the tab rows.
 
 use super::*;
 use crate::ui::browser_window::sidebar_metrics::{
@@ -96,6 +101,51 @@ impl TabSidebar {
             self.controls.address_slot.setHidden(true);
         }
         self.set_new_tab_title();
+    }
+
+    /// Puts the sidebar into library mode: `library` takes the place of
+    /// the address field, the tab list and the media card, between the
+    /// header row and the footer, which both stay as they are. Nothing of
+    /// the tab list is on screen meanwhile.
+    pub fn show_library(&self, library: &NSView) {
+        self.set_tabs_hidden(true);
+        library.setTranslatesAutoresizingMaskIntoConstraints(false);
+        self.root.addSubview(library);
+        activate(&[
+            library.topAnchor().constraintEqualToAnchor_constant(
+                &self.root.topAnchor(),
+                sidebar_metrics::header_height(),
+            ),
+            library
+                .leadingAnchor()
+                .constraintEqualToAnchor(&self.root.leadingAnchor()),
+            library
+                .trailingAnchor()
+                .constraintEqualToAnchor(&self.root.trailingAnchor()),
+            library
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&self.footer.topAnchor(), -space::TIGHT),
+        ]);
+    }
+
+    /// Leaves library mode: `library` goes and the tabs are back.
+    pub fn hide_library(&self, library: &NSView) {
+        library.removeFromSuperview();
+        self.set_tabs_hidden(false);
+    }
+
+    /// Hides or shows what the library stands in for.
+    fn set_tabs_hidden(&self, hidden: bool) {
+        for view in [
+            &*self.controls.address_row as &NSView,
+            &self.scroll,
+            &self.media_slot,
+        ] {
+            view.setHidden(hidden);
+        }
+        if hidden {
+            self.controls.address_slot.setHidden(true);
+        }
     }
 
     /// The New Tab row's title in the current language; the rail shows the
@@ -567,6 +617,150 @@ fn inset_row(button: &NSButton, mtm: MainThreadMarker) -> Retained<NSView> {
             .constraintEqualToAnchor(&row.bottomAnchor()),
     ]);
     row
+}
+
+/// A row for a list that stands in the sidebar in place of the tabs (the
+/// library): as high as a tab row, `image` where the tabs' icons are,
+/// `title` after it, and an optional quiet `detail` at the far end.
+/// `indent` moves the row in (a bookmark inside a folder). A click sends
+/// `action` to `target`; the returned button is the sender, for a tag or
+/// an identifier.
+pub fn list_row(
+    title: &str,
+    image: &NSImage,
+    detail: Option<&str>,
+    indent: f64,
+    action: objc2::runtime::Sel,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> (Retained<NSView>, Retained<NSButton>) {
+    let button = row_button(title, image, action, target, mtm);
+    button.setAccessibilityLabel(Some(&NSString::from_str(title)));
+    button.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    row.addSubview(&button);
+    let mut constraints = vec![
+        row.heightAnchor()
+            .constraintEqualToConstant(sidebar_metrics::tab_row_height()),
+        button
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET + indent),
+        button.topAnchor().constraintEqualToAnchor(&row.topAnchor()),
+        button
+            .bottomAnchor()
+            .constraintEqualToAnchor(&row.bottomAnchor()),
+    ];
+    match detail {
+        Some(detail) => {
+            let detail = controls::label(detail, HEADING_SIZE, Weight::Regular, mtm);
+            detail.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+            detail.setTranslatesAutoresizingMaskIntoConstraints(false);
+            // The title shortens; the detail stays whole.
+            detail.setContentCompressionResistancePriority_forOrientation(
+                objc2_app_kit::NSLayoutPriorityRequired,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
+            detail.setContentHuggingPriority_forOrientation(
+                objc2_app_kit::NSLayoutPriorityRequired,
+                NSLayoutConstraintOrientation::Horizontal,
+            );
+            row.addSubview(&detail);
+            constraints.extend([
+                detail
+                    .trailingAnchor()
+                    .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+                detail
+                    .centerYAnchor()
+                    .constraintEqualToAnchor(&row.centerYAnchor()),
+                button
+                    .trailingAnchor()
+                    .constraintEqualToAnchor_constant(&detail.leadingAnchor(), -space::SMALL),
+            ]);
+        }
+        None => constraints.push(
+            button
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        ),
+    }
+    activate(&constraints);
+    (row, button)
+}
+
+/// A label row for such a list (a day, a bookmark folder), like the
+/// sidebar's own section labels, moved in by `indent`.
+pub fn list_heading(title: &str, indent: f64, mtm: MainThreadMarker) -> Retained<NSView> {
+    let label = section_label(title, mtm);
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    label.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    row.addSubview(&label);
+    activate(&[
+        row.heightAnchor()
+            .constraintEqualToConstant(SECTION_LABEL_HEIGHT),
+        label
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET + indent),
+        label
+            .trailingAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+    ]);
+    row
+}
+
+/// A quiet line for such a list when it has nothing to show.
+pub fn list_note(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    let label = controls::label(content, TITLE_SIZE, Weight::Regular, mtm);
+    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    label.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    let row = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    row.addSubview(&label);
+    activate(&[
+        row.heightAnchor()
+            .constraintEqualToConstant(sidebar_metrics::tab_row_height()),
+        label
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&row.leadingAnchor(), ROW_INSET),
+        label
+            .trailingAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(&row.trailingAnchor(), -ROW_INSET),
+        label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&row.centerYAnchor()),
+    ]);
+    row
+}
+
+/// What leads a row of such a list for a site: its icon at row size, or
+/// the neutral globe when `icon` is `None`.
+pub fn list_site_icon(icon: Option<&Retained<NSImage>>) -> Retained<NSImage> {
+    row_icon(icon)
+}
+
+/// A symbol in the secondary colour where a row's icon goes, on a canvas
+/// as large as a site icon so titles line up.
+pub fn list_symbol(name: &str) -> Retained<NSImage> {
+    quiet_row_symbol(name)
+}
+
+/// A picture (a downloaded image's preview) at the size of a row's icon.
+pub fn list_picture(picture: &NSImage) -> Retained<NSImage> {
+    picture.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
+    picture.retain()
 }
 
 /// Refills the sidebar's workspace parts: the label row above the tabs

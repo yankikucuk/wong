@@ -135,6 +135,15 @@ Things found but not fixed yet. Each entry says how it was found.
   a panel, Esc, and the panel closing when another tab is shown. Which
   lines the site panel shows is unit tested (`model::site_status`).
   Noted 2026-11-15.
+- **The library as a sidebar mode was only looked at, not used.** Seen
+  in window captures (dark and light) with the library opened by a
+  temporary hook: the three sections, the picker in the address field's
+  place, the header and footer unchanged. Not yet tried by hand: the
+  footer's library button and ⌥⌘L in both directions, Esc (with and
+  without text in the search field), clicking a segment, a history or
+  bookmark row, a finished download, searching the history, and opening
+  the address palette while the library is open. Where the day headings
+  go is unit tested (`model::library_list`). Noted 2026-11-15.
 - **A panel does not shrink in a short window.** A panel taller than
   the page card runs past its bottom edge; the site panel is about 470
   points high. Noted 2026-11-15.

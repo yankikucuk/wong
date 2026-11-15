@@ -237,10 +237,16 @@ the selection.
 When a download starts, its symbol flies from the page to the downloads
 button (not with Reduce Motion on).
 
-**View > Show Library** (⌥⌘L) slides a glass panel over the sidebar with
-this session's downloads (pictures show a small preview; click a finished
-one to see it in Finder), history with a search field, and bookmarks.
-Pages open in a new tab; × or ⌥⌘L closes it.
+**View > Show Library** (⌥⌘L), or the library button at the left end of
+the sidebar's footer, turns the sidebar into the library: the header row
+stays, and a picker with three segments takes the address field's place.
+**Downloads** lists this session's downloads (a finished picture shows a
+small preview; click a finished one to see it in Finder), **History** the
+recent pages under day headings with a search field, **Bookmarks** the
+bookmark tree. Rows look like tab rows and lead with the site's icon when
+wong has it; a site that is only in the history never gets its icon
+stored for that. Pages open in a new tab. The library button, ⌥⌘L or Esc
+bring the tabs back.
 
 **Window > New Live Folder…** adds a live folder to the shown workspace:
 the latest entries of a news feed (RSS or Atom) or the open issues or pull
@@ -585,6 +591,7 @@ src/
     tab_sleep.rs             when idle tabs go to sleep (tested)
     site_routes.rs           which sites open in which workspace (tested)
     site_status.rs           the lines of the site information panel (tested)
+    library_list.rs          the library's sections and history day headings (tested)
     workspaces.rs            the workspace list and its rules (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
@@ -655,7 +662,7 @@ src/
       essentials.rs          Essentials and pinned tabs' home pages
       theme_panel.rs         the workspace theme panel
       downloads_panel.rs     the downloads list (tested)
-      library_panel.rs       downloads, history and bookmarks over the sidebar
+      library_panel.rs       the library: downloads, history, bookmarks as a sidebar mode
       site_panel.rs          the site information panel (tested)
       share_actions.rs       exporting and importing shared setups
       download_animation.rs  the download symbol's flight to the button (tested)
@@ -702,6 +709,7 @@ src/
       corners.rs             surfaces whose corners follow the window's
       surface.rs             the opaque surface of everything that floats
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
+      segments.rs            a segmented picker with a neutral chosen segment
       controls.rs            shared buttons, labels, key labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs

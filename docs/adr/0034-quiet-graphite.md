@@ -571,3 +571,95 @@ a covered page. The same happened with the build before this step.
   mock-up: a green would have been the only colour in the panels that
   is not content, and a new token.
 
+### What changed: library
+
+The library was a glass panel laid over the sidebar: the tab list
+showed through it, blurred, and its picker was the system's segmented
+control with a blue segment. It is a mode of the sidebar now
+(`library_panel.rs`; `TabSidebar::show_library`).
+
+| Part | Size |
+|---|---|
+| Header row | the sidebar's own: 44 high (40 in Compact), window buttons, back, forward, reload |
+| Picker | in the address field's place, as high as the field (34, 28 in Compact), field colour, radius 12; the chosen segment a neutral fill with a hairline |
+| Search field (History) | 8 under the picker |
+| Rows | as tab rows: 34 high (28 in Compact), icon 16, title 13 pt; day and folder labels as the sidebar's section labels |
+| Footer | the sidebar's own |
+
+- **Opaque by construction.** While the library is open the address
+  row, the tab list and the media card are hidden and the library's
+  view stands between the header and the footer. There is no material
+  and nothing behind it but the window's ground.
+- **The header and the footer stay.** Back, forward and reload work on
+  the shown page as always; the workspace marks and the downloads
+  button stay too.
+- **Picker** (`design/segments.rs`): Downloads, History, Bookmarks, as
+  words on a strip in the field colour. The chosen segment is the
+  selected-row fill with a hairline and its word is primary; the others
+  are secondary. The library reopens on the section last shown.
+- **Rows** are built with the sidebar's own row code (`list_row`,
+  `list_heading`, `list_note` in `tab_views/sidebar.rs`). A history or
+  bookmark row leads with the site's icon when the window has loaded
+  it or the icon cache holds it, else with the globe; a download with
+  a document symbol, or the picture itself once a picture is finished,
+  and how it stands at the far end (a percentage, "Failed"). Bookmark
+  folders are labels, with what is in them moved in under them.
+- **No icon is stored for history.** The lookup behind a row
+  (`icon_for_address`) only reads: the window's icons in memory and the
+  cache on disk, which holds icons of bookmarks and saved tabs alone
+  (step S5). Listing a visited site neither loads nor writes anything.
+- **The way back.** The footer's library button opens the library and,
+  while it is open, is drawn filled in the primary colour and named
+  "Back to Tabs". View > Show Library (⌥⌘L) toggles as before. Esc
+  returns to the tabs, unless text is being edited: in the search
+  field Esc first clears the search and then leaves, as before.
+- The library closes when the sidebar becomes the icon rail or the
+  layout changes to tabs on top; it is not offered in the rail.
+- The address palette opened from the library (⌘L, ⌘T) does not show
+  the field's empty shape in the sidebar: the picker is in its place.
+
+Which section a stored position means, and where the day headings go
+in the history list, are rules in `model/library_list.rs`.
+
+### Why: library
+
+A sheet of glass over a list makes two lists compete. As a mode, the
+library has the sidebar's own ground, the same header in the same
+place and the same rows, so going there and back does not feel like
+leaving the window's structure.
+
+### What was measured: library
+
+Opened by the same kind of working-tree hook as the panels (never
+committed), which called the method behind View > Show Library and
+then the picker's. Window captures without input:
+
+- dark: Bookmarks (four rows, three with icons from the cache), History
+  (a "Today" label and nine rows; the three sites that are bookmarked
+  have their icon, the six that were only visited a globe), Downloads
+  (empty);
+- light: History, and Downloads with one finished download and the
+  "Show Downloads folder" row;
+- in all of them: the header row and the footer where they are with
+  tabs, the picker exactly in the address field's place, nothing of the
+  tab list, the library button filled.
+- After these launches the icon cache held the same three files as
+  before (the bookmarked hosts); none for the hosts listed in History.
+
+### What was not tried: library
+
+- Nothing was clicked or typed: the segments, a row, the search field,
+  Esc, the footer button as the way back, ⌥⌘L. `docs/KNOWN-ISSUES.md`
+  lists them.
+- A running download in the library, a bookmark folder with rows moved
+  in under it, Compact density, a private window and the address
+  palette opened while the library is open were not captured.
+- The search field is the system's; it was not restyled.
+- Rows do not light up under the pointer, like the sidebar's bookmark
+  rows.
+- `wong://history` and `wong://bookmarks` still draw letter badges;
+  they are pages, not part of this step.
+- The find bar, the tab switcher and link previews are still glass. The
+  specification's step S6 names the four panels and the library; those
+  three are left as they were.
+
