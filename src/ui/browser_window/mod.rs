@@ -508,7 +508,7 @@ define_class!(
             self.ivars().scrolled_pages.borrow_mut().remove(&page_key(web_view));
             self.refresh_scroll_edge();
             // Boosts and Zaps as they are now (`site_style_views`).
-            site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
+            self.restyle_page(web_view);
             self.schedule_refresh();
         }
 
@@ -582,7 +582,7 @@ define_class!(
             self.check_insecure_password_field(web_view);
             self.load_site_icon(web_view);
             self.check_readable(web_view);
-            site_style_views::restyle(web_view, &settings::site_styles(), self.mtm());
+            self.restyle_page(web_view);
             self.report_tab_changed(web_view);
             self.schedule_refresh();
         }

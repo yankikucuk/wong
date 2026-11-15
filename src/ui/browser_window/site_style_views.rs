@@ -20,7 +20,10 @@
 //! brightness, contrast, saturation, inverted colours and the user's own
 //! CSS.
 //! Changes apply as they are made and are saved for the site. Private
-//! windows offer no editor, so they never store which sites were visited.
+//! windows offer no editor, so they never store which sites were visited,
+//! and no saved look is applied in them (decision 53f): the style element
+//! is something a site can read, and a private window should not carry a
+//! mark from the user's normal browsing.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -68,8 +71,17 @@ fn user_script(styles: &SiteStyles, mtm: MainThreadMarker) -> Retained<WKUserScr
     }
 }
 
-/// Adds the site-style script to a new tab's configuration.
-pub fn install(configuration: &WKWebViewConfiguration, mtm: MainThreadMarker) {
+/// Whether windows of `mode` show Boosts and Zaps: standard ones only.
+pub fn applies_in(mode: BrowsingMode) -> bool {
+    mode == BrowsingMode::Standard
+}
+
+/// Adds the site-style script to a new tab's configuration; private
+/// windows' tabs get none.
+pub fn install(configuration: &WKWebViewConfiguration, mode: BrowsingMode, mtm: MainThreadMarker) {
+    if !applies_in(mode) {
+        return;
+    }
     let controller = unsafe { configuration.userContentController() };
     unsafe { controller.addUserScript(&user_script(&settings::site_styles(), mtm)) };
 }
@@ -79,6 +91,9 @@ pub fn styles_changed(mtm: MainThreadMarker) {
     let styles = settings::site_styles();
     let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
     for controller in windows {
+        if !applies_in(controller.ivars().mode) {
+            continue;
+        }
         for web_view in controller.every_web_view() {
             restyle(&web_view, &styles, mtm);
         }
@@ -102,6 +117,13 @@ pub fn restyle(web_view: &WKWebView, styles: &SiteStyles, mtm: MainThreadMarker)
 }
 
 impl BrowserWindowController {
+    /// Applies the saved look of the page's site, in standard windows.
+    pub(super) fn restyle_page(&self, web_view: &WKWebView) {
+        if applies_in(self.ivars().mode) {
+            restyle(web_view, &settings::site_styles(), self.mtm());
+        }
+    }
+
     /// Every web view of the window: shown tabs and open waiting ones.
     pub(super) fn every_web_view(&self) -> Vec<Retained<WKWebView>> {
         let mut views: Vec<Retained<WKWebView>> =

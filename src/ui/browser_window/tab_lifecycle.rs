@@ -16,7 +16,7 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let configuration = web_view_configuration::make_configuration(store, mtm);
         tab_audio::install(&configuration, mtm);
-        site_style_views::install(&configuration, mtm);
+        site_style_views::install(&configuration, self.ivars().mode, mtm);
         page_scroll::install(&configuration, mtm);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
@@ -46,7 +46,7 @@ impl BrowserWindowController {
                 unsafe { configuration.setUserContentController(&controller) };
                 content_blocking::configure_for_host(&controller, None);
                 tab_audio::install(configuration, mtm);
-                site_style_views::install(configuration, mtm);
+                site_style_views::install(configuration, self.ivars().mode, mtm);
                 page_scroll::install(configuration, mtm);
                 json_viewer::install(configuration, mtm);
                 configuration
@@ -58,7 +58,7 @@ impl BrowserWindowController {
                 // Per-tab mute and the playing-sound speaker.
                 tab_audio::install(&own_configuration, mtm);
                 // Boosts and Zaps (decision 39).
-                site_style_views::install(&own_configuration, mtm);
+                site_style_views::install(&own_configuration, self.ivars().mode, mtm);
                 page_scroll::install(&own_configuration, mtm);
                 // Readable JSON pages and files (decision 48).
                 json_viewer::install(&own_configuration, mtm);
