@@ -7,8 +7,10 @@
 //!   secure, and one switch: tracker and ad blocking for this site.
 //! - **Status:** trackers and ads, cookies from other sites, camera and
 //!   microphone, location, downloads (`model::site_status` decides the
-//!   lines). A remembered answer has "Forget" beside it; the zoom level
-//!   is listed while it is not 100%. There are no counts (decision 44).
+//!   lines). A remembered answer has "Forget" beside it. Then what can
+//!   be set for the site (`site_settings_views`): pop-up windows,
+//!   autoplay with sound, JavaScript; the zoom level is listed while it
+//!   is not 100%. There are no counts (decision 44).
 //! - **Actions:** the site's Boost and hidden elements (not in a private
 //!   window), the connection's certificates for an https page
 //!   (`certificate_panel`), and removing the site's cookies and data from
@@ -19,21 +21,26 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSUserInterfaceItemIdentification,
-    NSView,
+    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage,
+    NSUserInterfaceItemIdentification, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSString};
 use objc2_web_kit::{WKWebView, WKWebsiteDataRecord, WKWebsiteDataStore};
 
 use super::floating_panel::PanelKind;
+use super::site_settings_views::{choice_name, setting_name};
 use super::{BrowserWindowController, BrowsingMode, origin_of, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_permissions::Capability;
+use crate::model::site_settings::{self, Setting};
 use crate::model::site_status::{self, SiteFacts, Standing, StatusLine, Subject};
 use crate::services::settings;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
 use crate::ui::design::{colors, symbol_size};
+
+/// After the value on a button that opens a menu of choices.
+const MENU_MARK: &str = "▾";
 
 /// Between the capability codes in a "Forget" button's identifier.
 const CODE_SEPARATOR: char = ',';
@@ -111,6 +118,7 @@ impl BrowserWindowController {
             .iter()
             .map(|line| status_row(line, target, mtm))
             .collect();
+        status.extend(self.site_setting_rows(web_view, target, mtm));
         let zoom = unsafe { web_view.pageZoom() };
         if (zoom - crate::model::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
             let (reset, _) =
@@ -158,6 +166,65 @@ impl BrowserWindowController {
         ));
         panel.add(&panel::group(&actions, mtm));
         panel.add(&panel::hint(text(Text::SiteBrokenHint), mtm));
+    }
+
+    /// The rows for what can be set per site (decision 57): pop-up
+    /// windows and autoplay with their value as a button that opens the
+    /// choices, JavaScript with a switch.
+    fn site_setting_rows(
+        &self,
+        web_view: &WKWebView,
+        target: &AnyObject,
+        mtm: MainThreadMarker,
+    ) -> Vec<Retained<NSView>> {
+        let origin = origin_of(web_view);
+        // Nothing is kept for pages without a web origin.
+        if origin.is_none() {
+            return Vec::new();
+        }
+        let mut rows = Vec::new();
+        for setting in [Setting::PopUps, Setting::Autoplay] {
+            let choice = self.site_choice(origin.as_deref(), setting);
+            let (chip, button) = panel::chip_button(
+                &format!("{} {MENU_MARK}", text(choice_name(setting, choice))),
+                sel!(showSiteSettingMenu:),
+                target,
+                mtm,
+            );
+            button.setIdentifier(Some(&NSString::from_str(setting.code())));
+            button.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+                "{}: {}",
+                text(setting_name(setting)),
+                text(choice_name(setting, choice))
+            ))));
+            rows.push(panel::row(
+                &RowContent {
+                    title: text(setting_name(setting)),
+                    trailing: Some(&chip),
+                    ..RowContent::default()
+                },
+                mtm,
+            ));
+        }
+        let scripts_on =
+            site_settings::scripts_run(self.site_choice(origin.as_deref(), Setting::JavaScript));
+        let switch = panel::switch(
+            scripts_on,
+            &self.accent(),
+            text(Text::SiteJavaScript),
+            sel!(toggleSiteJavaScript:),
+            target,
+            mtm,
+        );
+        rows.push(panel::row(
+            &RowContent {
+                title: text(Text::SiteJavaScript),
+                trailing: Some(&switch),
+                ..RowContent::default()
+            },
+            mtm,
+        ));
+        rows
     }
 
     /// The panel's "Forget" next to a remembered answer; `codes` names

@@ -8,13 +8,16 @@ use super::*;
 impl BrowserWindowController {
     // MARK: Tabs
     /// A tab whose data lives in `store` (a container's), set up like the
-    /// window's own tabs.
+    /// window's own tabs. `sound_needs_a_click` is the autoplay rule of
+    /// the page the tab is made for (`sound_needs_a_click`).
     pub(super) fn make_tab_in_store(
         &self,
         store: &objc2_web_kit::WKWebsiteDataStore,
+        sound_needs_a_click: bool,
     ) -> Retained<WKWebView> {
         let mtm = self.mtm();
-        let configuration = web_view_configuration::make_configuration(store, mtm);
+        let configuration =
+            web_view_configuration::make_configuration(store, sound_needs_a_click, mtm);
         tab_audio::install(&configuration, mtm);
         site_style_views::install(&configuration, self.ivars().mode, mtm);
         page_scroll::install(&configuration, mtm);
@@ -54,7 +57,15 @@ impl BrowserWindowController {
             None => {
                 // The shown workspace's container, or the window's store.
                 let store = self.data_store_for_container(&self.workspace_container(None));
-                own_configuration = web_view_configuration::make_configuration(&store, mtm);
+                // The page is not known yet, so the tab starts with what
+                // Settings says about sound; a site with its own rule
+                // gets a web view made for it when it loads
+                // (`match_sound_rule`).
+                own_configuration = web_view_configuration::make_configuration(
+                    &store,
+                    settings::block_autoplay_with_sound(),
+                    mtm,
+                );
                 // Per-tab mute and the playing-sound speaker.
                 tab_audio::install(&own_configuration, mtm);
                 // Boosts and Zaps (decision 39).
@@ -323,6 +334,10 @@ impl BrowserWindowController {
             .remove(&page_key(web_view));
         self.ivars()
             .failed_connections
+            .borrow_mut()
+            .remove(&page_key(web_view));
+        self.ivars()
+            .posted_pages
             .borrow_mut()
             .remove(&page_key(web_view));
         self.ivars()

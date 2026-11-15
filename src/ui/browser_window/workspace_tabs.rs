@@ -295,10 +295,12 @@ impl BrowserWindowController {
                 tabs: WaitingTabs::Open(tabs),
                 ..
             }) => {
-                let moved = self.make_tab_in_store(&target_store);
-                if let Some(url) = objc2_foundation::NSURL::URLWithString(
+                let url = objc2_foundation::NSURL::URLWithString(
                     &objc2_foundation::NSString::from_str(&address),
-                ) {
+                );
+                let moved =
+                    self.make_tab_in_store(&target_store, self.sound_needs_a_click(url.as_deref()));
+                if let Some(url) = url {
                     self.load_on_wongs_behalf(&moved, &url);
                 }
                 tabs.insert_after_selected(moved, false);

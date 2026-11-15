@@ -1,7 +1,27 @@
 //! The Websites pane: autoplay, the JSON viewer, location, remembered
-//! permissions and site looks (Boosts and Zaps).
+//! permissions, per-site settings and site looks (Boosts and Zaps).
 
 use super::*;
+use crate::model::site_settings::Setting;
+use crate::ui::browser_window::{choice_name, setting_name};
+
+/// What a "Forget" button of the site settings list removes: a choice
+/// (then the setting's code and the origin follow) or a zoom level (then
+/// the site follows).
+const FORGET_CHOICE: &str = "choice";
+const FORGET_ZOOM: &str = "zoom";
+/// Between the parts of such a button's identifier; a tab cannot be part
+/// of a setting's code, an origin or a host.
+const IDENTIFIER_SEPARATOR: char = '\t';
+
+/// Widest a site setting's line gets, in points: what the control column
+/// leaves beside the "Forget" button.
+const SITE_SETTING_LABEL_WIDTH: f64 = 264.0;
+
+/// The identifier of a "Forget" button made of `parts`.
+fn site_setting_identifier(parts: &[&str]) -> String {
+    parts.join(&IDENTIFIER_SEPARATOR.to_string())
+}
 
 impl SettingsWindowController {
     /// "Don't start videos with sound by themselves" with its note.
@@ -83,6 +103,83 @@ impl SettingsWindowController {
         }
         rows.push(note(Text::SettingsSiteLooksNote, mtm));
         stacked(rows, mtm)
+    }
+
+    /// What was set for single sites (decision 57): one row per choice
+    /// for pop-up windows, autoplay and JavaScript and per saved zoom
+    /// level, each with "Forget", which puts the site back on the
+    /// default. Open tabs follow at their next page.
+    pub(super) fn site_settings_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let choices = settings::site_choices().entries().into_iter().map(|entry| {
+            let site = crate::model::site_permissions::display_name(&entry.origin);
+            let description = format!(
+                "{site} — {}: {}",
+                text(setting_name(entry.setting)),
+                text(choice_name(entry.setting, entry.choice))
+            );
+            let identifier =
+                site_setting_identifier(&[FORGET_CHOICE, entry.setting.code(), &entry.origin]);
+            (description, identifier)
+        });
+        let zooms = settings::page_zooms().into_iter().map(|(site, level)| {
+            let percent = format!("{:.0}", crate::model::zoom::sanitize(level) * 100.0);
+            let description = format!(
+                "{site} — {}: {}",
+                text(Text::SiteZoom),
+                text(Text::SiteZoomValue).replace("{percent}", &percent)
+            );
+            (description, site_setting_identifier(&[FORGET_ZOOM, &site]))
+        });
+        let mut rows: Vec<Retained<NSView>> = choices
+            .chain(zooms)
+            .map(|(description, identifier)| {
+                let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
+                // A long origin is cut in its middle so "Forget" stays
+                // inside the window; the tooltip has the whole line.
+                label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
+                label.setToolTip(Some(&NSString::from_str(&description)));
+                label
+                    .widthAnchor()
+                    .constraintLessThanOrEqualToConstant(SITE_SETTING_LABEL_WIDTH)
+                    .setActive(true);
+                let (forget_chip, forget) =
+                    self.row_button(text(Text::SettingsForget), sel!(forgetSiteSetting:), mtm);
+                forget.setIdentifier(Some(&NSString::from_str(&identifier)));
+                name_row_button(&forget, Text::SettingsForget, &description);
+                let row = NSStackView::new(mtm);
+                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+                row.setSpacing(space::SMALL);
+                row.addArrangedSubview(&label);
+                row.addArrangedSubview(&forget_chip);
+                Retained::into_super(row)
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(into_view(controls::secondary_label(
+                text(Text::SettingsNoSites),
+                type_size::BODY,
+                mtm,
+            )));
+        }
+        rows.push(note(Text::SettingsSiteSettingsNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// "Forget" beside a site setting; `identifier` says which
+    /// ([`site_setting_identifier`]).
+    pub(super) fn forget_site_setting(&self, identifier: &str) {
+        let parts: Vec<&str> = identifier.split(IDENTIFIER_SEPARATOR).collect();
+        match parts.as_slice() {
+            [FORGET_CHOICE, setting, origin] => {
+                if let Some(setting) = Setting::from_code(setting) {
+                    let mut book = settings::site_choices();
+                    book.set(origin, setting, setting.default_choice());
+                    settings::set_site_choices(&book);
+                }
+            }
+            [FORGET_ZOOM, site] => settings::set_page_zoom(site, crate::model::zoom::ACTUAL_SIZE),
+            _ => {}
+        }
     }
 
     /// One row per remembered camera/microphone answer, each with "Forget".

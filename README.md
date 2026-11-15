@@ -324,8 +324,9 @@ icon and name, whether the connection is secure, and one switch: tracker
 and ad blocking for this site. Under it is a short list: trackers and
 ads, cookies from other sites, camera and microphone, location and
 downloads, each with where it stands (blocked, allowed, ask each time).
-A remembered answer has **Forget** beside it, and a changed zoom level is
-listed with **Reset**. Then come the site's Boost and hidden elements,
+A remembered answer has **Forget** beside it. Then come the site's own
+settings (pop-up windows, autoplay with sound, JavaScript; see **Per-site
+settings**), and a changed zoom level is listed with **Reset**. Then come the site's Boost and hidden elements,
 **Show Certificate…** for an https page (the certificates the server
 presented, the site's own first: name, organisation, issuer, validity
 and SHA-256 fingerprint of each; it only shows), and **Remove cookies
@@ -437,8 +438,34 @@ nothing is compiled.
 ## Video and sound
 
 Videos that would start with sound wait for a click (muted previews still
-play); Settings > General can allow them. The setting applies to tabs
-opened after the change. Videos and pages can go full screen.
+play); Settings > Websites can allow them. The setting applies to new
+tabs, and to an open tab from its next page. A single site can be set
+apart, to allow or to block, in its site information panel (see **Per-site
+settings**). Videos and pages can go full screen.
+
+## Per-site settings
+
+**View > Site Information…** lists, under the permissions, what can be
+set for the shown site alone:
+
+- **Pop-up windows:** *Blocked* (the default: a page may open a window
+  only on a click), *Ask each time* or *Allowed*. With Ask, a window a
+  script wants is not opened; wong asks, and with your yes opens the
+  address in a tab the asking page has no hold on. Links that open in a
+  new tab are never asked about.
+- **Autoplay with sound:** *As in Settings*, *Allowed* or *Blocked*.
+- **JavaScript:** a switch. Off, the page's own scripts do not run;
+  wong's reader, JSON viewer and Boosts still work.
+- **Zoom**, while it is not 100 %, with Reset (⌘+ / ⌘− set it, as
+  before).
+
+A choice belongs to one origin (scheme, host and port), like the
+permission answers, and applies at once: the page is loaded again where
+that is needed. Settings > Websites > Site settings lists every choice
+and zoom level with **Forget**, which puts the site back on the default.
+A private window does not use the stored choices and stores none: it
+starts every site on the defaults and keeps what you change in it until
+it closes. See [ADR 0036](docs/adr/0036-feature-round.md).
 
 ## Camera, microphone and location
 
@@ -524,8 +551,10 @@ row of names at the top of the window:
   when idle tabs go to sleep, and which sites open in which workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
   by default; muted previews still play), whether JSON is shown formatted
-  (on by default), whether sites may ask for your location, and
-  remembered camera, microphone and location answers.
+  (on by default), whether sites may ask for your location,
+  remembered camera, microphone and location answers, and what was set
+  for single sites (pop-up windows, autoplay, JavaScript, zoom), each
+  with Forget.
 - **Privacy:** tracker and ad blocking, the sites where protection is off,
   how long history is kept (one day to forever, 30 days by default), the
   addresses live folders fetch, and a button that removes all website data
@@ -651,6 +680,7 @@ src/
     share_format.rs          the .wong share file format and its checks (tested)
     tab_sleep.rs             when idle tabs go to sleep (tested)
     site_routes.rs           which sites open in which workspace (tested)
+    site_settings.rs         pop-ups, autoplay and JavaScript per site (tested)
     site_status.rs           the lines of the site information panel (tested)
     library_list.rs          the library's sections and history day headings (tested)
     workspaces.rs            the workspace list and its rules (tested)
@@ -731,6 +761,7 @@ src/
       downloads_panel.rs     the downloads list (tested)
       library_panel.rs       the library: downloads, history, bookmarks as a sidebar mode
       site_panel.rs          the site information panel (tested)
+      site_settings_views.rs applying per-site settings: scripts, pop-ups, autoplay
       certificate_panel.rs   the certificates of a connection, and why one was refused
       share_actions.rs       exporting and importing shared setups
       download_animation.rs  the download symbol's flight to the button (tested)

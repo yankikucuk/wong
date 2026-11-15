@@ -33,6 +33,7 @@
 //!   `tab_sleeping`, `tab_selection`, `tab_rename`, `tab_switcher`,
 //!   `essentials`, `folder_*`, `live_folder_views`, `split_view`
 //! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
+//!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `reader_view`, `find_bar`, `find_in_page`,
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
@@ -72,6 +73,7 @@ mod reader_detection;
 mod reader_view;
 mod share_actions;
 mod site_panel;
+mod site_settings_views;
 mod site_style_views;
 mod tab_icons;
 mod tab_lifecycle;
@@ -80,6 +82,7 @@ mod window_refresh;
 mod window_session;
 mod window_setup;
 pub use live_folder_views::remove_live_folder;
+pub use site_settings_views::{choice_name, setting_name};
 pub use site_style_views::styles_changed;
 mod glance;
 mod json_viewer;
@@ -333,6 +336,16 @@ pub struct BrowserWindowState {
     reader_pages: RefCell<GeneratedPages>,
     /// Tabs showing an error page, with the address that failed.
     error_pages: RefCell<GeneratedPages>,
+    /// What was set per site in this private window (decision 57): kept
+    /// here until the window closes, never stored. Unused in a standard
+    /// window, which reads and writes the stored choices.
+    private_site_choices: RefCell<crate::model::site_settings::SiteChoicesBook>,
+    /// Tabs whose page came from a submitted form (a request that was
+    /// not a plain GET); wong does not load those again by itself.
+    posted_pages: RefCell<std::collections::HashSet<usize>>,
+    /// Whether the "may this site open a pop-up window?" question is on
+    /// screen; further windows are dropped until it is answered.
+    pop_up_question_open: Cell<bool>,
     /// The secure connections that failed, by the tab that shows the
     /// explanation, and the connection the certificate panel shows while
     /// it is open (`certificate_panel`).
@@ -546,26 +559,32 @@ define_class!(
     unsafe impl WKNavigationDelegate for BrowserWindowController {
         /// ⌘-click and middle-click on a link open it in a background tab
         /// next to the current one; everything else navigates normally.
-        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        /// `preferences` are the page's own: JavaScript is switched off
+        /// in them for a site the user set so (decision 57).
+        #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
         fn web_view_decide_policy(
             &self,
             web_view: &WKWebView,
             action: &WKNavigationAction,
-            decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy)>,
+            preferences: &objc2_web_kit::WKWebpagePreferences,
+            decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy, ptr::NonNull<objc2_web_kit::WKWebpagePreferences>)>,
         ) {
             let policy = self.decide_navigation(web_view, action);
+            self.apply_script_rule(action, preferences);
             if policy != WKNavigationActionPolicy::Download {
-                return decision_handler.call((policy,));
+                return decision_handler.call((policy, ptr::NonNull::from(preferences)));
             }
             // The site must be allowed to download first (decision 53b).
             let decision_handler = decision_handler.copy();
+            let preferences = preferences.retain();
             let file = unsafe { action.request() }.URL();
             self.ask_before_download(web_view, file.as_deref(), move |allowed| {
-                decision_handler.call((if allowed {
+                let policy = if allowed {
                     WKNavigationActionPolicy::Download
                 } else {
                     WKNavigationActionPolicy::Cancel
-                },));
+                };
+                decision_handler.call((policy, ptr::NonNull::from(&*preferences)));
             });
         }
 
@@ -587,6 +606,8 @@ define_class!(
             self.refresh_scroll_edge();
             // Boosts and Zaps as they are now (`site_style_views`).
             self.restyle_page(web_view);
+            // A site with its own autoplay rule gets a web view made for it.
+            self.match_sound_rule(web_view);
             self.schedule_refresh();
         }
 
@@ -685,26 +706,17 @@ define_class!(
 
     unsafe impl WKUIDelegate for BrowserWindowController {
         /// Links with `target="_blank"` and `window.open` from a click open
-        /// as a new tab next to the opener. WebKit requires the returned web
-        /// view to use the configuration it passes in.
+        /// as a new tab next to the opener; a site set to "ask" about
+        /// pop-up windows is asked first (`open_requested_window`).
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn web_view_create_web_view(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             configuration: &WKWebViewConfiguration,
-            _action: &WKNavigationAction,
+            action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            let tab = self.make_tab(Some(configuration));
-            self.ivars().tabs.borrow_mut().insert_after_selected(tab.clone(), true);
-            self.report_tab_opened(&tab);
-            self.show_selected_tab();
-            // The pop-up has no address until WebKit starts its load, so it
-            // looked like an empty tab and opened the address bar; it is a
-            // page on its way, so the page gets the focus.
-            self.close_address_palette();
-            self.give_page_focus();
-            Some(tab)
+            self.open_requested_window(web_view, configuration, action)
         }
 
         /// A page asks for the camera and/or microphone.
@@ -1484,6 +1496,27 @@ define_class!(
             if let Ok(position) = usize::try_from(sender.tag()) {
                 self.select_certificate(position);
             }
+        }
+
+        /// The value of a per-site setting in the site information
+        /// panel: opens the menu of its choices.
+        #[unsafe(method(showSiteSettingMenu:))]
+        fn show_site_setting_menu_action(&self, sender: &NSButton) {
+            self.show_site_setting_menu(sender);
+        }
+
+        /// An item of that menu; its identifier names setting and choice.
+        #[unsafe(method(siteSettingChosen:))]
+        fn site_setting_chosen_action(&self, sender: &NSMenuItem) {
+            if let Some(identifier) = sender.identifier() {
+                self.site_setting_chosen(&identifier.to_string());
+            }
+        }
+
+        /// The site information panel's JavaScript switch.
+        #[unsafe(method(toggleSiteJavaScript:))]
+        fn toggle_site_javascript_action(&self, sender: &NSButton) {
+            self.toggle_site_javascript(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
         #[unsafe(method(forgetSiteAnswer:))]

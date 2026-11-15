@@ -637,6 +637,20 @@ impl BrowserWindowController {
                 .map(|host| host.to_string());
             let controller = unsafe { web_view.configuration().userContentController() };
             content_blocking::configure_for_host(&controller, host.as_deref());
+            // Whether the site's scripts may open windows by themselves
+            // (decision 57), likewise before its page loads.
+            self.apply_window_rule(web_view, destination.as_deref());
+            // A page that answers a submitted form is not loaded again
+            // by wong itself (`match_sound_rule`).
+            let is_plain_get = request
+                .HTTPMethod()
+                .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
+            let mut posted_pages = self.ivars().posted_pages.borrow_mut();
+            if is_plain_get {
+                posted_pages.remove(&page_key(web_view));
+            } else {
+                posted_pages.insert(page_key(web_view));
+            }
         }
         WKNavigationActionPolicy::Allow
     }

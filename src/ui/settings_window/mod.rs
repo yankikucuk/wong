@@ -418,6 +418,16 @@ define_class!(
             self.rebuild();
         }
 
+        /// "Forget" next to a per-site setting or zoom level; the
+        /// identifier says which.
+        #[unsafe(method(forgetSiteSetting:))]
+        fn forget_site_setting_action(&self, sender: &NSButton) {
+            if let Some(identifier) = sender.identifier() {
+                self.forget_site_setting(&identifier.to_string());
+            }
+            self.rebuild();
+        }
+
         /// "Turn On" next to a site; the tag indexes the current list.
         #[unsafe(method(enableProtectionForSite:))]
         fn enable_protection_for_site(&self, sender: &NSButton) {
@@ -632,6 +642,7 @@ impl SettingsWindowController {
                     Text::SettingsSitePermissions,
                     self.site_permissions_list(mtm),
                 ),
+                (Text::SettingsSiteSettings, self.site_settings_list(mtm)),
                 (Text::SettingsSiteLooks, self.site_looks_list(mtm)),
             ],
             Pane::Privacy => vec![

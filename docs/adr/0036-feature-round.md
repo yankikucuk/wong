@@ -184,3 +184,93 @@ first (light).
 issuer on a real connection (unit tested only); a failure that carries
 no certificates; a page loaded from the back-forward cache; clicking the
 rows by hand (the panels were opened by a temporary hook).
+
+## Per-site settings
+
+**What it does.** The site information panel lists three things that can
+be set for the shown site alone, and Settings > Websites lists every such
+choice with Forget (`model/site_settings.rs`, `site_settings_views.rs`):
+
+| Setting | Default for every site | A site can be set to |
+|---------|------------------------|----------------------|
+| Pop-up windows | blocked, unless the page opens one on a click | ask each time, allowed |
+| Autoplay with sound | as Settings > Websites says (blocked) | allowed, blocked |
+| JavaScript | on | off |
+
+The zoom level per site existed before; it is kept as it was (per site,
+not per origin) and is now listed in Settings with the others.
+
+**Why these defaults.** Each default is what wong did before for every
+site, and it is the safer side: no window without a click, no sound
+without a click, nothing remembered. A site only gets more than that by
+the user's own choice in its panel. Choosing the default again removes
+the entry, so "Forget" and "back to the default" are one thing, and a
+stored value that cannot be read (an unknown word, a choice the setting
+does not offer) counts as the default, never as something wider.
+
+**Per origin.** A choice is kept for scheme, host and port, like the
+permission answers (ADR 0033): allowing pop-ups on `shop.example` says
+nothing about `www.shop.example` or its http twin.
+
+**Private windows.** A private window neither reads nor writes the
+stored choices. Reading them would carry marks a site can notice
+(scripts off, pop-ups allowed) from normal browsing into a private
+session, as with Boosts (ADR 0033); writing them would record which
+sites were visited. It starts every site on the defaults and keeps what
+is changed in it in memory until it closes.
+
+**How each is applied.**
+
+- *JavaScript* through `WKWebpagePreferences.allowsContentJavaScript`,
+  in the navigation policy, for a navigation of the tab's own page. The
+  window now implements the policy method that carries the page
+  preferences. wong's own scripts run in their own worlds and keep
+  working. Changing the switch loads the page again.
+- *Pop-up windows.* WebKit's switch for windows a script opens without a
+  click (`javaScriptCanOpenWindowsAutomatically`) is off, as before, and
+  is turned on for a tab only while it loads a site set to ask or allow
+  (set before each page loads). With **allow** such windows open as
+  tabs. With **ask**, WebKit reports the window and wong refuses it and
+  asks ("Allow <site> to open a pop-up window?", with "Remember my
+  decision"); with a yes, wong opens the address itself in a new tab.
+  That tab is not the page's window: the asking page gets no handle on
+  it, which is the safer of the two ways to open it and the only one
+  possible, since WebKit wants its answer at once. WebKit's public
+  interface does not say whether a click came before a script's
+  `window.open`, so with **ask** every window a script opens is asked
+  about; a link made to open in a new window is not. One question at a
+  time: further windows are dropped while it is open.
+- *Autoplay with sound.* WebKit reads
+  `mediaTypesRequiringUserActionForPlayback` once, when a web view is
+  made, and offers no public per-page switch. A tab whose committed page
+  needs the other rule therefore gets a new web view in its place, made
+  with that rule, and its history loads the page again: the path a
+  sleeping tab already takes (`tab_sleeping.rs`). The rule stays WebKit's own,
+  not a script's. The cost is one extra load when a tab enters or
+  leaves a site with its own rule (and, since the same check now covers
+  the setting for every site, once per open tab after that setting is
+  changed). Not done for a page that answers a submitted form, because
+  loading it again could send the form twice; the rule then applies
+  from the tab's next page. A tab that is not shown is rebuilt asleep
+  and loads when it is shown.
+
+**What is stored and where.** `NSUserDefaults`, key `SiteSettings`: a
+dictionary such as `"popups:https://example.com" = "allow"`, readable
+with `defaults read`. Only choices that differ from the default are
+there. Standard windows only.
+
+**Measured (2026-11-15, development build, a local test page that
+writes what happened).** Defaults: `window.open` at load gave null and
+`play()` was refused. Site set to allow: the sound played without a
+click after the tab was rebuilt, and the window opened as a tab. Site
+set to ask: the question appeared and nothing opened. JavaScript off:
+no script ran. A private window showed the defaults while the store
+said otherwise. The site panel's rows and the list in Settings were
+seen in dark and light.
+
+**Not tried.** Every control with the mouse: the menus behind the
+values, the switch, Forget, the question's buttons and its "Remember".
+Changing a setting while the page is open (the stored values were
+written before launch). Two tabs that share preferences because one
+opened the other, on different sites. A form result page. Sites in
+workspaces that are not shown.

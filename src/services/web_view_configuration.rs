@@ -144,9 +144,14 @@ fn uuid_from(id: &str) -> Option<Retained<objc2_foundation::NSUUID>> {
     )
 }
 
-/// Creates a configuration for a new tab that stores its data in `data_store`.
+/// Creates a configuration for a new tab that stores its data in
+/// `data_store`. `sound_needs_a_click` says whether media with sound
+/// waits for a click or key press in the tab: what Settings says, or
+/// what the user chose for the site the tab is made for
+/// (`model::site_settings`).
 pub fn make_configuration(
     data_store: &WKWebsiteDataStore,
+    sound_needs_a_click: bool,
     mtm: MainThreadMarker,
 ) -> Retained<WKWebViewConfiguration> {
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -164,16 +169,19 @@ pub fn make_configuration(
 
         // Pages may not open windows without a user gesture (pop-unders, ad
         // windows). Links with target="_blank" and window.open from a click
-        // still work and open as tabs through the UI delegate.
+        // still work and open as tabs through the UI delegate. The window
+        // switches this per site before each page loads, for sites the
+        // user set to "ask" or "allow" (decision 57).
         configuration
             .preferences()
             .setJavaScriptCanOpenWindowsAutomatically(false);
 
         // Media with sound waits for a click or key press unless the user
-        // turned this off in Settings (decision 32, 8f). Muted autoplay
-        // (animated previews) still plays. WebKit reads this once per web
-        // view, so a change applies to new tabs.
-        let requires_user_action = if crate::services::settings::block_autoplay_with_sound() {
+        // turned this off in Settings (decision 32, 8f) or for the site
+        // (decision 57). Muted autoplay (animated previews) still plays.
+        // WebKit reads this once per web view; a tab that needs the other
+        // rule gets a new web view (`site_settings_views`).
+        let requires_user_action = if sound_needs_a_click {
             WKAudiovisualMediaTypes::Audio
         } else {
             WKAudiovisualMediaTypes::None

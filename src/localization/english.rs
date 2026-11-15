@@ -311,7 +311,9 @@ pub fn text(key: Text) -> &'static str {
 
         Text::SettingsAutoplay => "Autoplay:",
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
-        Text::SettingsAutoplayNote => "Applies to new tabs. Muted previews still play.",
+        Text::SettingsAutoplayNote => {
+            "Applies to new tabs, and to an open tab from its next page. Muted previews still play. A site can be set apart in View > Site Information…."
+        }
         Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Density:",
         Text::SettingsDensityAiry => "Airy",
@@ -430,6 +432,17 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ShareImport => "Import",
         Text::MenuSiteInformation => "Site Information…",
+        Text::SitePopUps => "Pop-up windows",
+        Text::SiteAutoplay => "Autoplay with sound",
+        Text::SiteJavaScript => "JavaScript",
+        Text::SiteAsInSettings => "As in Settings",
+        Text::SiteSwitchedOn => "On",
+        Text::SiteSwitchedOff => "Off",
+        Text::PermissionPopUp => "Allow {site} to open a pop-up window?",
+        Text::SettingsSiteSettings => "Site settings:",
+        Text::SettingsSiteSettingsNote => {
+            "Pop-up windows, autoplay, JavaScript and zoom are set per site in View > Site Information…. Private windows keep their own until they close."
+        }
         Text::SiteSecure => "Secure connection",
         Text::SiteNotSecure => "Connection is not secure",
         Text::SiteBlockTrackers => "Block trackers and ads on this site",

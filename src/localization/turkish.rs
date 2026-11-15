@@ -317,7 +317,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsAutoplay => "Otomatik oynatma:",
         Text::SettingsBlockAutoplay => "Sesli videoları kendiliğinden başlatma",
         Text::SettingsAutoplayNote => {
-            "Yeni sekmelerde geçerli olur. Sessiz önizlemeler oynamaya devam eder."
+            "Yeni sekmelerde, açık sekmelerde ise bir sonraki sayfadan itibaren geçerli olur. Sessiz önizlemeler oynamaya devam eder. Tek bir site Görünüm > Site Bilgisi… içinden ayrı tutulabilir."
         }
         Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Yoğunluk:",
@@ -441,6 +441,17 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ShareImport => "İçe Aktar",
         Text::MenuSiteInformation => "Site Bilgisi…",
+        Text::SitePopUps => "Açılır pencereler",
+        Text::SiteAutoplay => "Sesli otomatik oynatma",
+        Text::SiteJavaScript => "JavaScript",
+        Text::SiteAsInSettings => "Ayarlardaki gibi",
+        Text::SiteSwitchedOn => "Açık",
+        Text::SiteSwitchedOff => "Kapalı",
+        Text::PermissionPopUp => "{site} açılır pencere açabilsin mi?",
+        Text::SettingsSiteSettings => "Site ayarları:",
+        Text::SettingsSiteSettingsNote => {
+            "Açılır pencereler, otomatik oynatma, JavaScript ve yakınlaştırma site bazında Görünüm > Site Bilgisi… içinden ayarlanır. Gizli pencereler kendi ayarlarını kapanana kadar tutar."
+        }
         Text::SiteSecure => "Güvenli bağlantı",
         Text::SiteNotSecure => "Bağlantı güvenli değil",
         Text::SiteBlockTrackers => "Bu sitede izleyicileri ve reklamları engelle",

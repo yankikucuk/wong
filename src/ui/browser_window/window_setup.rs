@@ -97,6 +97,11 @@ impl BrowserWindowController {
             reader_item: RefCell::new(None),
             reader_pages: RefCell::new(GeneratedPages::default()),
             error_pages: RefCell::new(GeneratedPages::default()),
+            private_site_choices: RefCell::new(
+                crate::model::site_settings::SiteChoicesBook::default(),
+            ),
+            posted_pages: RefCell::new(std::collections::HashSet::new()),
+            pop_up_question_open: Cell::new(false),
             failed_connections: RefCell::new(std::collections::HashMap::new()),
             shown_connection: RefCell::new(None),
             generated_page_loads: RefCell::new(std::collections::HashMap::new()),

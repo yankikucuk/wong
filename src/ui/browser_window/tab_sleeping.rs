@@ -233,6 +233,25 @@ impl BrowserWindowController {
         }
     }
 
+    /// Gives the tab `web_view` a new web view in its place, made for
+    /// the page it shows, and loads that page again from the tab's
+    /// history: a sleep and, when the tab is shown, a wake at once. Used
+    /// when the page needs another autoplay rule than the web view was
+    /// made with (`match_sound_rule`). A tab that is not shown stays
+    /// asleep until it is.
+    pub(super) fn rebuild_tab(&self, web_view: &WKWebView) {
+        let index = self
+            .ivars()
+            .tabs
+            .borrow()
+            .position(|tab| ptr::eq(&**tab, web_view));
+        let Some(index) = index else {
+            return;
+        };
+        self.sleep_tab(index);
+        self.show_selected_tab();
+    }
+
     fn sleep_tab(&self, index: usize) {
         let Some(old) = self.ivars().tabs.borrow().get(index).cloned() else {
             return;
@@ -253,9 +272,11 @@ impl BrowserWindowController {
             url: self.page_url(old),
             title: self.display_title(old),
         };
-        // Same data store (a container's stays a container's).
+        // Same data store (a container's stays a container's), and the
+        // autoplay rule of the page that will load again when the tab
+        // wakes (decision 57).
         let store = unsafe { old.configuration().websiteDataStore() };
-        let new = self.make_tab_in_store(&store);
+        let new = self.make_tab_in_store(&store, self.sound_needs_a_click(info.url.as_deref()));
         self.move_tab_identity(old, &new);
         self.release_web_view(old);
         self.ivars()

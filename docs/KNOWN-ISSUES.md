@@ -372,3 +372,26 @@ Performance:
 - **A long chain makes a tall panel.** The certificate panel is about
   600 points high with four certificates and, like every panel, does
   not shrink in a short window. Noted 2026-11-15.
+- **Per-site settings were only looked at.** The rows in the site
+  panel, the list in Settings > Websites and the pop-up question were
+  seen in window captures; what each setting does was seen on a local
+  test page with the choices written to the settings beforehand. Not
+  yet tried by hand: the menus behind "Pop-up windows" and "Autoplay
+  with sound", the JavaScript switch, Forget in Settings, the
+  question's buttons and "Remember my decision", and changing a
+  setting while its page is open. Noted 2026-11-15.
+- **"Ask" for pop-up windows asks about every window a script opens.**
+  WebKit does not tell wong whether a click came first. Links that open
+  in a new tab are not asked about. A window opened after a yes is a
+  tab of its own; a page that expects to talk to its pop-up (some
+  sign-in flows) needs "Allowed". Noted 2026-11-15.
+- **A site's own autoplay rule costs a second load.** A tab that
+  enters or leaves a site with its own rule gets a new web view and
+  loads the page again; a background tab in that case waits asleep
+  until it is shown. A page that answers a submitted form keeps the
+  tab's rule until the next page. Noted 2026-11-15.
+- **A pop-up shares its opener's window switch.** WebKit gives a
+  window a page opened its opener's preferences. The switch is set
+  again before each page loads in either tab, so it can be the other
+  tab's value only between two loads, and then only for two tabs on
+  different sites. Noted 2026-11-15.

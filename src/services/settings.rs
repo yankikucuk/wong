@@ -20,6 +20,7 @@ const PAGE_ZOOM_KEY: &str = "PageZoom";
 const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
+const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const BLOCK_AUTOPLAY_KEY: &str = "BlockAutoplayWithSound";
 const FORMAT_JSON_KEY: &str = "FormatJSON";
 const COMPACT_DENSITY_KEY: &str = "CompactDensity";
@@ -318,6 +319,27 @@ pub fn set_media_permission(origin: &str, capability: Capability, decision: Opti
         entries.push((wanted, decision.code().to_string()));
     }
     write_string_map(MEDIA_PERMISSIONS_KEY, &entries);
+}
+
+/// The per-site choices for pop-up windows, autoplay and JavaScript
+/// (decision 57). Standard windows only: a private window keeps its own
+/// in memory.
+pub fn site_choices() -> crate::model::site_settings::SiteChoicesBook {
+    crate::model::site_settings::SiteChoicesBook::from_stored(&read_string_map(SITE_SETTINGS_KEY))
+}
+
+pub fn set_site_choices(book: &crate::model::site_settings::SiteChoicesBook) {
+    write_string_map(SITE_SETTINGS_KEY, &book.to_stored());
+}
+
+/// Every site with a saved zoom level and that level, sorted by site.
+pub fn page_zooms() -> Vec<(String, f64)> {
+    let mut zooms: Vec<(String, f64)> = read_string_map(PAGE_ZOOM_KEY)
+        .into_iter()
+        .filter_map(|(site, level)| Some((site, level.parse().ok()?)))
+        .collect();
+    zooms.sort_by(|left, right| left.0.cmp(&right.0));
+    zooms
 }
 
 /// Whether pages must wait for a click before playing sound (on by default).
