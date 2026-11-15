@@ -77,26 +77,55 @@ impl BrowserWindowController {
 
     /// The open standard windows and their tabs, for saving at quit.
     /// Private windows are left out on purpose.
+    ///
+    /// While no open window has anything to save, the session is the
+    /// standard window closed last (`Session::of_windows`): closing the
+    /// last window and quitting used to start the next launch empty.
     pub fn current_session() -> session::Session {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
-        let windows = windows
+        let open = windows
             .iter()
-            .filter(|controller| controller.ivars().mode == BrowsingMode::Standard)
-            .filter_map(|controller| {
-                let (saved, selected) = controller.saved_tabs(
-                    &controller.ivars().tabs.borrow(),
-                    &controller.ivars().split_group.borrow(),
-                );
-                (!saved.is_empty()).then(|| session::WindowSession {
-                    tabs: saved,
-                    selected,
-                    workspace: controller.workspace_id(),
-                    other_workspaces: controller.saved_waiting_workspaces(),
-                    folders: controller.saved_folders(),
-                })
-            })
+            .filter_map(|controller| controller.window_session())
             .collect();
-        session::Session { windows }
+        LAST_CLOSED_WINDOW
+            .with_borrow(|last_closed| session::Session::of_windows(open, last_closed.as_ref()))
+    }
+
+    /// This window as the session stores it: the shown workspace's tabs
+    /// and those of its other workspaces. `None` for private windows and
+    /// for windows with nothing worth saving in any workspace.
+    pub(super) fn window_session(&self) -> Option<session::WindowSession> {
+        if self.ivars().mode != BrowsingMode::Standard {
+            return None;
+        }
+        let (tabs, selected) = self.saved_tabs(
+            &self.ivars().tabs.borrow(),
+            &self.ivars().split_group.borrow(),
+        );
+        let other_workspaces = self.saved_waiting_workspaces();
+        // A window that shows only a new tab page is still worth saving
+        // when its other workspaces hold tabs (ADR 0035, F02).
+        if tabs.is_empty() && other_workspaces.is_empty() {
+            return None;
+        }
+        Some(session::WindowSession {
+            tabs,
+            selected,
+            workspace: self.workspace_id(),
+            other_workspaces,
+            folders: self.saved_folders(),
+        })
+    }
+
+    /// Keeps this window, which is about to close, as the one the session
+    /// falls back to (`current_session`). Must run before its tabs are
+    /// released. A standard window that closes with nothing to save (its
+    /// last tab was closed) clears the fallback: the owner emptied it on
+    /// purpose, and an older closed window must not come back instead.
+    pub(super) fn remember_as_last_closed_window(&self) {
+        if self.ivars().mode == BrowsingMode::Standard {
+            LAST_CLOSED_WINDOW.set(self.window_session());
+        }
     }
 
     /// Takes the most recently closed tab's address (⇧⌘T).
@@ -104,9 +133,11 @@ impl BrowserWindowController {
         CLOSED_TABS.with_borrow_mut(Vec::pop)
     }
 
-    /// Forgets the recently closed tabs (clearing history removes them too).
+    /// Forgets the recently closed tabs and the window closed last
+    /// (clearing history removes them too).
     pub fn forget_closed_tabs() {
         CLOSED_TABS.with_borrow_mut(Vec::clear);
+        LAST_CLOSED_WINDOW.set(None);
     }
 
     pub fn has_closed_tabs() -> bool {

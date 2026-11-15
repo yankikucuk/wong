@@ -358,6 +358,26 @@ impl BrowserWindowController {
             .collect()
     }
 
+    /// The workspace to show when the shown one just lost its last tab:
+    /// the next one this window still holds tabs for
+    /// (`Workspaces::next_with_tabs`). `None` in private windows, which
+    /// have no workspaces, and when no other workspace has tabs.
+    pub(super) fn next_workspace_with_tabs(&self) -> Option<String> {
+        let waiting = self.ivars().waiting_workspaces.borrow();
+        let has_tabs = |id: &str| {
+            waiting.iter().any(|workspace| {
+                workspace.id == id
+                    && match &workspace.tabs {
+                        WaitingTabs::Open(tabs) => !tabs.is_empty(),
+                        WaitingTabs::Saved { tabs, .. } => !tabs.is_empty(),
+                    }
+            })
+        };
+        settings::workspaces()
+            .next_with_tabs(&self.workspace_id(), has_tabs)
+            .map(str::to_string)
+    }
+
     /// Releases the web views of every waiting workspace (window closing).
     pub(super) fn release_waiting_workspaces(&self) {
         let waiting = std::mem::take(&mut *self.ivars().waiting_workspaces.borrow_mut());

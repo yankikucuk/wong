@@ -196,6 +196,25 @@ impl Workspaces {
             _ => self.first_id(),
         }
     }
+
+    /// The workspace a window shows next when the last tab of workspace
+    /// `id` was closed: the nearest following one (wrapping around) for
+    /// which `has_tabs` says the window still holds tabs. `None` when no
+    /// other workspace has any; only then may the window close.
+    ///
+    /// Closing the window whenever the shown list ran empty discarded
+    /// the tabs of all its other workspaces (ADR 0035, F02).
+    pub fn next_with_tabs(&self, id: &str, has_tabs: impl Fn(&str) -> bool) -> Option<&str> {
+        let count = self.list.len();
+        let start = self
+            .list
+            .iter()
+            .position(|workspace| workspace.id == id)
+            .map_or(0, |index| index + 1);
+        (0..count)
+            .map(|offset| self.list[(start + offset) % count].id.as_str())
+            .find(|candidate| *candidate != id && has_tabs(candidate))
+    }
 }
 
 /// Trimmed, single-line, at most [`MAXIMUM_NAME_LENGTH`] characters; never
@@ -307,5 +326,37 @@ mod tests {
         assert_eq!(workspaces.neighbour(&second, 1), FIRST_ID);
         assert_eq!(workspaces.neighbour(FIRST_ID, -1), second);
         assert_eq!(workspaces.neighbour("gone", 1), FIRST_ID);
+    }
+
+    #[test]
+    fn closing_the_last_tab_leads_to_the_next_workspace_that_has_tabs() {
+        let mut workspaces = Workspaces::initial("Main");
+        let second = workspaces.add("Two", "star");
+        let third = workspaces.add("Three", "star");
+        let only_third = |id: &str| id == third;
+        assert_eq!(
+            workspaces.next_with_tabs(FIRST_ID, only_third),
+            Some(third.as_str())
+        );
+        // Wraps around, and never answers with the emptied workspace.
+        assert_eq!(
+            workspaces.next_with_tabs(&third, |id| id == FIRST_ID || id == third),
+            Some(FIRST_ID)
+        );
+        assert_eq!(
+            workspaces.next_with_tabs(&second, |_| true),
+            Some(third.as_str())
+        );
+        // Nothing left anywhere: the window may close.
+        assert_eq!(workspaces.next_with_tabs(FIRST_ID, |_| false), None);
+        assert_eq!(
+            workspaces.next_with_tabs(FIRST_ID, |id| id == FIRST_ID),
+            None
+        );
+        // A workspace deleted meanwhile still finds the others.
+        assert_eq!(
+            workspaces.next_with_tabs("gone", |id| id == second),
+            Some(second.as_str())
+        );
     }
 }

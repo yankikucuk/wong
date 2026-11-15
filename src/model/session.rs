@@ -22,19 +22,28 @@
 
 use serde::{Deserialize, Serialize};
 
-/// At most this many tabs are restored per window, so a damaged or huge
-/// file cannot open hundreds of pages at once.
-const MAXIMUM_TABS_PER_WINDOW: usize = 100;
+/// At most this many tabs are restored per workspace of a window.
+///
+/// The limit used to be 100, from the time a restored tab loaded its page
+/// at once; a window saved with 150 tabs came back with 100 and the next
+/// autosave wrote the shorter list (ADR 0035, F04). Restored tabs now
+/// sleep until they are shown, so the number of pages loading no longer
+/// depends on it. What is left to guard against is a damaged or
+/// hand-edited file with an absurd number of entries, each of which
+/// still costs an (empty) web view and a row: 2,000 is far above what a
+/// person keeps open in one workspace and far below what would stall
+/// the launch.
+pub const MAXIMUM_TABS_PER_WORKSPACE: usize = 2000;
 
 /// All saved windows, front to back.
-#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub windows: Vec<WindowSession>,
 }
 
 /// One window: the tabs of the workspace it shows, in order, the selected
 /// tab, and the tabs of its other workspaces.
-#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSession {
     pub tabs: Vec<SavedTab>,
     pub selected: usize,
@@ -178,17 +187,22 @@ impl From<SavedTab> for SavedTabFormat {
 }
 
 impl Session {
-    /// Keeps only addresses wong can open again (web and wong:// pages),
-    /// drops empty windows, fixes out-of-range selections and moves pinned
-    /// tabs to the front (where the tab list keeps them) without losing
-    /// which tab was selected.
+    /// Keeps only addresses wong can open again (web pages, wong:// pages
+    /// and local files), drops empty windows, fixes out-of-range
+    /// selections and moves pinned tabs to the front (where the tab list
+    /// keeps them) without losing which tab was selected.
+    ///
+    /// A window whose shown workspace has no tab left is kept as long as
+    /// one of its other workspaces has tabs; it then opens with a new
+    /// tab. Dropping it lost those workspaces (ADR 0035, F02).
     pub fn sanitized(self) -> Session {
         let windows = self
             .windows
             .into_iter()
             .filter_map(|window| {
-                let (tabs, selected) = sanitized_tabs(window.tabs, window.selected)?;
-                let other_workspaces = window
+                let (tabs, selected) =
+                    sanitized_tabs(window.tabs, window.selected).unwrap_or_default();
+                let other_workspaces: Vec<WorkspaceTabs> = window
                     .other_workspaces
                     .into_iter()
                     .filter(|other| other.workspace != window.workspace)
@@ -201,6 +215,9 @@ impl Session {
                         })
                     })
                     .collect();
+                if tabs.is_empty() && other_workspaces.is_empty() {
+                    return None;
+                }
                 Some(WindowSession {
                     tabs,
                     selected,
@@ -215,6 +232,22 @@ impl Session {
 
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
+    }
+
+    /// The session to save: the open windows that have something to
+    /// keep, or, when there is none, the window that was closed last.
+    ///
+    /// On the Mac an app keeps running after its last window closed.
+    /// Without the fallback, closing the window and quitting afterwards
+    /// saved an empty session and the next launch started with nothing
+    /// (ADR 0035, F02).
+    pub fn of_windows(open: Vec<WindowSession>, last_closed: Option<&WindowSession>) -> Session {
+        if open.is_empty() {
+            return Session {
+                windows: last_closed.cloned().into_iter().collect(),
+            };
+        }
+        Session { windows: open }
     }
 
     /// Every address the session keeps: each tab of each window, shown or
@@ -239,7 +272,7 @@ impl Session {
 }
 
 /// Keeps only addresses wong can open again (at most
-/// [`MAXIMUM_TABS_PER_WINDOW`]), fixes an out-of-range selection and moves
+/// [`MAXIMUM_TABS_PER_WORKSPACE`]), fixes an out-of-range selection and moves
 /// pinned tabs to the front (where the tab list keeps them) without losing
 /// which tab was selected. `None` when no tab is left.
 fn sanitized_tabs(tabs: Vec<SavedTab>, selected: usize) -> Option<(Vec<SavedTab>, usize)> {
@@ -247,7 +280,7 @@ fn sanitized_tabs(tabs: Vec<SavedTab>, selected: usize) -> Option<(Vec<SavedTab>
         .into_iter()
         .enumerate()
         .filter(|(_, tab)| is_restorable(&tab.address))
-        .take(MAXIMUM_TABS_PER_WINDOW)
+        .take(MAXIMUM_TABS_PER_WORKSPACE)
         .collect();
     if kept.is_empty() {
         return None;
@@ -266,9 +299,14 @@ fn sanitized_tabs(tabs: Vec<SavedTab>, selected: usize) -> Option<(Vec<SavedTab>
     Some((ordered.into_iter().map(|(_, tab)| tab).collect(), selected))
 }
 
+/// Whether a saved address is opened again: the schemes a tab can show
+/// and the window saves (`address_to_keep`). Local files belong to them
+/// since decision 48; leaving them out dropped every local file tab, also
+/// pinned ones, at each restart (ADR 0035, F04). Script and data
+/// addresses stay out.
 fn is_restorable(address: &str) -> bool {
     let lower = address.to_ascii_lowercase();
-    ["https://", "http://", "wong://"]
+    ["https://", "http://", "wong://", "file://"]
         .iter()
         .any(|scheme| lower.starts_with(scheme))
 }
@@ -332,7 +370,7 @@ mod tests {
                         workspace: "main".into(),
                         tabs: vec![
                             SavedTab::plain("https://a.com/"),
-                            SavedTab::plain("file:///x"),
+                            SavedTab::plain("data:text/html,x"),
                         ],
                         selected: 7,
                     },
@@ -448,7 +486,7 @@ mod tests {
                     &[
                         "https://a.com/",
                         "about:blank",
-                        "file:///etc/passwd",
+                        "data:text/html,<p>x</p>",
                         "wong://history/",
                     ],
                     3,
@@ -461,5 +499,80 @@ mod tests {
             session.windows,
             vec![window(&["https://a.com/", "wong://history/"], 1)]
         );
+    }
+
+    #[test]
+    fn local_file_tabs_are_restored_also_when_pinned() {
+        let mut saved = window(&["https://a.com/", "file:///Users/owner/notes.html"], 1);
+        saved.tabs[1].pinned = true;
+        let session = Session {
+            windows: vec![saved],
+        }
+        .sanitized();
+        let tabs = &session.windows[0].tabs;
+        assert_eq!(tabs[0].address, "file:///Users/owner/notes.html");
+        assert!(tabs[0].pinned);
+        assert_eq!(tabs[1].address, "https://a.com/");
+        assert_eq!(session.windows[0].selected, 0);
+    }
+
+    #[test]
+    fn a_window_with_150_tabs_keeps_all_of_them() {
+        let addresses: Vec<String> = (0..150)
+            .map(|number| format!("https://site{number}.example/"))
+            .collect();
+        let names: Vec<&str> = addresses.iter().map(String::as_str).collect();
+        let session = Session {
+            windows: vec![window(&names, 149)],
+        }
+        .sanitized();
+        assert_eq!(session.windows[0].tabs.len(), 150);
+        assert_eq!(session.windows[0].selected, 149);
+    }
+
+    #[test]
+    fn an_absurd_number_of_tabs_is_cut_at_the_bound() {
+        let tabs = vec![SavedTab::plain("https://a.com/"); MAXIMUM_TABS_PER_WORKSPACE + 5];
+        let session = Session {
+            windows: vec![WindowSession {
+                tabs,
+                ..WindowSession::default()
+            }],
+        }
+        .sanitized();
+        assert_eq!(session.windows[0].tabs.len(), MAXIMUM_TABS_PER_WORKSPACE);
+    }
+
+    #[test]
+    fn a_window_showing_an_empty_workspace_keeps_its_other_workspaces() {
+        let session = Session {
+            windows: vec![WindowSession {
+                workspace: "main".into(),
+                other_workspaces: vec![WorkspaceTabs {
+                    workspace: "work".into(),
+                    tabs: vec![SavedTab::plain("https://b.org/")],
+                    selected: 0,
+                }],
+                ..WindowSession::default()
+            }],
+        };
+        let json = serde_json::to_string(&session).unwrap();
+        let cleaned = serde_json::from_str::<Session>(&json).unwrap().sanitized();
+        assert_eq!(cleaned, session);
+    }
+
+    #[test]
+    fn the_window_closed_last_is_the_session_while_nothing_else_is_open() {
+        let closed = window(&["https://closed.example/"], 0);
+        let open = window(&["https://open.example/"], 0);
+        assert_eq!(
+            Session::of_windows(Vec::new(), Some(&closed)).windows,
+            vec![closed.clone()]
+        );
+        assert_eq!(
+            Session::of_windows(vec![open.clone()], Some(&closed)).windows,
+            vec![open]
+        );
+        assert!(Session::of_windows(Vec::new(), None).is_empty());
     }
 }

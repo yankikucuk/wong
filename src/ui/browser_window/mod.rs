@@ -182,6 +182,14 @@ thread_local! {
     /// In memory only: nothing about closed tabs is written to disk.
     static CLOSED_TABS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 
+    /// The standard window closed last, with the tabs of all its
+    /// workspaces. It is what the session holds while no open window has
+    /// anything to save (`current_session`), so closing the last window
+    /// and quitting brings that window back at the next launch instead of
+    /// nothing (ADR 0035, F02). Forgotten with the closed tabs when the
+    /// history is cleared.
+    static LAST_CLOSED_WINDOW: RefCell<Option<session::WindowSession>> = const { RefCell::new(None) };
+
     /// Page loads requested while the blocking rules were still compiling,
     /// replayed by `protection_ready`.
     static HELD_LOADS: RefCell<Vec<(Retained<WKWebView>, Retained<NSURLRequest>)>> = const { RefCell::new(Vec::new()) };

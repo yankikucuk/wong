@@ -137,12 +137,22 @@ impl BrowserWindowController {
             }
             Some(AfterClose::ClosedLast(web_view)) => {
                 self.release_web_view(&web_view);
-                // Closing the last tab closes the window, like Safari.
-                if let Some(window) = self.ivars().window.get() {
-                    window.close();
-                }
+                self.after_last_tab_closed();
             }
             None => {}
+        }
+    }
+
+    /// The shown workspace has no tab left. The window closes, like
+    /// Safari, only when none of its other workspaces holds tabs;
+    /// otherwise it shows the next workspace that does. Closing it there
+    /// discarded those workspaces' tabs, pins and folders without a word
+    /// (ADR 0035, F02).
+    fn after_last_tab_closed(&self) {
+        if let Some(next) = self.next_workspace_with_tabs() {
+            self.switch_workspace(&next);
+        } else if let Some(window) = self.ivars().window.get() {
+            window.close();
         }
     }
 

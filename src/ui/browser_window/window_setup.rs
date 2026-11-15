@@ -421,15 +421,26 @@ impl BrowserWindowController {
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::window_closed(self);
         }
-        // A closed window's tabs can be reopened one by one with ⇧⌘T.
-        let addresses: Vec<String> = self
+        // The session falls back to this window while no other one has
+        // anything to save; taken before the tabs are released.
+        self.remember_as_last_closed_window();
+        // A closed window's tabs can be reopened one by one with ⇧⌘T:
+        // those of its other workspaces too (they used to be dropped
+        // without a trace, ADR 0035 F02), the shown ones last so that
+        // they come back first.
+        let waiting_addresses = self
+            .saved_waiting_workspaces()
+            .into_iter()
+            .flat_map(|workspace| workspace.tabs)
+            .map(|tab| tab.address);
+        let shown_addresses: Vec<String> = self
             .ivars()
             .tabs
             .borrow()
             .iter()
             .filter_map(|tab| self.address_to_keep(tab))
             .collect();
-        for address in addresses {
+        for address in waiting_addresses.chain(shown_addresses) {
             self.remember_closed(address);
         }
         let tabs = std::mem::take(&mut *self.ivars().tabs.borrow_mut());

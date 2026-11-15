@@ -225,13 +225,24 @@ fn is_importable(url: &str) -> bool {
         .any(|scheme| lower.starts_with(scheme))
 }
 
+/// How far after an `&` the closing `;` of an entity is looked for:
+/// enough for the named entities wong knows and for numeric ones.
+const LONGEST_ENTITY_BYTES: usize = 10;
+
 fn decode_entities(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(amp) = rest.find('&') {
         decoded.push_str(&rest[..amp]);
         rest = &rest[amp..];
-        let Some(semicolon) = rest[..rest.len().min(10)].find(';') else {
+        // Looked for byte by byte, not in a slice of the text: a slice
+        // that ends at a fixed byte can cut a character in half, which
+        // panics (a title such as "Bahçe &amp; Çiçekçilik" did).
+        let semicolon = rest
+            .bytes()
+            .take(LONGEST_ENTITY_BYTES)
+            .position(|byte| byte == b';');
+        let Some(semicolon) = semicolon else {
             decoded.push('&');
             rest = &rest[1..];
             continue;
@@ -276,6 +287,26 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entities_next_to_text_outside_ascii_are_decoded_without_a_panic() {
+        // Byte 10 after the `&` falls inside `ç`, a Cyrillic and a CJK
+        // character in turn.
+        assert_eq!(
+            decode_entities("Bahçe &amp; Çiçekçilik"),
+            "Bahçe & Çiçekçilik"
+        );
+        assert_eq!(decode_entities("A & Б привет мир"), "A & Б привет мир");
+        assert_eq!(
+            decode_entities("&amp;日本語のブックマーク"),
+            "&日本語のブックマーク"
+        );
+        assert_eq!(
+            decode_entities("&日本語のブックマーク;"),
+            "&日本語のブックマーク;"
+        );
+        assert_eq!(decode_entities("&#x130;stanbul &#39;"), "İstanbul '");
+    }
 
     const SAFARI_STYLE: &str = r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <HTML><META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
