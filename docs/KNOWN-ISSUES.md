@@ -91,11 +91,33 @@ Things found but not fixed yet. Each entry says how it was found.
   the click must leave the keyboard in the field), a click on the dimmed
   page, a list too long for the room under the input row, and the list
   under the sidebar's field edited in place. Noted 2026-11-15.
-- **Bookmarks and sleeping tabs show a globe until their site was
-  loaded.** Site icons are kept in memory per window, so a bookmark's
-  icon appears once a tab of that site was open, and tabs restored asleep
-  have none until they wake. The icon cache on disk is step S5 of the
-  round. Noted 2026-11-15.
+- **Private windows and the icon cache were only looked at.** Step S5
+  was checked in window captures (dark and light); private windows were
+  opened by a temporary hook, not from the menu. Not yet tried by hand:
+  File > New Private Window and ⇧⌘N, typing in a private window,
+  Customise's switches on the new tab page, and the three ways of
+  clearing website data (Settings > Privacy, Clear History, the site
+  panel) removing the cached icons. Seen: icons written for bookmarked
+  sites and open tabs, and removed at the next launch once no tab used
+  the site. Not observed: removal within 30 seconds of closing a tab
+  while wong runs, and at a normal quit. Noted 2026-11-15.
+- **A bookmark deleted from a menu or dialog keeps its icon for a
+  while.** The icon cache is pruned at launch, when the session is
+  saved after tabs changed, when the library changes through
+  `wong://bookmarks` or Clear History, and at quit. Other ways of
+  deleting a bookmark do not prune at once; the file goes with the next
+  of those events. Noted 2026-11-15.
+- **Dark site icons are hard to see in dark appearance.** A black icon
+  on a transparent ground (GitHub's) nearly vanishes on the sidebar and
+  on a favourite tile. Icons are shown as the sites made them. Noted
+  2026-11-15.
+- **The "Private" label joins the navigation buttons' capsule with tabs
+  on top.** AppKit groups neighbouring toolbar items; the label reads,
+  but sits inside the capsule. Step S8 lays that toolbar out again.
+  Noted 2026-11-15.
+- **Sites never opened since the icon cache exists show a globe.** A
+  bookmark's icon is stored the first time its site is loaded in a
+  standard window. Noted 2026-11-15.
 - **Clear brings back at most 100 tabs.** Reopen Closed Tab keeps the
   last 100 closed tabs (in memory only); a workspace with more loses the
   oldest when cleared. Noted 2026-11-15.

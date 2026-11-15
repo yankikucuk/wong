@@ -72,8 +72,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ToolbarAddress => "Address",
         Text::ToolbarNewTab => "New Tab",
         Text::AddressPlaceholder => "Search or enter address",
-        Text::AddressPlaceholderPrivate => "Private · Search or enter address",
         Text::PrivateWindowTitleSuffix => "Private",
+        Text::PrivateWindowLabel => "Private",
 
         Text::ToolbarProtection => "Protection",
         Text::ProtectionOn => "Trackers and ads are blocked",
@@ -334,9 +334,9 @@ pub fn text(key: Text) -> &'static str {
         Text::StartFavourites => "Favourites",
         Text::StartEmptyTitle => "Make this page yours",
         Text::StartEmptyBody => {
-            "Bookmark the sites you visit most (⌘D) and they appear here as favourites, with the sites you visited lately below."
+            "Bookmark the sites you visit most (⌘D) and they appear here as favourites. Customise can add the sites you visited lately."
         }
-        Text::StartPrivateTitle => "Private window",
+        Text::StartRecentlyVisited => "Recently visited",
         Text::StartCustomise => "Customise",
         Text::StartPrivateBody => {
             "Pages you open here are not added to history, and their cookies and site data are forgotten when the window closes."

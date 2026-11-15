@@ -357,9 +357,10 @@ pub fn start_shows_favourites() -> bool {
     read_string(START_FAVOURITES_KEY).is_none_or(|value| value != "off")
 }
 
-/// Whether the new tab page shows recently visited sites.
+/// Whether the new tab page shows recently visited sites: only when it
+/// was switched on in Customise (off by default since decision 55).
 pub fn start_shows_recent() -> bool {
-    read_string(START_RECENT_KEY).is_none_or(|value| value != "off")
+    read_string(START_RECENT_KEY).is_some_and(|value| value == "on")
 }
 
 /// Saves the new tab page's Customise choices.

@@ -289,3 +289,137 @@ suggestions. Window captures, taken without input:
 - The find bar, the tab switcher and the library panel are still glass
   (step S6 for the panels).
 
+## S5. New tab page, site icon cache, private windows
+
+### What changed
+
+**New tab page** (`services/internal_pages/assets/start.*`).
+
+| Part | Size | Before |
+|---|---|---|
+| Search field | 480 wide at most, 46 high, radius 14, field fill, hairline | capsule, 520 wide, shadow |
+| Favourite tile | 52 by 52, radius 14, field fill, hairline, icon 24 | 64 by 64 letter tile in a tone per site |
+| Favourite | 84 wide (room for "wikipedia.org"), 8 apart | 88 wide, 12 apart |
+| Section heading | 11 pt, sentence case, secondary colour | 12 pt upper case |
+
+- The page is the plain card colour; the accent glow at the top is gone.
+- A favourite shows the site's own icon when the icon cache has one,
+  else the site's initial in the secondary colour. The tones per site
+  are gone: the icons are the only colour.
+- "Recently visited" is off until it is switched on in Customise
+  (`settings::start_shows_recent` is true only for a stored "on"). A
+  stored choice is respected; whoever never opened Customise now sees
+  favourites only. The page data carries recent sites only when the
+  section is on.
+- The empty card shows when there are no bookmarks (and recent sites are
+  off), and says that Customise can add recent sites.
+- A private window's page says what it keeps in one line under the
+  favourites instead of a card. The app serves the page with the
+  `private` class on its body for `?private=1`, so it has the private
+  colours from its first paint.
+
+**Site icon cache** (`model/site_icon_cache.rs`,
+`services/site_icon_store.rs`). This is the one addition of the round
+that writes something about browsing to disk, so here is exactly what it
+does.
+
+- *Where:* `~/Library/Application Support/wong/site-icons/`, one file
+  per host.
+- *Which sites:* only hosts of addresses that are on disk already:
+  every bookmark (in any folder) and every tab saved in the session
+  (tabs of standard windows, shown or waiting in another workspace;
+  pinned tabs and Essentials' home pages are among them). The rule is
+  per host: `docs.example.org` being bookmarked does not make
+  `example.org` cacheable.
+- *Never:* sites that were only visited (history is not a reason),
+  link previews, anything from a private window (a private window reads
+  the cache, for bookmark rows and favourites, and never writes to it).
+- *What:* only the picture. The icon the window loaded anyway (decision
+  36: one same-site request, no cookies, no redirects, bitmap formats
+  only, no SVG) is drawn into a new bitmap of its own size, 64 by 64
+  pixels at most, and written as PNG. Nothing else of the site's file
+  reaches the disk. A file is at most 64 KiB; anything read back that is
+  not a PNG within that size is ignored.
+- *File name:* the first 32 hexadecimal digits of the SHA-256 of the
+  lower-case host, and `.png`. A name is hexadecimal digits and one dot
+  whatever the host contains, so it cannot leave the folder.
+  (`model/sha256.rs` is a plain implementation checked against the
+  standard's examples; wong has no hashing crate.)
+- *When it is written:* when a standard window finishes loading a
+  site's icon and the host is cacheable at that moment. A fresh load
+  replaces the file.
+- *When it is removed:* every file that is not the icon of a cacheable
+  host is deleted (`prune`): at launch, once the windows are open; after
+  the session file is written because tabs changed (every 30 seconds at
+  most), or when an icon was written since the last prune; when the
+  library changes through wong's own pages or Clear History; at quit.
+  So the icon of a closed tab goes within half a minute, and at the
+  latest at the next launch if wong did not quit normally. A bookmark
+  deleted from a menu or dialog is pruned with the next of those events.
+- *Clearing:* Settings > Privacy > Remove All Website Data and Clear
+  History with "cookies and site data" or "cache" ticked delete every
+  file, whatever period was chosen. The site panel's Remove Cookies and
+  Data deletes the icons of that site's hosts.
+- *Requests:* none. The cache stores what a window loaded anyway, and
+  wong's pages read it from `wong://start/api/icon?host=…`, which, like
+  the other `api/` routes, answers internal pages only.
+
+With the cache, bookmark rows, favourites, pinned tiles and tabs
+restored asleep show their icon after a restart, and suggestion rows for
+those sites too.
+
+**Private windows.** `design::colors::Surfaces` is the set of tokens one
+window is drawn with; a private window takes `Surfaces::PRIVATE` for the
+window's ground, the page card (and the waiting note on it), the address
+palette and suggestion panel, and the accent (caret, focus outline,
+loading line). A small "Private" label (`controls::tag_label`, in the
+private accent) sits at the far end of the sidebar's header, and after
+the navigation buttons in the toolbar when tabs are on top; its tooltip
+says what a private window keeps. The address field's placeholder is the
+same in every window now: the "Private ·" prefix did not fit the
+sidebar's field and the label says it.
+
+### Why
+
+The audit found the new tab page louder than anything else in the
+window (tinted tiles, capitals, a glow) and private windows hard to tell
+from standard ones. Icons on disk were asked for in step S3, where
+bookmarks and sleeping tabs showed a globe after every restart; limiting
+the cache to addresses that are on disk anyway means it tells nobody
+anything the bookmarks and the session file do not already say.
+
+### What was measured
+
+Window captures without input, with a throwaway home:
+
+- New tab page, dark and light: field, four favourites (three with
+  icons from the cache, one initial), no recent sites, Customise.
+- The cache itself: after loading three bookmarked sites in three
+  launches, three 64 by 64 PNG files named by the hosts' hashes (the
+  name of `en.wikipedia.org` was checked against `shasum`). After
+  loading a site that is not bookmarked, a fourth file; after the next
+  launch without that tab, three again.
+- A restored session with five pinned and four other tabs, all but one
+  asleep: tiles and rows of cached sites show their icon, the others a
+  letter or the globe; bookmark rows show icons with no tab of their
+  site awake.
+- Private windows were opened with the same kind of hook as in S4
+  (working tree only, never committed), because File > New Private
+  Window needs input: dark and light with the sidebar, dark with tabs on
+  top, and dark with the palette open and a suggestion from the cache.
+
+### What was not tried
+
+- New Private Window from the menu or ⇧⌘N, typing in a private window,
+  and Customise's switches were not operated by hand.
+- Removal on clearing website data (three paths) is unit tested at the
+  file level (`prune` with nothing cacheable) but the dialogs were not
+  pressed. Pruning after a tab closes while wong runs (the 30 second
+  path) and at a normal quit were not observed; pruning at launch was.
+- A dark icon on a dark tile (GitHub's) is hard to see; icons are shown
+  as the sites made them.
+- In the toolbar AppKit groups the "Private" label into the capsule of
+  the navigation buttons; step S8 lays the top layout out again.
+- `wong://history` and `wong://bookmarks` still draw letter badges; the
+  library becomes a sidebar mode in step S6.
+

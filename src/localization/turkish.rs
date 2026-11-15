@@ -73,8 +73,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ToolbarAddress => "Adres",
         Text::ToolbarNewTab => "Yeni Sekme",
         Text::AddressPlaceholder => "Ara veya adres gir",
-        Text::AddressPlaceholderPrivate => "Gizli · Ara veya adres gir",
         Text::PrivateWindowTitleSuffix => "Gizli",
+        Text::PrivateWindowLabel => "Gizli",
 
         Text::ToolbarProtection => "Koruma",
         Text::ProtectionOn => "İzleyiciler ve reklamlar engelleniyor",
@@ -339,9 +339,9 @@ pub fn text(key: Text) -> &'static str {
         Text::StartFavourites => "Favoriler",
         Text::StartEmptyTitle => "Bu sayfayı kendinize göre yapın",
         Text::StartEmptyBody => {
-            "En sık girdiğiniz siteleri yer işaretlerine ekleyin (⌘D); burada favori olarak görünürler, son ziyaret ettiğiniz siteler de altlarında."
+            "En sık girdiğiniz siteleri yer işaretlerine ekleyin (⌘D); burada favori olarak görünürler. Özelleştir ile son ziyaret ettiğiniz siteleri de ekleyebilirsiniz."
         }
-        Text::StartPrivateTitle => "Gizli pencere",
+        Text::StartRecentlyVisited => "Son ziyaret edilenler",
         Text::StartCustomise => "Özelleştir",
         Text::StartPrivateBody => {
             "Burada açtığınız sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."

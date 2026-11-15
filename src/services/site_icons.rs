@@ -10,7 +10,9 @@
 //! Only icons on the page's own site are loaded (`is_same_site`), so showing
 //! an icon never contacts a site the user did not open; when a page
 //! declares none there, `/favicon.ico` on the page's origin is tried.
-//! Icons are kept in memory per window and never written to disk.
+//! Icons are kept in memory per window. Icons of sites that have a
+//! bookmark or a saved tab are also kept on disk (`site_icon_store`,
+//! decision 55); that cache adds no request of its own.
 //!
 //! This module is the pure part, tested: the site rule, choosing among the
 //! declared icons and decoding the file the page hands back.

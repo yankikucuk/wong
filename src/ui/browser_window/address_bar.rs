@@ -463,11 +463,10 @@ impl BrowserWindowController {
         let Some(field) = self.ivars().address_field.get() else {
             return;
         };
-        let placeholder = match self.ivars().mode {
-            BrowsingMode::Standard => text(Text::AddressPlaceholder),
-            BrowsingMode::Private => text(Text::AddressPlaceholderPrivate),
-        };
-        field.setPlaceholderString(Some(&NSString::from_str(placeholder)));
+        // The same words in every window: a private window is marked by
+        // its colours and its "Private" label (decision 55), and the
+        // prefix it used to have here did not fit the sidebar's field.
+        field.setPlaceholderString(Some(&NSString::from_str(text(Text::AddressPlaceholder))));
         // Do not overwrite text the user is in the middle of typing.
         if field.currentEditor().is_some() {
             return;

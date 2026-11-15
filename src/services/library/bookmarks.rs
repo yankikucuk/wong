@@ -108,6 +108,21 @@ impl Library {
         self.children_of(None)
     }
 
+    /// The address of every bookmark, in every folder. These are the
+    /// bookmark addresses on disk (the site icon cache may keep icons for
+    /// their sites, `model::site_icon_cache`).
+    pub fn bookmark_addresses(&self) -> LibraryResult<Vec<String>> {
+        fn walk(nodes: &[BookmarkNode], output: &mut Vec<String>) {
+            for node in nodes {
+                output.extend(node.url.clone());
+                walk(&node.children, output);
+            }
+        }
+        let mut output = Vec::new();
+        walk(&self.bookmark_tree()?, &mut output);
+        Ok(output)
+    }
+
     /// Every folder as (id, depth, title), depth-first, for folder pickers.
     pub fn folders(&self) -> LibraryResult<Vec<(NodeId, usize, String)>> {
         fn walk(nodes: &[BookmarkNode], depth: usize, output: &mut Vec<(NodeId, usize, String)>) {
@@ -317,6 +332,11 @@ mod tests {
         assert_eq!(titles(&tree), ["News", "Rust"]);
         assert_eq!(titles(&tree[0].children), ["BBC"]);
         assert_eq!(tree[1].url.as_deref(), Some("https://rust-lang.org/"));
+        // Every bookmark's address, also inside folders.
+        assert_eq!(
+            library.bookmark_addresses().unwrap(),
+            ["https://bbc.com/", "https://rust-lang.org/"]
+        );
     }
 
     #[test]

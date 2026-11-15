@@ -1,0 +1,351 @@
+//! The site icon cache on disk (decision 55, ADR 0034 step S5).
+//!
+//! Site icons are loaded once per site and window and kept in memory
+//! (`site_icons`). So that a bookmark and a tab restored asleep show their
+//! icon after a restart, the icons of those sites are also kept in
+//! `~/Library/Application Support/wong/site-icons/`.
+//!
+//! What is stored, and when it goes (`model::site_icon_cache` holds the
+//! rules):
+//!
+//! - Only icons of sites that have a bookmark or a tab saved in the
+//!   session (pinned tabs included): addresses that are on disk already.
+//!   Never for sites that were merely visited, never from a private
+//!   window.
+//! - Only the picture: the loaded icon is drawn into a new bitmap of at
+//!   most 64 by 64 pixels and written as PNG, so nothing of the site's
+//!   file (metadata, other formats, trailing bytes) reaches the disk. The
+//!   file's name is a hash of the host.
+//! - A file is removed when no bookmark and no saved tab is on its site
+//!   any more ([`prune_to`]: at launch, after the session is saved, when
+//!   bookmarks change, at quit), and all files are removed when website
+//!   data is cleared ([`forget_all`]).
+//!
+//! The cache never makes a request: it stores what a window loaded
+//! anyway, and reading it is a file read.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use objc2::AllocAnyThread;
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace,
+    NSGraphicsContext, NSImage,
+};
+use objc2_foundation::{NSData, NSDictionary, NSPoint, NSRect, NSSize};
+
+use crate::model::session::Session;
+use crate::model::site_icon_cache as rules;
+
+thread_local! {
+    /// Icons read from disk this run, by host, so drawing a row does not
+    /// read a file each time. `None` remembers that a host has no file.
+    /// Emptied whenever files are removed.
+    static READ_ICONS: RefCell<HashMap<String, Option<Retained<NSImage>>>> =
+        RefCell::new(HashMap::new());
+    /// Whether an icon was written since the folder was last pruned. A
+    /// tab that opened and closed between two saves of the session leaves
+    /// the session unchanged but its icon behind; this asks for the prune
+    /// that removes it.
+    static WROTE_SINCE_PRUNE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Where the icons are kept for the current user: next to the library.
+pub fn default_folder() -> PathBuf {
+    super::library::default_path().with_file_name("site-icons")
+}
+
+/// The hosts whose icons may be on disk right now: the sites of every
+/// bookmark and of every tab in `session` (the open standard windows, as
+/// they are saved).
+pub fn cacheable_hosts(session: &Session) -> BTreeSet<String> {
+    let bookmarks =
+        super::library::with_library(|library| library.bookmark_addresses()).unwrap_or_default();
+    rules::cacheable_hosts(bookmarks.iter().map(String::as_str), session.addresses())
+}
+
+/// The cached icon of `host`, if there is one. Reads the file the first
+/// time and remembers the answer.
+pub fn icon(host: &str) -> Option<Retained<NSImage>> {
+    let host = rules::normalized_host(host)?;
+    if let Some(known) = READ_ICONS.with_borrow(|icons| icons.get(&host).cloned()) {
+        return known;
+    }
+    let image = read_icon(&default_folder(), &host)
+        .and_then(|png| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png)));
+    READ_ICONS.with_borrow_mut(|icons| icons.insert(host, image.clone()));
+    image
+}
+
+/// The cached icon of `host` as PNG data, for wong's own pages.
+pub fn png(host: &str) -> Option<Vec<u8>> {
+    read_icon(&default_folder(), host)
+}
+
+/// Whether `host` has a cached icon.
+pub fn has_icon(host: &str) -> bool {
+    rules::file_name(host).is_some_and(|name| default_folder().join(name).is_file())
+}
+
+/// Keeps `image` as `host`'s icon if `host` is one of the `cacheable`
+/// hosts; does nothing otherwise. The caller must not call this for a
+/// private window.
+pub fn keep(host: &str, image: &NSImage, cacheable: &BTreeSet<String>) {
+    if !rules::may_cache(host, cacheable) {
+        return;
+    }
+    let Some(png) = encoded_as_png(image) else {
+        return;
+    };
+    match write_icon(&default_folder(), host, &png) {
+        Ok(()) => {
+            WROTE_SINCE_PRUNE.set(true);
+            // The next lookup reads the new file.
+            if let Some(host) = rules::normalized_host(host) {
+                READ_ICONS.with_borrow_mut(|icons| icons.remove(&host));
+            }
+        }
+        Err(error) => eprintln!("wong: could not keep a site icon: {error}"),
+    }
+}
+
+/// Whether an icon was written since the last [`prune_to`], so that
+/// pruning is due even though nothing else changed.
+pub fn wrote_since_prune() -> bool {
+    WROTE_SINCE_PRUNE.get()
+}
+
+/// Removes every icon whose site is not among the `cacheable` hosts.
+pub fn prune_to(cacheable: &BTreeSet<String>) {
+    WROTE_SINCE_PRUNE.set(false);
+    match prune(&default_folder(), cacheable) {
+        Ok(0) => {}
+        Ok(_) => READ_ICONS.with_borrow_mut(HashMap::clear),
+        Err(error) => eprintln!("wong: could not tidy the site icons: {error}"),
+    }
+}
+
+/// Removes the icons of `hosts` (a site's data was removed).
+pub fn forget_hosts<'a>(hosts: impl IntoIterator<Item = &'a str>) {
+    let folder = default_folder();
+    for name in hosts.into_iter().filter_map(rules::file_name) {
+        // A host without a file is the usual case.
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+    READ_ICONS.with_borrow_mut(HashMap::clear);
+}
+
+/// Removes every cached icon (all website data was cleared).
+pub fn forget_all() {
+    if let Err(error) = prune(&default_folder(), &BTreeSet::new()) {
+        eprintln!("wong: could not remove the site icons: {error}");
+    }
+    READ_ICONS.with_borrow_mut(HashMap::clear);
+}
+
+/// Writes `png` as `host`'s icon in `folder`. Refuses anything that is
+/// not a PNG within the size limit.
+pub fn write_icon(folder: &Path, host: &str, png: &[u8]) -> std::io::Result<()> {
+    let name = rules::file_name(host)
+        .filter(|_| rules::is_storable(png))
+        .ok_or_else(|| std::io::Error::other("not an icon the cache stores"))?;
+    std::fs::create_dir_all(folder)?;
+    // Write next to the file, then rename: a crash never leaves half an
+    // icon. The partial file's name is not an icon's, so pruning removes
+    // one that was left behind.
+    let temporary = folder.join(format!("{name}.partial"));
+    std::fs::write(&temporary, png)?;
+    std::fs::rename(&temporary, folder.join(name))
+}
+
+/// Reads `host`'s icon from `folder`: `None` when there is none, or when
+/// the file is not a PNG within the size limit (it is then left for
+/// pruning and never handed on).
+pub fn read_icon(folder: &Path, host: &str) -> Option<Vec<u8>> {
+    let path = folder.join(rules::file_name(host)?);
+    let size = std::fs::metadata(&path).ok()?.len();
+    if size > rules::MAXIMUM_FILE_BYTES as u64 {
+        return None;
+    }
+    std::fs::read(path)
+        .ok()
+        .filter(|bytes| rules::is_storable(bytes))
+}
+
+/// Removes from `folder` every file that is not the icon of one of the
+/// `cacheable` hosts. Returns how many were removed. A missing folder
+/// has nothing to remove.
+pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<usize> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let present: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let stale = rules::stale_files(&present, cacheable);
+    for name in &stale {
+        std::fs::remove_file(folder.join(name))?;
+    }
+    Ok(stale.len())
+}
+
+/// `image` drawn into a new square bitmap of at most
+/// `MAXIMUM_ICON_PIXELS` a side and encoded as PNG. Only pixels are
+/// carried over from the site's file.
+fn encoded_as_png(image: &NSImage) -> Option<Vec<u8>> {
+    let largest_side = image
+        .representations()
+        .iter()
+        .map(|representation| representation.pixelsWide().max(representation.pixelsHigh()))
+        .max()
+        .unwrap_or(0);
+    let side = rules::stored_side(usize::try_from(largest_side).unwrap_or(0)) as isize;
+    // SAFETY: a null planes pointer asks AppKit to allocate the bitmap's
+    // memory itself; the other arguments describe plain 8-bit RGBA.
+    let bitmap = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            side,
+            side,
+            8,
+            4,
+            true,
+            false,
+            NSDeviceRGBColorSpace,
+            0,
+            0,
+        )
+    }?;
+    let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
+    NSGraphicsContext::saveGraphicsState_class();
+    NSGraphicsContext::setCurrentContext(Some(&context));
+    image.drawInRect_fromRect_operation_fraction(
+        fitted(image.size(), side as f64),
+        NSRect::ZERO,
+        NSCompositingOperation::Copy,
+        1.0,
+    );
+    NSGraphicsContext::restoreGraphicsState_class();
+    let data = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(data.to_vec()).filter(|png| rules::is_storable(png))
+}
+
+/// The rectangle a picture of `size` takes in a square of `side`: as
+/// large as fits with its proportions kept, centred.
+fn fitted(size: NSSize, side: f64) -> NSRect {
+    let longest = size.width.max(size.height);
+    if longest <= 0.0 {
+        return NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(side, side));
+    }
+    let width = side * size.width / longest;
+    let height = side * size.height / longest;
+    NSRect::new(
+        NSPoint::new((side - width) / 2.0, (side - height) / 2.0),
+        NSSize::new(width, height),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\npicture";
+
+    fn hosts(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|host| (*host).to_string()).collect()
+    }
+
+    /// A folder of its own for one test, removed when the test ends.
+    struct TemporaryFolder(PathBuf);
+
+    impl TemporaryFolder {
+        fn new(test: &str) -> TemporaryFolder {
+            let path =
+                std::env::temp_dir().join(format!("wong-site-icons-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            TemporaryFolder(path)
+        }
+    }
+
+    impl Drop for TemporaryFolder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn an_icon_is_written_and_read_back_by_host() {
+        let folder = TemporaryFolder::new("round-trip");
+        write_icon(&folder.0, "Example.org", PNG).unwrap();
+        assert_eq!(read_icon(&folder.0, "example.org").as_deref(), Some(PNG));
+        assert_eq!(read_icon(&folder.0, "other.example"), None);
+        // The folder holds exactly the hashed name, nothing else.
+        let names: Vec<String> = std::fs::read_dir(&folder.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, [rules::file_name("example.org").unwrap()]);
+    }
+
+    #[test]
+    fn a_host_cannot_name_a_file_outside_the_folder() {
+        let folder = TemporaryFolder::new("escape");
+        write_icon(&folder.0, "../../outside", PNG).unwrap();
+        let outside = folder.0.parent().unwrap().join("outside");
+        assert!(!outside.exists());
+        assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn only_png_data_is_written_or_handed_out() {
+        let folder = TemporaryFolder::new("validation");
+        assert!(write_icon(&folder.0, "example.org", b"<svg/>").is_err());
+        assert!(write_icon(&folder.0, "", PNG).is_err());
+        assert!(!folder.0.exists());
+        // A file that was put there by other means is not handed out.
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let name = rules::file_name("example.org").unwrap();
+        std::fs::write(folder.0.join(name), b"GIF89a not a png").unwrap();
+        assert_eq!(read_icon(&folder.0, "example.org"), None);
+    }
+
+    #[test]
+    fn pruning_keeps_cacheable_hosts_and_removes_the_rest() {
+        let folder = TemporaryFolder::new("prune");
+        write_icon(&folder.0, "bookmarked.example", PNG).unwrap();
+        write_icon(&folder.0, "closed-tab.example", PNG).unwrap();
+        std::fs::write(folder.0.join("stray.partial"), b"x").unwrap();
+
+        let removed = prune(&folder.0, &hosts(&["bookmarked.example"])).unwrap();
+        assert_eq!(removed, 2);
+        assert!(read_icon(&folder.0, "bookmarked.example").is_some());
+        assert_eq!(read_icon(&folder.0, "closed-tab.example"), None);
+
+        // Clearing website data: nothing is cacheable, everything goes.
+        assert_eq!(prune(&folder.0, &BTreeSet::new()).unwrap(), 1);
+        assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn pruning_a_folder_that_does_not_exist_removes_nothing() {
+        let folder = TemporaryFolder::new("missing");
+        assert_eq!(prune(&folder.0, &BTreeSet::new()).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_picture_keeps_its_proportions_in_the_square() {
+        let wide = fitted(NSSize::new(200.0, 100.0), 64.0);
+        assert_eq!((wide.size.width, wide.size.height), (64.0, 32.0));
+        assert_eq!((wide.origin.x, wide.origin.y), (0.0, 16.0));
+        let empty = fitted(NSSize::new(0.0, 0.0), 64.0);
+        assert_eq!((empty.size.width, empty.size.height), (64.0, 64.0));
+    }
+}

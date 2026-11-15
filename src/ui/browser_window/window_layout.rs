@@ -109,13 +109,14 @@ impl WindowLayout {
         sidebar: &NSView,
         card: &NSView,
         controller: &AnyObject,
+        ground: colors::Token,
         mtm: MainThreadMarker,
     ) -> WindowLayout {
         let root = NSView::new(mtm);
-        let background = make_background(mtm);
+        let background = make_background(ground, mtm);
         sidebar.setTranslatesAutoresizingMaskIntoConstraints(false);
         sidebar.setWantsLayer(true);
-        let panel = make_panel(mtm);
+        let panel = make_panel(ground, mtm);
         let sidebar_hover = HoverArea::new(
             controller,
             objc2::sel!(compactSidebarEntered:),
@@ -486,23 +487,24 @@ fn set_window_buttons_hidden(window: &NSWindow, hidden: bool) {
     }
 }
 
-/// The window's ground: the opaque window colour behind everything.
-fn make_background(mtm: MainThreadMarker) -> Retained<NSBox> {
+/// The window's ground: the opaque window colour (`ground`, the standard
+/// or the private window token) behind everything.
+fn make_background(ground: colors::Token, mtm: MainThreadMarker) -> Retained<NSBox> {
     let background = plain_box(mtm);
     background.setBorderWidth(0.0);
-    background.setFillColor(&colors::WINDOW.color());
+    background.setFillColor(&ground.color());
     background
 }
 
 /// The floating panel's own background: the window colour again, with a
 /// hairline, because the panel sits over the page instead of on the
 /// window's ground.
-fn make_panel(mtm: MainThreadMarker) -> Retained<NSBox> {
+fn make_panel(ground: colors::Token, mtm: MainThreadMarker) -> Retained<NSBox> {
     let panel = plain_box(mtm);
     panel.setCornerRadius(PANEL_CORNER_RADIUS);
     panel.setBorderWidth(colors::HAIRLINE_WIDTH);
     panel.setBorderColor(&colors::HAIRLINE.color());
-    panel.setFillColor(&colors::WINDOW.color());
+    panel.setFillColor(&ground.color());
     panel.setHidden(true);
     panel
 }

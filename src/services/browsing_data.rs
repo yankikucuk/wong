@@ -2,7 +2,9 @@
 //! the cache and the downloads list (project decision 35, 10d; ADR 0010).
 //!
 //! History > Clear History… asks for the period and the kinds of data
-//! (`library_dialogs`); this module turns the answer into work. Only the
+//! (`library_dialogs`); this module turns the answer into work. Clearing
+//! cookies and site data or the cache also empties the site icon cache
+//! (`site_icon_store`). Only the
 //! standard data store is touched: private windows keep their data in
 //! memory and lose it when they close anyway.
 
@@ -78,6 +80,12 @@ pub fn clear(choices: ClearChoices, cutoff: i64, mtm: MainThreadMarker) {
     }
     if choices.downloads {
         crate::services::downloads::forget_finished_since(cutoff, mtm);
+    }
+    // Site icons are copies of files sites served: they go with either
+    // kind of website data, whatever the period (the files carry no
+    // useful date; an icon comes back when its site is opened).
+    if choices.cookies_and_site_data || choices.cache {
+        crate::services::site_icon_store::forget_all();
     }
     remove_website_data(choices, cutoff, mtm);
 }

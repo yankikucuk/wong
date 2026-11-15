@@ -39,9 +39,11 @@ pub struct PageCard {
 }
 
 impl PageCard {
-    pub fn new(mtm: MainThreadMarker) -> PageCard {
+    /// A card in `colour`: the card token of a standard or of a private
+    /// window.
+    pub fn new(colour: colors::Token, mtm: MainThreadMarker) -> PageCard {
         let frame = make_shadow(mtm);
-        let content = make_clipping_content(mtm);
+        let content = make_clipping_content(colour, mtm);
         frame.addSubview(&content);
         for constraint in fill(&content, &frame) {
             constraint.setActive(true);
@@ -63,13 +65,13 @@ fn make_shadow(mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(shadow)
 }
 
-fn make_clipping_content(mtm: MainThreadMarker) -> Retained<NSView> {
+fn make_clipping_content(colour: colors::Token, mtm: MainThreadMarker) -> Retained<NSView> {
     let content = ConcentricView::new(CORNER_RADIUS, mtm);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     if let Some(layer) = content.layer() {
         layer.setMasksToBounds(true);
     }
-    content.set_fill(colors::CARD);
+    content.set_fill(colour);
     content.set_outline(colors::HAIRLINE);
     Retained::into_super(content)
 }

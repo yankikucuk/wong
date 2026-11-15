@@ -11,8 +11,9 @@
 //! Rows are slim (decision 36): the selected tab is a filled surface,
 //! others light up under the pointer, and the close button only shows on
 //! the selected tab and under the pointer (it keeps its space, so titles do
-//! not move). Tabs show the site's icon when one was loaded
-//! (`site_icons`); sidebar rows show a neutral placeholder until then.
+//! not move). Tabs show the site's icon when the window loaded it or it
+//! is kept on disk (`site_icons`, `site_icon_store`); sidebar rows show a
+//! neutral placeholder otherwise.
 //!
 //! Pinned tabs (decision 35, 10c) are compact: in the top strip a narrow
 //! pill with the site's initial, in the sidebar a tile in a grid of four
@@ -92,7 +93,7 @@ const ACTIVE_TILE_OUTLINE_WIDTH: f64 = 1.5;
 /// How strongly a sleeping tab's site icon is drawn.
 const SLEEPING_ICON_OPACITY: f64 = 0.55;
 
-/// The symbol a row shows while its site's icon is not in memory: neutral,
+/// The symbol a row shows while wong has no icon for its site: neutral,
 /// so rows keep one line of icons and one of titles.
 const PLACEHOLDER_ICON_SYMBOL: &str = "globe";
 
@@ -179,7 +180,7 @@ impl FlippedView {
 }
 
 /// The icon a row shows for a site: its own icon at row size when one is
-/// in memory, else the neutral placeholder.
+/// known, else the neutral placeholder.
 fn row_icon(icon: Option<&Retained<NSImage>>) -> Retained<NSImage> {
     match icon {
         Some(icon) => {

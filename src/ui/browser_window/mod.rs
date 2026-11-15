@@ -215,10 +215,11 @@ pub struct BrowserWindowState {
     /// use it (decision 53d).
     trusted_internal_loads: RefCell<TrustedInternalLoads>,
     window: OnceCell<Retained<NSWindow>>,
-    /// Site icons by host, loaded once per window and kept in memory only
-    /// (`site_icons`). `None` marks a host that was tried without success.
+    /// Site icons by host, as this window loaded them (`site_icons`);
+    /// `None` marks a host that was tried without success. Icons of
+    /// bookmarks and saved tabs are also kept on disk (`site_icon_store`).
     site_icons: RefCell<std::collections::HashMap<String, Option<Retained<NSImage>>>>,
-    /// The floating address bar (⌘L, ⌘T); see `address_palette`.
+    /// The address palette (⌘L, ⌘T); see `address_palette`.
     address_palette: OnceCell<address_palette::AddressPalette>,
     /// Background, sidebar and page card (the window's content view).
     window_layout: OnceCell<window_layout::WindowLayout>,
@@ -377,12 +378,12 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids(), self.is_private())
         }
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids())
+            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids(), self.is_private())
         }
     }
 

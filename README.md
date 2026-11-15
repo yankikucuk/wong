@@ -80,8 +80,9 @@ default) is removed at launch.
   as the menu would. Words match from their start, case and Turkish
   letters aside; input that looks like an address lists no commands.
 - **Sidebar:** in the sidebar layout, top-level bookmarks and folders are
-  listed under the tabs, each bookmark with its site's icon once a tab of
-  that site was open in the window; a folder opens as a menu.
+  listed under the tabs, each bookmark with its site's icon once the site
+  was open (the icon is kept on disk for bookmarks); a folder opens as a
+  menu.
 - `wong://history` and `wong://bookmarks` are wong's own pages for searching
   history and organising bookmarks (rename, delete, folders, drag to move).
   Websites cannot open them or read their data.
@@ -89,14 +90,24 @@ default) is removed at launch.
 ## New tab page
 
 New tabs show `wong://start`: a search field that focuses the address
-field, your top-level bookmarks as favourite tiles and recently visited
-sites as small chips, each site once. Each site keeps a quiet tone of its
-own drawn from its name; no website is contacted for icons. An empty page
-says how it fills up and offers Import Bookmarks…; a private window says
-what it keeps (nothing) and shows favourites only. The search field sits
-where the floating address bar opens; favourites and recent sites are one
-row each, and **Customise** in the corner turns either section off for
-good.
+field and, under it, your top-level bookmarks as one row of favourite
+tiles. A tile shows the site's own icon when wong keeps one (see **Site
+icons** below; the page reads it from wong itself and contacts no site),
+else the site's initial. **Customise** in the corner turns the favourites
+off and **Recently visited** on (one small chip per site; off by
+default); both choices are kept. An empty page says how it fills up and
+offers Import Bookmarks…. The search field sits where the address palette
+opens.
+
+## Private windows
+
+**File > New Private Window** opens a window that keeps nothing: no
+history, no session, and cookies and site data only until it closes. It
+is drawn in its own ink-tinted colours (window, page card, address
+palette) and carries a small **Private** label in the sidebar's header,
+or in the toolbar when tabs are on top. Its new tab page says what a
+private window keeps and shows favourites only. A private window never
+adds to the site icon cache.
 
 ## Loading and errors
 
@@ -149,8 +160,15 @@ are never remembered.
   Clicking the address field edits it in place, with the same list in a
   panel under the field.
 - **Site icons:** tabs show the site's icon. wong loads it once per site
-  and window from the site that is open (no icon services, no cookies) and
-  keeps it in memory only.
+  and window from the site that is open (no icon services, no cookies).
+  Icons of sites you have bookmarked or have open in a tab are also kept
+  in `~/Library/Application Support/wong/site-icons/`, so bookmarks,
+  favourites and tabs restored asleep show their icon after a restart.
+  Only the picture is stored (redrawn at 64 pixels at most and saved as
+  PNG, under a name that is a hash of the site's host). Nothing is kept
+  for sites you only visited or for private windows; an icon is removed
+  once no bookmark and no open tab is on its site, and all of them when
+  you clear website data. The cache makes no request of its own.
 
 ## Workspaces
 
@@ -567,11 +585,14 @@ src/
     command_palette.rs       which menu commands match typed text (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
+    site_icon_cache.rs       which site icons may be on disk, file names, pruning (tested)
+    sha256.rs                SHA-256, for the icon cache's file names (tested)
   services/                  storage, networking, blocking, WebKit setup
     live_folder_fetch.rs     fetching live folders' entries
     own_requests.rs          wong's own requests: cookie-less, https only
     github_auth.rs           signing in to GitHub (device flow, Keychain; tested)
     site_icons.rs            choosing and decoding site icons (tested)
+    site_icon_store.rs       the site icon cache on disk (tested)
     web_view_configuration.rs  privacy settings for every web view
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
@@ -598,7 +619,7 @@ src/
       window_refresh.rs      keeping controls in step; which commands apply
       toolbar_state.rs       toolbar items and sidebar controls kept current
       tab_lifecycle.rs       creating, showing and closing tabs; pin, mute
-      tab_icons.rs           loading site icons for tabs
+      tab_icons.rs           loading site icons for tabs, keeping them on disk
       navigation.rs          where navigations go, visits, failures, loading
       local_files.rs         loading local files with folder-only read access
       json_viewer.rs         the JSON viewer and its setting

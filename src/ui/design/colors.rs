@@ -184,10 +184,8 @@ pub const ACCENT: Token = Token {
     light: Shade::opaque(0x3F_5B_D9),
 };
 
-/// Private windows: the same steps in an ink tint. Declared with the other
-/// tokens so the palette is in one place; windows take them in step S5 of
-/// the round (ADR 0034).
-#[allow(dead_code)]
+/// Private windows: the same steps in an ink tint, so a private window is
+/// recognised at a glance ([`Surfaces::PRIVATE`]).
 pub mod private {
     use super::{Shade, Token};
 
@@ -216,6 +214,47 @@ pub mod private {
     };
 }
 
+/// The surfaces and the accent one window is drawn with. A window picks
+/// its set once, when it is built: the standard one, or the private one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surfaces {
+    /// The window's ground: the sidebar and the frame round the card.
+    pub window: Token,
+    /// The page card.
+    pub card: Token,
+    /// The address palette and other floating surfaces.
+    pub floating: Token,
+    /// The accent when no workspace colour replaces it.
+    pub accent: Token,
+}
+
+impl Surfaces {
+    /// What a standard window is drawn with.
+    pub const STANDARD: Surfaces = Surfaces {
+        window: WINDOW,
+        card: CARD,
+        floating: FLOATING,
+        accent: ACCENT,
+    };
+
+    /// What a private window is drawn with.
+    pub const PRIVATE: Surfaces = Surfaces {
+        window: private::WINDOW,
+        card: private::CARD,
+        floating: private::FLOATING,
+        accent: private::ACCENT,
+    };
+
+    /// The set for a window that is private or not.
+    pub const fn for_window(is_private: bool) -> Surfaces {
+        if is_private {
+            Surfaces::PRIVATE
+        } else {
+            Surfaces::STANDARD
+        }
+    }
+}
+
 /// How wide a hairline is drawn, in points.
 pub const HAIRLINE_WIDTH: f64 = 1.0;
 
@@ -233,6 +272,21 @@ mod tests {
         assert_eq!(Shade::opaque(0x1B_1C_1E).css(), "#1b1c1e");
         assert_eq!(Shade::white(0.09).css(), "rgba(255, 255, 255, 0.09)");
         assert_eq!(Shade::black(0.045).css(), "rgba(0, 0, 0, 0.045)");
+    }
+
+    #[test]
+    fn a_private_window_takes_the_private_tokens_for_every_surface() {
+        assert_eq!(Surfaces::for_window(false), Surfaces::STANDARD);
+        let surfaces = Surfaces::for_window(true);
+        assert_eq!(surfaces.window, private::WINDOW);
+        assert_eq!(surfaces.card, private::CARD);
+        assert_eq!(surfaces.floating, private::FLOATING);
+        assert_eq!(surfaces.accent, private::ACCENT);
+        // None of them is left at the standard shade in dark appearance.
+        assert_ne!(surfaces.window.dark, WINDOW.dark);
+        assert_ne!(surfaces.card.dark, CARD.dark);
+        assert_ne!(surfaces.floating.dark, FLOATING.dark);
+        assert_ne!(surfaces.accent.dark, ACCENT.dark);
     }
 
     /// The internal pages' style sheet declares every colour token for both

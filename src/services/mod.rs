@@ -17,5 +17,6 @@ pub mod own_requests;
 pub mod reader;
 pub mod session_store;
 pub mod settings;
+pub mod site_icon_store;
 pub mod site_icons;
 pub mod web_view_configuration;

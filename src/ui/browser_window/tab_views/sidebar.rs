@@ -123,7 +123,7 @@ fn spaced_title(title: &str) -> String {
     format!(" {title}")
 }
 
-pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar {
+pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMarker) -> TabSidebar {
     let root = NSView::new(mtm);
     root.setFrameSize(NSSize::new(240.0, 600.0));
 
@@ -218,7 +218,8 @@ pub fn make_tab_sidebar(target: &AnyObject, mtm: MainThreadMarker) -> TabSidebar
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
     scroll.setDocumentView(Some(&document));
 
-    let controls = crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, mtm);
+    let controls =
+        crate::ui::browser_window::sidebar_controls::SidebarControls::new(target, is_private, mtm);
 
     // The footer: one line under a hairline.
     let workspace_switcher = NSStackView::new(mtm);
@@ -724,8 +725,9 @@ pub(super) fn workspace_menu(
 }
 
 /// Replaces the sidebar's bookmark rows with one per top-level bookmark or
-/// folder. A bookmark shows its site's icon when `icon_of` has one (icons
-/// are kept in memory per window) and the neutral placeholder otherwise; a
+/// folder. A bookmark shows its site's icon when `icon_of` has one (the
+/// window loaded it, or it is kept on disk) and the neutral placeholder
+/// otherwise; a
 /// folder shows a folder. Each row is a button whose tag is the node id;
 /// clicks go to the controller's `openSidebarBookmark:`.
 pub fn rebuild_bookmarks(

@@ -1,17 +1,20 @@
 /**
- * wong://start, the new tab page (decisions 43 and 45: calm, and pleasant
- * whether it is empty or full).
+ * wong://start, the new tab page (decisions 45 and 55: calm, neutral, the
+ * sites' own icons the only colour).
  *
  * - A search field that wakes the address field in place (the window
  *   answers its special link and loads nothing).
- * - Favourites: the top-level bookmarks as large tiles, each in a quiet
- *   tone of its own drawn from its name (no site is contacted, so letters
- *   stand in for icons).
- * - Recently visited: one small chip per site, secondary to favourites.
+ * - Favourites: the top-level bookmarks as one row of tiles. A tile shows
+ *   the site's own icon when wong keeps one (the icon cache holds icons
+ *   of bookmarks and open tabs; the page reads them from `api/icon` and
+ *   contacts no site), else the site's initial.
+ * - Recently visited: one small chip per site. Off until it is switched
+ *   on in Customise.
  * - Empty: a short card saying how the page fills up, with Import
  *   Bookmarks….
- * - Private windows: a note on what a private window keeps (nothing), and
- *   favourites only.
+ * - Private windows: one line on what a private window keeps (nothing),
+ *   and favourites only. The private colours come from the `private`
+ *   class the app puts on the body.
  * - Customise (decision 50): switches for each section, saved in the
  *   settings so they survive restarts and updates.
  */
@@ -28,28 +31,26 @@ async function refresh() {
   const data = await loadPageData(isPrivate ? { private: "1" } : {});
   document.documentElement.lang = data.language;
   document.title = data.strings.title;
-  document.body.classList.toggle("private", isPrivate);
   content.replaceChildren(searchField(data.strings.search, data.focusAddress));
 
+  const showFavourites = data.sections.favourites && data.bookmarks.length > 0;
+  const showRecent = data.sections.recent && data.recent.length > 0;
+  if (showFavourites) {
+    content.append(element("div", { className: "favourites" }, ...data.bookmarks.map(favourite)));
+  }
   if (isPrivate) {
-    content.append(note("lock", data.strings.privateTitle, data.strings.privateBody));
+    content.append(element("section", { className: "private-note" }, symbol("lock"), element("p", { textContent: data.strings.privateBody })));
   }
-  const showFavourites = data.sections.favourites;
-  const showRecent = data.sections.recent;
-  if (showFavourites && data.bookmarks.length > 0) {
-    content.append(
-      element("h2", { textContent: data.strings.favourites }),
-      element("div", { className: "favourites" }, ...data.bookmarks.map((bookmark) => favourite(bookmark.title, bookmark.url))),
-    );
-  }
-  if (showRecent && data.recent.length > 0) {
+  if (showRecent) {
     content.append(
       element("h2", { textContent: data.strings.recent }),
-      element("div", { className: "recent" }, ...data.recent.map((visit) => chip(visit.url))),
+      element("div", { className: "recent" }, ...data.recent.map(chip)),
     );
   }
-  if (!isPrivate && data.bookmarks.length === 0 && data.recent.length === 0) {
-    const card = note("star", data.strings.emptyTitle, data.strings.emptyBody);
+  // Without favourites the page would be a lone search field: say how it
+  // fills up (unless recent sites were switched on and fill it).
+  if (!isPrivate && data.bookmarks.length === 0 && !showRecent) {
+    const card = note(data.strings.emptyTitle, data.strings.emptyBody);
     card.append(element("a", { className: "note-action", href: data.importBookmarks, textContent: data.strings.importBookmarks }));
     content.append(card);
   }
@@ -94,19 +95,32 @@ function searchField(placeholder, focusAddress) {
 }
 
 /**
- * A favourite: a large tile in the site's own quiet tone, and its name.
- * @param {string} title
- * @param {string} url
+ * A favourite: a tile with the site's icon, and its name under it.
+ * @param {{ title: string, url: string, icon: string | null }} bookmark
  */
-function favourite(title, url) {
+function favourite(bookmark) {
   // A short bookmark name reads best; a long page title gives way to the
   // site's name, which fits under the tile. The letter comes from the
   // bookmark's name, so "Wikipedia" is a W even on en.wikipedia.org.
-  const site = siteName(url);
-  const label = title && title.length <= 12 ? title : site;
-  const tile = element("span", { className: "favourite-tile", textContent: initial(title || site) });
-  tile.style.setProperty("--hue", String(hue(site)));
-  return element("a", { className: "favourite", href: url, title: url }, tile, element("span", { className: "favourite-title", textContent: label }));
+  const site = siteName(bookmark.url);
+  const label = bookmark.title && bookmark.title.length <= 12 ? bookmark.title : site;
+  const tile = element("span", { className: "favourite-tile" }, siteMark(bookmark.icon, bookmark.title || site));
+  return element("a", { className: "favourite", href: bookmark.url, title: bookmark.url }, tile, element("span", { className: "favourite-title", textContent: label }));
+}
+
+/**
+ * What stands for a site: its own icon when wong keeps one, else the
+ * first letter of `name`. An icon that fails to load gives way to the
+ * letter.
+ * @param {string | null} icon Where the cached icon is (`api/icon?host=…`).
+ * @param {string} name
+ */
+function siteMark(icon, name) {
+  const letter = element("span", { className: "site-letter", textContent: initial(name) });
+  if (!icon) return letter;
+  const image = element("img", { className: "site-icon", alt: "", src: icon });
+  image.addEventListener("error", () => image.replaceWith(letter));
+  return image;
 }
 
 /**
@@ -121,27 +135,28 @@ function siteName(url) {
 }
 
 /**
- * A recently visited site: a small dot in its tone and its host.
- * @param {string} url
+ * A recently visited site: its icon or initial, and its host.
+ * @param {{ url: string, icon: string | null }} visit
  */
-function chip(url) {
-  const host = displayHost(url);
-  const dot = element("span", { className: "chip-dot", textContent: initial(siteName(url)) });
-  dot.style.setProperty("--hue", String(hue(siteName(url))));
-  return element("a", { className: "chip", href: url, title: url }, dot, element("span", { textContent: host }));
+function chip(visit) {
+  return element(
+    "a",
+    { className: "chip", href: visit.url, title: visit.url },
+    siteMark(visit.icon, siteName(visit.url)),
+    element("span", { textContent: displayHost(visit.url) }),
+  );
 }
 
 /**
- * A short card with a symbol, a title and a sentence.
- * @param {"star" | "lock"} kind
+ * A short card with a symbol, a title and a sentence, for the empty page.
  * @param {string} title
  * @param {string} body
  */
-function note(kind, title, body) {
+function note(title, body) {
   return element(
     "section",
-    { className: `note note-${kind}` },
-    symbol(kind),
+    { className: "note" },
+    symbol("star"),
     element("h3", { textContent: title }),
     element("p", { textContent: body }),
   );
@@ -151,15 +166,6 @@ function note(kind, title, body) {
 function initial(label) {
   const match = label.match(/[\p{L}\p{N}]/u);
   return (match ? match[0] : "•").toLocaleUpperCase();
-}
-
-/** A stable hue (0–359) for a site, so its tone is the same everywhere. */
-function hue(text) {
-  let value = 0;
-  for (const character of text) {
-    value = (value * 31 + character.codePointAt(0)) % 360;
-  }
-  return value;
 }
 
 /**

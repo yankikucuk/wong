@@ -95,8 +95,10 @@ pub struct AddressSuggestions {
 }
 
 impl AddressSuggestions {
-    /// Builds the empty list and its panel; nothing shows yet.
-    pub fn new(mtm: MainThreadMarker) -> AddressSuggestions {
+    /// Builds the empty list and its panel, whose surface is filled with
+    /// `fill` (the floating token of a standard or of a private window);
+    /// nothing shows yet.
+    pub fn new(fill: colors::Token, mtm: MainThreadMarker) -> AddressSuggestions {
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(PANEL_MINIMUM_WIDTH, ROW_HEIGHT),
@@ -113,7 +115,7 @@ impl AddressSuggestions {
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(true);
-        let panel_surface = FloatingSurface::new(colors::FLOATING, false, mtm);
+        let panel_surface = FloatingSurface::new(fill, false, mtm);
         panel_surface.setTranslatesAutoresizingMaskIntoConstraints(true);
         panel.setContentView(Some(&panel_surface));
 

@@ -242,6 +242,8 @@ impl SettingsWindowController {
         if alert.runModal() != NSAlertFirstButtonReturn {
             return;
         }
+        // The site icons kept on disk are website data too (decision 55).
+        crate::services::site_icon_store::forget_all();
         let types = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
         let done = RcBlock::new(|| {});
         // The shared store and every container's (decision 38).

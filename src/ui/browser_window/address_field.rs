@@ -144,8 +144,10 @@ impl AddressField {
         }
     }
 
-    /// The accent the field marks its focus with: the shown workspace's
-    /// colour, or the default accent (decision 55).
+    /// The accent the field marks its focus with (decision 55): the
+    /// window's, which is the shown workspace's colour, a private
+    /// window's accent or the default one. `None` falls back to the
+    /// default accent.
     pub fn set_accent(&self, accent: Option<Retained<NSColor>>) {
         *self.ivars().accent.borrow_mut() = accent;
     }

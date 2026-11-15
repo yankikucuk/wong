@@ -146,7 +146,7 @@ impl BrowserWindowController {
                 .map(|field| field.retain())
         });
         if let Some(address_field) = address_field {
-            address_field.set_accent(self.workspace_accent());
+            address_field.set_accent(Some(self.accent()));
         }
         let route_choices: std::rc::Rc<Vec<(String, String)>> =
             std::rc::Rc::new(if shown_workspace.is_some() && workspaces.list.len() > 1 {
@@ -340,8 +340,12 @@ impl BrowserWindowController {
 
     /// The shown workspace's colour for selections and outlines (decision
     /// 43): its theme's first colour, else its plain colour; `None` when it
-    /// has neither, so the system's own colours stay.
+    /// has neither, and in a private window, which shows no workspace and
+    /// keeps its own accent.
     pub(super) fn workspace_accent(&self) -> Option<Retained<objc2_app_kit::NSColor>> {
+        if self.is_private() {
+            return None;
+        }
         let workspace = settings::workspaces().get(&self.workspace_id()).cloned()?;
         if let Some((red, green, blue)) = workspace
             .theme
@@ -357,10 +361,11 @@ impl BrowserWindowController {
     }
 
     /// The window's one accent (decision 55): the shown workspace's
-    /// colour, or the default accent token, which follows the appearance.
+    /// colour, or the window's accent token (the default one, or a
+    /// private window's), which follows the appearance.
     pub(super) fn accent(&self) -> Retained<objc2_app_kit::NSColor> {
         self.workspace_accent()
-            .unwrap_or_else(|| design::colors::ACCENT.color())
+            .unwrap_or_else(|| self.surfaces().accent.color())
     }
 
     pub(super) fn refresh_window_title(&self) {

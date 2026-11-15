@@ -78,6 +78,10 @@ define_class!(
             } else {
                 BrowserWindowController::open(BrowsingMode::Standard, &initial_inputs, mtm);
             }
+            // Icons kept for bookmarks and tabs that are gone since the
+            // last run are removed (decision 55); the windows are open, so
+            // the session says which tabs there are.
+            prune_site_icons();
             // The first launch shows a short tour (decision 42).
             crate::ui::welcome_window::show_once(mtm);
             NSApplication::sharedApplication(mtm).activate();
@@ -87,6 +91,7 @@ define_class!(
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
             save_session();
+            prune_site_icons();
         }
 
         /// Links opened from other apps when wong is the default browser,
@@ -302,9 +307,21 @@ pub fn represented_url(item: &NSMenuItem) -> Option<String> {
 /// Saves the open standard windows if they changed since the last save.
 fn save_session() {
     let current = BrowserWindowController::current_session();
-    if let Err(error) = session_store::save_if_changed(&session_store::default_path(), current) {
+    let saved = session_store::save_if_changed(&session_store::default_path(), current);
+    if let Err(error) = &saved {
         eprintln!("wong: could not save the session: {error}");
     }
+    // Tabs came or went, or an icon was kept for a tab that may have
+    // closed again since: icons of sites no tab is on any more go too.
+    if saved.is_ok_and(|written| written) || crate::services::site_icon_store::wrote_since_prune() {
+        prune_site_icons();
+    }
+}
+
+/// Removes the site icons on disk that no bookmark and no saved tab uses
+/// any more (decision 55, `services::site_icon_store`).
+fn prune_site_icons() {
+    crate::services::site_icon_store::prune_to(&BrowserWindowController::icon_cacheable_hosts());
 }
 
 /// Saves the session every `AUTOSAVE_INTERVAL_SECONDS` while wong runs.
@@ -385,7 +402,11 @@ fn language_for_tag(tag: isize) -> Option<Language> {
 /// (see `services::change_notices`).
 fn forward_change(change: Change) {
     match change {
-        Change::Library => BrowserWindowController::library_did_change(),
+        Change::Library => {
+            BrowserWindowController::library_did_change();
+            // A bookmark may be gone, and its site's icon with it.
+            prune_site_icons();
+        }
         Change::HistoryCleared => BrowserWindowController::forget_closed_tabs(),
         Change::LiveFolders => BrowserWindowController::live_folders_changed(),
         Change::Account => crate::ui::settings_window::refresh_if_created(),

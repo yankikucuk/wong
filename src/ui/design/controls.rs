@@ -220,6 +220,53 @@ pub fn key_label(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(chip)
 }
 
+/// A small tag that names a state of the window ("Private"): `content`
+/// in `colour` on the selected-row fill, shaped like a key label.
+pub fn tag_label(content: &str, colour: &NSColor, mtm: MainThreadMarker) -> Retained<NSView> {
+    let tag = NSBox::new(mtm);
+    tag.setBoxType(NSBoxType::Custom);
+    tag.setTitlePosition(NSTitlePosition::NoTitle);
+    tag.setCornerRadius(radius::KEY);
+    tag.setBorderWidth(colors::HAIRLINE_WIDTH);
+    tag.setBorderColor(&colors::HAIRLINE.color());
+    tag.setFillColor(&colors::SELECTED_ROW.color());
+    tag.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let words = label(content, type_size::CAPTION, Weight::Semibold, mtm);
+    words.setTextColor(Some(colour));
+    words.setTranslatesAutoresizingMaskIntoConstraints(false);
+    words.setContentCompressionResistancePriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    tag.setContentHuggingPriority_forOrientation(
+        objc2_app_kit::NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    tag.addSubview(&words);
+    for constraint in [
+        words
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&tag.leadingAnchor(), space::TIGHT),
+        words
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&tag.trailingAnchor(), -space::TIGHT),
+        words
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&tag.topAnchor(), space::HAIRLINE),
+        words
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&tag.bottomAnchor(), -space::HAIRLINE),
+    ] {
+        constraint.setActive(true);
+    }
+    tag.setAccessibilityElement(true);
+    tag.setAccessibilityRole(Some(unsafe {
+        objc2_app_kit::NSAccessibilityStaticTextRole
+    }));
+    tag.setAccessibilityLabel(Some(&NSString::from_str(content)));
+    Retained::into_super(tag)
+}
+
 /// A one-point line in the hairline colour, as wide as whatever it is
 /// pinned to: what separates the parts of a surface.
 pub fn hairline(mtm: MainThreadMarker) -> Retained<NSView> {

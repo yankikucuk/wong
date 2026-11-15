@@ -216,6 +216,26 @@ impl Session {
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }
+
+    /// Every address the session keeps: each tab of each window, shown or
+    /// waiting in another workspace, and the home pages of Essentials.
+    /// These are the tab addresses that are on disk (the site icon cache
+    /// may keep icons for their sites, `model::site_icon_cache`).
+    pub fn addresses(&self) -> Vec<&str> {
+        self.windows
+            .iter()
+            .flat_map(|window| {
+                window.tabs.iter().chain(
+                    window
+                        .other_workspaces
+                        .iter()
+                        .flat_map(|other| other.tabs.iter()),
+                )
+            })
+            .flat_map(|tab| [tab.address.as_str(), tab.home.as_str()])
+            .filter(|address| !address.is_empty())
+            .collect()
+    }
 }
 
 /// Keeps only addresses wong can open again (at most
@@ -266,6 +286,40 @@ mod tests {
             selected,
             ..WindowSession::default()
         }
+    }
+
+    #[test]
+    fn every_saved_address_is_listed() {
+        let pinned = SavedTab {
+            pinned: true,
+            home: "https://home.example/".into(),
+            ..SavedTab::plain("https://home.example/inbox")
+        };
+        let session = Session {
+            windows: vec![
+                WindowSession {
+                    tabs: vec![pinned, SavedTab::plain("https://a.com/")],
+                    other_workspaces: vec![WorkspaceTabs {
+                        workspace: "work".into(),
+                        tabs: vec![SavedTab::plain("https://b.org/")],
+                        selected: 0,
+                    }],
+                    ..WindowSession::default()
+                },
+                window(&["https://c.net/"], 0),
+            ],
+        };
+        assert_eq!(
+            session.addresses(),
+            [
+                "https://home.example/inbox",
+                "https://home.example/",
+                "https://a.com/",
+                "https://b.org/",
+                "https://c.net/"
+            ]
+        );
+        assert!(Session::default().addresses().is_empty());
     }
 
     #[test]

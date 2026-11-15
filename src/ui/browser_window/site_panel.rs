@@ -128,6 +128,14 @@ impl BrowserWindowController {
         if alert.runModal() != NSAlertFirstButtonReturn {
             return;
         }
+        // The site's icons on disk go with its data (decision 55).
+        let cacheable = Self::icon_cacheable_hosts();
+        crate::services::site_icon_store::forget_hosts(
+            cacheable
+                .iter()
+                .map(String::as_str)
+                .filter(|host| crate::services::site_icons::is_same_site(host, &site)),
+        );
         remove_data_for_site(&web_view, &site, mtm);
     }
 }

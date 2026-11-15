@@ -10,6 +10,7 @@
 //! wong://history/page.js       the page's script
 //! wong://history/api/data      GET  JSON for the page (q=search text)
 //! wong://history/api/action    POST change something (op=..., arguments)
+//! wong://start/api/icon        GET  a site's cached icon as PNG (host=...)
 //! ```
 //!
 //! `api/` routes only answer requests made by a `wong://` page; a website
@@ -40,6 +41,9 @@ const START_PAGE_RECENT: usize = 5;
 
 /// Most visits the history page lists at once.
 const HISTORY_PAGE_LIMIT: usize = 1_000;
+
+/// The media type of the pages themselves.
+const HTML: &str = "text/html; charset=utf-8";
 
 /// Internal pages run only their own script and styles.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:";
@@ -115,14 +119,12 @@ pub fn respond(request: &Request) -> Response {
     };
 
     match (request.method, request.path) {
-        ("GET", "/" | "") => Response::text(
-            "text/html; charset=utf-8",
-            match page {
-                Page::History => HISTORY_HTML,
-                Page::Bookmarks => BOOKMARKS_HTML,
-                Page::Start => START_HTML,
-            },
-        ),
+        ("GET", "/" | "") => match page {
+            Page::History => Response::text(HTML, HISTORY_HTML),
+            Page::Bookmarks => Response::text(HTML, BOOKMARKS_HTML),
+            Page::Start if is_private(request) => Response::text(HTML, &private_start_html()),
+            Page::Start => Response::text(HTML, START_HTML),
+        },
         ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
         ("GET", "/page.js") => Response::text(
@@ -137,12 +139,69 @@ pub fn respond(request: &Request) -> Response {
             Response::error(403)
         }
         ("GET", "/api/data") => Response::json(&page_data(page, request)),
+        ("GET", "/api/icon") => site_icon(request),
         ("POST", "/api/action") => match perform_action(page, &request.query) {
             Some(()) => Response::json(&json!({ "ok": true })),
             None => Response::error(400),
         },
         _ => Response::error(404),
     }
+}
+
+/// The cached icon of the site on `host=…` as PNG, or 404 when wong keeps
+/// none for it (`site_icon_store`: bookmarks and saved tabs only). The
+/// answer is read from disk; no site is contacted.
+fn site_icon(request: &Request) -> Response {
+    let icon = request
+        .query
+        .get("host")
+        .and_then(|host| crate::services::site_icon_store::png(host));
+    match icon {
+        Some(body) => Response {
+            status: 200,
+            content_type: "image/png",
+            body,
+        },
+        None => Response::error(404),
+    }
+}
+
+/// Where a page finds the cached icon of `address`'s site, relative to
+/// the page; `None` when there is no icon, so the page draws a letter
+/// without asking.
+fn icon_path(address: &str) -> Option<String> {
+    let host = crate::model::site_icon_cache::host_of(address)?;
+    crate::services::site_icon_store::has_icon(&host)
+        .then(|| format!("api/icon?host={}", percent_encode(&host)))
+}
+
+/// `text` with everything but letters, digits, `-`, `.` and `_` written
+/// as `%XX`, for a query value.
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// Whether the request is for a private window's new tab page
+/// (`?private=1`).
+fn is_private(request: &Request) -> bool {
+    request
+        .query
+        .get("private")
+        .is_some_and(|value| value == "1")
+}
+
+/// The new tab page for a private window: the same page with the
+/// `private` class on its body, which gives it the private colours from
+/// its first paint (a class set by the script would come a moment late).
+fn private_start_html() -> String {
+    START_HTML.replace(r#"<body class="start">"#, r#"<body class="start private">"#)
 }
 
 /// JSON the page script renders: its strings in the active language plus
@@ -170,26 +229,29 @@ fn page_data(page: Page, request: &Request) -> Value {
         }
         Page::Start => {
             // Private windows open the page with `private=1`: no history.
-            let private = request
-                .query
-                .get("private")
-                .is_some_and(|value| value == "1");
+            let private = is_private(request);
             let bookmarks: Vec<Value> = with_library(Library::bookmark_tree)
                 .unwrap_or_default()
                 .iter()
                 .filter(|node| node.kind == NodeKind::Bookmark)
                 .take(START_PAGE_BOOKMARKS)
-                .map(bookmark_node_json)
+                .map(|node| with_icon(bookmark_node_json(node), node.url.as_deref()))
                 .collect();
-            let recent: Vec<Value> = if private {
+            // Recent sites are sent only when the section is switched on
+            // in Customise (off by default, decision 55).
+            let shows_recent = crate::services::settings::start_shows_recent();
+            let recent: Vec<Value> = if private || !shows_recent {
                 Vec::new()
             } else {
                 // Read more than shown: several visits of one site count once.
                 let visits = with_library(|library| library.recent_visits(START_PAGE_RECENT * 8))
                     .unwrap_or_default();
+                // A recent site shows an icon only if one is kept for
+                // another reason (a bookmark, an open tab): a visit alone
+                // never puts an icon on disk.
                 one_per_site(&visits, START_PAGE_RECENT)
                     .iter()
-                    .map(history_entry_json)
+                    .map(|visit| with_icon(history_entry_json(visit), Some(&visit.url)))
                     .collect()
             };
             json!({
@@ -197,18 +259,17 @@ fn page_data(page: Page, request: &Request) -> Value {
                 "strings": strings(&[
                     ("title", Text::NewTabTitle),
                     ("favourites", Text::StartFavourites),
-                    ("recent", Text::MenuRecentlyVisited),
+                    ("recent", Text::StartRecentlyVisited),
                     ("search", Text::AddressPlaceholder),
                     ("emptyTitle", Text::StartEmptyTitle),
                     ("emptyBody", Text::StartEmptyBody),
                     ("importBookmarks", Text::WelcomeImportBookmarks),
-                    ("privateTitle", Text::StartPrivateTitle),
                     ("privateBody", Text::StartPrivateBody),
                     ("customise", Text::StartCustomise),
                 ]),
                 "sections": {
                     "favourites": crate::services::settings::start_shows_favourites(),
-                    "recent": crate::services::settings::start_shows_recent(),
+                    "recent": shows_recent,
                 },
                 "focusAddress": crate::services::internal_pages::FOCUS_ADDRESS_URL,
                 "importBookmarks": crate::services::internal_pages::IMPORT_BOOKMARKS_URL,
@@ -242,6 +303,15 @@ fn strings(entries: &[(&str, Text)]) -> Value {
             .map(|(key, value)| ((*key).to_string(), Value::String(text(*value).to_string())))
             .collect(),
     )
+}
+
+/// `entry` (a bookmark or a visit as JSON) with `icon`: where the page
+/// finds the cached icon of `address`'s site, or null.
+fn with_icon(mut entry: Value, address: Option<&str>) -> Value {
+    entry["icon"] = address
+        .and_then(icon_path)
+        .map_or(Value::Null, Value::String);
+    entry
 }
 
 fn history_entry_json(entry: &HistoryEntry) -> Value {
@@ -435,6 +505,50 @@ mod tests {
         assert_eq!(
             respond(&request("GET", "start", "/api/data", false)).status,
             403
+        );
+    }
+
+    #[test]
+    fn a_private_window_gets_the_start_page_in_its_own_colours() {
+        let mut private = request("GET", "start", "/", true);
+        private.query.insert("private".into(), "1".into());
+        let page = String::from_utf8(respond(&private).body).unwrap();
+        assert!(page.contains(r#"<body class="start private">"#));
+        assert!(!START_HTML.contains("private"));
+        // Only the new tab page has a private form.
+        let mut history = request("GET", "history", "/", true);
+        history.query.insert("private".into(), "1".into());
+        assert_eq!(respond(&history).body, HISTORY_HTML.as_bytes());
+    }
+
+    #[test]
+    fn site_icons_are_for_internal_pages_only_and_need_a_host() {
+        assert_eq!(
+            respond(&request("GET", "start", "/api/icon", false)).status,
+            403
+        );
+        // No host named: nothing to look up, so no file is touched.
+        assert_eq!(
+            respond(&request("GET", "start", "/api/icon", true)).status,
+            404
+        );
+        assert_eq!(
+            respond(&request("POST", "start", "/api/icon", true)).status,
+            404
+        );
+    }
+
+    #[test]
+    fn hosts_are_escaped_for_the_icon_address() {
+        assert_eq!(
+            percent_encode("docs.example-site.org"),
+            "docs.example-site.org"
+        );
+        assert_eq!(percent_encode("[::1]"), "%5B%3A%3A1%5D");
+        assert_eq!(percent_encode("a&b=c d"), "a%26b%3Dc%20d");
+        assert_eq!(
+            parse_query(&format!("host={}", percent_encode("ö&x")))["host"],
+            "ö&x"
         );
     }
 

@@ -133,8 +133,10 @@ pub enum Text {
     ToolbarAddress,
     ToolbarNewTab,
     AddressPlaceholder,
-    AddressPlaceholderPrivate,
     PrivateWindowTitleSuffix,
+    /// The small label that marks a private window, in the sidebar's
+    /// header or the toolbar.
+    PrivateWindowLabel,
     // Protection (tracker and ad blocking)
     ToolbarProtection,
     ProtectionOn,
@@ -378,7 +380,9 @@ pub enum Text {
     StartFavourites,
     StartEmptyTitle,
     StartEmptyBody,
-    StartPrivateTitle,
+    /// The new tab page's heading over recently visited sites (sentence
+    /// case; the History menu has its own title).
+    StartRecentlyVisited,
     StartPrivateBody,
     StartCustomise,
     MenuFocusMode,

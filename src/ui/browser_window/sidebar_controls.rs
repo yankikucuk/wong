@@ -8,7 +8,9 @@
 //!   forward and reload (or stop) right after them, and the reader button
 //!   at the far end, shown only for pages that read like articles. The
 //!   buttons sit directly on the window's ground (no glass), in the
-//!   secondary colour. The shield lives in the address field.
+//!   secondary colour. The shield lives in the address field. A private
+//!   window has a small "Private" label at the row's far end, before the
+//!   reader button (decision 55).
 //! - The address row holds only the address field (moved here from the
 //!   toolbar when the layout changes), so it gets the full sidebar width.
 //! - The footer has the library button and one button per web extension at
@@ -23,9 +25,9 @@ use objc2::runtime::AnyObject;
 use objc2::sel;
 use objc2_app_kit::{
     NSButton, NSButtonCell, NSLayoutAttribute, NSStackView, NSStackViewGravity,
-    NSUserInterfaceLayoutOrientation,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::MainThreadMarker;
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
 use crate::ui::design::{self, colors, space};
@@ -48,7 +50,9 @@ pub struct SidebarControls {
 }
 
 impl SidebarControls {
-    pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> SidebarControls {
+    /// Builds the controls; their buttons send their actions to `target`.
+    /// `is_private` adds the "Private" label to the header.
+    pub fn new(target: &AnyObject, is_private: bool, mtm: MainThreadMarker) -> SidebarControls {
         let back = quiet_icon_button(
             "chevron.left",
             Text::ToolbarBack,
@@ -92,6 +96,11 @@ impl SidebarControls {
         for button in [&back, &forward, &reload] {
             navigation_row.addView_inGravity(button, NSStackViewGravity::Leading);
         }
+        if is_private {
+            let label = private_label(mtm);
+            navigation_row.addView_inGravity(&label, NSStackViewGravity::Trailing);
+            navigation_row.setCustomSpacing_afterView(space::EXTRA_SMALL, &label);
+        }
         navigation_row.addView_inGravity(&reader, NSStackViewGravity::Trailing);
 
         let address_row = row(mtm);
@@ -126,6 +135,19 @@ impl SidebarControls {
             downloads,
         }
     }
+}
+
+/// The small label that marks a private window, in the private accent:
+/// in the sidebar's header, and in the toolbar when tabs are on top
+/// (decision 55). Its tooltip says what a private window keeps.
+pub fn private_label(mtm: MainThreadMarker) -> Retained<NSView> {
+    let label = design::controls::tag_label(
+        text(Text::PrivateWindowLabel),
+        &colors::private::ACCENT.color(),
+        mtm,
+    );
+    label.setToolTip(Some(&NSString::from_str(text(Text::StartPrivateBody))));
+    label
 }
 
 /// An icon button in the secondary colour: the sidebar's controls stay

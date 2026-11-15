@@ -11,6 +11,12 @@ impl BrowserWindowController {
         self.ivars().mode == BrowsingMode::Private
     }
 
+    /// The surfaces and accent this window is drawn with: the private
+    /// tokens in a private window (decision 55).
+    pub(super) fn surfaces(&self) -> design::colors::Surfaces {
+        design::colors::Surfaces::for_window(self.is_private())
+    }
+
     /// Re-applies the tab layout and language to every open window. Called
     /// after the user changes either setting.
     pub fn apply_settings_to_all_windows() {
@@ -118,7 +124,9 @@ impl BrowserWindowController {
 
         tab_switcher::install_monitor();
         workspace_swipe::install_monitor();
-        let card = page_card::PageCard::new(mtm);
+        // A private window is drawn with the private tokens (decision 55).
+        let surfaces = self.surfaces();
+        let card = page_card::PageCard::new(surfaces.card, mtm);
         let page_container = card.content.clone();
         // The soft top edge shown while a page is scrolled (decision 43).
         let scroll_edge = page_scroll::ScrollEdge::new(mtm);
@@ -140,8 +148,14 @@ impl BrowserWindowController {
             constraint.setActive(true);
         }
         let _ = ivars.scroll_edge.set(Retained::into_super(scroll_edge));
-        let sidebar = tab_views::make_tab_sidebar(self, mtm);
-        let layout_views = window_layout::WindowLayout::new(&sidebar.root, &card.frame, self, mtm);
+        let sidebar = tab_views::make_tab_sidebar(self, self.is_private(), mtm);
+        let layout_views = window_layout::WindowLayout::new(
+            &sidebar.root,
+            &card.frame,
+            self,
+            surfaces.window,
+            mtm,
+        );
         window.setContentView(Some(&layout_views.root));
         window.setMinSize(MINIMUM_WINDOW_SIZE);
         window.center();
@@ -176,8 +190,11 @@ impl BrowserWindowController {
         let _ = ivars.address_field.set(address_field);
         let _ = ivars.security_badge.set(badge);
         let _ = ivars.address_container.set(container);
-        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
-        let waiting = waiting_view::WaitingView::new(mtm);
+        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(
+            surfaces.floating,
+            mtm,
+        ));
+        let waiting = waiting_view::WaitingView::new(surfaces.card, mtm);
         let waiting_root = waiting.view();
         page_container.addSubview(&waiting_root);
         // The card is placed below any toolbar by `window_layout`, so its
@@ -204,7 +221,7 @@ impl BrowserWindowController {
         bar.setBoxType(objc2_app_kit::NSBoxType::Custom);
         bar.setBorderWidth(0.0);
         bar.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
-        bar.setFillColor(&design::colors::ACCENT.color());
+        bar.setFillColor(&surfaces.accent.color());
         // Takes the workspace's colour with the tint (decision 43).
         bar.setTranslatesAutoresizingMaskIntoConstraints(false);
         bar.setHidden(true);
@@ -237,8 +254,13 @@ impl BrowserWindowController {
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
         // Added last, so it floats above the card and the sidebar.
-        let palette =
-            address_palette::AddressPalette::new(&layout_views.root, &card.frame, self, mtm);
+        let palette = address_palette::AddressPalette::new(
+            &layout_views.root,
+            &card.frame,
+            self,
+            surfaces.floating,
+            mtm,
+        );
         let _ = ivars.address_palette.set(palette);
         let _ = ivars.window_layout.set(layout_views);
         let _ = ivars.sidebar.set(sidebar);

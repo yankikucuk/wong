@@ -27,6 +27,8 @@ pub const ADDRESS: &str = "wong.toolbar.address";
 pub const NEW_TAB: &str = "wong.toolbar.new-tab";
 pub const READER: &str = "wong.toolbar.reader";
 pub const DOWNLOADS: &str = "wong.toolbar.downloads";
+/// The "Private" label of a private window (decision 55).
+pub const PRIVATE: &str = "wong.toolbar.private";
 
 /// Creates a toolbar for `layout` whose items are supplied by `delegate`.
 pub fn make_toolbar(
@@ -52,11 +54,13 @@ pub fn make_toolbar(
 /// Item identifiers from left to right for `layout`. The downloads button
 /// only appears once something was downloaded this session.
 /// `extension_ids` adds one button per loaded web extension before the
-/// shield.
+/// shield. A private window (`is_private`) has its "Private" label after
+/// the navigation buttons.
 pub fn item_identifiers(
     layout: TabLayout,
     show_downloads: bool,
     extension_ids: &[String],
+    is_private: bool,
 ) -> Retained<NSArray<NSString>> {
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     let mut identifiers = Vec::new();
@@ -69,6 +73,11 @@ pub fn item_identifiers(
         NSString::from_str(BACK),
         NSString::from_str(FORWARD),
         NSString::from_str(RELOAD),
+    ]);
+    if is_private {
+        identifiers.push(NSString::from_str(PRIVATE));
+    }
+    identifiers.extend([
         flexible_space.clone(),
         NSString::from_str(ADDRESS),
         NSString::from_str(READER),
@@ -324,6 +333,10 @@ pub fn make_item(
         ADDRESS => {
             item.setLabel(&NSString::from_str(text(Text::ToolbarAddress)));
             item.setView(address_view);
+        }
+        PRIVATE => {
+            item.setLabel(&NSString::from_str(text(Text::PrivateWindowLabel)));
+            item.setView(Some(&super::sidebar_controls::private_label(mtm)));
         }
         _ => return None,
     }

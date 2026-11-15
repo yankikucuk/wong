@@ -1,23 +1,50 @@
 //! Site icons for tabs: choosing, loading and caching them.
 //!
+//! A window keeps the icons it loaded in memory. Icons of sites that have
+//! a bookmark or a saved tab are also kept on disk
+//! (`services::site_icon_store`, decision 55), so bookmark rows and tabs
+//! restored asleep have their icon before the site is opened again.
+//! Private windows read that cache but never add to it.
+//!
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
 
 use super::*;
+use crate::services::site_icon_store;
 
 impl BrowserWindowController {
     // MARK: Site icons
+    /// The icon of the site on `host`: the one this window loaded, else
+    /// the one kept on disk for a bookmark or a saved tab.
     pub(super) fn site_icon(&self, host: &str) -> Option<Retained<NSImage>> {
-        self.ivars()
+        let loaded = self
+            .ivars()
             .site_icons
             .borrow()
             .get(host)
             .cloned()
-            .flatten()
+            .flatten();
+        loaded.or_else(|| site_icon_store::icon(host))
     }
 
-    /// The icon of a bookmark's site, when this window has loaded it
-    /// (icons are kept in memory only; the cache on disk is a later step).
+    /// The hosts whose icons may be kept on disk: the sites of bookmarks
+    /// and of the tabs of the open standard windows, as the session saves
+    /// them.
+    pub fn icon_cacheable_hosts() -> std::collections::BTreeSet<String> {
+        site_icon_store::cacheable_hosts(&Self::current_session())
+    }
+
+    /// Keeps a freshly loaded icon on disk when its site has a bookmark
+    /// or a saved tab. A private window keeps nothing.
+    fn keep_site_icon(&self, host: &str, image: &NSImage) {
+        if self.is_private() {
+            return;
+        }
+        site_icon_store::keep(host, image, &Self::icon_cacheable_hosts());
+    }
+
+    /// The icon of a bookmark's site, when this window has loaded it or
+    /// it is kept on disk.
     pub(super) fn bookmark_icon(&self, node: &library::BookmarkNode) -> Option<Retained<NSImage>> {
         self.icon_for_address(node.url.as_deref()?)
     }
@@ -94,6 +121,7 @@ impl BrowserWindowController {
                     NSImage::initWithData(<NSImage as objc2::AllocAnyThread>::alloc(), &data)
                 });
                 if let Some(image) = image {
+                    controller.keep_site_icon(&host, &image);
                     controller
                         .ivars()
                         .site_icons

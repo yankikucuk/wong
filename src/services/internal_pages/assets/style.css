@@ -53,6 +53,9 @@
   --radius-card: 8px;
   --radius-control: 8px;
   --radius-capsule: 999px;
+  /* The new tab page's search field and favourite tiles (decision 55).
+     Only the pages use it, so it has no counterpart in the Rust tokens. */
+  --radius-tile: 14px;
   --type-large-title: 26px;
   --type-title-2: 17px;
   --type-body: 13px;
@@ -262,60 +265,72 @@ button:hover {
   background: var(--surface-hover);
 }
 
-/* New tab page (wong://start), decisions 43 and 45: calm and pleasant,
-   empty or full. Favourites are large tiles in each site's own quiet tone;
-   recent sites are small chips; an empty page gets a short card. */
+/* New tab page (wong://start), decisions 45 and 55: a search field and a
+   row of favourites on the plain card colour. The only colour on the page
+   is the sites' own icons. */
 body.start {
   min-height: 100vh;
-  /* A faint glow of the accent colour at the top. */
-  background:
-    radial-gradient(1100px 520px at 50% -12%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    var(--page-background);
 }
 
+/* A private window's page takes the private tokens (decision 55). The
+   class is in the HTML the app serves for `?private=1`, so the page never
+   paints in the standard colours first. */
 body.start.private {
-  background:
-    radial-gradient(1100px 520px at 50% -12%, color-mix(in srgb, #8e7cc3 16%, transparent), transparent 70%),
-    var(--page-background);
+  --page-background: var(--color-private-card);
+  --accent: var(--color-private-accent);
 }
 
 body.start main {
-  /* One row of up to eight favourites (88px each, 12px apart, 24px
-     padding; decision 50). */
-  max-width: 860px;
+  /* One row of up to eight favourites (84px each, 8px apart, 24px
+     padding). */
+  max-width: 800px;
   /* The search field's centre sits at 38% of the page's height, where the
-     floating address bar opens (`address_palette::CENTRE_FROM_TOP`), so a
-     click seems to wake the field in place. 25px is half its height
-     (17px type at 1.45 line height, 12px padding, 1px border). */
-  padding-top: max(48px, calc(38vh - 25px));
+     address palette puts its input row (`address_palette::CENTRE_FROM_TOP`),
+     so a click seems to wake the field in place. 23px is half the field's
+     height. */
+  padding-top: max(48px, calc(38vh - 23px));
 }
 
+/* Section headings: sentence case, secondary colour, centred. */
 body.start h2 {
   margin: var(--space-huge) 0 var(--space-medium);
+  font-size: var(--type-caption);
   text-align: center;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 .search-field {
   display: flex;
   align-items: center;
   gap: var(--space-small);
-  max-width: 520px;
+  max-width: 480px;
+  height: 46px;
   margin: 0 auto;
-  padding: var(--space-medium) var(--space-large);
-  border-radius: var(--radius-capsule);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  padding: 0 var(--space-large);
+  border-radius: var(--radius-tile);
+  background: var(--surface);
   border: 1px solid var(--separator);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--type-title-2);
   text-decoration: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.search-field:hover,
-.search-field:focus-visible {
-  border-color: var(--text-tertiary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 30px rgba(0, 0, 0, 0.09);
+.search-field:hover {
+  background: var(--surface-hover);
+}
+
+/* The accent marks the keyboard focus (decision 55). */
+.search-field:focus-visible,
+.chip:focus-visible,
+.favourite:focus-visible .favourite-tile {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A favourite shows its focus on the tile, not round tile and name. */
+.favourite:focus-visible {
+  outline: none;
 }
 
 .symbol {
@@ -329,12 +344,13 @@ body.start h2 {
   stroke-linejoin: round;
 }
 
-/* Favourites: a centred grid of large tiles. */
+/* Favourites: one centred row of tiles, each with its site's icon. */
 .favourites {
   display: flex;
   flex-wrap: nowrap;
   justify-content: center;
-  gap: var(--space-medium);
+  gap: var(--space-small);
+  margin-top: var(--space-extra-large);
 }
 
 .favourite {
@@ -342,7 +358,8 @@ body.start h2 {
   flex-direction: column;
   align-items: center;
   gap: var(--space-small);
-  width: 88px;
+  /* Wide enough for a site's name ("wikipedia.org") under the tile. */
+  width: 84px;
   color: inherit;
   text-decoration: none;
 }
@@ -350,22 +367,31 @@ body.start h2 {
 .favourite-tile {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-overlay);
-  /* Each site keeps a quiet tone of its own (hue from its host). */
-  background: hsl(var(--hue) 30% 90%);
-  color: hsl(var(--hue) 35% 34%);
-  border: 1px solid hsl(var(--hue) 25% 82%);
-  font-size: var(--type-large-title);
-  font-weight: 600;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-tile);
+  background: var(--surface);
+  border: 1px solid var(--separator);
 }
 
-.favourite:hover .favourite-tile,
-.favourite:focus-visible .favourite-tile {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
+.favourite:hover .favourite-tile {
+  background: var(--surface-hover);
+}
+
+/* A site's own icon, from the icon cache (`api/icon`). */
+.site-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--space-extra-small);
+  object-fit: contain;
+}
+
+/* The site's initial, where no icon is kept for it: neutral, like the
+   surface it sits on. */
+.site-letter {
+  color: var(--text-secondary);
+  font-size: var(--type-title-2);
+  font-weight: 600;
 }
 
 .favourite-title {
@@ -377,7 +403,7 @@ body.start h2 {
   color: var(--text-secondary);
 }
 
-/* Recently visited: small chips, secondary to favourites. */
+/* Recently visited (off until switched on in Customise): small chips. */
 .recent {
   display: flex;
   flex-wrap: wrap;
@@ -389,41 +415,58 @@ body.start h2 {
   display: inline-flex;
   align-items: center;
   gap: var(--space-small);
-  padding: var(--space-extra-small) var(--space-medium) var(--space-extra-small) var(--space-extra-small);
+  height: 28px;
+  padding: 0 var(--space-medium) 0 var(--space-small);
   border-radius: var(--radius-capsule);
   background: var(--surface);
   border: 1px solid var(--separator);
   color: var(--text-secondary);
   font-size: var(--type-callout);
   text-decoration: none;
-  transition: border-color 0.15s ease;
 }
 
-.chip:hover,
-.chip:focus-visible {
-  border-color: var(--text-tertiary);
+.chip:hover {
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.chip-dot {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: hsl(var(--hue) 30% 88%);
-  color: hsl(var(--hue) 35% 32%);
-  font-size: var(--type-caption);
-  font-weight: 600;
+.chip .site-icon {
+  width: 16px;
+  height: 16px;
 }
 
-/* Empty page and private window: one short card. */
+.chip .site-letter {
+  width: 16px;
+  font-size: var(--type-caption);
+  text-align: center;
+}
+
+/* A private window says what it keeps (nothing) in one quiet line. */
+.private-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-small);
+  max-width: 440px;
+  margin: var(--space-huge) auto 0;
+  color: var(--text-secondary);
+}
+
+.private-note .symbol {
+  color: var(--accent);
+}
+
+.private-note p {
+  margin: 0;
+}
+
+/* Empty page: one short card saying how it fills up. */
 .note {
   max-width: 420px;
   margin: 40px auto 0;
   padding: var(--space-extra-large);
   border-radius: var(--radius-overlay);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  background: var(--surface);
   border: 1px solid var(--separator);
   text-align: center;
 }
@@ -431,11 +474,7 @@ body.start h2 {
 .note .symbol {
   width: 28px;
   height: 28px;
-  color: var(--accent);
-}
-
-.note-lock .symbol {
-  color: #8e7cc3;
+  color: var(--text-secondary);
 }
 
 .note h3 {
@@ -462,7 +501,8 @@ body.start h2 {
 }
 
 /* Customise (decision 50): a quiet button in the corner and a small card
-   with one switch per section. */
+   with one switch per section. The card floats, so it takes the floating
+   colour and the only shadow on the page. */
 .customise {
   position: fixed;
   right: var(--space-large);
@@ -475,7 +515,14 @@ body.start h2 {
 .customise-button {
   font-size: var(--type-callout);
   color: var(--text-secondary);
+  background: none;
+  border-color: transparent;
+}
+
+.customise-button:hover,
+.customise-button[aria-expanded="true"] {
   background: var(--surface);
+  border-color: var(--separator);
 }
 
 .customise-card {
@@ -483,9 +530,9 @@ body.start h2 {
   gap: var(--space-small);
   padding: var(--space-medium) var(--space-large);
   border-radius: var(--radius-panel);
-  background: var(--surface);
+  background: var(--color-floating);
   border: 1px solid var(--separator);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
   font-size: var(--type-body);
 }
 
@@ -493,33 +540,4 @@ body.start h2 {
   display: flex;
   align-items: center;
   gap: var(--space-small);
-}
-
-@media (prefers-color-scheme: dark) {
-  .favourite-tile {
-    background: hsl(var(--hue) 22% 22%);
-    color: hsl(var(--hue) 40% 78%);
-    border-color: hsl(var(--hue) 18% 28%);
-  }
-
-  .chip-dot {
-    background: hsl(var(--hue) 22% 26%);
-    color: hsl(var(--hue) 40% 80%);
-  }
-
-  .search-field {
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .favourite-tile,
-  .search-field,
-  .chip {
-    transition: none;
-  }
-
-  .favourite:hover .favourite-tile {
-    transform: none;
-  }
 }

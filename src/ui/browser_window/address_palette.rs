@@ -62,13 +62,15 @@ pub struct AddressPalette {
 }
 
 impl AddressPalette {
-    /// Builds the (hidden) palette inside `window_root`, placed over `card`.
-    /// `target` receives `dismissAddressPalette:` when the dimmed page is
-    /// clicked.
+    /// Builds the (hidden) palette inside `window_root`, placed over `card`
+    /// and filled with `fill` (the floating token of a standard or of a
+    /// private window). `target` receives `dismissAddressPalette:` when
+    /// the dimmed page is clicked.
     pub fn new(
         window_root: &NSView,
         card: &NSView,
         target: &AnyObject,
+        fill: colors::Token,
         mtm: MainThreadMarker,
     ) -> AddressPalette {
         let dimmer = make_dimmer(target, mtm);
@@ -76,7 +78,7 @@ impl AddressPalette {
         for constraint in super::page_card::fill(&dimmer, card) {
             constraint.setActive(true);
         }
-        let surface = FloatingSurface::new(colors::FLOATING, true, mtm);
+        let surface = FloatingSurface::new(fill, true, mtm);
         surface.setHidden(true);
         window_root.addSubview(&surface);
 

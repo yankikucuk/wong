@@ -110,7 +110,9 @@ impl BrowserWindowController {
             // (decision 55). A layer needs the colour resolved for the
             // appearance it is shown in.
             let accent = self.workspace_accent().unwrap_or_else(|| {
-                design::colors::ACCENT.resolved(&sidebar.root.effectiveAppearance())
+                self.surfaces()
+                    .accent
+                    .resolved(&sidebar.root.effectiveAppearance())
             });
             layer.setBorderColor(Some(&accent.CGColor()));
         }
