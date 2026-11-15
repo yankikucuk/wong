@@ -107,6 +107,92 @@ Things found but not fixed yet. Each entry says how it was found.
   `wong://bookmarks` or Clear History, and at quit. Other ways of
   deleting a bookmark do not prune at once; the file goes with the next
   of those events. Noted 2026-11-15.
+
+### From the code audit of 2026-11-15 (ADR 0035)
+
+Confirmed by reading and left as they are:
+
+- **With tabs on top, closing the address bar replaces the toolbar
+  (F16).** `close_address_palette` calls `apply_layout`, which makes a
+  new `NSToolbar` and refreshes twice. The fix belongs to the toolbar
+  and the address field, which step S8 of the Quiet Graphite round lays
+  out again; it was left for that step.
+- **The JSON viewer builds every node at once (F30).** A document of
+  several megabytes stalls the page when it opens and at each key in
+  the filter field; integers above 2^53 are shown rounded in the tree.
+  Left because the viewer was being reworked at the same time.
+- **Tab rows and menu items carry the tab's index (F24).** A tab closed
+  by its page, or opened in the background, while a tab's menu is open
+  shifts the indices, and the menu's command then hits a neighbour.
+  Rare. Carrying the tab itself instead touches every row and menu.
+- **`alert()` in a loop blocks its window (F24).** Each call opens a
+  sheet and there is no "stop this page from opening more dialogs".
+  Needs a decision on the wording and a new control.
+- **Dropping a bookmark on a later sibling lands after it (F24).** The
+  bookmarks page's comment says "before"; which one is wanted has not
+  been decided, and the drag itself is still untried (see above).
+- **A sleeping tab's set-up is done twice (F24).** `make_tab_in_store`
+  installs the audio, style and scroll scripts on a content controller
+  that `make_tab` replaces at once. Wasted work per tab put to sleep,
+  nothing else.
+- **Extensions refresh every window once per loaded extension at
+  launch (F24).** Small; left.
+- **GitHub sign-in timers (F24).** After a cancelled sign-in and a new
+  one, the old poll timer can mark the new attempt failed. The code is
+  dormant while no client id is set.
+- **Launching with addresses replaces the saved session (F24).**
+  `wong https://…` opens only those addresses, and the next autosave
+  writes over the saved windows. Documented behaviour; whether the
+  session should be restored next to the addresses is the owner's call.
+- **History search does not fold letters outside ASCII.** The history
+  page and the library's History section search with SQLite's `LIKE`,
+  so "çiçek" does not find "Çiçek". The address field's suggestions do
+  (F11); the search was not part of the audit and was left.
+- **A window closed with its close button is not offered again as a
+  whole.** The tabs of all its workspaces go to Reopen Closed Tab (the
+  last 100), and it is the saved session while no other window is
+  open, but there is no "Reopen Closed Window". Clicking the Dock icon
+  with no window open still opens an empty window.
+
+Fixed in that round but not seen in the running app (no launch was
+possible while the owner used the Mac); each is unit tested where the
+logic is pure, and the ones marked (W) were also run against WebKit in a
+web view without a window:
+
+- closing a workspace's last tab switches to the next workspace with
+  tabs; a window showing an empty workspace is saved and restored with
+  its other workspaces; the last closed window is restored after a quit
+  (F02);
+- restoring local file tabs, and more than 100 tabs (F04);
+- plain block filters leave pages and pop-ups alone, `$document` and
+  `$popup` filters block them (F25, W: compiled the bundled lists and
+  loaded test addresses);
+- blocking rules follow the page that really loads (F05); muted tabs
+  and sound reports in workspaces that are not shown (F06); the two
+  second re-check, the goodbye message and the once-a-minute question
+  for sound that ended unnoticed (F14);
+- cancelling a download ends it; a private window's downloads end with
+  it; two downloads decided back to back (F26 to F28);
+- the open link of a cold launch with protection off, and the order of
+  its window among restored ones (F12);
+- icons above 512 pixels are refused and the small copy looks right in
+  rows and tiles (F13); a second try for an icon that got no answer,
+  icons written again after clearing website data (F23);
+- tabs of waiting workspaces go to sleep and wake (F07); a restored
+  workspace opens asleep (F08); Clear and Close Other Tabs in one step
+  (F09);
+- bookmark rows and workspace marks that are rebuilt only on change,
+  among them after switching appearance, language, density and the
+  icon rail (F15); titles written after a second and background title
+  changes shown after 0.3 seconds (F17);
+- the History and Bookmarks menus stay current although they are no
+  longer rebuilt on every request (F10);
+- the history page read in parts (F22, W); the zap selector (F29, W);
+- the error mark tied to its navigation (F18, W: the navigation
+  `loadHTMLString` returns is the one given to `didCommit`); the
+  "This page stopped working" page (W: with a process ended on
+  purpose, the callback still has the page's address and the page
+  loaded from it shows).
 - **Dark site icons are hard to see in dark appearance.** A black icon
   on a transparent ground (GitHub's) nearly vanishes on the sidebar and
   on a favourite tile. Icons are shown as the sites made them. Noted
@@ -116,7 +202,8 @@ Things found but not fixed yet. Each entry says how it was found.
   standard window. Noted 2026-11-15.
 - **Clear brings back at most 100 tabs.** Reopen Closed Tab keeps the
   last 100 closed tabs (in memory only); a workspace with more loses the
-  oldest when cleared. Noted 2026-11-15.
+  oldest when cleared, and so does a closed window whose workspaces
+  held more. Noted 2026-11-15.
 
 - **The panels were only looked at, not used.** Step S6 rebuilt the site
   information panel, the Boost editor, the workspace theme panel and the
@@ -200,14 +287,22 @@ Privacy and security:
 
 Performance:
 
-- **The tab list is rebuilt from scratch on every change.** Merging
+- **The tab rows are rebuilt from scratch on every refresh.** Merging
   updates, ignoring hidden workspaces and building tab menus only when
-  they open removed most of the cost; keeping rows and updating only the
-  ones that changed would remove the rest.
-- **Address field suggestions query the visits table per key press.** The
-  query uses `LIKE '%…%'` and groups all visits. A summary table of pages
-  (one row per address) kept current on each visit, or a short delay after
-  the last key, would make it cheaper with very large histories.
+  they open removed most of the cost. Since ADR 0035 the bookmark rows
+  and the workspace header and marks are rebuilt only when what they
+  show changed, and a background tab's title change waits 0.3 seconds
+  for others. The tab rows themselves are still made anew each time:
+  the rename field, a drag in progress and the rows' pointer state all
+  rely on it, and changing that without seeing the window was judged
+  too easy to get wrong. Keeping rows and updating only the ones that
+  changed would remove the rest.
+- **The first suggestion after a visit reads the visits table once.**
+  Suggestions are matched in memory since ADR 0035; the list of visited
+  pages is read again (one grouped query) after any visit was written,
+  not per key press. With a very large history that one read is still
+  the whole table; a summary table kept current on each visit would
+  remove it.
 - **Measured, not worth changing:** converting the bundled filter lists
   takes about 0.1 s in a release build (WebKit's own compile, which runs in
   its process, is the long part), and hashing them at launch takes a few

@@ -336,8 +336,13 @@ title, and names are kept with the session. ⇧⌘T reopens recently closed tabs
 only). wong saves the open windows and their tab addresses to
 `~/Library/Application Support/wong/session.json` when it quits, and every
 30 seconds while it runs if something changed, so a crash loses at most
-half a minute. They open again at the next launch; private windows are
-never saved. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
+half a minute. They open again at the next launch, local file tabs
+included; private windows are never saved. When the last window was closed
+before quitting, that window comes back. A session file that cannot be
+read is not overwritten: it is kept next to the new one as
+`session.json.unreadable-<time>`. Closing the last tab of a workspace
+shows the window's next workspace that still has tabs; the window closes
+only when none has. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
 open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
 one; links that ask for a new window open as a new tab.
@@ -552,7 +557,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | Shortcut | Action |
 |----------|--------|
 | ⌘T | New tab |
-| ⌘W | Close tab (the window closes with its last tab; pinned tabs stay) |
+| ⌘W | Close tab (the window closes with the last tab of its last workspace; pinned tabs stay) |
 | ⌥⌘W | Close the other tabs (pinned tabs stay) |
 | ⇧⌘T | Reopen the last closed tab |
 | ⇧⌘] / ⇧⌘[, ⌥⌘→ / ⌥⌘← | Next / previous tab |
@@ -792,6 +797,7 @@ docs/adr/                    architecture decisions
 - [0032: The airy interface round](docs/adr/0032-airy-interface-round.md)
 - [0033: The privacy round](docs/adr/0033-privacy-round.md)
 - [0034: Quiet Graphite](docs/adr/0034-quiet-graphite.md)
+- [0035: Fixes from the code audit](docs/adr/0035-code-audit-fixes.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
