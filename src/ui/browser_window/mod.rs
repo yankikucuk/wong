@@ -37,8 +37,10 @@
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
 //!   `address_suggestions`
-//! - workspaces and panels: `workspace_*`, `theme_panel`, `library_panel`,
-//!   `site_panel`, `share_actions`, `site_style_views`, `extension_bridge`
+//! - workspaces and panels: `workspace_*`, `floating_panel` (how a panel
+//!   is shown), `site_panel`, `site_style_views`, `theme_panel`,
+//!   `downloads_panel`, `library_panel`, `share_actions`,
+//!   `extension_bridge`
 //! - look and motion: `page_card`, `page_scroll`, `sidebar_metrics`,
 //!   `motion`, `focus_mode`, `download_animation`, `media_card`
 
@@ -47,11 +49,13 @@ mod address_field;
 mod address_palette;
 mod address_suggestions;
 mod download_animation;
+mod downloads_panel;
 mod error_page;
 mod essentials;
 mod extension_bridge;
 mod find_bar;
 mod find_in_page;
+mod floating_panel;
 mod focus_mode;
 mod folder_actions;
 mod folder_views;
@@ -253,8 +257,9 @@ pub struct BrowserWindowState {
     theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
     /// The library panel over the sidebar, when open (`library_panel`).
     library_panel: RefCell<Option<library_panel::LibraryPanel>>,
-    /// The site information popover, while open (`site_panel`).
-    site_panel: RefCell<Option<Retained<objc2_app_kit::NSPopover>>>,
+    /// The panel shown over the page card, while one is open
+    /// (`floating_panel`): site information, Boost, theme or downloads.
+    open_panel: RefCell<Option<floating_panel::OpenPanel>>,
     /// Tabs whose page reads like an article (`reader_detection`).
     readable_pages: RefCell<std::collections::HashSet<usize>>,
     /// The shield badge inside the address field (decision 43).
@@ -296,7 +301,7 @@ pub struct BrowserWindowState {
     /// Recreated with the toolbar; shows whether the tab is in reader view.
     reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Recreated with the toolbar; present while downloads exist.
-    downloads_item: RefCell<Option<Retained<objc2_app_kit::NSMenuToolbarItem>>>,
+    downloads_item: RefCell<Option<Retained<NSToolbarItem>>>,
     /// Tabs showing the reader view, with the article's original address.
     reader_pages: RefCell<page_overrides::PageOverrides>,
     /// Tabs showing an error page, with the address that failed.
@@ -1082,6 +1087,8 @@ define_class!(
             settings::set_protection_disabled_for(&site, disable);
             unsafe { web_view.reload() };
             Self::apply_settings_to_all_windows();
+            // The site panel's switch sends this too; its list follows.
+            self.refresh_site_panel();
         }
 
         /// A History or Bookmarks menu item: opens its URL in the current tab.
@@ -1118,22 +1125,6 @@ define_class!(
             self.toggle_reader_for_selected_tab();
         }
 
-        /// Downloads menu: a finished download, shown in Finder.
-        #[unsafe(method(revealDownload:))]
-        fn reveal_download(&self, sender: &NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                downloads::reveal(index, self.mtm());
-            }
-        }
-
-        /// Downloads menu: stop a running download.
-        #[unsafe(method(cancelDownload:))]
-        fn cancel_download(&self, sender: &NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                downloads::cancel(index, self.mtm());
-            }
-        }
-
         #[unsafe(method(showDownloadsFolder:))]
         fn show_downloads_folder(&self, _sender: Option<&AnyObject>) {
             downloads::show_downloads_folder();
@@ -1150,8 +1141,8 @@ define_class!(
             Self::set_protection_enabled(true, self.mtm());
         }
 
-        /// Sidebar buttons that open a menu (shield, downloads): the menu
-        /// drops down under the button.
+        /// A button that opens a menu (the shield in the address field):
+        /// the menu drops down under the button.
         #[unsafe(method(showButtonMenu:))]
         fn show_button_menu(&self, sender: &NSButton) {
             if let Some(menu) = sender.menu() {
@@ -1521,13 +1512,30 @@ define_class!(
             self.boost_css_changed(sender.stringValue().to_string());
         }
 
-        /// The Boost editor's Reset; the button sits in the editor's row of
-        /// buttons, so the editor is two levels up.
+        /// The Boost editor's Reset.
         #[unsafe(method(resetBoost:))]
-        fn reset_boost_action(&self, sender: &NSButton) {
-            let editor = unsafe { sender.superview() }.and_then(|row| unsafe { row.superview() });
-            if let Some(editor) = editor {
-                self.reset_boost(&editor);
+        fn reset_boost_action(&self, _sender: Option<&AnyObject>) {
+            self.reset_boost();
+        }
+
+        /// A click beside the open panel (`floating_panel`).
+        #[unsafe(method(dismissPanel:))]
+        fn dismiss_panel_action(&self, _sender: Option<&AnyObject>) {
+            self.dismiss_panel();
+        }
+
+        /// The downloads button of the sidebar and of the toolbar.
+        #[unsafe(method(showDownloads:))]
+        fn show_downloads_action(&self, _sender: Option<&AnyObject>) {
+            self.show_downloads_panel();
+        }
+
+        /// A running download's × in the downloads panel; its tag is the
+        /// download's index.
+        #[unsafe(method(cancelDownloadFromRow:))]
+        fn cancel_download_from_row_action(&self, sender: &NSButton) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                downloads::cancel(index, self.mtm());
             }
         }
 

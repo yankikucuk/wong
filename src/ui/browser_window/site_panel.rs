@@ -1,94 +1,174 @@
-//! The site information panel (project decision 42), like Zen's site data
-//! panel: everything wong keeps for the shown site in one place, in a
-//! popover at the top right of the page. View > Site Information… and the
-//! shield's menu open it.
+//! The site information panel (project decision 42; rebuilt in decision
+//! 55, ADR 0034 step S6): everything wong does and keeps for the shown
+//! site in one panel of the shared kind (`design::panel`). View > Site
+//! Information… and the shield's menu open it.
 //!
-//! It shows the connection, the tracker and ad blocking switch for the
-//! site, remembered camera, microphone and location answers (each can be
-//! forgotten), the zoom level, the site's Boost and hidden elements, and a
-//! button that removes the site's cookies and data from the tab's own data
-//! store (so a container's jar is the one cleared).
+//! - **Header:** the site's icon, its name, whether the connection is
+//!   secure, and one switch: tracker and ad blocking for this site.
+//! - **Status:** trackers and ads, cookies from other sites, camera and
+//!   microphone, location, downloads (`model::site_status` decides the
+//!   lines). A remembered answer has "Forget" beside it; the zoom level
+//!   is listed while it is not 100%. There are no counts (decision 44).
+//! - **Actions:** the site's Boost and hidden elements (not in a private
+//!   window), and removing the site's cookies and data from the tab's
+//!   own data store (so a container's jar is the one cleared).
+//! - **Hint:** what to do when the site looks broken.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSColor, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSPopover, NSPopoverBehavior, NSStackView, NSTextField,
-    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSUserInterfaceItemIdentification,
+    NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSArray, NSEdgeInsets, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSArray, NSString};
 use objc2_web_kit::{WKWebView, WKWebsiteDataRecord, WKWebsiteDataStore};
 
+use super::floating_panel::PanelKind;
 use super::{BrowserWindowController, BrowsingMode, origin_of, site_of};
 use crate::localization::{Text, text};
-use crate::model::site_permissions::{Capability, Decision};
+use crate::model::site_permissions::Capability;
+use crate::model::site_status::{self, SiteFacts, Standing, StatusLine, Subject};
 use crate::services::settings;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{space, type_size};
+use crate::ui::design::panel::{self, Panel, RowContent};
+use crate::ui::design::{colors, symbol_size};
 
-const PANEL_WIDTH: f64 = 300.0;
+/// Between the capability codes in a "Forget" button's identifier.
+const CODE_SEPARATOR: char = ',';
 
 impl BrowserWindowController {
-    /// View > Site Information…: opens the panel for the shown page's site.
+    /// View > Site Information…: opens the panel for the shown page's
+    /// site, or closes it when it is open.
     pub(super) fn show_site_panel(&self) {
+        if self.open_panel_kind() == Some(PanelKind::Site) {
+            self.dismiss_panel();
+            return;
+        }
         let Some(web_view) = self.selected_web_view() else {
             return;
         };
         let Some(site) = site_of(&web_view) else {
             return;
         };
-        let Some(container) = self.ivars().page_container.get() else {
+        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        self.fill_site_panel(&panel, &site, &web_view);
+        self.present_panel(PanelKind::Site, panel);
+    }
+
+    /// Fills the open site panel again after something it shows changed
+    /// (the switch, a forgotten answer, the zoom).
+    pub(super) fn refresh_site_panel(&self) {
+        let Some(web_view) = self.selected_web_view() else {
             return;
         };
-        let mtm = self.mtm();
-        let view_controller = NSViewController::new(mtm);
-        let private = self.ivars().mode == BrowsingMode::Private;
-        view_controller.setView(&site_panel(&site, &web_view, private, self, mtm));
-        let popover = NSPopover::new(mtm);
-        popover.setBehavior(NSPopoverBehavior::Transient);
-        popover.setContentViewController(Some(&view_controller));
-        let bounds = container.bounds();
-        let top = if container.isFlipped() {
-            12.0
-        } else {
-            bounds.size.height - 12.0
+        let Some(site) = site_of(&web_view) else {
+            return;
         };
-        let anchor = NSRect::new(
-            objc2_foundation::NSPoint::new(bounds.size.width - PANEL_WIDTH / 2.0 - 16.0, top),
-            objc2_foundation::NSSize::new(1.0, 1.0),
-        );
-        popover.showRelativeToRect_ofView_preferredEdge(
-            anchor,
-            container,
-            objc2_foundation::NSRectEdge::MinY,
-        );
-        *self.ivars().site_panel.borrow_mut() = Some(popover);
+        self.refill_panel(PanelKind::Site, |panel| {
+            self.fill_site_panel(panel, &site, &web_view);
+        });
     }
 
-    fn close_site_panel(&self) {
-        if let Some(popover) = self.ivars().site_panel.borrow_mut().take() {
-            popover.close();
+    /// Puts the site panel's blocks for `site`, shown in `web_view`, into
+    /// `panel`.
+    fn fill_site_panel(&self, panel: &Panel, site: &str, web_view: &WKWebView) {
+        let mtm = self.mtm();
+        let facts = site_facts(site, web_view);
+        let target: &AnyObject = self;
+
+        let protection = panel::switch(
+            facts.is_protected(),
+            &self.accent(),
+            text(Text::SiteBlockTrackers),
+            sel!(toggleProtectionForSite:),
+            target,
+            mtm,
+        );
+        // With protection off in Settings there is nothing to switch here.
+        protection.setEnabled(facts.protection_enabled);
+        let host = unsafe { web_view.URL() }
+            .and_then(|url| url.host())
+            .map(|host| host.to_string());
+        let icon = host
+            .as_deref()
+            .and_then(|host| self.site_icon(host))
+            .unwrap_or_else(placeholder_icon);
+        panel.add(&panel::header(
+            Some(&icon),
+            site,
+            Some(text(if is_secure(web_view) {
+                Text::SiteSecure
+            } else {
+                Text::SiteNotSecure
+            })),
+            Some(&protection),
+            mtm,
+        ));
+
+        let mut status: Vec<Retained<NSView>> = site_status::status_lines(&facts)
+            .iter()
+            .map(|line| status_row(line, target, mtm))
+            .collect();
+        let zoom = unsafe { web_view.pageZoom() };
+        if (zoom - crate::model::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
+            let (reset, _) =
+                panel::chip_button(text(Text::SiteResetZoom), sel!(resetSiteZoom:), target, mtm);
+            status.push(panel::row(
+                &RowContent {
+                    title: text(Text::SiteZoom),
+                    detail: Some(
+                        &text(Text::SiteZoomValue)
+                            .replace("{percent}", &format!("{:.0}", zoom * 100.0)),
+                    ),
+                    trailing: Some(&reset),
+                    ..RowContent::default()
+                },
+                mtm,
+            ));
         }
+        panel.add(&panel::group(&status, mtm));
+
+        let mut actions = Vec::new();
+        if self.ivars().mode != BrowsingMode::Private {
+            actions.push(action(Text::SiteBoost, sel!(boostSite:), target, mtm));
+            if !settings::site_styles().get(site).zaps.is_empty() {
+                actions.push(action(
+                    Text::MenuShowZappedElements,
+                    sel!(showZappedElements:),
+                    target,
+                    mtm,
+                ));
+            }
+        }
+        actions.push(action(
+            Text::SiteRemoveData,
+            sel!(removeSiteData:),
+            target,
+            mtm,
+        ));
+        panel.add(&panel::group(&actions, mtm));
+        panel.add(&panel::hint(text(Text::SiteBrokenHint), mtm));
     }
 
-    /// The panel's "Forget" next to a remembered answer; the identifier is
-    /// the capability's code.
-    pub(super) fn forget_site_answer(&self, code: &str) {
+    /// The panel's "Forget" next to a remembered answer; `codes` names
+    /// the capabilities whose answers go (see [`forget_identifier`]).
+    pub(super) fn forget_site_answer(&self, codes: &str) {
         let Some(origin) = self
             .selected_web_view()
             .and_then(|web_view| origin_of(&web_view))
         else {
             return;
         };
-        if let Some(capability) = Capability::ALL
-            .into_iter()
-            .find(|capability| capability.code() == code)
-        {
-            settings::set_media_permission(&origin, capability, None);
+        for code in codes.split(CODE_SEPARATOR) {
+            if let Some(capability) = Capability::ALL
+                .into_iter()
+                .find(|capability| capability.code() == code)
+            {
+                settings::set_media_permission(&origin, capability, None);
+            }
         }
-        self.close_site_panel();
-        self.show_site_panel();
+        self.refresh_site_panel();
     }
 
     /// The panel's Reset Zoom.
@@ -102,8 +182,7 @@ impl BrowserWindowController {
         if let Some(web_view) = self.selected_web_view() {
             unsafe { web_view.setPageZoom(crate::model::zoom::ACTUAL_SIZE) };
         }
-        self.close_site_panel();
-        self.show_site_panel();
+        self.refresh_site_panel();
     }
 
     /// The panel's Remove Cookies and Data…: asks, then removes every kind
@@ -115,7 +194,7 @@ impl BrowserWindowController {
         let Some(site) = site_of(&web_view) else {
             return;
         };
-        self.close_site_panel();
+        self.dismiss_panel();
         let mtm = self.mtm();
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Warning);
@@ -183,194 +262,134 @@ pub fn record_matches(record_name: &str, site: &str) -> bool {
     site == record || site.ends_with(&format!(".{record}"))
 }
 
-fn site_panel(
-    site: &str,
-    web_view: &WKWebView,
-    private: bool,
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSView> {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(space::MEDIUM);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: space::LARGE,
-        left: space::LARGE,
-        bottom: space::LARGE,
-        right: space::LARGE,
-    });
-    let title = NSTextField::labelWithString(&NSString::from_str(site), mtm);
-    title.setFont(Some(&NSFont::boldSystemFontOfSize(14.0)));
-    stack.addArrangedSubview(&title);
-    let secure = unsafe { web_view.URL() }
-        .and_then(|url| url.scheme())
-        .is_some_and(|scheme| scheme.to_string() == "https")
-        && unsafe { web_view.hasOnlySecureContent() };
-    stack.addArrangedSubview(&grey(
-        text(if secure {
-            Text::SiteSecure
-        } else {
-            Text::SiteNotSecure
-        }),
-        mtm,
-    ));
-
-    let protection = unsafe {
-        NSButton::checkboxWithTitle_target_action(
-            &NSString::from_str(text(Text::SiteBlockTrackers)),
-            Some(target),
-            Some(sel!(toggleProtectionForSite:)),
-            mtm,
-        )
-    };
-    protection.setState(if settings::is_protection_disabled_for(site) {
-        NSControlStateValueOff
-    } else {
-        NSControlStateValueOn
-    });
-    protection.setEnabled(settings::protection_enabled());
-    stack.addArrangedSubview(&protection);
-
-    stack.addArrangedSubview(&heading(Text::SitePermissions, mtm));
-    let mut any_answer = false;
-    // Answers belong to the page's origin (decision 53c), not the site.
+/// What the settings say about `site`, shown in `web_view`. Remembered
+/// answers belong to the page's origin (decision 53c), not the site.
+fn site_facts(site: &str, web_view: &WKWebView) -> SiteFacts {
     let origin = origin_of(web_view);
-    for capability in Capability::ALL {
-        let Some(decision) = origin
+    let answer = |capability| {
+        origin
             .as_deref()
             .and_then(|origin| settings::media_permission(origin, capability))
-        else {
-            continue;
-        };
-        any_answer = true;
-        let label = format!(
-            "{}: {}",
-            text(match capability {
-                Capability::Camera => Text::SiteCamera,
-                Capability::Microphone => Text::SiteMicrophone,
-                Capability::Location => Text::SiteLocation,
-                Capability::Downloads => Text::SiteDownloads,
-            }),
-            text(match decision {
-                Decision::Allow => Text::SiteAllowed,
-                Decision::Deny => Text::SiteDenied,
-            })
-        );
-        let forget = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsForget)),
-                Some(target),
-                Some(sel!(forgetSiteAnswer:)),
-                mtm,
-            )
-        };
-        forget.setIdentifier(Some(&NSString::from_str(capability.code())));
-        forget.setControlSize(objc2_app_kit::NSControlSize::Small);
-        stack.addArrangedSubview(&row(&label, &forget, mtm));
+    };
+    SiteFacts {
+        protection_enabled: settings::protection_enabled(),
+        protection_off_for_site: settings::is_protection_disabled_for(site),
+        location_may_be_asked: settings::location_requests_allowed(),
+        camera: answer(Capability::Camera),
+        microphone: answer(Capability::Microphone),
+        location: answer(Capability::Location),
+        downloads: answer(Capability::Downloads),
     }
-    if !any_answer {
-        stack.addArrangedSubview(&grey(text(Text::SiteNoAnswers), mtm));
-    }
+}
 
-    let zoom = unsafe { web_view.pageZoom() };
-    if (zoom - crate::model::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {
-        let reset = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(text(Text::SiteResetZoom)),
-                Some(target),
-                Some(sel!(resetSiteZoom:)),
-                mtm,
-            )
-        };
-        reset.setControlSize(objc2_app_kit::NSControlSize::Small);
-        let label = text(Text::SiteZoom).replace("{percent}", &format!("{:.0}", zoom * 100.0));
-        stack.addArrangedSubview(&row(&label, &reset, mtm));
-    }
+/// Whether the page came over https with nothing insecure in it.
+fn is_secure(web_view: &WKWebView) -> bool {
+    unsafe { web_view.URL() }
+        .and_then(|url| url.scheme())
+        .is_some_and(|scheme| scheme.to_string() == "https")
+        && unsafe { web_view.hasOnlySecureContent() }
+}
 
-    if !private {
-        stack.addArrangedSubview(&heading(Text::SiteLook, mtm));
-        let style = settings::site_styles().get(site);
-        let looks = NSStackView::new(mtm);
-        looks.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        looks.addArrangedSubview(&small_button(
-            Text::MenuBoostSite,
-            sel!(boostSite:),
+/// The neutral globe for a site whose icon is not known.
+fn placeholder_icon() -> Retained<NSImage> {
+    controls::tinted_symbol_image(
+        "globe",
+        symbol_size::EXTRA_LARGE,
+        Weight::Regular,
+        &colors::TEXT_SECONDARY.color(),
+    )
+}
+
+/// One line of the status list: the subject, where it stands, and a
+/// check mark or "Forget" at its far end.
+fn status_row(line: &StatusLine, target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
+    let trailing: Option<Retained<NSView>> = if line.remembered.is_empty() {
+        line.assured.then(|| panel::check_mark(mtm))
+    } else {
+        let (chip, forget) = panel::chip_button(
+            text(Text::SettingsForget),
+            sel!(forgetSiteAnswer:),
             target,
             mtm,
-        ));
-        if !style.zaps.is_empty() {
-            looks.addArrangedSubview(&small_button(
-                Text::MenuShowZappedElements,
-                sel!(showZappedElements:),
-                target,
-                mtm,
-            ));
-        }
-        stack.addArrangedSubview(&looks);
+        );
+        forget.setIdentifier(Some(&NSString::from_str(&forget_identifier(
+            &line.remembered,
+        ))));
+        Some(chip)
+    };
+    panel::row(
+        &RowContent {
+            title: text(subject_name(line.subject)),
+            detail: Some(text(standing_name(line.standing))),
+            trailing: trailing.as_deref(),
+            ..RowContent::default()
+        },
+        mtm,
+    )
+}
+
+/// The identifier of a "Forget" button: the codes of the capabilities
+/// whose answers it removes.
+fn forget_identifier(capabilities: &[Capability]) -> String {
+    capabilities
+        .iter()
+        .map(|capability| capability.code())
+        .collect::<Vec<_>>()
+        .join(&CODE_SEPARATOR.to_string())
+}
+
+fn subject_name(subject: Subject) -> Text {
+    match subject {
+        Subject::Trackers => Text::SiteTrackers,
+        Subject::OtherSiteCookies => Text::SiteOtherCookies,
+        Subject::CameraAndMicrophone => Text::SiteCameraAndMicrophone,
+        Subject::Camera => Text::SiteCamera,
+        Subject::Microphone => Text::SiteMicrophone,
+        Subject::Location => Text::SiteLocation,
+        Subject::Downloads => Text::SiteDownloads,
     }
-
-    stack.addArrangedSubview(&small_button(
-        Text::SiteRemoveData,
-        sel!(removeSiteData:),
-        target,
-        mtm,
-    ));
-    stack
-        .widthAnchor()
-        .constraintEqualToConstant(PANEL_WIDTH)
-        .setActive(true);
-    Retained::into_super(stack)
 }
 
-fn heading(title: Text, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text(title)), mtm);
-    label.setFont(Some(&NSFont::boldSystemFontOfSize(11.0)));
-    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    Retained::into_super(Retained::into_super(label))
+fn standing_name(standing: Standing) -> Text {
+    match standing {
+        Standing::Blocked => Text::SiteBlocked,
+        Standing::NotBlocked => Text::SiteNotBlocked,
+        Standing::Allowed => Text::SiteAllowed,
+        Standing::Asks => Text::SiteAsks,
+    }
 }
 
-fn grey(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
-    label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
-    label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-    label.setPreferredMaxLayoutWidth(PANEL_WIDTH - 32.0);
-    Retained::into_super(Retained::into_super(label))
-}
-
-fn row(label: &str, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
-    let row = NSStackView::new(mtm);
-    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(space::SMALL);
-    row.addArrangedSubview(&NSTextField::labelWithString(
-        &NSString::from_str(label),
-        mtm,
-    ));
-    row.addArrangedSubview(control);
-    Retained::into_super(row)
-}
-
-fn small_button(
+/// A row of the actions group.
+fn action(
     title: Text,
     action: objc2::runtime::Sel,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(title)),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
-    button.setControlSize(objc2_app_kit::NSControlSize::Small);
-    Retained::into_super(Retained::into_super(button))
+    panel::action_row(
+        &RowContent {
+            title: text(title),
+            ..RowContent::default()
+        },
+        action,
+        target,
+        mtm,
+    )
+    .0
 }
 
 #[cfg(test)]
 mod tests {
-    use super::record_matches;
+    use super::*;
+
+    #[test]
+    fn a_forget_button_names_every_answer_it_removes() {
+        assert_eq!(
+            forget_identifier(&[Capability::Camera, Capability::Microphone]),
+            "camera,microphone"
+        );
+        assert_eq!(forget_identifier(&[Capability::Downloads]), "downloads");
+    }
 
     #[test]
     fn records_match_their_site_and_subdomains() {

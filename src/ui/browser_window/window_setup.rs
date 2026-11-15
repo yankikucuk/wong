@@ -59,7 +59,7 @@ impl BrowserWindowController {
             pinned_book: RefCell::new(essentials::PinnedBook::default()),
             theme_panel: RefCell::new(None),
             library_panel: RefCell::new(None),
-            site_panel: RefCell::new(None),
+            open_panel: RefCell::new(None),
             readable_pages: RefCell::new(std::collections::HashSet::new()),
             address_shield: OnceCell::new(),
             scrolled_pages: RefCell::new(std::collections::HashSet::new()),

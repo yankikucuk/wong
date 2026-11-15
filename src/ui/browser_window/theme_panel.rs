@@ -1,37 +1,45 @@
 //! The workspace theme panel (project decision 42), like Zen's gradient
-//! generator: Window > Workspace Theme… opens a small panel for the shown
+//! generator: Window > Workspace Theme… opens a panel for the shown
 //! workspace with ready-made gradients, one to three colour wells and a
 //! strength slider. Every change is saved and shown at once in every
-//! window showing the workspace; No Theme goes back to the plain colour.
-//! The model is `workspace_themes`.
+//! window showing the workspace; "No theme" goes back to the plain
+//! colour. The model is `workspace_themes`.
+//!
+//! It is a panel of the shared kind (`design::panel`, decision 55); it
+//! used to be a small titled utility window.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSColorSpace, NSColorWell, NSColorWellStyle, NSImage,
-    NSPanel, NSPopUpButton, NSSlider, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSView, NSWindowStyleMask,
+    NSButton, NSColor, NSColorSpace, NSColorWell, NSColorWellStyle, NSControlSize, NSImage,
+    NSLayoutAttribute, NSPopUpButton, NSSlider, NSStackView, NSUserInterfaceLayoutOrientation,
+    NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSRect, NSSize, NSString};
 
 use super::BrowserWindowController;
+use super::floating_panel::PanelKind;
 use crate::localization::{Text, text};
 use crate::model::workspace_themes::{
     MAXIMUM_COLORS, MAXIMUM_INTENSITY, MINIMUM_INTENSITY, PRESETS, Theme, parse_hex, to_hex,
 };
 use crate::services::settings;
-use crate::ui::design::space;
+use crate::ui::design::panel::{self, Panel, RowContent};
+use crate::ui::design::{radius, space};
 
-const SWATCH_SIZE: f64 = 44.0;
 const PRESETS_PER_ROW: usize = 4;
-/// The panel's content width; the stack's own fitting size leaves out
-/// the slider row.
-const PANEL_WIDTH: f64 = 300.0;
+/// Between two swatches of the ready-made gradients.
+const SWATCH_GAP: f64 = space::SMALL;
+/// Four swatches and their gaps fill the panel's width.
+const SWATCH_SIZE: f64 =
+    (panel::CONTENT_WIDTH - (PRESETS_PER_ROW - 1) as f64 * SWATCH_GAP) / PRESETS_PER_ROW as f64;
+/// Width and height of a colour well in its row.
+const WELL_WIDTH: f64 = 36.0;
+const WELL_HEIGHT: f64 = 22.0;
 
-/// The open panel and the controls that are read back.
+/// The open panel's workspace and the controls that are read back.
 pub struct ThemePanel {
-    panel: Retained<NSPanel>,
     workspace: String,
     count: Retained<NSPopUpButton>,
     wells: Vec<Retained<NSColorWell>>,
@@ -39,41 +47,43 @@ pub struct ThemePanel {
 }
 
 impl BrowserWindowController {
-    /// Window > Workspace Theme….
+    /// Window > Workspace Theme…: opens the panel, or closes it when it
+    /// is open.
     pub(super) fn show_theme_panel(&self) {
+        if self.open_panel_kind() == Some(PanelKind::Theme) {
+            self.dismiss_panel();
+            return;
+        }
         let workspace = self.workspace_id();
         let Some(current) = settings::workspaces().get(&workspace).cloned() else {
             return;
         };
-        if let Some(open) = self.ivars().theme_panel.borrow_mut().take() {
-            open.panel.close();
-        }
         let mtm = self.mtm();
         let theme = current
             .theme
             .clone()
             .unwrap_or_else(|| Theme::from_preset(&PRESETS[0]));
-        let panel = theme_window(&current.name, mtm);
-        let (content, count, wells, strength) = theme_controls(&theme, self, mtm);
-        // Measured before the panel's own size can constrain it.
-        let size = content.fittingSize();
-        panel.setContentView(Some(&content));
-        panel.setContentSize(size);
-        if let Some(window) = self.ivars().window.get() {
-            let frame = window.frame();
-            panel.setFrameTopLeftPoint(NSPoint::new(
-                frame.origin.x + frame.size.width - size.width - 40.0,
-                frame.origin.y + frame.size.height - 60.0,
-            ));
-        }
-        panel.makeKeyAndOrderFront(None);
+        let panel = Panel::new(self.surfaces().floating, mtm);
+        let (count, wells, strength) =
+            fill_theme_panel(&panel, &current.name, &theme, &self.accent(), self, mtm);
+        self.present_panel(PanelKind::Theme, panel);
+        // After presenting: closing the panel that was open clears this.
         *self.ivars().theme_panel.borrow_mut() = Some(ThemePanel {
-            panel,
             workspace,
             count,
             wells,
             strength,
         });
+    }
+
+    /// The theme panel went away (`floating_panel`): its colour wells let
+    /// go of the system colour panel, and the controls are forgotten.
+    pub(super) fn theme_panel_closed(&self) {
+        if let Some(closed) = self.ivars().theme_panel.borrow_mut().take() {
+            for well in &closed.wells {
+                well.deactivate();
+            }
+        }
     }
 
     /// A ready-made gradient was chosen (the tag is its index).
@@ -131,49 +141,105 @@ impl BrowserWindowController {
     }
 }
 
-fn theme_window(workspace_name: &str, mtm: MainThreadMarker) -> Retained<NSPanel> {
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 300.0)),
-        NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::UtilityWindow,
-        NSBackingStoreType::Buffered,
-        false,
-    );
-    unsafe { panel.setReleasedWhenClosed(false) };
-    panel.setTitle(&NSString::from_str(
-        &text(Text::ThemeTitle).replace("{name}", workspace_name),
-    ));
-    panel.setFloatingPanel(true);
-    panel.setHidesOnDeactivate(true);
-    panel
-}
-
-/// The panel's content and the controls read back later.
-fn theme_controls(
+/// Puts the theme panel's blocks into `panel` and returns the controls
+/// read back later: the colour count, the wells and the strength.
+fn fill_theme_panel(
+    panel: &Panel,
+    workspace_name: &str,
     theme: &Theme,
+    accent: &NSColor,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> (
-    Retained<NSView>,
     Retained<NSPopUpButton>,
     Vec<Retained<NSColorWell>>,
     Retained<NSSlider>,
 ) {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(space::MEDIUM);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: space::LARGE,
-        left: space::LARGE,
-        bottom: space::LARGE,
-        right: space::LARGE,
-    });
-    for row_presets in PRESETS.chunks(PRESETS_PER_ROW).enumerate() {
-        let (row_number, presets) = row_presets;
+    panel.add(&panel::header(
+        None,
+        &text(Text::ThemeTitle).replace("{name}", workspace_name),
+        None,
+        None,
+        mtm,
+    ));
+    panel.add(&preset_grid(target, mtm));
+
+    let count = NSPopUpButton::new(mtm);
+    count.setControlSize(NSControlSize::Small);
+    for number in 1..=MAXIMUM_COLORS {
+        count.addItemWithTitle(&NSString::from_str(&number.to_string()));
+    }
+    unsafe {
+        count.setTarget(Some(target));
+        count.setAction(Some(sel!(themeControlsChanged:)));
+    }
+    // The wells stand before the count, so the row reads "these colours,
+    // this many of them".
+    let colours = NSStackView::new(mtm);
+    colours.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    colours.setAlignment(NSLayoutAttribute::CenterY);
+    colours.setSpacing(space::TIGHT);
+    let mut wells = Vec::new();
+    for index in 0..MAXIMUM_COLORS {
+        let well = NSColorWell::colorWellWithStyle(NSColorWellStyle::Minimal, mtm);
+        well.setTag(index as isize);
+        unsafe {
+            well.setTarget(Some(target));
+            well.setAction(Some(sel!(themeControlsChanged:)));
+        }
+        for constraint in [
+            well.widthAnchor().constraintEqualToConstant(WELL_WIDTH),
+            well.heightAnchor().constraintEqualToConstant(WELL_HEIGHT),
+        ] {
+            constraint.setActive(true);
+        }
+        colours.addArrangedSubview(&well);
+        wells.push(well);
+    }
+    colours.addArrangedSubview(&count);
+
+    let strength = panel::slider(
+        f64::from(theme.intensity),
+        f64::from(MINIMUM_INTENSITY),
+        f64::from(MAXIMUM_INTENSITY),
+        accent,
+        sel!(themeControlsChanged:),
+        target,
+        mtm,
+    );
+    panel.add(&panel::group(
+        &[
+            control_row(Text::ThemeColorCount, &colours, mtm),
+            control_row(Text::ThemeStrength, &strength, mtm),
+        ],
+        mtm,
+    ));
+    let (no_theme, _) = panel::action_row(
+        &RowContent {
+            title: text(Text::ThemeNone),
+            ..RowContent::default()
+        },
+        sel!(clearWorkspaceTheme:),
+        target,
+        mtm,
+    );
+    panel.add(&panel::group(&[no_theme], mtm));
+
+    show_theme(&count, &wells, &strength, theme);
+    (count, wells, strength)
+}
+
+/// The ready-made gradients as swatches, four in a row. A swatch's tag
+/// is its preset's index.
+fn preset_grid(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
+    let grid = NSStackView::new(mtm);
+    grid.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    grid.setAlignment(NSLayoutAttribute::Leading);
+    grid.setSpacing(SWATCH_GAP);
+    for (row_number, presets) in PRESETS.chunks(PRESETS_PER_ROW).enumerate() {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
+        row.setSpacing(SWATCH_GAP);
         for (column, preset) in presets.iter().enumerate() {
             let button = unsafe {
                 NSButton::buttonWithImage_target_action(
@@ -192,68 +258,21 @@ fn theme_controls(
             );
             row.addArrangedSubview(&button);
         }
-        stack.addArrangedSubview(&row);
+        grid.addArrangedSubview(&row);
     }
+    Retained::into_super(grid)
+}
 
-    let count = NSPopUpButton::new(mtm);
-    for number in 1..=MAXIMUM_COLORS {
-        count.addItemWithTitle(&NSString::from_str(&number.to_string()));
-    }
-    unsafe {
-        count.setTarget(Some(target));
-        count.setAction(Some(sel!(themeControlsChanged:)));
-    }
-    stack.addArrangedSubview(&labelled(Text::ThemeColorCount, &count, mtm));
-
-    let wells_row = NSStackView::new(mtm);
-    wells_row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    wells_row.setSpacing(space::SMALL);
-    let mut wells = Vec::new();
-    for index in 0..MAXIMUM_COLORS {
-        let well = NSColorWell::colorWellWithStyle(NSColorWellStyle::Default, mtm);
-        well.setTag(index as isize);
-        unsafe {
-            well.setTarget(Some(target));
-            well.setAction(Some(sel!(themeControlsChanged:)));
-        }
-        wells_row.addArrangedSubview(&well);
-        wells.push(well);
-    }
-    stack.addArrangedSubview(&wells_row);
-
-    let strength = unsafe {
-        NSSlider::sliderWithValue_minValue_maxValue_target_action(
-            f64::from(theme.intensity),
-            f64::from(MINIMUM_INTENSITY),
-            f64::from(MAXIMUM_INTENSITY),
-            Some(target),
-            Some(sel!(themeControlsChanged:)),
-            mtm,
-        )
-    };
-    strength.setContinuous(true);
-    strength
-        .widthAnchor()
-        .constraintEqualToConstant(170.0)
-        .setActive(true);
-    stack.addArrangedSubview(&labelled(Text::ThemeStrength, &strength, mtm));
-
-    let clear = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(Text::ThemeNone)),
-            Some(target),
-            Some(sel!(clearWorkspaceTheme:)),
-            mtm,
-        )
-    };
-    stack.addArrangedSubview(&clear);
-    stack
-        .widthAnchor()
-        .constraintEqualToConstant(PANEL_WIDTH)
-        .setActive(true);
-
-    show_theme(&count, &wells, &strength, theme);
-    (Retained::into_super(stack), count, wells, strength)
+/// A row of the controls group: a name and its control.
+fn control_row(name: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    panel::row(
+        &RowContent {
+            title: text(name),
+            trailing: Some(control),
+            ..RowContent::default()
+        },
+        mtm,
+    )
 }
 
 /// Shows `theme` in the panel's controls.
@@ -327,7 +346,9 @@ fn swatch(colors: &[&str], _mtm: MainThreadMarker) -> Retained<NSImage> {
         .collect();
     let handler = block2::RcBlock::new(move |rect: NSRect| -> objc2::runtime::Bool {
         let path = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-            rect, 10.0, 10.0,
+            rect,
+            radius::ROW,
+            radius::ROW,
         );
         let stops = if colors.len() == 1 {
             vec![colors[0].clone(), colors[0].clone()]
@@ -347,14 +368,4 @@ fn swatch(colors: &[&str], _mtm: MainThreadMarker) -> Retained<NSImage> {
         false,
         &handler,
     )
-}
-
-fn labelled(label: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
-    let row = NSStackView::new(mtm);
-    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(space::SMALL);
-    let name = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
-    row.addArrangedSubview(&name);
-    row.addArrangedSubview(control);
-    Retained::into_super(row)
 }

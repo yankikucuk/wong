@@ -122,6 +122,27 @@ Things found but not fixed yet. Each entry says how it was found.
   last 100 closed tabs (in memory only); a workspace with more loses the
   oldest when cleared. Noted 2026-11-15.
 
+- **The panels were only looked at, not used.** Step S6 rebuilt the site
+  information panel, the Boost editor, the workspace theme panel and the
+  downloads list as panels inside the window. They were opened by a
+  temporary hook and seen in window captures (dark and light). Not yet
+  tried by hand: opening each from its menu command or button, the site
+  panel's switch, Forget and Reset, the action rows (Boost this site…,
+  Remove cookies and data…, Reset, Export…, No theme, Show Downloads
+  folder, Clear list), the sliders and pop-up buttons, the colour wells
+  with the system colour panel, typing CSS and leaving the field,
+  stopping a running download, clicking a finished one, a click beside
+  a panel, Esc, and the panel closing when another tab is shown. Which
+  lines the site panel shows is unit tested (`model::site_status`).
+  Noted 2026-11-15.
+- **A panel does not shrink in a short window.** A panel taller than
+  the page card runs past its bottom edge; the site panel is about 470
+  points high. Noted 2026-11-15.
+- **The "Private" label is cut short beside the reader button.** In a
+  private window with the sidebar at its default width, a page that
+  offers the reader leaves the label room for "Pri" only. Seen
+  2026-11-15 while capturing the site panel; it comes from step S5.
+
 ### From the decision 46 audits (2026-11-13), not done yet
 
 The other privacy and security findings were closed on 2026-11-15 (ADR

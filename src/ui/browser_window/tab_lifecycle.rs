@@ -202,6 +202,9 @@ impl BrowserWindowController {
             if let Some(bar) = ivars.find_bar.get() {
                 bar.hide();
             }
+            // The site panel and the Boost editor are about the page
+            // that was shown.
+            self.dismiss_page_panel();
             if ivars.mode == BrowsingMode::Standard {
                 extensions::tab_activated(&selected, self);
             }

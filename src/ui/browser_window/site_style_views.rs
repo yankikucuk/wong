@@ -16,9 +16,9 @@
 //! hidden; picking goes on until Esc. View > Show Hidden Elements brings the
 //! site's zapped elements back.
 //!
-//! The Boost editor is a popover at the top right of the page: font,
-//! brightness, contrast, saturation, inverted colours and the user's own
-//! CSS.
+//! The Boost editor is a panel of the shared kind (`design::panel`,
+//! decision 55): font, brightness, contrast, saturation, inverted colours
+//! and the user's own CSS.
 //! Changes apply as they are made and are saved for the site. Private
 //! windows offer no editor, so they never store which sites were visited,
 //! and no saved look is applied in them (decision 53f): the style element
@@ -29,26 +29,27 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSButton, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSPopUpButton, NSPopover,
-    NSPopoverBehavior, NSSlider, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSView, NSViewController,
+    NSBox, NSBoxType, NSButton, NSControlSize, NSControlStateValueOff, NSFocusRingType, NSFont,
+    NSPopUpButton, NSSlider, NSTextField, NSTitlePosition, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSSize, NSString};
 use objc2_web_kit::{
     WKContentWorld, WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
 };
 
+use super::floating_panel::PanelKind;
 use super::workspace_tabs::WaitingTabs;
 use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, site_of};
 use crate::localization::{Text, text};
 use crate::model::site_styles::{ADJUSTMENT_RANGE, Boost, BoostFont, SiteStyles};
 use crate::services::settings;
-use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{space, type_size};
+use crate::ui::design::panel::{self, Panel, RowContent};
+use crate::ui::design::{colors, radius, space, type_size};
 
 const CONTENT_WORLD_NAME: &str = "wong-site-styles";
 const ZAP_SCRIPT: &str = include_str!("assets/zap.js");
-const EDITOR_WIDTH: f64 = 300.0;
+/// Height of the field for the user's own CSS: four lines.
+const CSS_FIELD_HEIGHT: f64 = 64.0;
 
 /// Slider tags: which adjustment a slider changes.
 const BRIGHTNESS_TAG: isize = 0;
@@ -147,31 +148,29 @@ impl BrowserWindowController {
         else {
             return;
         };
-        let Some(container) = self.ivars().page_container.get() else {
+        if self.open_panel_kind() == Some(PanelKind::Boost) {
+            self.dismiss_panel();
             return;
-        };
+        }
         let boost = settings::site_styles().get(&site).boost;
-        let mtm = self.mtm();
-        let view_controller = NSViewController::new(mtm);
-        view_controller.setView(&boost_editor(&site, &boost, self, mtm));
-        let popover = NSPopover::new(mtm);
-        popover.setBehavior(NSPopoverBehavior::Transient);
-        popover.setContentViewController(Some(&view_controller));
-        let bounds = container.bounds();
-        let top = if container.isFlipped() {
-            12.0
-        } else {
-            bounds.size.height - 12.0
-        };
-        let anchor = NSRect::new(
-            objc2_foundation::NSPoint::new(bounds.size.width - EDITOR_WIDTH / 2.0 - 16.0, top),
-            objc2_foundation::NSSize::new(1.0, 1.0),
+        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        let icon = self
+            .selected_web_view()
+            .and_then(|web_view| unsafe { web_view.URL() })
+            .and_then(|url| url.host())
+            .and_then(|host| self.site_icon(&host.to_string()));
+        fill_boost_editor(
+            &panel,
+            &site,
+            icon.as_deref(),
+            &boost,
+            &self.accent(),
+            self,
+            self.mtm(),
         );
-        popover.showRelativeToRect_ofView_preferredEdge(
-            anchor,
-            container,
-            objc2_foundation::NSRectEdge::MinY,
-        );
+        self.present_panel(PanelKind::Boost, panel);
+        // After presenting: closing the panel that was open forgets the
+        // site it edited.
         *self.ivars().boost_site.borrow_mut() = Some(site);
     }
 
@@ -253,9 +252,13 @@ impl BrowserWindowController {
 
     /// The editor's Reset: the site's Boost goes (its Zaps stay) and the
     /// editor's controls go back to their neutral values.
-    pub(super) fn reset_boost(&self, editor: &NSView) {
+    pub(super) fn reset_boost(&self) {
         self.update_boost(|boost| *boost = Boost::default());
-        reset_view(editor);
+        if let Some(open) = self.ivars().open_panel.borrow().as_ref()
+            && open.kind == PanelKind::Boost
+        {
+            reset_view(open.panel.view());
+        }
     }
 }
 
@@ -306,31 +309,28 @@ fn pick_zap(web_view: &WKWebView, mtm: MainThreadMarker) {
     }
 }
 
-/// The editor's controls for `boost` of `site`.
-fn boost_editor(
+/// Puts the editor's blocks for `boost` of `site` into `panel`: the
+/// header, the adjustments as one group, the field for the user's own
+/// CSS, Reset and Export, and a note on where the Boost applies.
+fn fill_boost_editor(
+    panel: &Panel,
     site: &str,
+    icon: Option<&objc2_app_kit::NSImage>,
     boost: &Boost,
+    accent: &objc2_app_kit::NSColor,
     target: &AnyObject,
     mtm: MainThreadMarker,
-) -> Retained<NSView> {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(space::MEDIUM);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: space::LARGE,
-        left: space::LARGE,
-        bottom: space::LARGE,
-        right: space::LARGE,
-    });
-    let title = NSTextField::labelWithString(
-        &NSString::from_str(&text(Text::BoostTitle).replace("{site}", site)),
+) {
+    panel.add(&panel::header(
+        icon,
+        &text(Text::BoostTitle).replace("{site}", site),
+        None,
+        None,
         mtm,
-    );
-    title.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
-    stack.addArrangedSubview(&title);
+    ));
 
     let font = NSPopUpButton::new(mtm);
+    font.setControlSize(NSControlSize::Small);
     for (choice, label) in BoostFont::ALL.iter().zip([
         Text::BoostFontPage,
         Text::BoostFontSystem,
@@ -346,119 +346,123 @@ fn boost_editor(
         font.setTarget(Some(target));
         font.setAction(Some(sel!(boostFontChanged:)));
     }
-    stack.addArrangedSubview(&labelled(Text::BoostFont, &font, mtm));
-
+    let mut adjustments = vec![control_row(Text::BoostFont, &font, mtm)];
     for (tag, label, value) in [
         (BRIGHTNESS_TAG, Text::BoostBrightness, boost.brightness),
         (CONTRAST_TAG, Text::BoostContrast, boost.contrast),
         (SATURATION_TAG, Text::BoostSaturation, boost.saturation),
     ] {
-        let slider = unsafe {
-            NSSlider::sliderWithValue_minValue_maxValue_target_action(
-                f64::from(value),
-                f64::from(-ADJUSTMENT_RANGE),
-                f64::from(ADJUSTMENT_RANGE),
-                Some(target),
-                Some(sel!(boostSliderChanged:)),
-                mtm,
-            )
-        };
+        let slider = panel::slider(
+            f64::from(value),
+            f64::from(-ADJUSTMENT_RANGE),
+            f64::from(ADJUSTMENT_RANGE),
+            accent,
+            sel!(boostSliderChanged:),
+            target,
+            mtm,
+        );
         slider.setTag(tag);
-        slider.setContinuous(true);
-        slider.setNumberOfTickMarks(3);
-        slider
-            .widthAnchor()
-            .constraintEqualToConstant(170.0)
-            .setActive(true);
-        stack.addArrangedSubview(&labelled(label, &slider, mtm));
+        adjustments.push(control_row(label, &slider, mtm));
     }
+    let invert = panel::switch(
+        boost.invert,
+        accent,
+        text(Text::BoostInvert),
+        sel!(boostInvertToggled:),
+        target,
+        mtm,
+    );
+    adjustments.push(control_row(Text::BoostInvert, &invert, mtm));
+    panel.add(&panel::group(&adjustments, mtm));
 
-    let invert = unsafe {
-        NSButton::checkboxWithTitle_target_action(
-            &NSString::from_str(text(Text::BoostInvert)),
-            Some(target),
-            Some(sel!(boostInvertToggled:)),
+    panel.add(&panel::caption(text(Text::BoostCss), mtm));
+    panel.add(&css_field(&boost.css, target, mtm));
+
+    let actions = [
+        (Text::BoostReset, sel!(resetBoost:)),
+        (Text::ShareExportBoost, sel!(exportBoost:)),
+    ]
+    .map(|(title, action)| {
+        panel::action_row(
+            &RowContent {
+                title: text(title),
+                ..RowContent::default()
+            },
+            action,
+            target,
             mtm,
         )
-    };
-    invert.setState(if boost.invert {
-        NSControlStateValueOn
-    } else {
-        NSControlStateValueOff
+        .0
     });
-    stack.addArrangedSubview(&invert);
+    panel.add(&panel::group(&actions, mtm));
+    panel.add(&panel::hint(text(Text::BoostNote), mtm));
+}
 
-    let css_label = NSTextField::labelWithString(&NSString::from_str(text(Text::BoostCss)), mtm);
-    stack.addArrangedSubview(&css_label);
-    let css = NSTextField::textFieldWithString(&NSString::from_str(&boost.css), mtm);
-    css.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-        11.0,
+/// A row of the adjustments group: a name and its control.
+fn control_row(name: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    panel::row(
+        &RowContent {
+            title: text(name),
+            trailing: Some(control),
+            ..RowContent::default()
+        },
+        mtm,
+    )
+}
+
+/// The field for the user's own CSS: several lines in the monospaced
+/// font on a surface in the field colour, as the groups are.
+fn css_field(css: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
+    let field = NSTextField::textFieldWithString(&NSString::from_str(css), mtm);
+    field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
+        type_size::CAPTION,
         unsafe { objc2_app_kit::NSFontWeightRegular },
     )));
-    css.setUsesSingleLineMode(false);
-    if let Some(cell) = css.cell() {
+    field.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    field.setUsesSingleLineMode(false);
+    if let Some(cell) = field.cell() {
         cell.setWraps(true);
         cell.setScrollable(false);
     }
-    css.setPlaceholderString(Some(&NSString::from_str("p { line-height: 1.6 }")));
+    // The surface behind the field is its background and its outline.
+    field.setBordered(false);
+    field.setDrawsBackground(false);
+    field.setFocusRingType(NSFocusRingType::None);
+    field.setPlaceholderString(Some(&NSString::from_str("p { line-height: 1.6 }")));
     unsafe {
-        css.setTarget(Some(target));
-        css.setAction(Some(sel!(boostCssChanged:)));
+        field.setTarget(Some(target));
+        field.setAction(Some(sel!(boostCssChanged:)));
     }
-    css.widthAnchor()
-        .constraintEqualToConstant(EDITOR_WIDTH - 32.0)
-        .setActive(true);
-    css.heightAnchor()
-        .constraintEqualToConstant(64.0)
-        .setActive(true);
-    stack.addArrangedSubview(&css);
-    let note =
-        NSTextField::wrappingLabelWithString(&NSString::from_str(text(Text::BoostNote)), mtm);
-    note.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
-    note.setTextColor(Some(&objc2_app_kit::NSColor::secondaryLabelColor()));
-    note.setPreferredMaxLayoutWidth(EDITOR_WIDTH - 32.0);
-    stack.addArrangedSubview(&note);
+    field.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-    let reset = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(Text::BoostReset)),
-            Some(target),
-            Some(sel!(resetBoost:)),
-            mtm,
-        )
-    };
-    let export = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(text(Text::ShareExportBoost)),
-            Some(target),
-            Some(sel!(exportBoost:)),
-            mtm,
-        )
-    };
-    let buttons = NSStackView::new(mtm);
-    buttons.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    buttons.addArrangedSubview(&reset);
-    buttons.addArrangedSubview(&export);
-    stack.addArrangedSubview(&buttons);
-    stack
-        .widthAnchor()
-        .constraintEqualToConstant(EDITOR_WIDTH)
-        .setActive(true);
-    Retained::into_super(stack)
-}
-
-/// A row: label on the left, control on the right.
-fn labelled(label: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
-    let row = NSStackView::new(mtm);
-    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(space::SMALL);
-    let name = NSTextField::labelWithString(&NSString::from_str(text(label)), mtm);
-    name.widthAnchor()
-        .constraintEqualToConstant(82.0)
-        .setActive(true);
-    row.addArrangedSubview(&name);
-    row.addArrangedSubview(control);
-    Retained::into_super(row)
+    let surface = NSBox::new(mtm);
+    surface.setBoxType(NSBoxType::Custom);
+    surface.setTitlePosition(NSTitlePosition::NoTitle);
+    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
+    surface.setCornerRadius(radius::ROW);
+    surface.setBorderWidth(0.0);
+    surface.setFillColor(&colors::FIELD.color());
+    surface.addSubview(&field);
+    for constraint in [
+        surface
+            .heightAnchor()
+            .constraintEqualToConstant(CSS_FIELD_HEIGHT),
+        field
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&surface.topAnchor(), space::SMALL),
+        field
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&surface.bottomAnchor(), -space::SMALL),
+        field
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&surface.leadingAnchor(), space::SMALL),
+        field
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&surface.trailingAnchor(), -space::SMALL),
+    ] {
+        constraint.setActive(true);
+    }
+    Retained::into_super(surface)
 }
 
 /// Puts `view` and every control inside it back to "no Boost".

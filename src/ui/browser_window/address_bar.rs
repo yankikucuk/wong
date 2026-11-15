@@ -331,6 +331,9 @@ impl BrowserWindowController {
         if palette.is_open() {
             return;
         }
+        // One floating thing at a time: the palette would open under an
+        // open panel's click catcher.
+        self.dismiss_panel();
         for constraint in ivars.address_width_constraints.get().into_iter().flatten() {
             constraint.setActive(false);
         }

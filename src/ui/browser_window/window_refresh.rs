@@ -310,7 +310,6 @@ impl BrowserWindowController {
         self.refresh_address_field();
         self.refresh_window_title();
         self.refresh_address_shield();
-        self.refresh_downloads_item();
         self.refresh_reader_item();
         self.refresh_sidebar_controls();
         self.refresh_waiting_view();

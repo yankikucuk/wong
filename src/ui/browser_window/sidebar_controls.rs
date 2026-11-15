@@ -51,7 +51,7 @@ pub struct SidebarControls {
     pub accessory_row: Retained<NSStackView>,
     /// Opens the library panel (View > Show Library).
     pub library: Retained<NSButton>,
-    /// The footer's trailing end: this session's downloads as a menu.
+    /// The footer's trailing end: opens the downloads panel.
     pub downloads: Retained<NSButton>,
 }
 
@@ -122,7 +122,7 @@ impl SidebarControls {
         let downloads = quiet_icon_button(
             "arrow.down.circle",
             Text::ToolbarDownloads,
-            sel!(showButtonMenu:),
+            sel!(showDownloads:),
             target,
             mtm,
         );

@@ -10,8 +10,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSImage, NSMenu, NSMenuItem, NSMenuToolbarItem, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSImage, NSMenu, NSMenuItem, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarToggleSidebarItemIdentifier, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
@@ -184,111 +184,22 @@ pub fn protection_look(
     }
 }
 
-/// The downloads button: a menu listing this session's downloads.
+/// The downloads button: opens the downloads panel
+/// (`downloads_panel`).
 pub fn make_downloads_item(
     identifier: &NSString,
+    target: &AnyObject,
     mtm: MainThreadMarker,
-) -> Retained<NSMenuToolbarItem> {
-    let item = NSMenuToolbarItem::initWithItemIdentifier(NSMenuToolbarItem::alloc(mtm), identifier);
-    item.setShowsIndicator(false);
-    item.setBordered(true);
-    let label = NSString::from_str(text(Text::ToolbarDownloads));
-    item.setLabel(&label);
-    item.setToolTip(Some(&label));
-    item.setImage(
-        NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str("arrow.down.circle"),
-            Some(&label),
-        )
-        .as_deref(),
+) -> Retained<NSToolbarItem> {
+    let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), identifier);
+    configure_button(
+        &item,
+        "arrow.down.circle",
+        Text::ToolbarDownloads,
+        sel!(showDownloads:),
+        target,
     );
     item
-}
-
-/// Refills the downloads menu of the toolbar item.
-pub fn update_downloads_item(
-    item: &NSMenuToolbarItem,
-    downloads: &[crate::services::downloads::DownloadSummary],
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) {
-    item.setMenu(&downloads_menu(downloads, target, mtm));
-}
-
-/// The downloads menu: one row per download (finished ones reveal the file
-/// in Finder, running ones offer Cancel), then folder and clear. Shared by
-/// the toolbar item and the sidebar button.
-pub fn downloads_menu(
-    downloads: &[crate::services::downloads::DownloadSummary],
-    target: &AnyObject,
-    mtm: MainThreadMarker,
-) -> Retained<NSMenu> {
-    use crate::services::downloads::DownloadState;
-
-    let menu = NSMenu::new(mtm);
-    menu.setAutoenablesItems(false);
-    for download in downloads {
-        let index = download.index;
-        let name = if download.file_name.is_empty() {
-            text(Text::DownloadPreparing)
-        } else {
-            &download.file_name
-        };
-        let entry = NSMenuItem::new(mtm);
-        entry.setTag(index as isize);
-        match download.state {
-            DownloadState::Finished => {
-                entry.setTitle(&NSString::from_str(name));
-                unsafe {
-                    entry.setTarget(Some(target));
-                    entry.setAction(Some(sel!(revealDownload:)));
-                }
-            }
-            DownloadState::Failed => {
-                entry.setTitle(&NSString::from_str(&format!(
-                    "{name} — {}",
-                    text(Text::DownloadFailed)
-                )));
-                entry.setEnabled(false);
-            }
-            DownloadState::InProgress { fraction } => {
-                let progress = fraction.map_or_else(
-                    || "…".to_string(),
-                    |fraction| format!("{:.0}%", fraction * 100.0),
-                );
-                entry.setTitle(&NSString::from_str(&format!("{name} — {progress}")));
-                let actions = NSMenu::new(mtm);
-                let cancel = NSMenuItem::new(mtm);
-                cancel.setTitle(&NSString::from_str(text(Text::DownloadCancel)));
-                cancel.setTag(index as isize);
-                unsafe {
-                    cancel.setTarget(Some(target));
-                    cancel.setAction(Some(sel!(cancelDownload:)));
-                }
-                actions.addItem(&cancel);
-                entry.setSubmenu(Some(&actions));
-            }
-        }
-        menu.addItem(&entry);
-    }
-    // The sidebar's button opens this menu before anything was downloaded
-    // too; a list that is empty needs no line under it.
-    if !downloads.is_empty() {
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-    }
-    for (title, action) in [
-        (Text::DownloadsShowFolder, sel!(showDownloadsFolder:)),
-        (Text::DownloadsClear, sel!(clearDownloads:)),
-    ] {
-        let entry = NSMenuItem::new(mtm);
-        entry.setTitle(&NSString::from_str(text(title)));
-        unsafe {
-            entry.setTarget(Some(target));
-            entry.setAction(Some(action));
-        }
-        menu.addItem(&entry);
-    }
-    menu
 }
 
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit

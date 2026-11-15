@@ -17,6 +17,7 @@ pub mod shortcuts;
 pub mod site_icon_cache;
 pub mod site_permissions;
 pub mod site_routes;
+pub mod site_status;
 pub mod site_styles;
 pub mod suggestion_list;
 pub mod tab_folders;

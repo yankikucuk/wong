@@ -12,6 +12,9 @@
 //! - `corners`: views whose corners follow the window's (macOS 27).
 //! - `surface`: the opaque, hairlined, shadowed surface of everything that
 //!   floats over the window.
+//! - `panel`: the one component small floating panels are built from: a
+//!   header, groups of rows, an optional hint, and the switch, chip
+//!   button and slider their rows carry.
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
 //!   scale, key labels, glass surfaces.
@@ -25,6 +28,7 @@ pub mod colors;
 pub mod controls;
 pub mod corners;
 pub mod density;
+pub mod panel;
 pub mod surface;
 pub mod tokens;
 

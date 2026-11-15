@@ -432,3 +432,142 @@ Window captures without input, with a throwaway home:
 - `wong://history` and `wong://bookmarks` still draw letter badges; the
   library becomes a sidebar mode in step S6.
 
+## S6. Panels and library
+
+### What changed: panels
+
+The site information panel and the Boost editor were system popovers
+with an arrow, the workspace theme panel a titled utility window, and
+the downloads list a menu. The four are one kind of panel now.
+
+**The component** (`ui/design/panel.rs`).
+
+| Part | Size |
+|---|---|
+| Panel | 300 wide, floating colour, hairline, shadow, radius as the palette's; blocks 12 from its edge and 12 apart |
+| Header | picture 24, title 13 pt semibold, second line 11 pt secondary, a control at the far end |
+| Group | rounded box (radius 10) in the field colour; rows 36 high, content 12 from the edge, a hairline between two rows |
+| Row | optional picture 16, title 13 pt, detail 12 pt secondary, optional control at the far end |
+| Hint and caption | 11 pt secondary |
+| Switch | 34 by 20, the accent while on |
+
+- A `Panel` is a `FloatingSurface` with a column of blocks: `header`,
+  `group` (of `row` and `action_row`), `caption`, `hint`, or any view a
+  panel brings itself (the theme panel's swatches, the Boost editor's
+  CSS field).
+- The controls rows carry are built there too: `switch` (a toggle
+  button drawn as a capsule with a knob, because the system's switch
+  cannot take the window's accent), `chip_button` ("Forget", "Reset":
+  an outlined word, shaped like a key label), `slider` (its filled part
+  in the accent) and `check_mark`.
+- An action row is clickable over its whole width; a control at its far
+  end keeps its own clicks.
+
+**How a panel is shown** (`browser_window/floating_panel.rs`). A panel
+is a view inside the browser window, over a corner of the page card,
+like the address palette; a window shows one at a time. It is not a
+popover and not a second window, so its text field and pop-up buttons
+need no second key window, the theme panel's colour wells can use the
+system colour panel while the panel stays, and the surface is the same
+as the palette's. A see-through button under the panel covers the rest
+of the window: a click beside the panel closes it. Esc closes it too
+(one key watcher, as for the link preview), and so does calling it
+again (View > Site Information… twice). The site panel and the Boost
+editor also close when another tab is shown, and any panel closes when
+the address palette opens. With the sidebar, panels sit at the card's
+near top corner (beside the address field and its shield) and the
+downloads list at its near bottom corner (beside the downloads button);
+with tabs on top, all sit at the far top corner, under the toolbar.
+
+**Site information panel** (`site_panel.rs`, lines from
+`model/site_status.rs`).
+
+- Header: the site's icon (the one the window loaded or the cached
+  one, else a globe), the site, "Secure connection" or "Connection is
+  not secure", and the switch for tracker and ad blocking on this site.
+  The switch is disabled while protection is off in Settings.
+- Status list: *Trackers and ads* (Blocked with a check mark, or Not
+  blocked), *Cookies from other sites* (always Blocked with a check
+  mark: WebKit keeps them out whatever the switch says, measured for
+  ADR 0033), *Camera and microphone*, *Location*, *Downloads*. These
+  three read the remembered answer for the page's origin
+  (`settings::media_permission`): Allowed, Blocked, or Ask each time.
+  Location says Blocked while Settings refuses every location request.
+  Camera and microphone share a line while they stand the same and get
+  a line each when they differ.
+- A line with a remembered answer has **Forget**, which removes exactly
+  the answers behind that line and fills the panel again in place. A
+  zoom level other than 100% is listed with **Reset**.
+- Actions: Boost this site… and Show Hidden Elements (not in a private
+  window), Remove cookies and data….
+- Hint: "Site looks broken? Turn the switch off for this site."
+- No counts of anything (decision 44).
+
+**Boost editor** (`site_style_views.rs`): a header with the site's
+icon, one group (font, brightness, contrast, saturation, invert), the
+CSS field on a surface in the field colour, Reset and Export… as
+action rows, and the note as the hint.
+
+**Workspace theme panel** (`theme_panel.rs`): the ready-made gradients
+as eight swatches that fill the panel's width, one group (the colour
+wells with their count, the strength), "No theme" as an action row.
+It closes like the other panels; it used to stay until its close
+button was pressed.
+
+**Downloads list** (`downloads_panel.rs`): the eight most recent
+downloads of the session, newest first. A finished one shows its file
+in Finder when clicked; a running one shows its percentage and a
+button that stops it, and the panel fills again while files download;
+a failed one says so. Under the list: Show Downloads folder and Clear
+list. The toolbar's downloads item (tabs on top) is an ordinary button
+now instead of a menu item.
+
+### Why: panels
+
+Principle 5: every floating surface is the same family. Four system
+chromes for four small lists was the audit's finding. Showing panels
+inside the window, as the palette already is, is what makes one
+surface possible; a popover brings its own material and arrow, and a
+borderless child window cannot take the keyboard without a subclass.
+
+### What was measured: panels
+
+The panels cannot be opened without input, and the owner was using the
+Mac. They were opened by a hook that existed only in the working tree
+(never committed) and called the same methods the menu commands call,
+a few seconds after launch. Window captures without input, with a
+throwaway home:
+
+- site panel, dark and light: header with icon and switch, the list
+  with two check marks, Camera "Blocked" with Forget and Microphone
+  "Ask each time" on separate lines (a camera answer was stored for
+  the capture), Downloads "Allowed" with Forget, both actions, the
+  hint;
+- site panel in a private window, dark: private floating colour and
+  accent, no Boost row;
+- Boost editor and theme panel, dark and light;
+- downloads list: empty (dark), a finished and a failed download
+  (light), a running one at 11% with its stop button (dark), and the
+  empty list with tabs on top (dark, far top corner).
+
+The page behind the panels is blank in these captures: another app's
+window covered wong's while they were taken, and WebKit does not paint
+a covered page. The same happened with the build before this step.
+
+### What was not tried: panels
+
+- Nothing was clicked or typed: the switch, Forget, Reset, the action
+  rows, the sliders, the pop-up buttons, the colour wells with the
+  system colour panel, typing CSS, the stop button of a running
+  download, a click beside a panel, and Esc. `docs/KNOWN-ISSUES.md`
+  lists them.
+- The sliders' filled part was grey in the captures, as AppKit draws
+  controls in a window that is not the key window; the accent on them
+  was not seen.
+- A panel taller than the page card (a short window) is not handled;
+  the site panel is about 470 points high with every line.
+- Rows do not light up under the pointer.
+- The check marks are in the secondary colour, not green as in the
+  mock-up: a green would have been the only colour in the panels that
+  is not content, and a new token.
+

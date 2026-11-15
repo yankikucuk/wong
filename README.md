@@ -34,8 +34,11 @@ See [ADR 0031](docs/adr/0031-local-files-json-and-media.md).
 
 Files are saved to `~/Downloads` and never overwrite an existing file. Each
 one is marked with the macOS quarantine attribute, so Gatekeeper checks
-downloaded apps before they open. The toolbar's downloads button lists this
-session's downloads; the list is not kept after quitting.
+downloaded apps before they open. The downloads button (in the sidebar's
+footer, or in the toolbar with tabs on top) opens a panel with this
+session's most recent downloads: click a finished one to see it in Finder,
+stop a running one with its ×, open the Downloads folder or clear the
+list. The list is not kept after quitting.
 
 The first time a site starts a download, wong asks whether that site may
 download, with "Remember my decision" already ticked, so a page cannot fill
@@ -187,7 +190,8 @@ fingers over the sidebar to move to the next or previous workspace.
 **Window > Workspace Theme…** gives the shown workspace a gradient instead
 of a single colour, like Zen's theme picker: pick one of the ready-made
 gradients or up to three colours of your own, and set how strongly it
-shows. No Theme goes back to the plain colour. The workspace's
+shows. "No theme" goes back to the plain colour. The panel sits over the
+page's corner; a click beside it or Esc closes it. The workspace's
 colour is also the window's one accent: the address field's outline and
 caret while you type, the outline of the pinned tile you are on, the
 shown workspace's bar in the footer, the split view's focus line and the
@@ -283,16 +287,21 @@ never shared: exports leave it out and imports drop it, because on
 someone else's site it could read what they type.
 
 **View > Site Information…** (also in the shield's menu) shows what wong
-keeps for the shown site in one panel: whether the connection is secure,
-tracker and ad blocking for the site, remembered camera, microphone and
-location answers (each can be forgotten), a changed zoom level with Reset,
-the site's Boost and hidden elements, and **Remove Cookies and Data…**,
-which clears the site from the tab's own cookie jar (a container's, in a
-container workspace) and reloads the page.
+does and keeps for the shown site in one panel. Its header has the site's
+icon and name, whether the connection is secure, and one switch: tracker
+and ad blocking for this site. Under it is a short list: trackers and
+ads, cookies from other sites, camera and microphone, location and
+downloads, each with where it stands (blocked, allowed, ask each time).
+A remembered answer has **Forget** beside it, and a changed zoom level is
+listed with **Reset**. Then come the site's Boost and hidden elements,
+and **Remove cookies and data…**, which clears the site from the tab's
+own cookie jar (a container's, in a container workspace) and reloads the
+page. The panel counts nothing. If a site looks broken, turn the switch
+off for it.
 
-**View > Boost Site…** changes how the shown site looks, in a popover at
-the top right of the page: font, brightness, contrast, saturation,
-inverted colours and your own CSS. Changes apply at once and are kept for
+**View > Boost Site…** changes how the shown site looks, in a panel over
+the page's corner: font, brightness, contrast, saturation, inverted
+colours and your own CSS. Changes apply at once and are kept for
 that site. **View > Zap Elements…** hides parts of a site: the element
 under the pointer is outlined, a click hides it (now and on later visits),
 and Esc ends picking; **View > Show Hidden Elements** brings them back.
@@ -575,6 +584,7 @@ src/
     share_format.rs          the .wong share file format and its checks (tested)
     tab_sleep.rs             when idle tabs go to sleep (tested)
     site_routes.rs           which sites open in which workspace (tested)
+    site_status.rs           the lines of the site information panel (tested)
     workspaces.rs            the workspace list and its rules (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
@@ -632,6 +642,7 @@ src/
       address_bar.rs         typing, suggestions, opening the address palette
       extension_bridge.rs    extension buttons, tab events, extension tabs
       toolbar.rs             toolbar items per tab layout
+      floating_panel.rs      showing a panel over the page card; Esc and clicks beside it
       tab_views/             the tab views of both layouts
         pill.rs              the tab view both layouts share, its menu
         strip.rs             the top layout's tab strip
@@ -643,6 +654,7 @@ src/
       tab_selection.rs       selecting several tabs; dragging a tab to split
       essentials.rs          Essentials and pinned tabs' home pages
       theme_panel.rs         the workspace theme panel
+      downloads_panel.rs     the downloads list (tested)
       library_panel.rs       downloads, history and bookmarks over the sidebar
       site_panel.rs          the site information panel (tested)
       share_actions.rs       exporting and importing shared setups
@@ -689,6 +701,7 @@ src/
       density.rs             Airy or Compact sizes
       corners.rs             surfaces whose corners follow the window's
       surface.rs             the opaque surface of everything that floats
+      panel.rs               the panel: header, groups of rows, hint, switch, chip button
       controls.rs            shared buttons, labels, key labels and glass
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs

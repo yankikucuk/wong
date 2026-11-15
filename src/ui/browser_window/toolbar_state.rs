@@ -6,21 +6,13 @@
 use super::*;
 
 impl BrowserWindowController {
-    pub(super) fn refresh_downloads_item(&self) {
-        let Some(item) = self.ivars().downloads_item.borrow().clone() else {
-            return;
-        };
-        let summaries = downloads::summaries(self.is_private(), self.mtm());
-        toolbar::update_downloads_item(&item, &summaries, self, self.mtm());
-    }
-
     pub(super) fn shows_downloads(&self) -> bool {
         !downloads::summaries(self.is_private(), self.mtm()).is_empty()
     }
 
     /// Called by the download manager after every change and while files
     /// download. Rebuilds the toolbar when its downloads button has to
-    /// appear or disappear; otherwise only refreshes the menus.
+    /// appear or disappear, and refills an open downloads panel.
     pub fn downloads_did_change() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
@@ -38,10 +30,8 @@ impl BrowserWindowController {
                 // The toolbar delegate recreates the button if needed.
                 *controller.ivars().downloads_item.borrow_mut() = None;
                 controller.apply_layout(TabLayout::Top);
-            } else {
-                controller.refresh_downloads_item();
-                controller.refresh_sidebar_controls();
             }
+            controller.refresh_downloads_panel();
         }
     }
 
@@ -69,10 +59,9 @@ impl BrowserWindowController {
             return Some(item);
         }
         if identifier.to_string() == toolbar::DOWNLOADS {
-            let item = toolbar::make_downloads_item(identifier, self.mtm());
+            let item = toolbar::make_downloads_item(identifier, self, self.mtm());
             *self.ivars().downloads_item.borrow_mut() = Some(item.clone());
-            self.refresh_downloads_item();
-            return Some(Retained::into_super(item));
+            return Some(item);
         }
         let address_view = self
             .ivars()
@@ -127,7 +116,6 @@ impl BrowserWindowController {
             return;
         };
         let controls = &sidebar.controls;
-        let mtm = self.mtm();
 
         design::controls::set_symbol(
             &controls.back,
@@ -179,13 +167,6 @@ impl BrowserWindowController {
 
         // Only pages that read like articles offer the reader (decision 43).
         controls.reader.setHidden(!self.offers_reader());
-
-        if let Some(button) = ivars.sidebar_downloads_button.borrow().as_ref() {
-            let summaries = downloads::summaries(self.is_private(), mtm);
-            let menu = toolbar::downloads_menu(&summaries, self, mtm);
-            // SAFETY: as above, a plain NSMenu.
-            unsafe { button.setMenu(Some(&menu)) };
-        }
     }
 
     /// Shows the sidebar as the icon rail or in full (decision 50).
