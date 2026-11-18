@@ -18,7 +18,8 @@ use objc2_app_kit::{
     NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSDistributedNotificationCenter, NSNotification, NSObjectProtocol, NSString,
+    MainThreadMarker, NSDistributedNotificationCenter, NSNotification,
+    NSNotificationSuspensionBehavior, NSObjectProtocol, NSString,
 };
 
 /// Posted by the login window when the screen locks.
@@ -84,11 +85,16 @@ pub fn start(mtm: MainThreadMarker) {
             for name in [SCREEN_LOCKED, SCREEN_SAVER_STARTED] {
                 // SAFETY: as above.
                 unsafe {
-                    distributed.addObserver_selector_name_object(
+                    // Delivered at once even while wong is in the
+                    // background (where macOS would otherwise hold
+                    // distributed notifications back): the screen locking
+                    // must lock wong now (security review L3).
+                    distributed.addObserver_selector_name_object_suspensionBehavior(
                         &observer,
                         sel!(lockPasswords:),
                         Some(&NSString::from_str(name)),
                         None,
+                        NSNotificationSuspensionBehavior::DeliverImmediately,
                     );
                 }
             }
