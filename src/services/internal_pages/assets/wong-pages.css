@@ -5,7 +5,7 @@
  * `internal_pages::PAGE_STYLE_SHEET`, and the JSON viewer adopts it into
  * the JSON document. Change a page's look here, not in the page.
  *
- * The look follows LookAway (decision 64): blue-violet tinted dark
+ * The look follows LookAway (decision 64): neutral grey dark
  * surfaces, light mode white with very light cards, the system font,
  * grouped cards with 12px corners and no shadows, rows with 1px
  * separators, filled borderless buttons with one primary, keycap hints,
@@ -26,6 +26,11 @@
  * `internal_pages` pins them. One deliberate difference: the light
  * secondary text is #6e6e73, not #86868b, because pages set long runs of
  * 12-13px secondary text, which needs 4.5:1 on the light card.
+ *
+ * The dark greys are neutral, like the browser window's own chrome
+ * (decision 67c): LookAway's blue-violet steps became the greys of the
+ * same luminance, so the steps and contrasts are unchanged. Only the new
+ * tab page's clock glow and a private window's accent keep a violet.
  */
 
 /* 1. Tokens ------------------------------------------------------------ */
@@ -102,17 +107,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #1f1f28;
-    --card: #26262e;
-    --control: #36363e;
-    --control-hover: #3f3f48;
-    --row-hover: #2d2d34;
-    --separator: #303038;
-    --icon-circle: #3a3a42;
+    --page: #1f2022;
+    --card: #262729;
+    --control: #363739;
+    --control-hover: #3f4042;
+    --row-hover: #2d2e30;
+    --separator: #303133;
+    --icon-circle: #3a3b3d;
     --on-icon-circle: rgba(255, 255, 255, 0.9);
 
     --text: rgba(255, 255, 255, 0.92);
-    --text-secondary: #9a9aa2;
+    --text-secondary: #9a9b9d;
 
     --accent: #387bf5;
     --accent-hover: #4b88f7;
@@ -153,8 +158,8 @@
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
   :root {
-    --separator: #4a4a55;
-    --text-secondary: #c2c2ca;
+    --separator: #4a4b4d;
+    --text-secondary: #c2c3c5;
   }
 }
 

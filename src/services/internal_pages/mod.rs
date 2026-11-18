@@ -340,11 +340,11 @@ mod tests {
             assert!(light.contains(declaration), "light: {declaration}");
         }
         for declaration in [
-            "--page: #1f1f28;",
-            "--card: #26262e;",
-            "--control: #36363e;",
-            "--separator: #303038;",
-            "--text-secondary: #9a9aa2;",
+            "--page: #1f2022;",
+            "--card: #262729;",
+            "--control: #363739;",
+            "--separator: #303133;",
+            "--text-secondary: #9a9b9d;",
             "--accent: #387bf5;",
         ] {
             assert!(dark.contains(declaration), "dark: {declaration}");
@@ -353,6 +353,36 @@ mod tests {
         for step in ["#d771d1", "#e7697f", "#eaab37"] {
             assert!(light.contains(step), "ramp: {step}");
         }
+    }
+
+    /// Decision 67c: the pages' dark greys are neutral, like the browser
+    /// window's chrome (#1b1c1e, #232427: channels at most five apart).
+    /// Every opaque colour of the dark token block except the accents is
+    /// checked; the violet clock glow and the private accent live in
+    /// their own rules, outside this block.
+    #[test]
+    fn the_dark_page_tokens_are_neutral_greys() {
+        let (_, rest) = PAGE_STYLE_SHEET
+            .split_once("@media (prefers-color-scheme: dark)")
+            .expect("the sheet has a dark block");
+        let dark = rest.split_once("\n}\n").map_or(rest, |(block, _)| block);
+        let mut checked = 0;
+        for line in dark.lines().map(str::trim) {
+            let Some((name, value)) = line.split_once(": #") else {
+                continue;
+            };
+            if name.contains("accent") || name.contains("danger") {
+                continue;
+            }
+            let hex = value.trim_end_matches(';');
+            let channels: Vec<u8> = (0..3)
+                .map(|index| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap())
+                .collect();
+            let spread = channels.iter().max().unwrap() - channels.iter().min().unwrap();
+            assert!(spread <= 5, "{name} #{hex} should be a neutral grey");
+            checked += 1;
+        }
+        assert!(checked >= 8, "only {checked} dark greys found");
     }
 
     /// Pages load nothing from outside wong (no web fonts, no CDN, no

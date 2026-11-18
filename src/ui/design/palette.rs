@@ -1,5 +1,5 @@
 //! The redesign's colour tokens (decisions 64 and 65, ADR 0040), derived
-//! from the macOS app LookAway: blue-violet tinted dark surfaces, a calm
+//! from the macOS app LookAway: neutral grey dark surfaces, a calm
 //! near-white light mode, one blue accent, a warm orchid-to-gold ramp for
 //! navigation tiles. Transient surfaces (R2) use the same tokens in
 //! LookAway's shapes (`design::transient`, ADR 0042).
@@ -19,12 +19,19 @@
 //! `Token::color` gives a dynamic `NSColor` that follows the appearance
 //! of the view it is drawn in. The values were sampled from LookAway's
 //! press-kit screenshots (`lookaway-design.md`, section 4).
+//!
+//! The dark greys are neutral, like the browser window's own chrome
+//! (`colors::WINDOW`, `colors::CARD`, decision 67c): LookAway's measured
+//! steps leaned blue-violet; each was replaced by the grey of the same
+//! luminance in the chrome's faint cool lean (green one above red, blue
+//! three above), so every step and every contrast stayed where it was.
+//! The light shades are LookAway's, unchanged.
 
 use super::colors::{Shade, Token};
 
 /// The window's ground: the content area beside the sidebar.
 pub const WINDOW: Token = Token {
-    dark: Shade::opaque(0x1F_1F_28),
+    dark: Shade::opaque(0x1F_20_22),
     light: Shade::opaque(0xFF_FF_FF),
 };
 
@@ -34,7 +41,7 @@ pub const WINDOW: Token = Token {
 pub const SIDEBAR_TINT: Token = Token {
     dark: Shade {
         opacity: 0.72,
-        ..Shade::opaque(0x1C_1D_25)
+        ..Shade::opaque(0x1C_1D_1F)
     },
     light: Shade {
         opacity: 0.72,
@@ -43,27 +50,27 @@ pub const SIDEBAR_TINT: Token = Token {
 };
 
 /// The one-point rim round the floating sidebar and transient surfaces:
-/// a bluish line in dark mode, where a shadow would not read.
+/// a light grey line in dark mode, where a shadow would not read.
 pub const SIDEBAR_RIM: Token = Token {
-    dark: Shade::opaque(0x43_48_60),
+    dark: Shade::opaque(0x48_49_4B),
     light: Shade::opaque(0xE2_E2_E6),
 };
 
 /// A grouped card of rows, one step above the window.
 pub const CARD: Token = Token {
-    dark: Shade::opaque(0x26_26_2E),
+    dark: Shade::opaque(0x26_27_29),
     light: Shade::opaque(0xF7_F7_F7),
 };
 
 /// Filled buttons and the pop-up's chevron disc, one step above a card.
 pub const CONTROL: Token = Token {
-    dark: Shade::opaque(0x36_36_3E),
+    dark: Shade::opaque(0x36_37_39),
     light: Shade::opaque(0xE4_E4_E4),
 };
 
 /// The selected sidebar row: a neutral highlight, never the accent.
 pub const SELECTION: Token = Token {
-    dark: Shade::opaque(0x2D_2D_34),
+    dark: Shade::opaque(0x2D_2E_30),
     light: Shade::opaque(0xE7_E5_E6),
 };
 
@@ -75,20 +82,20 @@ pub const SELECTION_RIM: Token = Token {
 
 /// The one-point line between rows of a card.
 pub const SEPARATOR: Token = Token {
-    dark: Shade::opaque(0x30_30_38),
+    dark: Shade::opaque(0x30_31_33),
     light: Shade::opaque(0xE6_E6_E8),
 };
 
 /// The back/forward capsule at the top of the Settings window.
 pub const NAVIGATION_CAPSULE: Token = Token {
-    dark: Shade::opaque(0x26_27_32_u32),
+    dark: Shade::opaque(0x27_28_2A),
     light: Shade::opaque(0xF4_F4_F6),
 };
 
 /// Inside a shortcut recorder: a step below the card it sits on, so the
 /// recorder reads as a well.
 pub const RECORDER: Token = Token {
-    dark: Shade::opaque(0x1F_1F_28),
+    dark: Shade::opaque(0x1F_20_22),
     light: Shade::opaque(0xFF_FF_FF),
 };
 
@@ -101,7 +108,7 @@ pub const RECORDER_RIM: Token = Token {
 /// The neutral circle behind a settings row's glyph: colour is kept off
 /// settings and saved for navigation.
 pub const ICON_CIRCLE: Token = Token {
-    dark: Shade::opaque(0x3A_3A_42),
+    dark: Shade::opaque(0x3A_3B_3D),
     light: Shade::opaque(0x8E_8E_93),
 };
 
@@ -113,7 +120,7 @@ pub const TEXT_PRIMARY: Token = Token {
 
 /// Subtitles, values, help text and sidebar group headers.
 pub const TEXT_SECONDARY: Token = Token {
-    dark: Shade::opaque(0x9A_9A_A2),
+    dark: Shade::opaque(0x9A_9B_9D),
     light: Shade::opaque(0x86_86_8B),
 };
 
@@ -140,7 +147,7 @@ pub const SWITCH_ON_KNOB: Token = Token {
 
 /// A switch's track while it is off.
 pub const SWITCH_OFF_TRACK: Token = Token {
-    dark: Shade::opaque(0x3B_3B_41),
+    dark: Shade::opaque(0x3B_3C_3E),
     light: Shade::opaque(0xDC_DC_DC),
 };
 
@@ -234,12 +241,41 @@ mod tests {
         assert!(lightness(CARD.dark) < lightness(CONTROL.dark));
     }
 
+    /// How far apart a shade's channels are: 0 for a pure grey.
+    fn channel_spread(shade: Shade) -> u8 {
+        let highest = shade.red.max(shade.green).max(shade.blue);
+        let lowest = shade.red.min(shade.green).min(shade.blue);
+        highest - lowest
+    }
+
+    /// Decision 67c: dark mode is as neutral as the browser window's own
+    /// chrome. No dark grey of the palette leans further from pure grey
+    /// than the chrome's surfaces do.
     #[test]
-    fn dark_surfaces_lean_blue_violet() {
-        for token in [WINDOW, CARD, CONTROL, SELECTION] {
+    fn dark_surfaces_are_as_neutral_as_the_browser_window() {
+        use super::super::colors;
+        let chrome_spread = [colors::WINDOW, colors::CARD, colors::FLOATING]
+            .into_iter()
+            .map(|token| channel_spread(token.dark))
+            .max()
+            .expect("the chrome has surfaces");
+        for token in [
+            WINDOW,
+            SIDEBAR_TINT,
+            SIDEBAR_RIM,
+            CARD,
+            CONTROL,
+            SELECTION,
+            SEPARATOR,
+            NAVIGATION_CAPSULE,
+            RECORDER,
+            ICON_CIRCLE,
+            TEXT_SECONDARY,
+            SWITCH_OFF_TRACK,
+        ] {
             assert!(
-                token.dark.blue > token.dark.red && token.dark.blue >= token.dark.green,
-                "{token:?} should be tinted blue-violet"
+                channel_spread(token.dark) <= chrome_spread,
+                "{token:?} should be a neutral grey like the browser window"
             );
         }
     }

@@ -10,7 +10,7 @@
 //! accent is kept for what is chosen, the focus ring and primary actions.
 //!
 //! - [`TransientSurface`]: the surface itself, in the window step of the
-//!   palette (`#1F1F28` dark, white light), [`SURFACE_RADIUS`] round, a
+//!   palette (`#1F2022` dark, white light), [`SURFACE_RADIUS`] round, a
 //!   one-point rim like the Settings sidebar's and a soft shadow.
 //! - [`card`]: an inner card one step up, [`CARD_RADIUS`] round.
 //! - [`list_row`] and [`set_row_highlighted`]: a row of a list whose
@@ -475,9 +475,8 @@ mod tests {
     #[test]
     fn surfaces_cards_and_controls_are_never_blue() {
         for token in [
-            // The rim is the Settings sidebar's, faintly bluish by design
-            // (ADR 0040); it outlines, it does not fill.
             SURFACE_FILL,
+            SURFACE_RIM,
             palette::CARD,
             palette::CONTROL,
             palette::SELECTION,
