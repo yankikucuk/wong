@@ -1,5 +1,7 @@
-/* The new tab page's clock (decision 65/5, ADR 0040): the time in large
-   SF Pro Rounded numerals above the search field. It stands apart from
+/* The new tab page's options from Settings (decision 65/5, ADR 0040).
+
+   The clock: the time in large SF Pro Rounded numerals above the search
+   field. It stands apart from
    the page's flow, so the search field keeps its place at 38% of the
    page's height (style.css, `body.start main`) whether the clock shows or
    not; the page only moves down when it is too short for both. */
@@ -33,4 +35,11 @@
    field instead of letting the two overlap. */
 body.start.has-clock main {
   padding-top: max(124px, calc(38vh - 23px));
+}
+
+/* Favourites switched off in Settings: the card that explains how
+   favourites fill the page has nothing to explain, so the search field
+   (and the clock) stand alone. */
+body.start.favourites-off main > .note {
+  display: none;
 }

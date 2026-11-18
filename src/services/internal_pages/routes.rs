@@ -35,10 +35,11 @@ const BOOKMARKS_HTML: &str = include_str!("assets/bookmarks.html");
 const BOOKMARKS_JS: &str = include_str!("assets/bookmarks.js");
 const START_HTML: &str = include_str!("assets/start.html");
 const START_JS: &str = include_str!("assets/start.js");
-/// The new tab page's clock (decision 65/5): a script and a style sheet
-/// of their own, so the clock stays apart from the page's other parts.
-const START_CLOCK_JS: &str = include_str!("assets/start-clock.js");
-const START_CLOCK_CSS: &str = include_str!("assets/start-clock.css");
+/// The new tab page's options from Settings (decision 65/5): the clock,
+/// and hiding what belongs to switched-off favourites. A script and a
+/// style sheet of their own, apart from the page's other parts.
+const START_OPTIONS_JS: &str = include_str!("assets/start-options.js");
+const START_OPTIONS_CSS: &str = include_str!("assets/start-options.css");
 
 /// Bookmarks and recent pages shown on the new tab page.
 /// One row of each on the new tab page (decision 50).
@@ -161,11 +162,11 @@ pub fn respond(request: &Request) -> Response {
         },
         ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
-        ("GET", "/clock.js") if page == Page::Start => {
-            Response::text("text/javascript; charset=utf-8", START_CLOCK_JS)
+        ("GET", "/options.js") if page == Page::Start => {
+            Response::text("text/javascript; charset=utf-8", START_OPTIONS_JS)
         }
-        ("GET", "/clock.css") if page == Page::Start => {
-            Response::text("text/css; charset=utf-8", START_CLOCK_CSS)
+        ("GET", "/options.css") if page == Page::Start => {
+            Response::text("text/css; charset=utf-8", START_OPTIONS_CSS)
         }
         ("GET", "/page.js") => Response::text(
             "text/javascript; charset=utf-8",
@@ -662,16 +663,16 @@ mod tests {
     }
 
     #[test]
-    fn only_the_start_page_serves_the_clock() {
-        for path in ["/clock.js", "/clock.css"] {
+    fn only_the_start_page_serves_its_options() {
+        for path in ["/options.js", "/options.css"] {
             let response = respond(&request("GET", "start", path, true));
             assert_eq!(response.status, 200, "{path}");
             assert!(!response.body.is_empty(), "{path}");
             assert_eq!(respond(&request("GET", "history", path, true)).status, 404);
         }
         // The page loads both.
-        assert!(START_HTML.contains(r#"src="clock.js""#));
-        assert!(START_HTML.contains(r#"href="clock.css""#));
+        assert!(START_HTML.contains(r#"src="options.js""#));
+        assert!(START_HTML.contains(r#"href="options.css""#));
     }
 
     #[test]

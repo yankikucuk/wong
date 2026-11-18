@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_new_tab_clock_uses_the_display_size() {
-        let style_sheet = include_str!("../../services/internal_pages/assets/start-clock.css");
+        let style_sheet = include_str!("../../services/internal_pages/assets/start-options.css");
         assert!(style_sheet.contains(&format!("font-size: {}px;", type_size::DISPLAY)));
     }
 
