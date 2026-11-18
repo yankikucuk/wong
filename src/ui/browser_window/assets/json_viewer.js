@@ -5,13 +5,14 @@
 // switch back to the raw text. Data is only ever written with
 // `textContent`; nothing from the page becomes markup.
 //
-// Look (decision 55, step S7): the system's monospaced font, keys in the
-// accent, punctuation in the secondary colour, a hairline as the
-// indentation guide of every level, and a toolbar with the Formatted/Raw
-// picker, the number of keys and the filter. The colours are wong's
-// design tokens: wong sends them as CSS custom properties
-// (`settings.theme`, built from `ui::design::colors`), for light and dark
-// and for a private window, so no colour is written in this file.
+// Look (decision 65, ADR 0041): the shared page design. A toolbar on the
+// page colour with the Formatted/Raw capsule picker, the number of keys
+// and the filter field; the data on a card in the system's monospaced
+// font, keys in the accent, punctuation in the secondary colour and a
+// separator line as the indentation guide of every level. wong sends its
+// shared style sheet (`settings.theme`, `wong-pages.css`) with the tokens
+// for light and dark, and `settings.private` for a private window's
+// tint, so no colour is written in this file.
 (async () => {
   "use strict";
 
@@ -137,35 +138,32 @@
     return block;
   };
 
-  // Sizes are the design tokens' (4/8 point grid, 11 and 12 point text);
-  // every colour is one of the `--json-…` properties wong sent.
+  // The shared sheet first, then the viewer's own parts, which draw with
+  // its tokens only.
   const rules = `
     ${settings.theme}
-    body.wong-json { margin: 0; background: var(--json-card); color: var(--json-text); font: 12.5px/1.75 ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
-    .json-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--json-card); border-bottom: 1px solid var(--json-hairline); color: var(--json-secondary); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
-    .json-picker { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--json-field); }
-    .json-picker button { font: inherit; font-weight: 500; padding: 4px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--json-secondary); }
-    .json-picker button[aria-pressed="true"] { background: var(--json-selected); color: var(--json-text); box-shadow: 0 0 0 1px var(--json-hairline); }
-    .json-toolbar input { margin-left: auto; width: 200px; font: inherit; padding: 5px 10px; border: 0; border-radius: 8px; background: var(--json-field); color: var(--json-text); caret-color: var(--json-accent); -webkit-appearance: none; }
-    .json-toolbar input::placeholder { color: var(--json-secondary); }
-    .json-toolbar :focus-visible { outline: 1.5px solid var(--json-accent); outline-offset: 0; }
+    body.wong-json { font: var(--type-footnote)/1.75 var(--font-mono); }
+    .json-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-md); padding: var(--space-lg) var(--space-2xl); background: var(--page); color: var(--text-secondary); font: var(--type-footnote)/1.3 var(--font-text); }
+    .json-size { font-family: var(--font-rounded); font-variant-numeric: tabular-nums; }
+    .json-toolbar .field { margin-left: auto; width: 220px; }
+    .json-card { margin: 0 var(--space-2xl) var(--space-3xl); }
     /* The extra left room holds the open and closed markers. */
-    .json-tree { padding: 12px 16px 12px 28px; }
-    .json-raw { margin: 0; padding: 12px 16px; font: inherit; white-space: pre-wrap; word-break: break-all; }
-    /* The indentation guide: one hairline per level. */
-    .json-children { padding-left: 16px; border-left: 1px solid var(--json-hairline); margin-left: 4px; }
+    .json-tree { padding: var(--space-lg) var(--space-xl) var(--space-lg) var(--space-3xl); }
+    .json-raw { margin: 0; padding: var(--space-lg) var(--space-xl); font: inherit; white-space: pre-wrap; word-break: break-all; }
+    /* The indentation guide: one separator line per level. */
+    .json-children { padding-left: var(--space-xl); border-left: 1px solid var(--separator); margin-left: var(--space-xs); }
     .json-block > summary { cursor: default; list-style: none; }
     .json-block > summary::-webkit-details-marker { display: none; }
-    .json-block > summary::before { content: "▾"; display: inline-block; width: 12px; margin-left: -12px; color: var(--json-secondary); }
+    .json-block > summary::before { content: "▾"; display: inline-block; width: var(--space-lg); margin-left: calc(-1 * var(--space-lg)); color: var(--text-secondary); }
     .json-block:not([open]) > summary::before { content: "▸"; }
     .json-block[open] > summary > .json-count { display: none; }
     .json-block:not([open]) > .json-close { display: none; }
-    .json-count, .json-punctuation { color: var(--json-secondary); }
-    .json-key { color: var(--json-accent); cursor: copy; }
+    .json-count, .json-punctuation { color: var(--text-secondary); }
+    .json-key { color: var(--accent); cursor: copy; }
     .json-string { word-break: break-word; }
-    .json-error { padding: 8px 16px; background: var(--json-card); color: var(--json-text); font: 12px/1.3 -apple-system, system-ui, sans-serif; border-bottom: 1px solid var(--json-hairline); }
-    .json-toast { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; border-radius: 8px; background: var(--json-floating); color: var(--json-text); box-shadow: 0 0 0 1px var(--json-hairline), 0 8px 24px var(--json-shadow); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
-    [hidden] { display: none !important; }
+    .json-error { margin: var(--space-lg) var(--space-2xl); padding: var(--space-md) var(--row-inset); border-radius: var(--radius-card); background: var(--card); color: var(--text); font: var(--type-footnote)/1.4 var(--font-text); }
+    /* A short confirmation, as a capsule with a rim rather than a shadow. */
+    .json-toast { position: fixed; right: var(--space-xl); bottom: var(--space-xl); padding: 6px var(--space-lg); border-radius: var(--radius-pill); background: var(--card); border: 1px solid var(--separator); color: var(--text); font: 500 var(--type-footnote)/1.3 var(--font-text); }
     `;
   // A constructed style sheet, not a <style> element: hosts that serve
   // JSON often send `Content-Security-Policy: default-src 'none'`, which
@@ -182,6 +180,13 @@
     }
   };
 
+  // The classes the shared sheet styles: the page base on the body, and
+  // a private window's tint on the root element.
+  const showAsWongPage = () => {
+    document.body.classList.add("wong-page", "wong-json");
+    if (settings.private) document.documentElement.classList.add("private");
+  };
+
   const toast = element("div", "json-toast");
   toast.hidden = true;
 
@@ -189,6 +194,7 @@
     // Broken JSON: say so above the raw text, which stays untouched.
     document.body.prepend(element("div", "json-error", `${settings.invalid} ${parseError}`));
     applyStyle();
+    showAsWongPage();
     return;
   }
 
@@ -199,7 +205,7 @@
 
   // The filter keeps lines whose key or value contains the text, with the
   // blocks around them open.
-  const filter = element("input", "");
+  const filter = element("input", "field");
   filter.type = "search";
   // The placeholder is the hint ("⌘F to filter"); the name is what
   // assistive technology reads.
@@ -255,12 +261,14 @@
   };
   formattedButton.addEventListener("click", () => show(true));
   rawButton.addEventListener("click", () => show(false));
-  const picker = element("span", "json-picker");
+  const picker = element("span", "segmented");
   picker.append(formattedButton, rawButton);
   toolbar.append(picker, element("span", "json-size", sizeLabel(data)), filter);
+  const card = element("div", "card json-card");
+  card.append(tree, rawView);
   show(true);
 
   applyStyle();
-  document.body.replaceChildren(toolbar, tree, rawView, toast);
-  document.body.classList.add("wong-json");
+  document.body.replaceChildren(toolbar, card, toast);
+  showAsWongPage();
 })();
