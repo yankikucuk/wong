@@ -336,39 +336,6 @@ mod tests {
         assert_ne!(surfaces.accent.dark, ACCENT.dark);
     }
 
-    /// The reader page keeps its own names for the colours it reads
-    /// with; each is one of the tokens, in both appearances.
-    #[test]
-    fn the_reader_uses_the_same_colours() {
-        let style_sheet = include_str!("../../services/reader/reader.css");
-        let (light_part, dark_part) = style_sheet
-            .split_once("@media (prefers-color-scheme: dark)")
-            .expect("reader.css has a dark block");
-        let dark_part = dark_part
-            .split_once("\n}\n")
-            .map_or(dark_part, |(block, _)| block);
-        let expected = [
-            ("--paper", CARD),
-            ("--ink", TEXT_PRIMARY),
-            ("--ink-soft", TEXT_SECONDARY),
-            ("--rule", HAIRLINE),
-            ("--block", FIELD),
-            ("--link", ACCENT),
-        ];
-        for (property, token) in expected {
-            for (part, shade, mode) in [
-                (light_part, token.light, "light"),
-                (dark_part, token.dark, "dark"),
-            ] {
-                let declaration = format!("{property}: {};", shade.css());
-                assert!(
-                    part.contains(&declaration),
-                    "reader.css should declare `{declaration}` for {mode} appearance"
-                );
-            }
-        }
-    }
-
     /// The internal pages' style sheet declares every colour token for both
     /// appearances: the light shades in `:root`, the dark ones in the first
     /// `prefers-color-scheme: dark` block.

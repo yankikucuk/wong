@@ -54,18 +54,20 @@ pub fn render(article: &Article) -> String {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; media-src https:; font-src https: data:; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
+<style>{page_style}</style>
 <style>{READER_CSS}</style>
 </head>
-<body>
+<body class="wong-page reader">
 <article>
 <header>
-<h1>{title}</h1>
 {meta}
+<h1>{title}</h1>
 </header>
 {content}
 </article>
 </body>
 </html>"#,
+        page_style = crate::services::internal_pages::PAGE_STYLE_SHEET,
         title = escape_html(title),
         meta = if meta_line.is_empty() {
             String::new()
@@ -112,6 +114,41 @@ mod tests {
         assert!(html.contains(r#"<p class="meta">Haber · Ayşe</p>"#));
         assert!(html.contains("<p>Metin</p>"));
         assert!(html.contains(r#"lang="tr""#));
+    }
+
+    /// The reader carries the shared page sheet for its defaults, then its
+    /// own sheet, which draws only with `--reader-…` properties so that a
+    /// reader setting overriding them always wins over the page design.
+    #[test]
+    fn the_reader_takes_its_defaults_from_the_shared_sheet() {
+        let html = render(&Article::default());
+        let shared = html
+            .find(crate::services::internal_pages::PAGE_STYLE_SHEET)
+            .expect("the shared sheet is inline");
+        let own = html.find(READER_CSS).expect("the reader sheet is inline");
+        assert!(shared < own, "the reader's own sheet comes last");
+        assert!(html.contains(r#"<body class="wong-page reader">"#));
+        for (property, token) in [
+            ("--reader-paper", "--page"),
+            ("--reader-ink", "--text"),
+            ("--reader-ink-soft", "--text-secondary"),
+            ("--reader-rule", "--separator"),
+            ("--reader-block", "--card"),
+            ("--reader-link", "--accent"),
+        ] {
+            assert!(
+                READER_CSS.contains(&format!("{property}: var({token});")),
+                "{property}"
+            );
+        }
+        // Below the defaults, rules use the reader's properties only.
+        let rules = READER_CSS
+            .split_once("--reader-measure")
+            .map(|(_, rules)| rules)
+            .expect("defaults come first");
+        for token in ["var(--page)", "var(--text)", "var(--card)", "var(--accent)"] {
+            assert!(!rules.contains(token), "a rule uses {token} directly");
+        }
     }
 
     #[test]

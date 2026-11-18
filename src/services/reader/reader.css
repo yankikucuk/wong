@@ -1,69 +1,79 @@
 /*
  * Reader view: one calm column of text in the system serif, following the
- * system light or dark appearance.
+ * system light or dark appearance (decision 65, ADR 0041).
  *
- * The reading typography is the reader's own. Its colours are wong's
- * colour tokens (`ui::design::colors`, decision 55, ADR 0034): the page
- * is the card, like every page wong draws itself, so the reader sits in
- * the page card without a seam. A test (`the_reader_uses_the_same_colours`)
- * keeps these shades in step with the Rust tokens.
+ * The page carries wong's shared page style sheet (`wong-pages.css`)
+ * first and this sheet after it. Everything here draws with the
+ * `--reader-…` properties below, never with the shared tokens directly:
+ * the shared tokens only give the reader's defaults. A reader setting
+ * (a font, a size, a paper colour) therefore sets `--reader-…` on a more
+ * specific selector, such as `:root[data-reader-theme="sepia"]`, and the
+ * page design can never override what the reader chose.
+ *
+ * The shared sheet styles only `.wong-page` and its own classes, so the
+ * article's markup (its headings, links, tables, figures) is styled by
+ * this sheet alone.
  */
 
 :root {
-  color-scheme: light dark;
-  --paper: #ffffff;
-  --ink: #1d1e20;
-  --ink-soft: #6d7076;
-  --rule: rgba(0, 0, 0, 0.09);
-  --block: rgba(0, 0, 0, 0.045);
-  --link: #3f5bd9;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #232427;
-    --ink: #ededef;
-    --ink-soft: #8d8f94;
-    --rule: rgba(255, 255, 255, 0.09);
-    --block: rgba(255, 255, 255, 0.055);
-    --link: #8fa6ff;
-  }
+  /* The paper is the page colour, so the reader sits in the page card
+     without a seam; quotes and code sit on a card, as wong's pages do. */
+  --reader-paper: var(--page);
+  --reader-ink: var(--text);
+  --reader-ink-soft: var(--text-secondary);
+  --reader-rule: var(--separator);
+  --reader-block: var(--card);
+  --reader-link: var(--accent);
+  --reader-font: ui-serif, "New York", Georgia, serif;
+  --reader-interface-font: var(--font-text);
+  --reader-code-font: var(--font-mono);
+  --reader-size: 20px;
+  --reader-measure: 680px;
 }
 
 html {
-  background: var(--paper);
+  background: var(--reader-paper);
 }
 
-body {
-  margin: 0;
-  color: var(--ink);
-  font: 20px/1.65 ui-serif, "New York", Georgia, serif;
-  -webkit-font-smoothing: antialiased;
+body.reader {
+  background: var(--reader-paper);
+  color: var(--reader-ink);
+  font: var(--reader-size)/1.65 var(--reader-font);
   text-rendering: optimizeLegibility;
 }
 
 article {
-  max-width: 680px;
+  max-width: var(--reader-measure);
   margin: 0 auto;
   padding: 64px 24px 96px;
 }
 
-header {
+/* The article's heading: where it is from in small interface type above
+   the title, then a short rule, as a calm start to the column. */
+article > header {
   margin-bottom: 40px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--rule);
-}
-
-h1 {
-  margin: 0 0 12px;
-  font: 700 38px/1.18 ui-serif, "New York", Georgia, serif;
-  letter-spacing: -0.015em;
 }
 
 .meta {
+  margin: 0 0 12px;
+  color: var(--reader-ink-soft);
+  font: 600 13px/1.4 var(--reader-interface-font);
+  letter-spacing: 0.01em;
+}
+
+h1 {
   margin: 0;
-  color: var(--ink-soft);
-  font: 15px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: 700 2em/1.18 var(--reader-font);
+  letter-spacing: -0.015em;
+}
+
+article > header::after {
+  content: "";
+  display: block;
+  width: 64px;
+  height: 1px;
+  margin-top: 28px;
+  background: var(--reader-rule);
 }
 
 h2,
@@ -83,7 +93,7 @@ figure {
 }
 
 a {
-  color: var(--link);
+  color: var(--reader-link);
   text-decoration: none;
 }
 
@@ -99,42 +109,60 @@ figure {
 }
 
 img {
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 figcaption {
   margin-top: 8px;
-  color: var(--ink-soft);
-  font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--reader-ink-soft);
+  font: 13px/1.4 var(--reader-interface-font);
 }
 
 blockquote {
-  margin-left: 24px;
-  margin-right: 24px;
-  color: var(--ink-soft);
+  margin-left: 0;
+  margin-right: 0;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--reader-block);
+  color: var(--reader-ink-soft);
   font-style: italic;
+}
+
+blockquote > :last-child {
+  margin-bottom: 0;
 }
 
 pre,
 code {
-  font: 15px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  font: 0.75em/1.5 var(--reader-code-font);
 }
 
 pre {
   overflow-x: auto;
   padding: 16px;
-  border-radius: 8px;
-  background: var(--block);
+  border-radius: 12px;
+  background: var(--reader-block);
+}
+
+pre code {
+  font-size: 1em;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 16px;
+  font-size: 0.8em;
 }
 
 td,
 th {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--rule);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--reader-rule);
+  text-align: left;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--reader-rule);
+  margin: 2em 0;
 }
