@@ -939,3 +939,9 @@ impl SettingsWindowController {
         window.setFrame_display_animate(resized, true, window.isVisible());
     }
 }
+
+/// The password manager locked: a password shown in Settings > Passwords
+/// is hidden at once (decision 80, 2A).
+pub fn passwords_locked() {
+    refresh_if_created();
+}

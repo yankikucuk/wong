@@ -77,6 +77,9 @@ define_class!(
             crate::ui::extensions::start(mtm);
             start_session_autosave();
             start_tab_sleep_checks();
+            // Screen lock, sleep and switching user lock the password
+            // manager at once (decision 80, 2A).
+            crate::services::passwords::lock_events::start(mtm);
         }
 
         #[unsafe(method(applicationDidFinishLaunching:))]
@@ -89,6 +92,8 @@ define_class!(
                 // Finder passes "-psn_..." to apps started by double-click
                 // on older systems; it is not an address.
                 .filter(|argument| !argument.starts_with("-psn_"))
+                // A debug build's test switch is not an address.
+                .filter(|argument| !is_test_switch(argument))
                 .map(|argument| absolute_if_file(&argument))
                 .collect();
             // Addresses given at launch win; otherwise the windows open at
@@ -147,6 +152,7 @@ define_class!(
         /// removes the site icons no bookmark or saved tab uses.
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
+            crate::services::passwords::lock_now();
             save_session(PruneIcons::Always);
         }
 
@@ -508,6 +514,8 @@ fn forward_change(change: Change) {
         Change::LiveFolders => BrowserWindowController::live_folders_changed(),
         Change::Account => crate::ui::settings_window::refresh_if_created(),
         Change::SiteIconsRemoved => BrowserWindowController::site_icons_removed(),
+        Change::Passwords => crate::ui::settings_window::refresh_if_created(),
+        Change::PasswordsLocked => crate::ui::settings_window::passwords_locked(),
     }
 }
 
@@ -522,6 +530,17 @@ fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
     if !addresses.is_empty() {
         BrowserWindowController::open_in_front_window(&addresses, mtm);
     }
+}
+
+/// Whether `argument` is a switch for test runs that only debug builds
+/// know (the test authenticator, ADR 0048); release builds have none.
+fn is_test_switch(argument: &str) -> bool {
+    #[cfg(debug_assertions)]
+    if argument == crate::services::passwords::authenticator::TEST_AUTHENTICATOR_ARGUMENT {
+        return true;
+    }
+    let _ = argument;
+    false
 }
 
 /// A launch argument naming an existing file (`wong notes.html`) becomes

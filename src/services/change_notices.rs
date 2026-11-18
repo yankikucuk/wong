@@ -22,6 +22,11 @@ pub enum Change {
     /// Site icon files were removed from the cache on disk (website data
     /// was cleared): windows write the icons they still show again.
     SiteIconsRemoved,
+    /// Saved logins or the "Never" sites changed (decision 80).
+    Passwords,
+    /// The password manager locked (screen lock, sleep, quit): a revealed
+    /// password must be hidden.
+    PasswordsLocked,
 }
 
 static HANDLER: OnceLock<fn(Change)> = OnceLock::new();

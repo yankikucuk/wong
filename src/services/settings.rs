@@ -53,6 +53,8 @@ const SITE_STYLES_KEY: &str = "SiteStyles";
 const SHORTCUTS_KEY: &str = "Shortcuts";
 const GITHUB_LOGIN_KEY: &str = "GitHubLogin";
 const WELCOME_SHOWN_KEY: &str = "WelcomeShown";
+const PASSWORD_LOCK_TIMEOUT_KEY: &str = "PasswordLockTimeout";
+const PASSWORD_NEVER_SITES_KEY: &str = "PasswordNeverSites";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +282,31 @@ pub fn github_login() -> Option<String> {
 
 pub fn set_github_login(login: Option<&str>) {
     write_string(GITHUB_LOGIN_KEY, login);
+}
+
+/// How long the password manager stays unlocked (decision 80, 2A); 15
+/// minutes unless the user chose otherwise.
+pub fn password_lock_timeout() -> crate::model::passwords::lock::LockTimeout {
+    read_string(PASSWORD_LOCK_TIMEOUT_KEY)
+        .and_then(|code| crate::model::passwords::lock::LockTimeout::from_code(&code))
+        .unwrap_or(crate::model::passwords::lock::LockTimeout::DEFAULT)
+}
+
+pub fn set_password_lock_timeout(timeout: crate::model::passwords::lock::LockTimeout) {
+    write_string(PASSWORD_LOCK_TIMEOUT_KEY, Some(&timeout.code()));
+}
+
+/// The sites the password bar was answered "Never" for, per container
+/// (decision 80). Sites and container ids only; never a user name or a
+/// password.
+pub fn password_never_list() -> crate::model::passwords::never_list::NeverList {
+    crate::model::passwords::never_list::NeverList::from_json(
+        read_string(PASSWORD_NEVER_SITES_KEY).as_deref(),
+    )
+}
+
+pub fn set_password_never_list(list: &crate::model::passwords::never_list::NeverList) {
+    write_string(PASSWORD_NEVER_SITES_KEY, Some(&list.to_json()));
 }
 
 /// Whether the welcome window was shown once (decision 42).
