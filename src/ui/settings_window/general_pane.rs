@@ -1,14 +1,38 @@
-//! The General pane: language, search engine, the search engines the
-//! user added, where downloads go, default browser and the Developer
-//! switch.
+//! The General pane: language and search engine, the search engines the
+//! user added, where downloads go, the default browser and the Developer
+//! switch, each section a card of rows (ADR 0040).
 
+use super::form::note_row;
 use super::*;
 
-/// Widest an added search engine's line gets, in points: what the
-/// control column leaves beside the "Remove" button.
-const CUSTOM_ENGINE_LABEL_WIDTH: f64 = 264.0;
-
 impl SettingsWindowController {
+    /// The pane's sections.
+    pub(super) fn general_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        content.card(vec![
+            self.popup_row(Text::SettingsLanguage, None, self.language_popup(mtm), mtm),
+            self.popup_row(
+                Text::SettingsSearchEngine,
+                None,
+                self.search_engine_popup(mtm),
+                mtm,
+            ),
+        ]);
+        content.section(text(Text::SettingsSearchEngines));
+        content.card(self.custom_engines_rows(mtm));
+        content.section(text(Text::SettingsDownloads));
+        content.card(self.downloads_rows(mtm));
+        content.section(text(Text::SettingsDefaultBrowser));
+        content.card(vec![self.default_browser_row(mtm)]);
+        content.section(text(Text::SettingsDeveloper));
+        content.card(vec![self.switch_row(
+            text(Text::SettingsDeveloperSwitch),
+            Some(Text::SettingsDeveloperNote),
+            settings::developer_tools(),
+            sel!(developerToolsToggled:),
+            mtm,
+        )]);
+    }
+
     pub(super) fn language_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut languages = vec![text(Text::MenuLanguageSystem)];
         languages.extend(Language::ALL.iter().map(|language| language.native_name()));
@@ -22,7 +46,7 @@ impl SettingsWindowController {
                     + 1
             }
         };
-        into_view(self.popup(&languages, selected_language, sel!(languageChanged:), mtm))
+        self.popup(&languages, selected_language, sel!(languageChanged:), mtm)
     }
 
     /// The default search engine: the built-in ones, then the ones the
@@ -36,50 +60,47 @@ impl SettingsWindowController {
             .iter()
             .position(|(code, _)| *code == engines.default_code())
             .unwrap_or(0);
-        into_view(self.popup(
+        self.popup(
             &engine_names,
             current_engine,
             sel!(searchEngineChanged:),
             mtm,
-        ))
+        )
     }
 
-    /// The search engines the user added (decision 57): name and address
-    /// of each with "Remove", and the button that adds one.
-    pub(super) fn custom_engines_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The search engines the user added (decision 57): one row each
+    /// with its address under its name and "Remove", then the row that
+    /// adds one, and the note.
+    fn custom_engines_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for engine in settings::search_engines().custom() {
-            let description = format!("{} — {}", engine.name, engine.address);
-            let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
-            // A long address is cut at its end, so the site it goes to
-            // stays readable; the tooltip has it all.
-            label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
-            label.setToolTip(Some(&NSString::from_str(&description)));
-            label
-                .widthAnchor()
-                .constraintLessThanOrEqualToConstant(CUSTOM_ENGINE_LABEL_WIDTH)
-                .setActive(true);
-            let (remove_chip, remove) =
+            let (remove_button, remove) =
                 self.row_button(text(Text::SettingsRemove), sel!(removeSearchEngine:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&engine.name)));
             name_row_button(&remove, Text::SettingsRemove, &engine.name);
-            let row = NSStackView::new(mtm);
-            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(space::SMALL);
-            row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove_chip);
-            rows.push(Retained::into_super(row));
+            rows.push(self.item_row(
+                &engine.name,
+                Some(&engine.address),
+                vec![remove_button],
+                mtm,
+            ));
         }
-        let (add_surface, _) = controls::push_button(
+        let (add, _) = self.row_button(
             text(Text::SettingsAddSearchEngine),
-            false,
             sel!(addSearchEngine:),
-            self,
             mtm,
         );
-        rows.push(add_surface);
-        rows.push(note(Text::SettingsSearchEnginesNote, mtm));
-        stacked(rows, mtm)
+        if rows.is_empty() {
+            rows.push(
+                Row::new(text(Text::SettingsNoSearchEngines))
+                    .with_trailing(add)
+                    .build(CONTENT_WIDTH, mtm),
+            );
+        } else {
+            rows.push(grouped::content_row(&add, CONTENT_WIDTH, space::SMALL, mtm));
+        }
+        rows.push(note_row(Text::SettingsSearchEnginesNote, mtm));
+        rows
     }
 
     /// "Add Search Engine…": asks for name and address until
@@ -112,7 +133,7 @@ impl SettingsWindowController {
     /// (and "Use Downloads" while another folder is chosen), the switch
     /// that asks for each file's place, and a note on what stays the
     /// same wherever a file is saved.
-    pub(super) fn downloads_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    fn downloads_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let standard = crate::services::downloads::file_names::downloads_folder();
         let chosen = settings::download_folder();
         let home = std::env::var_os("HOME")
@@ -123,66 +144,38 @@ impl SettingsWindowController {
             &home,
         );
         let description = text(Text::SettingsDownloadsSaveTo).replace("{folder}", &shown);
-        let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
-        // A long path is cut in its middle, so the folder's own name
-        // stays readable; the tooltip has it all.
-        label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
-        label.setToolTip(Some(&NSString::from_str(&description)));
-        label
-            .widthAnchor()
-            .constraintLessThanOrEqualToConstant(CONTROL_WIDTH + 60.0)
-            .setActive(true);
-        let buttons = NSStackView::new(mtm);
-        buttons.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        buttons.setSpacing(space::SMALL);
-        let (choose, _) = self.row_button(
-            text(Text::SettingsDownloadsChoose),
-            sel!(chooseDownloadFolder:),
-            mtm,
-        );
-        buttons.addArrangedSubview(&choose);
+        let mut folder_row = Row::new(&description);
         if chosen.is_some() {
             let (use_standard, _) = self.row_button(
                 text(Text::SettingsDownloadsUseStandard),
                 sel!(useStandardDownloadFolder:),
                 mtm,
             );
-            buttons.addArrangedSubview(&use_standard);
+            folder_row = folder_row.with_trailing(use_standard);
         }
-        let ask = self.switch_row(
-            text(Text::SettingsDownloadsAsk),
-            settings::ask_where_to_save(),
-            sel!(askWhereToSaveToggled:),
-            None,
+        let (choose, _) = self.row_button(
+            text(Text::SettingsDownloadsChoose),
+            sel!(chooseDownloadFolder:),
             mtm,
         );
-        stacked(
-            vec![
-                into_view(label),
-                Retained::into_super(buttons),
-                ask,
-                note(Text::SettingsDownloadsNote, mtm),
-            ],
-            mtm,
-        )
-    }
-
-    /// The Developer switch (decision 57): off by default, with a note
-    /// that says what switching it on opens up.
-    pub(super) fn developer_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let switch = self.switch_row(
-            text(Text::SettingsDeveloperSwitch),
-            settings::developer_tools(),
-            sel!(developerToolsToggled:),
-            None,
-            mtm,
-        );
-        stacked(vec![switch, note(Text::SettingsDeveloperNote, mtm)], mtm)
+        let folder_row = folder_row.with_trailing(choose).build(CONTENT_WIDTH, mtm);
+        folder_row.setToolTip(Some(&NSString::from_str(&description)));
+        vec![
+            folder_row,
+            self.switch_row(
+                text(Text::SettingsDownloadsAsk),
+                Some(Text::SettingsDownloadsNote),
+                settings::ask_where_to_save(),
+                sel!(askWhereToSaveToggled:),
+                mtm,
+            ),
+        ]
     }
 
     /// The current default browser and the button that makes wong the
-    /// default, disabled when it would change nothing.
-    pub(super) fn default_browser_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// default, unavailable when it would change nothing; while it can,
+    /// the note says macOS asks to confirm.
+    fn default_browser_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let state = crate::services::default_browser::current_state();
         let status = match &state {
             DefaultBrowserState::IsDefault => text(Text::SettingsIsDefault).to_string(),
@@ -194,21 +187,16 @@ impl SettingsWindowController {
                 text(Text::SettingsDefaultNotInstalled).to_string()
             }
         };
-        let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&status), mtm);
-        label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
-        let button = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsMakeDefault)),
-                Some(self),
-                Some(sel!(makeDefaultBrowser:)),
-                mtm,
-            )
-        };
+        let (make_default, button) = self.row_button(
+            text(Text::SettingsMakeDefault),
+            sel!(makeDefaultBrowser:),
+            mtm,
+        );
         button.setEnabled(state.can_make_default());
-        let mut rows = vec![into_view(label), into_view(button)];
+        let mut row = Row::new(&status);
         if state.can_make_default() {
-            rows.push(note(Text::SettingsDefaultNote, mtm));
+            row = row.with_subtitle(text(Text::SettingsDefaultNote));
         }
-        stacked(rows, mtm)
+        row.with_trailing(make_default).build(CONTENT_WIDTH, mtm)
     }
 }

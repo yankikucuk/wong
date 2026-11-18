@@ -1,11 +1,12 @@
 //! The Shortcuts pane: every menu command with its shortcuts, and
 //! recording new ones (decisions 39 and 50).
 //!
-//! The pane is not a label/control form: it fills a wider window
-//! (decision 55, step S7), so the search field is as wide as the room
-//! beside the filter and every row runs from edge to edge, the command's
-//! name at the leading end and its shortcuts in columns at the far end.
-//! Shortcuts and the small commands are chip buttons, as in the panels.
+//! Look (ADR 0040, after LookAway's Keyboard Shortcuts pane): a card with
+//! the search field, the filter and the presets; then the commands, one
+//! card per menu under the menu's name, each command's main shortcut in
+//! a recorder capsule with ⓧ to clear it. The list is a table that
+//! builds a row only when it scrolls into view (commit e7c3758), so each
+//! row draws its own piece of its menu's card.
 //!
 //! - A search field (command names, menus and key symbols such as "⌘L")
 //!   and a filter: all commands, the ones changed, the ones without a
@@ -19,32 +20,27 @@
 
 use super::*;
 use crate::model::shortcuts::{Preset, Shortcut};
+use crate::ui::design::buttons::{self, RecorderState};
 use crate::ui::design::fields;
+use crate::ui::design::shape::{Corners, Fill, ShapeView};
 use objc2::runtime::Sel;
 
-/// Width of a main shortcut's chip, so the chips form a column.
-pub(super) const SHORTCUT_BUTTON_WIDTH: f64 = 96.0;
+/// Width of a main shortcut's recorder, so the recorders form a column.
+pub(super) const RECORDER_WIDTH: f64 = 136.0;
 /// Width of the "+" and ↺ columns after it.
 const SHORTCUT_SYMBOL_WIDTH: f64 = 22.0;
-/// Visible height of the command list.
-pub(super) const SHORTCUT_LIST_HEIGHT: f64 = 360.0;
-/// Room the list leaves for its scroller.
-const SCROLLER_ROOM: f64 = 20.0;
+/// Visible height of the command list: tall enough to browse, short
+/// enough that the window never has to scroll as well.
+pub(super) const SHORTCUT_LIST_HEIGHT: f64 = 440.0;
+/// A command row's height (LookAway's shortcut rows are 40 apart).
+const COMMAND_ROW_HEIGHT: f64 = 40.0;
+/// A menu's name over its card: the words and the gap under them.
+const HEADING_HEIGHT: f64 = 26.0;
 
-/// How wide the pane's content is: the window less its insets.
-fn pane_width() -> f64 {
-    Pane::Shortcuts.window_width() - 2.0 * CONTENT_INSET
-}
-
-/// A horizontal row as wide as the pane.
-fn tool_row(mtm: MainThreadMarker) -> Retained<NSStackView> {
-    let row = NSStackView::new(mtm);
-    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    row.setSpacing(space::SMALL);
-    row.widthAnchor()
-        .constraintEqualToConstant(pane_width())
-        .setActive(true);
-    row
+/// How wide the list's cards are: as wide as the pane's other cards; the
+/// overlay scroller shows over their edge only while scrolling.
+fn list_width() -> f64 {
+    CONTENT_WIDTH
 }
 
 /// Key codes the recorder treats specially.
@@ -132,20 +128,35 @@ pub(super) fn install_shortcut_recorder() {
 }
 
 impl SettingsWindowController {
-    /// The whole pane: tools, an optional conflict line, the list.
-    pub(super) fn shortcuts_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let mut views = vec![self.shortcut_tools(mtm), self.set_tools(mtm)];
+    /// The whole pane: the tools card, an optional conflict line, the
+    /// commands and the note.
+    pub(super) fn shortcuts_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        content.card(vec![self.shortcut_tools(mtm), self.preset_row(mtm)]);
+        content.section_with(text(Text::SettingsShortcutCommands), self.set_tools(mtm));
         if let Some(conflict) = self.ivars().shortcut_conflict.borrow().as_ref() {
             let message = text(Text::SettingsShortcutConflict)
                 .replace("{shortcut}", &conflict.shortcut.display())
                 .replace("{command}", &conflict.owner_title);
-            let line = controls::label(&message, type_size::CALLOUT, Weight::Medium, mtm);
-            line.setTextColor(Some(&NSColor::systemRedColor()));
-            views.push(into_view(line));
+            let line = grouped::wrapping_label(
+                &message,
+                type_size::BODY,
+                Weight::Medium,
+                palette::DANGER,
+                CONTENT_WIDTH - 2.0 * space::CARD_INSET,
+                mtm,
+            );
+            content.view(&grouped::content_row(&line, CONTENT_WIDTH, 0.0, mtm));
         }
-        views.push(self.shortcut_rows(mtm));
-        views.push(wide_note(Text::SettingsShortcutsNote, mtm));
-        stacked(views, mtm)
+        content.view(&self.shortcut_rows(mtm));
+        let note = grouped::wrapping_label(
+            text(Text::SettingsShortcutsNote),
+            type_size::FOOTNOTE,
+            Weight::Regular,
+            palette::TEXT_SECONDARY,
+            CONTENT_WIDTH - 2.0 * space::CARD_INSET,
+            mtm,
+        );
+        content.view(&grouped::content_row(&note, CONTENT_WIDTH, 0.0, mtm));
     }
 
     /// Search field and filter: the field takes the room the filter
@@ -153,7 +164,7 @@ impl SettingsWindowController {
     fn shortcut_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         // The round's search field: no system bezel and no focus ring in
         // the system accent; an accent outline while it is typed in.
-        let search = fields::search_field(&colors::ACCENT.color(), mtm);
+        let search = fields::search_field(&palette::ACCENT.color(), mtm);
         search.setPlaceholderString(Some(&NSString::from_str(text(
             Text::SettingsShortcutSearch,
         ))));
@@ -164,6 +175,11 @@ impl SettingsWindowController {
         }
         search.setSendsSearchStringImmediately(true);
         let search_surface = fields::surface(&search, fields::HEIGHT, mtm);
+        search.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+        if let Some(surface) = search_surface.downcast_ref::<objc2_app_kit::NSBox>() {
+            // A well in the card, like the recorders below.
+            surface.setFillColor(&palette::RECORDER.color());
+        }
         search_surface.setContentHuggingPriority_forOrientation(
             objc2_app_kit::NSLayoutPriorityDefaultLow,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -179,15 +195,22 @@ impl SettingsWindowController {
             sel!(shortcutFilterChanged:),
             mtm,
         );
-        let row = tool_row(mtm);
-        row.addArrangedSubview(&search_surface);
-        row.addArrangedSubview(&filter);
-        Retained::into_super(row)
+        if let Some(popup) = crate::ui::design::popup::find_popup(&filter) {
+            crate::ui::design::popup::set_spoken_label(&popup, text(Text::SettingsShortcutFilter));
+        }
+        let line = NSStackView::new(mtm);
+        line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        line.setSpacing(space::MEDIUM);
+        line.addArrangedSubview(&search_surface);
+        line.addArrangedSubview(&filter);
+        line.widthAnchor()
+            .constraintEqualToConstant(CONTENT_WIDTH - 2.0 * space::CARD_INSET)
+            .setActive(true);
+        grouped::content_row(&line, CONTENT_WIDTH, space::SMALL + 1.0, mtm)
     }
 
-    /// The whole set: a preset and Apply at the leading end; Export…,
-    /// Import… and Reset All at the far end.
-    fn set_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The presets (wong, Chrome, Arc) with Apply.
+    fn preset_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let names: Vec<&str> = Preset::ALL
             .iter()
             .map(|preset| preset_name(*preset))
@@ -198,28 +221,32 @@ impl SettingsWindowController {
             sel!(shortcutPresetChosen:),
             mtm,
         );
-        let row = tool_row(mtm);
-        row.addView_inGravity(&presets, objc2_app_kit::NSStackViewGravity::Leading);
         let (apply, _) = self.row_button(
             text(Text::SettingsShortcutApplyPreset),
             sel!(applyShortcutPreset:),
             mtm,
         );
-        row.addView_inGravity(&apply, objc2_app_kit::NSStackViewGravity::Leading);
-        for (title, action) in [
+        Row::new(text(Text::SettingsShortcutPreset))
+            .with_trailing(presets)
+            .with_trailing(apply)
+            .build(CONTENT_WIDTH, mtm)
+    }
+
+    /// Export…, Import… and Reset All, for the commands' header.
+    fn set_tools(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+        [
             (Text::SettingsShortcutExport, sel!(exportShortcuts:)),
             (Text::SettingsShortcutImport, sel!(importShortcuts:)),
             (Text::SettingsShortcutResetAll, sel!(resetAllShortcuts:)),
-        ] {
-            let (chip, _) = self.row_button(text(title), action, mtm);
-            row.addView_inGravity(&chip, objc2_app_kit::NSStackViewGravity::Trailing);
-        }
-        Retained::into_super(row)
+        ]
+        .into_iter()
+        .map(|(title, action)| self.row_button(text(title), action, mtm).0)
+        .collect()
     }
 
     /// The scrolling list of commands, filtered: a table that builds a
     /// row only when it scrolls into view. Laying out every row at once
-    /// (an earlier stack of about 120 rows, each with its chips and
+    /// (an earlier stack of about 120 rows, each with its controls and
     /// constraints) kept the pane from appearing for about 1.5 seconds,
     /// even in release builds.
     fn shortcut_rows(&self, mtm: MainThreadMarker) -> Retained<NSView> {
@@ -234,26 +261,21 @@ impl SettingsWindowController {
             .collect();
         if entries.is_empty() {
             self.ivars().shortcut_list.borrow_mut().clear();
-            return list_sized(
-                &into_view(controls::secondary_label(
-                    text(Text::SettingsShortcutNoMatch),
-                    type_size::BODY,
-                    mtm,
-                )),
+            let empty = grouped::card(
+                vec![super::form::empty_row(Text::SettingsShortcutNoMatch, mtm)],
+                CONTENT_WIDTH,
                 mtm,
             );
+            return list_sized(&empty, mtm);
         }
-        let items = list_items(entries);
-        let heights = self.measure_list_rows(&items, mtm);
-        *self.ivars().shortcut_list.borrow_mut() = items;
-        self.ivars().shortcut_row_heights.set(heights);
+        *self.ivars().shortcut_list.borrow_mut() = list_items(entries);
 
         let table = objc2_app_kit::NSTableView::new(mtm);
         let column = objc2_app_kit::NSTableColumn::initWithIdentifier(
             objc2_app_kit::NSTableColumn::alloc(mtm),
             &NSString::from_str("command"),
         );
-        column.setWidth(pane_width() - SCROLLER_ROOM);
+        column.setWidth(list_width());
         table.addTableColumn(&column);
         table.setHeaderView(None);
         table.setStyle(objc2_app_kit::NSTableViewStyle::Plain);
@@ -269,11 +291,12 @@ impl SettingsWindowController {
 
         let scroll = objc2_app_kit::NSScrollView::new(mtm);
         scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
         scroll.setDrawsBackground(false);
         scroll.setDocumentView(Some(&table));
         scroll
             .widthAnchor()
-            .constraintEqualToConstant(pane_width())
+            .constraintEqualToConstant(CONTENT_WIDTH)
             .setActive(true);
         scroll
             .heightAnchor()
@@ -282,35 +305,16 @@ impl SettingsWindowController {
         Retained::into_super(scroll)
     }
 
-    /// The heights of a heading and of a command row, measured once per
-    /// list from one sample of each (the table asks for heights without
-    /// building rows).
-    fn measure_list_rows(&self, items: &[ShortcutListItem], mtm: MainThreadMarker) -> RowHeights {
-        let heading = list_heading("—", mtm).fittingSize().height;
-        let command = items
-            .iter()
-            .find_map(|item| match item {
-                ShortcutListItem::Command(entry) => Some(entry),
-                ShortcutListItem::Heading { .. } => None,
-            })
-            .map(|entry| self.shortcut_row(entry, None, mtm).fittingSize().height)
-            .unwrap_or(heading);
-        RowHeights { heading, command }
-    }
-
     /// The table's height for row `index` (`tableView:heightOfRow:`): a
-    /// command row plus the stack's old hairline gap, and a heading with
-    /// the larger gap that set a menu apart from the one above it.
+    /// command row, or a menu's name with the section gap above it
+    /// unless it is the list's first.
     pub(super) fn shortcut_list_row_height(&self, index: usize) -> f64 {
-        let heights = self.ivars().shortcut_row_heights.get();
         match self.ivars().shortcut_list.borrow().get(index) {
-            Some(ShortcutListItem::Heading { first: true, .. }) => {
-                heights.heading + space::HAIRLINE
-            }
+            Some(ShortcutListItem::Heading { first: true, .. }) => HEADING_HEIGHT,
             Some(ShortcutListItem::Heading { first: false, .. }) => {
-                heights.heading + space::MEDIUM + space::HAIRLINE
+                HEADING_HEIGHT + space::SECTION_GAP
             }
-            _ => heights.command + space::HAIRLINE,
+            _ => COMMAND_ROW_HEIGHT,
         }
     }
 
@@ -325,11 +329,30 @@ impl SettingsWindowController {
             .as_ref()
             .map(|recording| (recording.command.clone(), recording.extra));
         let list = self.ivars().shortcut_list.borrow();
-        let view = match list.get(index)? {
+        Some(match list.get(index)? {
             ShortcutListItem::Heading { menu, .. } => list_heading(menu, mtm),
-            ShortcutListItem::Command(entry) => self.shortcut_row(entry, recording.as_ref(), mtm),
-        };
-        Some(bottom_aligned(&view, mtm))
+            ShortcutListItem::Command { entry, first, last } => {
+                let segment = card_segment(*first, *last, mtm);
+                let row = self.shortcut_row(entry, recording.as_ref(), mtm);
+                row.setTranslatesAutoresizingMaskIntoConstraints(false);
+                segment.addSubview(&row);
+                for constraint in [
+                    row.leadingAnchor().constraintEqualToAnchor_constant(
+                        &segment.leadingAnchor(),
+                        space::CARD_INSET,
+                    ),
+                    row.trailingAnchor().constraintEqualToAnchor_constant(
+                        &segment.trailingAnchor(),
+                        -space::CARD_INSET,
+                    ),
+                    row.centerYAnchor()
+                        .constraintEqualToAnchor(&segment.centerYAnchor()),
+                ] {
+                    constraint.setActive(true);
+                }
+                segment
+            }
+        })
     }
 
     /// How many rows the table has (`numberOfRowsInTableView:`).
@@ -337,10 +360,10 @@ impl SettingsWindowController {
         self.ivars().shortcut_list.borrow().len()
     }
 
-    /// One command, as wide as the list: its title at the leading end,
-    /// then at the far end any extra shortcuts, the main shortcut, "+"
-    /// and ↺. The last three have fixed widths and are always there (↺
-    /// unseen for an unchanged command), so they line up down the list.
+    /// One command: its title at the leading end, then at the far end
+    /// any extra shortcuts, the main shortcut's recorder, "+" and ↺. The
+    /// last three have fixed widths and are always there (↺ unseen for
+    /// an unchanged command), so they line up down the list.
     fn shortcut_row(
         &self,
         entry: &crate::app::menu_shortcuts::Entry,
@@ -357,6 +380,7 @@ impl SettingsWindowController {
             },
             mtm,
         );
+        title.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
         title.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingHead);
         // The title takes the room the shortcuts leave and is the one
         // that shortens when a command has many of them.
@@ -369,33 +393,47 @@ impl SettingsWindowController {
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
         let recording_here = recording.filter(|(command, _)| *command == entry.command);
-        let shown = if recording_here.is_some_and(|(_, extra)| !extra) {
-            text(Text::SettingsShortcutRecording).to_string()
+        let recording_main = recording_here.is_some_and(|(_, extra)| !extra);
+        let (shown, state) = if recording_main {
+            (
+                text(Text::SettingsShortcutRecording).to_string(),
+                RecorderState::Recording,
+            )
         } else {
-            entry
-                .current
-                .as_ref()
-                .map_or_else(|| "—".to_string(), Shortcut::display)
+            match entry.current.as_ref() {
+                Some(shortcut) => (shortcut.display(), RecorderState::Keys),
+                None => (
+                    text(Text::SettingsShortcutRecord).to_string(),
+                    RecorderState::Empty,
+                ),
+            }
         };
-        let (main_chip, main) = self.row_button(&shown, sel!(recordShortcut:), mtm);
+        let clear = (entry.current.is_some() && !recording_main).then_some(sel!(clearShortcut:));
+        let (recorder, main, clear_button) = buttons::recorder_capsule(
+            &shown,
+            state,
+            sel!(recordShortcut:),
+            clear,
+            self,
+            RECORDER_WIDTH,
+            mtm,
+        );
         main.setIdentifier(Some(&NSString::from_str(&entry.command)));
-        main_chip
-            .widthAnchor()
-            .constraintEqualToConstant(SHORTCUT_BUTTON_WIDTH)
-            .setActive(true);
         name_row_button(&main, Text::SettingsShortcutChange, &entry.title);
+        if let Some(clear_button) = clear_button {
+            clear_button.setIdentifier(Some(&NSString::from_str(&entry.command)));
+            clear_button.setToolTip(Some(&NSString::from_str(text(Text::SettingsShortcutClear))));
+            name_row_button(&clear_button, Text::SettingsShortcutClear, &entry.title);
+        }
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::TIGHT);
         // Fill, not gravity areas: the title stretches and pushes the
         // shortcuts to the far end.
         row.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
-        row.widthAnchor()
-            .constraintEqualToConstant(pane_width() - SCROLLER_ROOM)
-            .setActive(true);
         row.addArrangedSubview(&title);
         for extra in &entry.extras {
-            let (chip, button) = self.row_button(
+            let (fill, button) = self.row_button(
                 &format!("{} ✕", extra.display()),
                 sel!(removeExtraShortcut:),
                 mtm,
@@ -403,20 +441,21 @@ impl SettingsWindowController {
             button.setIdentifier(Some(&NSString::from_str(
                 &serde_json::to_string(extra).unwrap_or_default(),
             )));
-            button.setToolTip(Some(&NSString::from_str(
-                &text(Text::SettingsShortcutRemoveExtra).replace("{shortcut}", &extra.display()),
-            )));
-            row.addArrangedSubview(&chip);
+            let removal =
+                text(Text::SettingsShortcutRemoveExtra).replace("{shortcut}", &extra.display());
+            button.setToolTip(Some(&NSString::from_str(&removal)));
+            button.setAccessibilityLabel(Some(&NSString::from_str(&removal)));
+            row.addArrangedSubview(&fill);
         }
-        row.addArrangedSubview(&main_chip);
+        row.addArrangedSubview(&recorder);
         if recording_here.is_some_and(|(_, extra)| *extra) {
-            let (chip, add) = self.row_button(
+            let (fill, add) = self.row_button(
                 text(Text::SettingsShortcutRecording),
                 sel!(recordExtraShortcut:),
                 mtm,
             );
             add.setIdentifier(Some(&NSString::from_str(&entry.command)));
-            row.addArrangedSubview(&chip);
+            row.addArrangedSubview(&fill);
         } else {
             let add =
                 self.symbol_column_button("+", sel!(recordExtraShortcut:), &entry.command, mtm);
@@ -461,7 +500,7 @@ impl SettingsWindowController {
         button.setIdentifier(Some(&NSString::from_str(command)));
         button.setBordered(false);
         button.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
-        button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+        button.setContentTintColor(Some(&palette::TEXT_SECONDARY.color()));
         button
             .widthAnchor()
             .constraintEqualToConstant(SHORTCUT_SYMBOL_WIDTH)
@@ -655,19 +694,14 @@ fn preset_name(preset: Preset) -> &'static str {
 /// One row of the Shortcuts list: a menu's heading or one of its commands.
 pub(super) enum ShortcutListItem {
     /// `first` is the list's top heading, which needs no gap above it.
-    Heading {
-        menu: String,
+    Heading { menu: String, first: bool },
+    /// `first` and `last` say where the command is in its menu's card,
+    /// which decides the rounded corners and the separator above it.
+    Command {
+        entry: crate::app::menu_shortcuts::Entry,
         first: bool,
+        last: bool,
     },
-    Command(crate::app::menu_shortcuts::Entry),
-}
-
-/// Measured heights of the list's two kinds of row; see
-/// `measure_list_rows`.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct RowHeights {
-    heading: f64,
-    command: f64,
 }
 
 /// The entries in menu order, with a heading before each menu's first
@@ -675,40 +709,71 @@ pub(super) struct RowHeights {
 fn list_items(entries: Vec<crate::app::menu_shortcuts::Entry>) -> Vec<ShortcutListItem> {
     let mut items = Vec::new();
     let mut current_menu: Option<String> = None;
-    for entry in entries {
-        if current_menu.as_deref() != Some(entry.menu.as_str()) {
+    let count = entries.len();
+    let menus: Vec<String> = entries.iter().map(|entry| entry.menu.clone()).collect();
+    for (index, entry) in entries.into_iter().enumerate() {
+        let first = current_menu.as_deref() != Some(entry.menu.as_str());
+        if first {
             items.push(ShortcutListItem::Heading {
                 menu: entry.menu.clone(),
                 first: current_menu.is_none(),
             });
             current_menu = Some(entry.menu.clone());
         }
-        items.push(ShortcutListItem::Command(entry));
+        let last = index + 1 == count || menus[index + 1] != entry.menu;
+        items.push(ShortcutListItem::Command { entry, first, last });
     }
     items
 }
 
-/// A menu's heading in the list.
+/// A menu's name over its card, in the section headers' bold, at the
+/// cell's bottom so the gap above it stays empty.
 fn list_heading(menu: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let heading = controls::secondary_label(menu, type_size::CAPTION, mtm);
-    heading.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
-    into_view(heading)
+    let heading = controls::label(menu, type_size::BODY, Weight::Bold, mtm);
+    heading.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+    heading.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let cell = NSView::new(mtm);
+    cell.addSubview(&heading);
+    for constraint in [
+        heading
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&cell.leadingAnchor(), space::CARD_INSET),
+        heading
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&cell.bottomAnchor(), -space::CARD_INSET),
+    ] {
+        constraint.setActive(true);
+    }
+    cell
 }
 
-/// Wraps a row in a cell that the table sizes: the row keeps its own
-/// height at the cell's bottom, so the extra height of a row (the gap a
-/// heading keeps above it) stays empty at the top.
-fn bottom_aligned(row: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
-    let cell = NSView::new(mtm);
-    row.setTranslatesAutoresizingMaskIntoConstraints(false);
-    cell.addSubview(row);
-    row.leadingAnchor()
-        .constraintEqualToAnchor(&cell.leadingAnchor())
-        .setActive(true);
-    row.bottomAnchor()
-        .constraintEqualToAnchor_constant(&cell.bottomAnchor(), -space::HAIRLINE)
-        .setActive(true);
-    cell
+/// One command's piece of its menu's card: the card fill, rounded at the
+/// top for the menu's first command and at the bottom for its last, with
+/// the separator above every command but the first.
+fn card_segment(first: bool, last: bool, mtm: MainThreadMarker) -> Retained<NSView> {
+    let segment = ShapeView::new(
+        Fill::Solid(palette::CARD),
+        Corners::Partial {
+            radius: crate::ui::design::radius::GROUPED_CARD,
+            top: first,
+            bottom: last,
+        },
+        mtm,
+    );
+    segment.setTranslatesAutoresizingMaskIntoConstraints(true);
+    if !first {
+        let line = grouped::separator(list_width() - 2.0 * space::CARD_INSET, mtm);
+        segment.addSubview(&line);
+        for constraint in [
+            line.topAnchor()
+                .constraintEqualToAnchor(&segment.topAnchor()),
+            line.leadingAnchor()
+                .constraintEqualToAnchor_constant(&segment.leadingAnchor(), space::CARD_INSET),
+        ] {
+            constraint.setActive(true);
+        }
+    }
+    Retained::into_super(segment)
 }
 
 /// `view` at the top of a box as large as the list, so the window keeps
@@ -724,7 +789,7 @@ fn list_sized(view: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
         .constraintEqualToAnchor(&area.topAnchor())
         .setActive(true);
     area.widthAnchor()
-        .constraintEqualToConstant(pane_width())
+        .constraintEqualToConstant(CONTENT_WIDTH)
         .setActive(true);
     area.heightAnchor()
         .constraintEqualToConstant(SHORTCUT_LIST_HEIGHT)
@@ -757,7 +822,12 @@ mod tests {
             .map(|item| match item {
                 ShortcutListItem::Heading { menu, first: true } => format!("# {menu} first"),
                 ShortcutListItem::Heading { menu, first: false } => format!("# {menu}"),
-                ShortcutListItem::Command(entry) => entry.title.clone(),
+                ShortcutListItem::Command { entry, first, last } => format!(
+                    "{}{}{}",
+                    entry.title,
+                    if *first { " ^" } else { "" },
+                    if *last { " $" } else { "" }
+                ),
             })
             .collect()
     }
@@ -774,12 +844,12 @@ mod tests {
             outline(&items),
             [
                 "# File first",
-                "New Tab",
-                "Close Tab",
+                "New Tab ^",
+                "Close Tab $",
                 "# View",
-                "Reload",
+                "Reload ^ $",
                 "# Window",
-                "Next Tab"
+                "Next Tab ^ $"
             ]
         );
     }

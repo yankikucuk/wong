@@ -1,7 +1,9 @@
-//! The Websites pane: autoplay, the minimum font size, the JSON viewer,
-//! location, remembered
-//! permissions, per-site settings and site looks (Boosts and Zaps).
+//! The Websites pane: autoplay, the minimum font size, the JSON viewer
+//! and location in one card; then remembered permissions, per-site
+//! settings and site looks (Boosts and Zaps), each a section of its own
+//! (ADR 0040).
 
+use super::form::{empty_row, note_row};
 use super::*;
 use crate::model::minimum_font_size::MinimumFontSize;
 use crate::model::site_settings::Setting;
@@ -16,32 +18,49 @@ const FORGET_ZOOM: &str = "zoom";
 /// of a setting's code, an origin or a host.
 const IDENTIFIER_SEPARATOR: char = '\t';
 
-/// Widest a site setting's line gets, in points: what the control column
-/// leaves beside the "Forget" button.
-const SITE_SETTING_LABEL_WIDTH: f64 = 264.0;
-
 /// The identifier of a "Forget" button made of `parts`.
 fn site_setting_identifier(parts: &[&str]) -> String {
     parts.join(&IDENTIFIER_SEPARATOR.to_string())
 }
 
 impl SettingsWindowController {
-    /// "Don't start videos with sound by themselves" with its note.
-    pub(super) fn autoplay_switch(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let switch = self.switch_row(
-            text(Text::SettingsBlockAutoplay),
-            settings::block_autoplay_with_sound(),
-            sel!(autoplayToggled:),
-            None,
-            mtm,
-        );
-        stacked(vec![switch, note(Text::SettingsAutoplayNote, mtm)], mtm)
+    /// The pane's sections.
+    pub(super) fn websites_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        content.card(vec![
+            self.switch_row(
+                text(Text::SettingsBlockAutoplay),
+                Some(Text::SettingsAutoplayNote),
+                settings::block_autoplay_with_sound(),
+                sel!(autoplayToggled:),
+                mtm,
+            ),
+            self.popup_row(
+                Text::SettingsMinimumFontSize,
+                Some(Text::SettingsMinimumFontNote),
+                self.minimum_font_size_popup(mtm),
+                mtm,
+            ),
+            self.switch_row(
+                text(Text::SettingsFormatJson),
+                Some(Text::SettingsFormatJsonNote),
+                settings::format_json(),
+                sel!(formatJsonToggled:),
+                mtm,
+            ),
+            self.popup_row(Text::SettingsLocation, None, self.location_popup(mtm), mtm),
+        ]);
+        content.section(text(Text::SettingsSitePermissions));
+        content.card(self.site_permissions_rows(mtm));
+        content.section(text(Text::SettingsSiteSettings));
+        content.card(self.site_settings_rows(mtm));
+        content.section(text(Text::SettingsSiteLooks));
+        content.card(self.site_looks_rows(mtm));
     }
 
     /// The smallest size web pages may show text in (decision 57): off,
     /// or 9 to 24 points. The pop-up's items are in the order of
     /// `MinimumFontSize::choices`.
-    pub(super) fn minimum_font_size_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    fn minimum_font_size_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let choices = MinimumFontSize::choices();
         let titles: Vec<String> = choices
             .iter()
@@ -57,28 +76,12 @@ impl SettingsWindowController {
             .iter()
             .position(|choice| *choice == settings::minimum_font_size())
             .unwrap_or(0);
-        let popup = self.popup(&titles, chosen, sel!(minimumFontSizeChanged:), mtm);
-        stacked(
-            vec![into_view(popup), note(Text::SettingsMinimumFontNote, mtm)],
-            mtm,
-        )
-    }
-
-    /// Whether JSON pages and files are shown formatted (decision 48).
-    pub(super) fn format_json_switch(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let switch = self.switch_row(
-            text(Text::SettingsFormatJson),
-            settings::format_json(),
-            sel!(formatJsonToggled:),
-            None,
-            mtm,
-        );
-        stacked(vec![switch, note(Text::SettingsFormatJsonNote, mtm)], mtm)
+        self.popup(&titles, chosen, sel!(minimumFontSizeChanged:), mtm)
     }
 
     /// "Always refuse" (default) or "Ask" for location requests.
-    pub(super) fn location_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let popup = self.popup(
+    fn location_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        self.popup(
             &[
                 text(Text::SettingsLocationDeny),
                 text(Text::SettingsLocationAsk),
@@ -86,13 +89,13 @@ impl SettingsWindowController {
             usize::from(settings::location_requests_allowed()),
             sel!(locationModeChanged:),
             mtm,
-        );
-        into_view(popup)
+        )
     }
 
-    /// Boosted and zapped sites (decision 39): "site — Boost, 3 hidden"
-    /// with Remove, or a note on how to add one.
-    pub(super) fn site_looks_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// Boosted and zapped sites (decision 39): one row per site with
+    /// what it has ("Boost, 3 hidden") under it and Remove, or a line
+    /// saying there is none; then the note on how to add one.
+    fn site_looks_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for (site, style) in settings::site_styles().sites {
             let mut parts = Vec::new();
@@ -105,92 +108,61 @@ impl SettingsWindowController {
                         .replace("{count}", &style.zaps.len().to_string()),
                 );
             }
-            let label = controls::label(
-                &format!("{site} — {}", parts.join(", ")),
-                type_size::BODY,
-                Weight::Regular,
-                mtm,
-            );
-            let (remove_chip, remove) =
+            let (remove_button, remove) =
                 self.row_button(text(Text::SettingsRemove), sel!(removeSiteLook:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&site)));
             name_row_button(&remove, Text::SettingsRemove, &site);
-            let row = NSStackView::new(mtm);
-            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(space::SMALL);
-            row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove_chip);
-            rows.push(Retained::into_super(row));
+            rows.push(self.item_row(&site, Some(&parts.join(", ")), vec![remove_button], mtm));
         }
         if rows.is_empty() {
-            rows.push(into_view(controls::secondary_label(
-                text(Text::SettingsNoSites),
-                type_size::BODY,
-                mtm,
-            )));
+            rows.push(empty_row(Text::SettingsNoSites, mtm));
         }
-        rows.push(note(Text::SettingsSiteLooksNote, mtm));
-        stacked(rows, mtm)
+        rows.push(note_row(Text::SettingsSiteLooksNote, mtm));
+        rows
     }
 
     /// What was set for single sites (decision 57): one row per choice
     /// for pop-up windows, autoplay and JavaScript and per saved zoom
-    /// level, each with "Forget", which puts the site back on the
-    /// default. Open tabs follow at their next page.
-    pub(super) fn site_settings_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// level, the site as its title and the choice under it, each with
+    /// "Forget", which puts the site back on the default. Open tabs
+    /// follow at their next page.
+    fn site_settings_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let choices = settings::site_choices().entries().into_iter().map(|entry| {
-            let site = crate::model::site_permissions::display_name(&entry.origin);
-            let description = format!(
-                "{site} — {}: {}",
+            let site = crate::model::site_permissions::display_name(&entry.origin).to_string();
+            let detail = format!(
+                "{}: {}",
                 text(setting_name(entry.setting)),
                 text(choice_name(entry.setting, entry.choice))
             );
             let identifier =
                 site_setting_identifier(&[FORGET_CHOICE, entry.setting.code(), &entry.origin]);
-            (description, identifier)
+            (site, detail, identifier)
         });
         let zooms = settings::page_zooms().into_iter().map(|(site, level)| {
             let percent = format!("{:.0}", crate::model::zoom::sanitize(level) * 100.0);
-            let description = format!(
-                "{site} — {}: {}",
+            let detail = format!(
+                "{}: {}",
                 text(Text::SiteZoom),
                 text(Text::SiteZoomValue).replace("{percent}", &percent)
             );
-            (description, site_setting_identifier(&[FORGET_ZOOM, &site]))
+            let identifier = site_setting_identifier(&[FORGET_ZOOM, &site]);
+            (site, detail, identifier)
         });
         let mut rows: Vec<Retained<NSView>> = choices
             .chain(zooms)
-            .map(|(description, identifier)| {
-                let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
-                // A long origin is cut in its middle so "Forget" stays
-                // inside the window; the tooltip has the whole line.
-                label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
-                label.setToolTip(Some(&NSString::from_str(&description)));
-                label
-                    .widthAnchor()
-                    .constraintLessThanOrEqualToConstant(SITE_SETTING_LABEL_WIDTH)
-                    .setActive(true);
-                let (forget_chip, forget) =
+            .map(|(site, detail, identifier)| {
+                let (forget_button, forget) =
                     self.row_button(text(Text::SettingsForget), sel!(forgetSiteSetting:), mtm);
                 forget.setIdentifier(Some(&NSString::from_str(&identifier)));
-                name_row_button(&forget, Text::SettingsForget, &description);
-                let row = NSStackView::new(mtm);
-                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                row.setSpacing(space::SMALL);
-                row.addArrangedSubview(&label);
-                row.addArrangedSubview(&forget_chip);
-                Retained::into_super(row)
+                name_row_button(&forget, Text::SettingsForget, &format!("{site} — {detail}"));
+                self.item_row(&site, Some(&detail), vec![forget_button], mtm)
             })
             .collect();
         if rows.is_empty() {
-            rows.push(into_view(controls::secondary_label(
-                text(Text::SettingsNoSites),
-                type_size::BODY,
-                mtm,
-            )));
+            rows.push(empty_row(Text::SettingsNoSites, mtm));
         }
-        rows.push(note(Text::SettingsSiteSettingsNote, mtm));
-        stacked(rows, mtm)
+        rows.push(note_row(Text::SettingsSiteSettingsNote, mtm));
+        rows
     }
 
     /// "Forget" beside a site setting; `identifier` says which
@@ -210,8 +182,10 @@ impl SettingsWindowController {
         }
     }
 
-    /// One row per remembered camera/microphone answer, each with "Forget".
-    pub(super) fn site_permissions_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// One row per remembered camera, microphone, location or download
+    /// answer, each with "Forget", or a line saying there is none; then
+    /// the note.
+    fn site_permissions_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let entries = settings::media_permissions();
         let mut rows: Vec<Retained<NSView>> = entries
             .iter()
@@ -228,26 +202,18 @@ impl SettingsWindowController {
                     Decision::Deny => Text::SettingsDenied,
                 });
                 let site = crate::model::site_permissions::display_name(&entry.site);
-                let description = format!("{site} — {capability}: {decision}");
-                let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
-                let (forget_chip, forget) =
+                let detail = format!("{capability}: {decision}");
+                let (forget_button, forget) =
                     self.row_button(text(Text::SettingsForget), sel!(forgetSitePermission:), mtm);
                 forget.setTag(index as isize);
-                name_row_button(&forget, Text::SettingsForget, &description);
-                let row = NSStackView::new(mtm);
-                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                row.setSpacing(space::SMALL);
-                row.addArrangedSubview(&label);
-                row.addArrangedSubview(&forget_chip);
-                Retained::into_super(row)
+                name_row_button(&forget, Text::SettingsForget, &format!("{site} — {detail}"));
+                self.item_row(site, Some(&detail), vec![forget_button], mtm)
             })
             .collect();
         if rows.is_empty() {
-            let empty =
-                controls::secondary_label(text(Text::SettingsNoSites), type_size::BODY, mtm);
-            rows.push(into_view(empty));
+            rows.push(empty_row(Text::SettingsNoSites, mtm));
         }
-        rows.push(note(Text::SettingsSitePermissionsNote, mtm));
-        stacked(rows, mtm)
+        rows.push(note_row(Text::SettingsSitePermissionsNote, mtm));
+        rows
     }
 }

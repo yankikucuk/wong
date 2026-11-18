@@ -99,15 +99,26 @@ pub const RECORDER_HEIGHT: f64 = 26.0;
 /// The clear button's symbol size inside a recorder.
 const CLEAR_SYMBOL_SIZE: f64 = 13.0;
 
+/// What a shortcut recorder shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecorderState {
+    /// No shortcut: a placeholder in the secondary colour.
+    Empty,
+    /// The keys of a shortcut, in the primary colour.
+    Keys,
+    /// Waiting for keys: a prompt in the secondary colour and the
+    /// outline in the accent, so the recorder that listens is plain.
+    Recording,
+}
+
 /// A shortcut recorder as LookAway draws one: a capsule with a
-/// one-point outline, a step darker than the card, the keys centred in
-/// it (or `title` in the secondary colour when `is_placeholder`), and,
-/// when `clear` is given, a small ⓧ at its far end that sends that
-/// action. `width` keeps recorders in a column. Returns the capsule, the
-/// button that records and the clear button, if any.
+/// one-point outline, a step darker than the card, `title` centred in it
+/// as `state` says, and, when `clear` is given, a small ⓧ at its far end
+/// that sends that action. `width` keeps recorders in a column. Returns
+/// the capsule, the button that records and the clear button, if any.
 pub fn recorder_capsule(
     title: &str,
-    is_placeholder: bool,
+    state: RecorderState,
     action: Sel,
     clear: Option<Sel>,
     target: &AnyObject,
@@ -119,7 +130,11 @@ pub fn recorder_capsule(
     Option<Retained<NSButton>>,
 ) {
     let capsule = ShapeView::new(Fill::Solid(palette::RECORDER), Corners::Capsule, mtm);
-    capsule.set_rim(Some((palette::RECORDER_RIM, super::colors::HAIRLINE_WIDTH)));
+    capsule.set_rim(Some(if state == RecorderState::Recording {
+        (palette::ACCENT, super::colors::FOCUS_OUTLINE_WIDTH)
+    } else {
+        (palette::RECORDER_RIM, super::colors::HAIRLINE_WIDTH)
+    }));
     let button = unsafe {
         NSButton::buttonWithTitle_target_action(
             &NSString::from_str(title),
@@ -131,10 +146,10 @@ pub fn recorder_capsule(
     button.setBordered(false);
     button.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
     button.setContentTintColor(Some(
-        &if is_placeholder {
-            palette::TEXT_SECONDARY
-        } else {
+        &if state == RecorderState::Keys {
             palette::TEXT_PRIMARY
+        } else {
+            palette::TEXT_SECONDARY
         }
         .color(),
     ));

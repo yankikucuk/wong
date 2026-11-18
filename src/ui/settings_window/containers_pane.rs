@@ -2,6 +2,7 @@
 //! (decision 60a, ADR 0037), and which of those proxies private windows
 //! open with (decision 61a).
 
+use super::form::note_row;
 use super::*;
 use crate::model::containers::ProxyScope;
 use crate::model::proxies::{self, ProxyDraft};
@@ -12,86 +13,74 @@ use crate::ui::dialogs::proxy_dialog::{self, DialogMessage};
 /// other chip carries a container id, which is a UUID.
 pub(super) const SHARED_STORE_IDENTIFIER: &str = "shared";
 
-/// How wide a container row is: as wide as the notes under the list, so
-/// the chips of every row end on one line with the notes' right edge.
-const ROW_WIDTH: f64 = CONTROL_WIDTH + 60.0;
-
 impl SettingsWindowController {
+    /// The pane's sections: the cookie jars, then which proxy private
+    /// windows open with.
+    pub(super) fn containers_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        content.section(text(Text::SettingsCookieJars));
+        content.card(self.containers_rows(mtm));
+        content.section(text(Text::SettingsPrivateWindowProxy));
+        content.card(vec![self.private_window_proxy_row(mtm)]);
+    }
+
     /// Containers (decision 38): one row per container with its mark
-    /// (its icon in its colour, decision 60 b), its name, its proxy if it
-    /// has one (decision 60a), and "Edit…", "Proxy…" and "Delete" chips
-    /// at the row's end; then the shared store's row, "Add Container…"
-    /// and the notes. Names start on one line and chips end on one line,
-    /// whatever the names' lengths.
-    pub(super) fn containers_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// (its icon in its colour, decision 60 b), its name, its proxy under
+    /// the name if it has one (decision 60a), and "Edit…", "Proxy…" and
+    /// "Delete" at the row's end; then the shared store's row, "Add
+    /// Container…" and the notes.
+    fn containers_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let containers = settings::containers();
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for container in &containers.list {
-            let name = controls::label(&container.name, type_size::BODY, Weight::Regular, mtm);
-            let (edit_chip, edit) =
+            let (edit_button, edit) =
                 self.row_button(text(Text::SettingsEditContainer), sel!(editContainer:), mtm);
             edit.setIdentifier(Some(&NSString::from_str(&container.id)));
             name_row_button(&edit, Text::SettingsEditContainer, &container.name);
-            let (delete_chip, delete) =
+            let (delete_button, delete) =
                 self.row_button(text(Text::WorkspaceDelete), sel!(deleteContainer:), mtm);
             delete.setIdentifier(Some(&NSString::from_str(&container.id)));
             name_row_button(&delete, Text::WorkspaceDelete, &container.name);
             let mark = crate::ui::dialogs::container_ui::mark(container);
             rows.push(store_row(
                 Some(&mark),
-                name,
+                &container.name,
                 container.proxy.as_ref(),
                 vec![
-                    edit_chip,
-                    self.proxy_chip(&container.id, &container.name, mtm),
-                    delete_chip,
+                    edit_button,
+                    self.proxy_button(&container.id, &container.name, mtm),
+                    delete_button,
                 ],
                 mtm,
             ));
         }
-        rows.push(self.shared_store_row(containers.shared_proxy.as_ref(), mtm));
-        let add = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsAddContainer)),
-                Some(self),
-                Some(sel!(addContainer:)),
-                mtm,
-            )
-        };
-        rows.push(into_view(add));
-        rows.push(note(Text::SettingsContainersNote, mtm));
-        rows.push(note(Text::SettingsProxiesNote, mtm));
-        stacked(rows, mtm)
-    }
-
-    /// The row of the shared store, which workspaces without a container
-    /// use: its name in the secondary colour where a container's name
-    /// is, its proxy if it has one, and "Proxy…".
-    fn shared_store_row(
-        &self,
-        proxy: Option<&proxies::Proxy>,
-        mtm: MainThreadMarker,
-    ) -> Retained<NSView> {
-        let title = text(Text::SettingsSharedStore);
-        let name = controls::label(title, type_size::BODY, Weight::Regular, mtm);
-        name.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
-        store_row(
+        let shared = text(Text::SettingsSharedStore);
+        rows.push(store_row(
             None,
-            name,
-            proxy,
-            vec![self.proxy_chip(SHARED_STORE_IDENTIFIER, title, mtm)],
+            shared,
+            containers.shared_proxy.as_ref(),
+            vec![self.proxy_button(SHARED_STORE_IDENTIFIER, shared, mtm)],
             mtm,
-        )
+        ));
+        let (add, _) = self.row_button(text(Text::SettingsAddContainer), sel!(addContainer:), mtm);
+        rows.push(grouped::content_row(&add, CONTENT_WIDTH, space::SMALL, mtm));
+        rows.push(note_row(Text::SettingsContainersNote, mtm));
+        rows.push(note_row(Text::SettingsProxiesNote, mtm));
+        rows
     }
 
     /// "Proxy…" for the store `identifier` names (a container id or
     /// [`SHARED_STORE_IDENTIFIER`]); VoiceOver reads it with `name`.
-    fn proxy_chip(&self, identifier: &str, name: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-        let (chip, button) =
+    fn proxy_button(
+        &self,
+        identifier: &str,
+        name: &str,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSView> {
+        let (fill, button) =
             self.row_button(text(Text::SettingsProxyButton), sel!(editProxy:), mtm);
         button.setIdentifier(Some(&NSString::from_str(identifier)));
         name_row_button(&button, Text::SettingsProxyButton, name);
-        chip
+        fill
     }
 
     /// The proxy dialog for the store `identifier` names, again and again
@@ -166,13 +155,11 @@ impl SettingsWindowController {
             .as_ref()
             .and_then(|source| defined.iter().position(|proxy| proxy.scope == *source))
             .map_or(0, |index| index + 1);
-        // As wide as the store rows above it: an item names a store and
-        // its proxy.
-        let popup = self.popup_of_width(
+        let (popup_view, popup) = crate::ui::design::popup::borderless_popup(
             &[text(Text::SettingsPrivateWindowProxyNone)],
             0,
             sel!(privateWindowProxyChanged:),
-            ROW_WIDTH,
+            self,
             mtm,
         );
         if let Some(menu) = popup.menu() {
@@ -196,11 +183,12 @@ impl SettingsWindowController {
         // No "source removed" warning: a choice whose source loses its
         // proxy is cleared when that happens (decision 63/2), so the
         // pop-up always shows what private windows use.
-        let rows = vec![
-            into_view(popup),
-            note(Text::SettingsPrivateWindowProxyNote, mtm),
-        ];
-        stacked(rows, mtm)
+        self.popup_row(
+            Text::SettingsPrivateWindowProxyTitle,
+            Some(Text::SettingsPrivateWindowProxyNote),
+            popup_view,
+            mtm,
+        )
     }
 
     /// The private-window proxy pop-up chose item `index` (0 is None,
@@ -236,15 +224,14 @@ fn offer_restart(store_name: &str, mtm: MainThreadMarker) {
     }
 }
 
-/// One store's row, [`ROW_WIDTH`] wide: `mark` (or the room for one, so
-/// names line up), `name` and `chips` at the end, and the proxy summary
-/// on a line under the name when there is a proxy. A long name is cut with an ellipsis
-/// rather than pushing the chips out.
+/// One store's row: `mark` (or the room for one, so names line up),
+/// `name`, the proxy summary under it when there is a proxy (a long host
+/// cut in the middle, whole in the tooltip), and `buttons` at the end.
 fn store_row(
     mark: Option<&objc2_app_kit::NSImage>,
-    name: Retained<NSTextField>,
+    name: &str,
     proxy: Option<&proxies::Proxy>,
-    chips: Vec<Retained<NSView>>,
+    buttons: Vec<Retained<NSView>>,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     let mark_view: Retained<NSView> = match mark {
@@ -261,82 +248,24 @@ fn store_row(
         .heightAnchor()
         .constraintEqualToConstant(side)
         .setActive(true);
-
-    name.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
-    // A cut name is shown whole under the pointer.
-    name.setToolTip(Some(&name.stringValue()));
-    name.setContentCompressionResistancePriority_forOrientation(
-        objc2_app_kit::NSLayoutPriorityDefaultLow,
-        objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-    );
-    // The name, in a stack of its own, takes whatever room the chips
-    // leave; a label given a low hugging priority alone did not stretch.
-    let words = NSStackView::new(mtm);
-    words.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    words.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    words.addArrangedSubview(&name);
-    words.setContentHuggingPriority_forOrientation(
-        objc2_app_kit::NSLayoutPriorityDefaultLow,
-        objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-    );
-
-    let actions = NSStackView::new(mtm);
-    actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    actions.setSpacing(space::TIGHT);
-    for chip in &chips {
-        actions.addArrangedSubview(chip);
+    let mut row = Row::new(name).with_leading(mark_view);
+    if let Some(proxy) = proxy {
+        row = row.with_detail_view(proxy_summary(proxy, mtm));
     }
-    actions.setContentCompressionResistancePriority_forOrientation(
-        objc2_app_kit::NSLayoutPriorityRequired,
-        objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-    );
-
-    let row = NSStackView::new(mtm);
-    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    // Fill, not the default gravity areas, so the words stretch and the
-    // chips end at the row's edge.
-    row.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
-    row.setSpacing(space::SMALL);
-    row.addArrangedSubview(&mark_view);
-    row.addArrangedSubview(&words);
-    row.addArrangedSubview(&actions);
-    row.widthAnchor()
-        .constraintEqualToConstant(ROW_WIDTH)
-        .setActive(true);
-    let Some(proxy) = proxy else {
-        return Retained::into_super(row);
-    };
-    // The proxy gets a line of its own under the name, the whole row
-    // wide but for the mark's room: beside the name it was cut where the
-    // chips are wide (Turkish "Düzenle…").
-    let summary_line = NSStackView::new(mtm);
-    summary_line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    summary_line.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: 0.0,
-        left: side + space::SMALL,
-        bottom: 0.0,
-        right: 0.0,
-    });
-    summary_line.addArrangedSubview(&proxy_summary(proxy, mtm));
-    summary_line
-        .widthAnchor()
-        .constraintLessThanOrEqualToConstant(ROW_WIDTH)
-        .setActive(true);
-    let lines = NSStackView::new(mtm);
-    lines.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    lines.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    lines.setSpacing(space::HAIRLINE);
-    lines.addArrangedSubview(&row);
-    lines.addArrangedSubview(&summary_line);
-    Retained::into_super(lines)
+    for button in buttons {
+        row = row.with_trailing(button);
+    }
+    let view = row.build(CONTENT_WIDTH, mtm);
+    view.setToolTip(Some(&NSString::from_str(name)));
+    view
 }
 
-/// The short secondary line under a store with a proxy, such as
+/// The secondary line under a store with a proxy, such as
 /// `SOCKS5 127.0.0.1:4447`.
 fn proxy_summary(proxy: &proxies::Proxy, mtm: MainThreadMarker) -> Retained<NSView> {
     let summary = proxy.summary();
-    let label = controls::label(&summary, type_size::CAPTION, Weight::Regular, mtm);
-    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    let label = controls::label(&summary, type_size::BODY, Weight::Regular, mtm);
+    label.setTextColor(Some(&palette::TEXT_SECONDARY.color()));
     // A long host name is cut in the middle, keeping the port in sight.
     label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
     label.setToolTip(Some(&NSString::from_str(&summary)));

@@ -1,11 +1,47 @@
-//! The Privacy pane: protection, history, live folders, the GitHub
-//! account and website data.
+//! The Privacy pane: protection and the sites it is off for, history,
+//! live folders, the GitHub account and website data, each a section of
+//! cards (ADR 0040).
 
+use super::form::{empty_row, note_row};
 use super::*;
 
 impl SettingsWindowController {
-    /// History retention pop-up with its note.
-    pub(super) fn history_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The pane's sections.
+    pub(super) fn privacy_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        content.card(vec![self.switch_row(
+            text(Text::SettingsBlockTrackers),
+            Some(Text::SettingsProtectionNote),
+            settings::protection_enabled(),
+            sel!(protectionToggled:),
+            mtm,
+        )]);
+        content.section(text(Text::SettingsProtectionOff));
+        content.card(self.disabled_sites_rows(mtm));
+        content.section(text(Text::HistoryPageTitle));
+        content.card(vec![self.popup_row(
+            Text::SettingsHistory,
+            Some(Text::SettingsHistoryNote),
+            self.history_popup(mtm),
+            mtm,
+        )]);
+        content.section(text(Text::SettingsLiveFolders));
+        content.card(self.live_folders_rows(mtm));
+        content.section(text(Text::SettingsGitHub));
+        content.card(self.github_rows(mtm));
+        content.section(text(Text::SettingsWebsiteData));
+        let (clear, _) = self.destructive_button(
+            text(Text::SettingsClearWebsiteData),
+            sel!(clearWebsiteData:),
+            mtm,
+        );
+        content.card(vec![
+            grouped::content_row(&clear, CONTENT_WIDTH, space::SMALL, mtm),
+            note_row(Text::SettingsClearWebsiteDataNote, mtm),
+        ]);
+    }
+
+    /// The pop-up of how long visits are kept.
+    fn history_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let retention_labels: Vec<&str> = HistoryRetention::CHOICES
             .iter()
             .map(|choice| {
@@ -22,189 +58,111 @@ impl SettingsWindowController {
             .iter()
             .position(|choice| *choice == settings::history_retention())
             .unwrap_or(2);
-        let retention = self.popup(
+        self.popup(
             &retention_labels,
             current,
             sel!(historyRetentionChanged:),
             mtm,
-        );
-        stacked(
-            vec![into_view(retention), note(Text::SettingsHistoryNote, mtm)],
-            mtm,
         )
-    }
-
-    /// "Remove All Website Data…" with its note.
-    pub(super) fn website_data_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let clear_button = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &NSString::from_str(text(Text::SettingsClearWebsiteData)),
-                Some(self),
-                Some(sel!(clearWebsiteData:)),
-                mtm,
-            )
-        };
-        stacked(
-            vec![
-                into_view(clear_button),
-                note(Text::SettingsClearWebsiteDataNote, mtm),
-            ],
-            mtm,
-        )
-    }
-
-    /// The tracker and ad blocking switch with its note.
-    pub(super) fn protection_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let switch = self.switch_row(
-            text(Text::SettingsBlockTrackers),
-            settings::protection_enabled(),
-            sel!(protectionToggled:),
-            None,
-            mtm,
-        );
-        stacked(vec![switch, note(Text::SettingsProtectionNote, mtm)], mtm)
     }
 
     /// Signing in to GitHub (decision 42), so live folders can show
     /// private repositories: a button, the code to enter while waiting, or
-    /// the account with Sign Out.
-    pub(super) fn github_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// the account with its actions; then the note.
+    fn github_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         use crate::services::github_auth::SignIn;
-        let mut rows: Vec<Retained<NSView>> = Vec::new();
-        let button = |title: Text, action: objc2::runtime::Sel| {
-            let button = unsafe {
-                NSButton::buttonWithTitle_target_action(
-                    &NSString::from_str(text(title)),
-                    Some(self),
-                    Some(action),
-                    mtm,
-                )
-            };
-            into_view(button)
-        };
-        let line = |content: String| {
-            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&content), mtm);
-            label.setPreferredMaxLayoutWidth(CONTROL_WIDTH + 60.0);
-            into_view(label)
-        };
+        let button =
+            |title: Text, action: objc2::runtime::Sel| self.row_button(text(title), action, mtm).0;
         if !crate::services::github_auth::is_available() {
-            rows.push(line(text(Text::GitHubNotConfigured).to_string()));
-            return stacked(rows, mtm);
+            return vec![Row::new(text(Text::GitHubNotConfigured)).build(CONTENT_WIDTH, mtm)];
         }
+        let mut rows: Vec<Retained<NSView>> = Vec::new();
         match crate::services::github_auth::state() {
-            SignIn::SignedOut | SignIn::Failed => {
-                if crate::services::github_auth::state() == SignIn::Failed {
-                    rows.push(line(text(Text::GitHubFailed).to_string()));
+            state @ (SignIn::SignedOut | SignIn::Failed) => {
+                let mut row = Row::new(text(Text::GitHubNotSignedIn));
+                if state == SignIn::Failed {
+                    row = row.with_subtitle(text(Text::GitHubFailed));
                 }
-                rows.push(button(Text::GitHubSignIn, sel!(signInToGitHub:)));
+                rows.push(
+                    row.with_trailing(button(Text::GitHubSignIn, sel!(signInToGitHub:)))
+                        .build(CONTENT_WIDTH, mtm),
+                );
             }
             SignIn::Waiting { user_code, .. } => {
                 let code = controls::label(&user_code, type_size::BODY, Weight::Regular, mtm);
-                code.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-                    20.0,
-                    unsafe { objc2_app_kit::NSFontWeightSemibold },
-                )));
+                code.setFont(Some(&controls::rounded_font(20.0, Weight::Semibold)));
                 code.setSelectable(true);
-                rows.push(line(text(Text::GitHubEnterCode).to_string()));
-                rows.push(into_view(code));
-                let actions = NSStackView::new(mtm);
-                actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                actions.addArrangedSubview(&button(
-                    Text::GitHubCopyAndOpen,
-                    sel!(openGitHubVerification:),
-                ));
-                actions.addArrangedSubview(&button(Text::DialogCancel, sel!(cancelGitHubSignIn:)));
-                rows.push(Retained::into_super(actions));
+                rows.push(
+                    Row::new(text(Text::GitHubEnterCode))
+                        .with_detail_view(into_view(code))
+                        .with_trailing(button(
+                            Text::GitHubCopyAndOpen,
+                            sel!(openGitHubVerification:),
+                        ))
+                        .with_trailing(button(Text::DialogCancel, sel!(cancelGitHubSignIn:)))
+                        .build(CONTENT_WIDTH, mtm),
+                );
             }
             SignIn::SignedIn { login } => {
-                rows.push(line(
-                    text(Text::GitHubSignedInAs).replace("{login}", &login),
-                ));
-                let actions = NSStackView::new(mtm);
-                actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                actions.addArrangedSubview(&button(
-                    Text::GitHubChooseRepositories,
-                    sel!(chooseGitHubRepositories:),
-                ));
-                actions.addArrangedSubview(&button(Text::GitHubSignOut, sel!(signOutOfGitHub:)));
-                actions.addArrangedSubview(&button(
-                    Text::GitHubRevoke,
-                    sel!(openGitHubAuthorizations:),
-                ));
-                rows.push(Retained::into_super(actions));
+                rows.push(
+                    Row::new(&text(Text::GitHubSignedInAs).replace("{login}", &login))
+                        .with_trailing(button(
+                            Text::GitHubChooseRepositories,
+                            sel!(chooseGitHubRepositories:),
+                        ))
+                        .with_trailing(button(Text::GitHubSignOut, sel!(signOutOfGitHub:)))
+                        .with_trailing(button(Text::GitHubRevoke, sel!(openGitHubAuthorizations:)))
+                        .build(CONTENT_WIDTH, mtm),
+                );
             }
         }
-        rows.push(note(Text::GitHubNote, mtm));
-        stacked(rows, mtm)
+        rows.push(note_row(Text::GitHubNote, mtm));
+        rows
     }
 
     /// Live folders (decision 39): every address wong itself contacts,
-    /// with Remove, and a note saying how and when.
-    pub(super) fn live_folders_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// under the folder's name, with Remove; then the note saying how
+    /// and when.
+    fn live_folders_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for folder in settings::live_folders().list {
-            let label = controls::label(
-                &format!("{} — {}", folder.name, folder.source.request_address()),
-                type_size::BODY,
-                Weight::Regular,
-                mtm,
-            );
-            // Long API addresses are cut in the middle rather than widening
-            // the window; the full address is in the tooltip.
-            label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
-            label.setSelectable(true);
-            label.setToolTip(Some(&NSString::from_str(&folder.source.request_address())));
-            label.setContentCompressionResistancePriority_forOrientation(
-                objc2_app_kit::NSLayoutPriorityDefaultLow,
-                objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-            );
-            label
-                .widthAnchor()
-                .constraintLessThanOrEqualToConstant(LIVE_FOLDER_LABEL_WIDTH)
-                .setActive(true);
-            let (remove_chip, remove) =
+            let (remove_button, remove) =
                 self.row_button(text(Text::SettingsRemove), sel!(removeLiveFolder:), mtm);
             remove.setIdentifier(Some(&NSString::from_str(&folder.id)));
             name_row_button(&remove, Text::SettingsRemove, &folder.name);
-            let row = NSStackView::new(mtm);
-            row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-            row.setSpacing(space::SMALL);
-            row.addArrangedSubview(&label);
-            row.addArrangedSubview(&remove_chip);
-            rows.push(Retained::into_super(row));
+            let address = folder.source.request_address();
+            let row = self.item_row(&folder.name, Some(&address), vec![remove_button], mtm);
+            row.setToolTip(Some(&NSString::from_str(&address)));
+            rows.push(row);
         }
-        rows.push(note(Text::SettingsLiveFoldersNote, mtm));
-        stacked(rows, mtm)
+        if rows.is_empty() {
+            rows.push(empty_row(Text::SettingsNoLiveFolders, mtm));
+        }
+        rows.push(note_row(Text::SettingsLiveFoldersNote, mtm));
+        rows
     }
 
-    pub(super) fn disabled_sites_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The sites protection is off for, each with "Turn On", or a line
+    /// saying there is none.
+    fn disabled_sites_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let sites = settings::protection_disabled_sites();
         if sites.is_empty() {
-            let empty =
-                controls::secondary_label(text(Text::SettingsNoSites), type_size::BODY, mtm);
-            return into_view(empty);
+            return vec![empty_row(Text::SettingsNoSites, mtm)];
         }
-        let rows: Vec<Retained<NSView>> = sites
+        sites
             .iter()
             .enumerate()
             .map(|(index, site)| {
-                let name = controls::label(site, type_size::BODY, Weight::Regular, mtm);
-                let (turn_on_chip, turn_on) = self.row_button(
+                let (turn_on_button, turn_on) = self.row_button(
                     text(Text::SettingsTurnProtectionOn),
                     sel!(enableProtectionForSite:),
                     mtm,
                 );
                 turn_on.setTag(index as isize);
                 name_row_button(&turn_on, Text::SettingsTurnProtectionOn, site);
-                let row = NSStackView::new(mtm);
-                row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-                row.setSpacing(space::SMALL);
-                row.addArrangedSubview(&name);
-                row.addArrangedSubview(&turn_on_chip);
-                Retained::into_super(row)
+                self.item_row(site, None, vec![turn_on_button], mtm)
             })
-            .collect();
-        stacked(rows, mtm)
+            .collect()
     }
 
     pub(super) fn confirm_and_clear_website_data(&self) {

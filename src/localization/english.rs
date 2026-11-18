@@ -166,7 +166,6 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ProtectionOffEverywhere => "Tracker and ad blocking is off",
         Text::ProtectionTurnOnEverywhere => "Turn On Protection",
-        Text::SettingsProtection => "Protection:",
         Text::SettingsBlockTrackers => "Block trackers and ads",
         Text::SettingsProtectionNote => {
             "Applies when a page loads. While off, pages load without blocking."
@@ -338,12 +337,10 @@ pub fn text(key: Text) -> &'static str {
             "%s must come after the site's name, so your words cannot choose the site."
         }
 
-        Text::SettingsAutoplay => "Autoplay:",
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
         Text::SettingsAutoplayNote => {
             "Applies to new tabs, and to an open tab from its next page. Muted previews still play. A site can be set apart in View > Site Information…."
         }
-        Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Density:",
         Text::SettingsDensityAiry => "Airy",
         Text::SettingsHideSidebar => "Hiding the sidebar:",
@@ -820,7 +817,6 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadInStandardFolder => "Saved to Downloads",
         Text::MenuMoveTabToNewWindow => "Move Tab to New Window",
         Text::TabMenuMoveToNewWindow => "Move to New Window",
-        Text::SettingsTabPreviews => "Tab previews:",
         Text::SettingsTabPreviewsSwitch => "Show tab previews on hover",
         Text::SettingsTabPreviewsNote => {
             "A small card with the page's title, its site and a picture of the page. The picture is taken when the card opens and dropped when it closes; a sleeping tab is not woken for it."
@@ -896,5 +892,36 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPrivateWindowProxyNote => {
             "Private windows open with a copy of the proxy you pick here, password included, and follow it when it changes. Without a proxy they connect directly, as before. Private windows already open may keep connections they made before a change."
         }
+        Text::SettingsGroupBrowsing => "Browsing",
+        Text::SettingsGroupPrivacy => "Privacy & Security",
+        Text::SettingsGroupCustomisation => "Customisation",
+        Text::SettingsBack => "Back",
+        Text::SettingsForward => "Forward",
+        Text::SettingsNewTabPage => "New Tab Page",
+        Text::SettingsNewTabClock => "Clock",
+        Text::SettingsNewTabClockNote => {
+            "The time in large numerals above the search field, in the 24-hour or 12-hour format your Mac uses."
+        }
+        Text::SettingsNewTabSearch => "Search",
+        Text::SettingsNewTabFavourites => "Favourites",
+        Text::SettingsNewTabFavouritesNote => "Your top-level bookmarks as one row of tiles.",
+        Text::SettingsNewTabRecent => "Recently visited",
+        Text::SettingsNewTabRecentNote => {
+            "One small chip per site from your history. Never in private windows."
+        }
+        Text::SettingsNewTabSearchNote => {
+            "The search field is always shown. With everything above switched off, it is all the page holds."
+        }
+        Text::SettingsSectionBehaviour => "Behaviour",
+        Text::SettingsNoSearchEngines => "No search engines added",
+        Text::GitHubNotSignedIn => "Not signed in",
+        Text::SettingsNoLiveFolders => "No live folders",
+        Text::SettingsPrivateWindowProxyTitle => "Proxy for private windows",
+        Text::SettingsSearchShortcutsTitle => "Search shortcuts",
+        Text::SettingsShortcutCommands => "Commands",
+        Text::SettingsShortcutPreset => "Preset",
+        Text::SettingsShortcutFilter => "Show",
+        Text::SettingsShortcutRecord => "Record Shortcut",
+        Text::SettingsShortcutClear => "Remove shortcut",
     }
 }

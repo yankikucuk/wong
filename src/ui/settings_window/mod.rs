@@ -1,32 +1,34 @@
-//! The Settings window (wong > Settings…, ⌘,), project decision 23.
+//! The Settings window (wong > Settings…, ⌘,), project decisions 23, 40
+//! and 65/1A.
 //!
-//! One pane per category (decision 40, `panes`): General, Search, Tabs,
-//! Websites, Privacy, Containers, Extensions and Shortcuts. The panes are picked
-//! from the round's segmented picker at the top of the window
-//! (`design::segments`, decision 56c): a toolbar tints the chosen pane
-//! with the system accent, and the round's selections are neutral fills. Each pane is
-//! label/control rows, except Search and Shortcuts, whose lists fill a
-//! wider window; the window takes the pane's size and its title.
-//!
-//! Look (decision 55, step S7): the window stands on the window colour
-//! token, labels and notes use the text tokens, on/off settings are the
-//! round's own switch, small row actions are chip buttons, and the tab
-//! layout and density are option cards (`design::option_cards`).
+//! Look (ADR 0040, after LookAway): a window 860 points wide whose height
+//! follows the pane; a floating, inset, translucent sidebar lists the
+//! panes in groups (`panes::SIDEBAR`), each on a ramp-coloured tile; a
+//! back and forward capsule and the pane's title sit at the top; the pane
+//! is a column of section headers and grouped cards of rows
+//! (`design::grouped`), scrolling when it is taller than the window.
+//! Choices are borderless pop-ups with a chevron disc, on/off settings
+//! the redesign's switch, actions filled buttons, and the tab layout and
+//! density thumbnail tiles. `layout` builds the frame.
 //!
 //! Every change is saved immediately and applied to open windows; there is
 //! no Apply button, as in macOS's own settings windows. The contents are
 //! rebuilt each time the window is shown or a setting changes, so labels
-//! follow the current language and the site list is always current.
+//! follow the current language and the lists are always current; the
+//! pane keeps how far it was scrolled.
 //!
-//! Each pane's rows are built in its own file (`general_pane`,
-//! `search_pane`, `tabs_pane`, `websites_pane`, `privacy_pane`,
-//! `containers_pane`, `extensions_pane`, `shortcuts_pane`); `form` holds the row helpers they share. This file
-//! keeps the window, its pane picker and the Objective-C action methods.
+//! Each pane's sections are built in its own file (`general_pane`,
+//! `search_pane`, `tabs_pane`, `new_tab_pane`, `websites_pane`,
+//! `privacy_pane`, `containers_pane`, `extensions_pane`,
+//! `shortcuts_pane`); `form` holds the row helpers they share. This file
+//! keeps the window, its navigation and the Objective-C action methods.
 
 mod containers_pane;
 mod extensions_pane;
 mod form;
 mod general_pane;
+mod layout;
+mod new_tab_pane;
 pub mod panes;
 mod privacy_pane;
 mod search_pane;
@@ -42,13 +44,15 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSButton,
-    NSColor, NSFont, NSGridCellPlacement, NSGridView, NSPopUpButton, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
+    NSColor, NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use self::form::{form, into_view, name_row_button, note, note_of_width, stacked, wide_note};
+use self::form::{into_view, name_row_button};
+use self::layout::{CONTENT_WIDTH, PaneContent};
+use self::panes::PaneHistory;
 use self::shortcuts_pane::install_shortcut_recorder;
 use crate::localization::{Language, Text, text};
 use crate::model::site_permissions::{Capability, Decision};
@@ -56,18 +60,11 @@ use crate::services::default_browser::DefaultBrowserState;
 use crate::services::settings::{self, HistoryRetention, LanguagePreference, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::segments::Segments;
-use crate::ui::design::{colors, panel, space, type_size};
+use crate::ui::design::grouped::{self, Row};
+use crate::ui::design::{palette, space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 use objc2_app_kit::{NSControlTextEditingDelegate, NSTableViewDataSource, NSTableViewDelegate};
-
-/// Widest a live folder's row label gets in Settings, in points.
-const LIVE_FOLDER_LABEL_WIDTH: f64 = 240.0;
-const CONTROL_WIDTH: f64 = 240.0;
-const CONTENT_INSET: f64 = 28.0;
-/// Shared by every section so labels line up across the whole window.
-const LABEL_COLUMN_WIDTH: f64 = 150.0;
 
 define_class!(
     /// Owns the settings window and receives its controls' actions.
@@ -117,25 +114,51 @@ define_class!(
     }
 
     impl SettingsWindowController {
-        /// A segment of the pane picker; its tag is the pane's place in
-        /// `Pane::ALL`.
+        /// A sidebar row; its tag is the pane's place in the sidebar
+        /// (`Pane::in_sidebar`).
         #[unsafe(method(selectSettingsPane:))]
         fn select_settings_pane(&self, sender: &NSButton) {
             let pane = usize::try_from(sender.tag())
                 .ok()
-                .and_then(|position| Pane::ALL.get(position).copied());
+                .and_then(|position| Pane::in_sidebar().get(position).copied());
             if let Some(pane) = pane {
-                settings::set_last_settings_pane(pane.identifier());
-                self.ivars().pane.set(pane);
-                self.rebuild();
+                self.visit(pane);
             }
+        }
+
+        /// The capsule's back chevron: the pane shown before.
+        #[unsafe(method(settingsBack:))]
+        fn settings_back(&self, _sender: Option<&AnyObject>) {
+            let pane = self.ivars().history.borrow_mut().back();
+            self.show_pane(pane);
+        }
+
+        /// The capsule's forward chevron.
+        #[unsafe(method(settingsForward:))]
+        fn settings_forward(&self, _sender: Option<&AnyObject>) {
+            let pane = self.ivars().history.borrow_mut().forward();
+            self.show_pane(pane);
+        }
+
+        /// Settings > Tabs > New Tab Page: the sub-page of its options.
+        #[unsafe(method(openNewTabPageOptions:))]
+        fn open_new_tab_page_options(&self, _sender: Option<&AnyObject>) {
+            self.visit(Pane::NewTabPage);
+        }
+
+        /// A switch of the New Tab Page sub-page; its identifier names
+        /// the part (`new_tab_pane`).
+        #[unsafe(method(newTabSectionToggled:))]
+        fn new_tab_section_toggled(&self, sender: &NSButton) {
+            let part = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            self.toggle_new_tab_section(&part, sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
         /// Settings > Tabs > Density (decision 50). Tab rows follow at
         /// once; controls built with the window follow in new windows.
         #[unsafe(method(densityChanged:))]
         fn density_changed(&self, sender: &NSButton) {
-            // The sender is an option card; the second one is Compact.
+            // The sender is a choice tile; the second one is Compact.
             settings::set_compact_density(sender.tag() == 1);
             crate::app::app_delegate::apply_density();
             BrowserWindowController::apply_settings_to_all_windows();
@@ -154,7 +177,7 @@ define_class!(
             settings::set_sidebar_hides_to_rail(sender.indexOfSelectedItem() == 1);
         }
 
-        /// A tab layout card; its tag is its position among the cards.
+        /// A tab layout tile; its tag is its position among the tiles.
         #[unsafe(method(tabLayoutChanged:))]
         fn tab_layout_changed(&self, sender: &NSButton) {
             let card = usize::try_from(sender.tag()).ok().and_then(|position| tabs_pane::TAB_LAYOUT_CARDS.get(position));
@@ -383,6 +406,15 @@ define_class!(
         #[unsafe(method(recordShortcut:))]
         fn record_shortcut(&self, sender: &NSButton) {
             self.start_recording(sender, false);
+        }
+
+        /// The ⓧ in a command's recorder: removes its main shortcut, as
+        /// Delete does while recording.
+        #[unsafe(method(clearShortcut:))]
+        fn clear_shortcut(&self, sender: &NSButton) {
+            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            crate::app::menu_shortcuts::set(&command, None, self.mtm());
+            self.rebuild();
         }
 
         /// "+" beside a command: records an extra shortcut (decision 50).
@@ -661,8 +693,9 @@ define_class!(
 /// Instance variables of [`SettingsWindowController`].
 pub struct SettingsWindowState {
     window: OnceCell<Retained<NSWindow>>,
-    /// The pane shown; kept while wong runs.
-    pane: Cell<Pane>,
+    /// The panes visited, the shown one among them; kept while wong
+    /// runs, for the back and forward capsule.
+    history: RefCell<PaneHistory>,
     /// The command whose new shortcut is being recorded.
     recording: RefCell<Option<shortcuts_pane::Recording>>,
     /// Shortcuts pane: the search text, the filter and preset chosen, a
@@ -673,13 +706,12 @@ pub struct SettingsWindowState {
     shortcut_preset: Cell<usize>,
     shortcut_conflict: RefCell<Option<shortcuts_pane::Conflict>>,
     shortcut_search: RefCell<Option<Retained<objc2_app_kit::NSSearchField>>>,
-    /// The Shortcuts list's rows and their measured heights, read by the
-    /// table as it scrolls (`shortcuts_pane`).
+    /// The Shortcuts list's rows, read by the table as it scrolls
+    /// (`shortcuts_pane`).
     shortcut_list: RefCell<Vec<shortcuts_pane::ShortcutListItem>>,
-    shortcut_row_heights: Cell<shortcuts_pane::RowHeights>,
-    /// The Search pane's list while it is shown, so a rebuild keeps how
-    /// far it was scrolled (`search_pane`).
-    search_list: RefCell<Option<Retained<objc2_app_kit::NSScrollView>>>,
+    /// The pane's scroll view and the pane it shows, so a rebuild of the
+    /// same pane keeps how far it was scrolled.
+    content_scroll: RefCell<Option<(Pane, Retained<objc2_app_kit::NSScrollView>)>>,
 }
 
 thread_local! {
@@ -693,7 +725,7 @@ pub fn show_shortcuts(mtm: MainThreadMarker) {
         cell.get_or_init(|| SettingsWindowController::new(mtm))
             .clone()
     });
-    controller.ivars().pane.set(Pane::Shortcuts);
+    controller.visit(Pane::Shortcuts);
     show(mtm);
 }
 
@@ -731,6 +763,20 @@ impl SettingsWindowController {
         self.ivars().shortcut_conflict.borrow_mut().take();
         *self.ivars().recording.borrow_mut() = Some(shortcuts_pane::Recording { command, extra });
         sender.setTitle(&NSString::from_str(text(Text::SettingsShortcutRecording)));
+        // The recorder listening is outlined in the accent. Drawn on the
+        // capsule in place: rebuilding the list would scroll it back to
+        // its top.
+        // SAFETY: a plain view hierarchy read on the main thread.
+        let capsule = unsafe { sender.superview() };
+        if let Some(capsule) = capsule
+            .as_ref()
+            .and_then(|view| view.downcast_ref::<crate::ui::design::shape::ShapeView>())
+        {
+            capsule.set_rim(Some((
+                palette::ACCENT,
+                crate::ui::design::colors::FOCUS_OUTLINE_WIDTH,
+            )));
+        }
     }
 }
 
@@ -739,11 +785,11 @@ impl SettingsWindowController {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),
             // Reopens on the pane last shown (decision 50).
-            pane: Cell::new(
+            history: RefCell::new(PaneHistory::new(
                 settings::last_settings_pane()
                     .and_then(|identifier| Pane::from_identifier(&identifier))
                     .unwrap_or_default(),
-            ),
+            )),
             recording: RefCell::new(None),
             shortcut_query: RefCell::new(String::new()),
             shortcut_filter: Cell::new(0),
@@ -751,8 +797,7 @@ impl SettingsWindowController {
             shortcut_conflict: RefCell::new(None),
             shortcut_search: RefCell::new(None),
             shortcut_list: RefCell::new(Vec::new()),
-            shortcut_row_heights: Cell::new(shortcuts_pane::RowHeights::default()),
-            search_list: RefCell::new(None),
+            content_scroll: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -760,20 +805,48 @@ impl SettingsWindowController {
                 NSWindow::alloc(mtm),
                 NSRect::new(
                     NSPoint::new(0.0, 0.0),
-                    NSSize::new(Pane::default().window_width(), 400.0),
+                    NSSize::new(layout::WINDOW_WIDTH, layout::MINIMUM_HEIGHT),
                 ),
-                NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+                NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Closable
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::FullSizeContentView,
                 NSBackingStoreType::Buffered,
                 false,
             )
         };
         unsafe { window.setReleasedWhenClosed(false) };
-        // The window's ground, as in a browser window (decision 55), up
-        // to its top edge: the title bar draws nothing of its own.
+        // The content reaches the window's top edge: the floating sidebar
+        // holds the traffic lights, and the header draws the title. An
+        // empty unified toolbar gives the title bar LookAway's height, so
+        // the traffic lights sit level with the back and forward capsule.
         window.setTitlebarAppearsTransparent(true);
-        window.setBackgroundColor(Some(&colors::WINDOW.color()));
+        window.setTitleVisibility(objc2_app_kit::NSWindowTitleVisibility::Hidden);
+        window.setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::None);
+        let toolbar = objc2_app_kit::NSToolbar::initWithIdentifier(
+            objc2_app_kit::NSToolbar::alloc(mtm),
+            &NSString::from_str("WongSettingsToolbar"),
+        );
+        window.setToolbar(Some(&toolbar));
+        window.setToolbarStyle(objc2_app_kit::NSWindowToolbarStyle::Unified);
+        window.setBackgroundColor(Some(&palette::WINDOW.color()));
         let _ = this.ivars().window.set(window);
         this
+    }
+
+    /// Goes to `pane`, remembering it for the back and forward capsule
+    /// and for the next time Settings opens.
+    fn visit(&self, pane: Pane) {
+        self.ivars().history.borrow_mut().visit(pane);
+        self.show_pane(pane);
+    }
+
+    /// Shows `pane`, the history's current one, and remembers it.
+    fn show_pane(&self, pane: Pane) {
+        settings::set_last_settings_pane(pane.identifier());
+        // A shortcut being recorded belongs to the pane left behind.
+        self.ivars().recording.borrow_mut().take();
+        self.rebuild();
     }
 
     /// Recreates all controls from the current settings.
@@ -782,118 +855,59 @@ impl SettingsWindowController {
             return;
         };
         let mtm = self.mtm();
-        let pane = self.ivars().pane.get();
-        // Kept only while the Search pane is rebuilt in place.
-        let search_offset = self.search_list_offset().filter(|_| pane == Pane::Search);
-        self.ivars().search_list.borrow_mut().take();
-        // Like macOS's settings windows, the title names the pane.
+        let (pane, can_go_back, can_go_forward) = {
+            let history = self.ivars().history.borrow();
+            (
+                history.current(),
+                history.can_go_back(),
+                history.can_go_forward(),
+            )
+        };
+        // Kept only while the same pane is rebuilt in place.
+        let scroll_offset = self
+            .ivars()
+            .content_scroll
+            .borrow_mut()
+            .take()
+            .filter(|(shown, _)| *shown == pane)
+            .map(|(_, scroll)| scroll.contentView().bounds().origin.y);
+        // Like macOS's settings windows, the title names the pane (the
+        // Window menu and Mission Control show it).
         window.setTitle(&NSString::from_str(text(pane.title())));
 
-        let content = NSStackView::new(mtm);
-        content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        content.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        content.setSpacing(space::MEDIUM);
-        content.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-            top: CONTENT_INSET,
-            left: CONTENT_INSET,
-            bottom: CONTENT_INSET,
-            right: CONTENT_INSET,
+        let mut content = PaneContent::new(mtm);
+        self.fill_pane(pane, &mut content, mtm);
+        let column = content.into_view();
+        let (root, scroll) =
+            layout::window_content(pane, (can_go_back, can_go_forward), &column, self, mtm);
+        let column_height = column.fittingSize().height;
+        window.setContentView(Some(&root));
+        let screen_limit = window.screen().map_or(layout::MAXIMUM_HEIGHT, |screen| {
+            screen.visibleFrame().size.height
         });
-
-        let width = pane.window_width();
-        // The pane picker: one segment per pane, the shown one a neutral
-        // fill with a hairline. Built anew with the window, so its words
-        // follow the interface language.
-        let titles: Vec<&str> = Pane::ALL.iter().map(|pane| text(pane.title())).collect();
-        let shown = Pane::ALL
-            .iter()
-            .position(|candidate| *candidate == pane)
-            .unwrap_or(0);
-        let picker = Segments::new(&titles, shown, sel!(selectSettingsPane:), self, mtm);
-        content.addArrangedSubview(picker.view());
-        content.setCustomSpacing_afterView(space::EXTRA_LARGE, picker.view());
-        picker
-            .view()
-            .widthAnchor()
-            .constraintEqualToConstant(width - 2.0 * CONTENT_INSET)
-            .setActive(true);
-        match pane {
-            // The command list uses the window's whole width; a label
-            // column would take a quarter of it for one word.
-            Pane::Shortcuts => content.addArrangedSubview(&self.shortcuts_list(mtm)),
-            // Each shortcut's row needs the window's width (`search_pane`).
-            Pane::Search => content.addArrangedSubview(&self.search_shortcuts_pane(mtm)),
-            _ => content.addArrangedSubview(&form(self.pane_rows(pane, mtm), mtm)),
+        let height = layout::window_height(column_height, screen_limit);
+        self.resize_keeping_top(window, NSSize::new(layout::WINDOW_WIDTH, height));
+        if let Some(offset) = scroll_offset {
+            root.layoutSubtreeIfNeeded();
+            let clip = scroll.contentView();
+            clip.scrollToPoint(NSPoint::new(0.0, offset));
+            scroll.reflectScrolledClipView(&clip);
         }
-        // Keeps the width when a pane's controls are narrow.
-        content
-            .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(width)
-            .setActive(true);
-
-        window.setContentView(Some(&content));
-        let size = content.fittingSize();
-        self.resize_keeping_top(window, NSSize::new(width, size.height));
-        if let Some(offset) = search_offset {
-            self.scroll_search_list_to(offset);
-        }
+        *self.ivars().content_scroll.borrow_mut() = Some((pane, scroll));
     }
 
-    /// The rows of `pane`.
-    fn pane_rows(&self, pane: Pane, mtm: MainThreadMarker) -> Vec<(Text, Retained<NSView>)> {
+    /// Fills `content` with the sections of `pane`.
+    fn fill_pane(&self, pane: Pane, content: &mut PaneContent, mtm: MainThreadMarker) {
         match pane {
-            Pane::General => vec![
-                (Text::SettingsLanguage, self.language_popup(mtm)),
-                (Text::SettingsSearchEngine, self.search_engine_popup(mtm)),
-                (Text::SettingsSearchEngines, self.custom_engines_list(mtm)),
-                (Text::SettingsDownloads, self.downloads_row(mtm)),
-                (Text::SettingsDefaultBrowser, self.default_browser_row(mtm)),
-                (Text::SettingsDeveloper, self.developer_row(mtm)),
-            ],
-            Pane::Tabs => vec![
-                (Text::SettingsTabLayout, self.tab_layout_cards(mtm)),
-                (Text::SettingsDensity, self.density_cards(mtm)),
-                (Text::SettingsHideSidebar, self.sidebar_hiding_popup(mtm)),
-                (Text::SettingsControlTab, self.control_tab_popup(mtm)),
-                (Text::SettingsSleepTabs, self.sleep_tabs_row(mtm)),
-                (Text::SettingsTabPreviews, self.tab_previews_row(mtm)),
-                (Text::SettingsSiteRoutes, self.site_routes_list(mtm)),
-            ],
-            Pane::Websites => vec![
-                (Text::SettingsAutoplay, self.autoplay_switch(mtm)),
-                (
-                    Text::SettingsMinimumFontSize,
-                    self.minimum_font_size_popup(mtm),
-                ),
-                (Text::SettingsJson, self.format_json_switch(mtm)),
-                (Text::SettingsLocation, self.location_popup(mtm)),
-                (
-                    Text::SettingsSitePermissions,
-                    self.site_permissions_list(mtm),
-                ),
-                (Text::SettingsSiteSettings, self.site_settings_list(mtm)),
-                (Text::SettingsSiteLooks, self.site_looks_list(mtm)),
-            ],
-            Pane::Privacy => vec![
-                (Text::SettingsProtection, self.protection_row(mtm)),
-                (Text::SettingsProtectionOff, self.disabled_sites_list(mtm)),
-                (Text::SettingsHistory, self.history_row(mtm)),
-                (Text::SettingsLiveFolders, self.live_folders_list(mtm)),
-                (Text::SettingsGitHub, self.github_row(mtm)),
-                (Text::SettingsWebsiteData, self.website_data_row(mtm)),
-            ],
-            Pane::Containers => vec![
-                (Text::SettingsCookieJars, self.containers_list(mtm)),
-                (
-                    Text::SettingsPrivateWindowProxy,
-                    self.private_window_proxy_row(mtm),
-                ),
-            ],
-            Pane::Extensions => {
-                vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
-            }
-            // Not forms: these panes fill the window (`rebuild`).
-            Pane::Shortcuts | Pane::Search => Vec::new(),
+            Pane::General => self.general_pane(content, mtm),
+            Pane::Search => self.search_shortcuts_pane(content, mtm),
+            Pane::Tabs => self.tabs_pane(content, mtm),
+            Pane::NewTabPage => self.new_tab_pane(content, mtm),
+            Pane::Websites => self.websites_pane(content, mtm),
+            Pane::Privacy => self.privacy_pane(content, mtm),
+            Pane::Containers => self.containers_pane(content, mtm),
+            Pane::Extensions => self.extensions_pane(content, mtm),
+            Pane::Shortcuts => self.shortcuts_pane(content, mtm),
         }
     }
 
@@ -905,52 +919,11 @@ impl SettingsWindowController {
         let new_frame =
             window.frameRectForContentRect(NSRect::new(NSPoint::new(0.0, 0.0), content));
         let top = frame.origin.y + frame.size.height;
-        // A wider pane (Shortcuts) grows to both sides, so the picker's
-        // middle stays where it was.
         let left = frame.origin.x + (frame.size.width - new_frame.size.width) / 2.0;
         let resized = NSRect::new(
             NSPoint::new(left, top - new_frame.size.height),
             new_frame.size,
         );
         window.setFrame_display_animate(resized, true, window.isVisible());
-    }
-
-    fn popup(
-        &self,
-        titles: &[&str],
-        selected: usize,
-        action: objc2::runtime::Sel,
-        mtm: MainThreadMarker,
-    ) -> Retained<NSPopUpButton> {
-        self.popup_of_width(titles, selected, action, CONTROL_WIDTH, mtm)
-    }
-
-    /// [`Self::popup`] `width` points wide, for a pop-up whose items are
-    /// longer than a word or two (a proxy's owner and summary).
-    fn popup_of_width(
-        &self,
-        titles: &[&str],
-        selected: usize,
-        action: objc2::runtime::Sel,
-        width: f64,
-        mtm: MainThreadMarker,
-    ) -> Retained<NSPopUpButton> {
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, 26.0));
-        let popup: Retained<NSPopUpButton> =
-            unsafe { msg_send![NSPopUpButton::alloc(mtm), initWithFrame: frame, pullsDown: false] };
-        for title in titles {
-            popup.addItemWithTitle(&NSString::from_str(title));
-        }
-        popup.selectItemAtIndex(selected as isize);
-        // Same width for every pop-up, whatever its longest title.
-        popup
-            .widthAnchor()
-            .constraintEqualToConstant(width)
-            .setActive(true);
-        unsafe {
-            popup.setTarget(Some(self));
-            popup.setAction(Some(action));
-        }
-        popup
     }
 }

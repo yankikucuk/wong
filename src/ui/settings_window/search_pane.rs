@@ -1,38 +1,27 @@
 //! The Search pane: search shortcuts, also called bangs (project
 //! decision 60d, ADR 0039).
 //!
-//! Like Shortcuts, the pane is not a label/control form: each shortcut's
-//! row needs the window's width for its name, trigger, address and
-//! scope (ADR 0030: a form's control column is about 300 points). The
-//! default engine and the engines the user added stay in General, where
-//! they were.
+//! The default engine and the engines the user added stay in General,
+//! where they were. The pane is one section (ADR 0040):
 //!
-//! - A tool row: "Add Shortcut…" at the leading end; Export…, Import…
-//!   and Restore Defaults… at the far end, as the Shortcuts pane has them.
-//! - A scrolling list, one row per shortcut: its switch, its name and
-//!   `!trigger`, Edit… and Delete; under the name its address and where
-//!   it applies (every container, or each chosen container's mark and
-//!   name). A row that is off is dimmed.
-//! - A note on how to type them.
+//! - its header holds Export…, Import… and Restore Defaults…;
+//! - its card has one row per shortcut: the name with its `!trigger` in
+//!   a keycap, under it the address and where it applies (every
+//!   container, or each chosen container's mark and name), and Edit…,
+//!   Delete and the switch at the far end. A row that is off is dimmed;
+//! - then "Add Shortcut…" and a note on how to type them.
 //!
 //! The rules live in `model::search_shortcuts`; this file only shows and
 //! asks.
 
+use super::form::{empty_row, note_row};
 use super::*;
 use crate::model::search_shortcuts::{
     self, EntryProblem, FileProblem, ImportOutcome, SHARED_SCOPE, SearchShortcut, ShortcutDraft,
     ShortcutProblem,
 };
-use crate::ui::design::flipped_view::FlippedView;
 use crate::ui::dialogs::container_ui;
 use crate::ui::dialogs::search_shortcut_dialog::{self, Purpose};
-
-/// Visible height of the shortcut list: about eight rows, with the rest
-/// a scroll away.
-const LIST_HEIGHT: f64 = 380.0;
-
-/// Room the list leaves for its scroller.
-const SCROLLER_ROOM: f64 = 16.0;
 
 /// The largest file Import… reads; an export of the most shortcuts a set
 /// may hold is far smaller.
@@ -44,241 +33,98 @@ const SKIPPED_SHOWN: usize = 8;
 /// The file name Export… suggests.
 const EXPORT_FILE_NAME: &str = "wong-search-shortcuts.json";
 
-/// How wide the pane's content is: the window less its insets.
-fn pane_width() -> f64 {
-    Pane::Search.window_width() - 2.0 * CONTENT_INSET
-}
-
 impl SettingsWindowController {
-    /// The whole pane: tools, the list, the note.
-    pub(super) fn search_shortcuts_pane(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+    /// The whole pane: the header with the set's tools, the list, "Add
+    /// Shortcut…" and the note.
+    pub(super) fn search_shortcuts_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
         let shortcuts = settings::search_shortcuts();
-        let views = vec![
+        content.section_with(
+            text(Text::SettingsSearchShortcutsTitle),
             self.search_shortcut_tools(&shortcuts, mtm),
-            self.search_shortcut_list(&shortcuts, mtm),
-            note_of_width(Text::SettingsSearchShortcutsNote, pane_width(), mtm),
-        ];
-        stacked(views, mtm)
+        );
+        let containers = settings::containers().list;
+        let mut rows: Vec<Retained<NSView>> = shortcuts
+            .list
+            .iter()
+            .map(|shortcut| self.search_shortcut_row(shortcut, &containers, mtm))
+            .collect();
+        if rows.is_empty() {
+            rows.push(empty_row(Text::SettingsSearchShortcutsEmpty, mtm));
+        }
+        let (add, _) = self.row_button(
+            text(Text::SettingsAddSearchShortcut),
+            sel!(addSearchShortcut:),
+            mtm,
+        );
+        rows.push(grouped::content_row(&add, CONTENT_WIDTH, space::SMALL, mtm));
+        rows.push(note_row(Text::SettingsSearchShortcutsNote, mtm));
+        content.card(rows);
     }
 
-    /// "Add Shortcut…" at the leading end; Export…, Import… and Restore
-    /// Defaults… at the far end. Restore Defaults is dimmed while every
-    /// built-in is as it ships.
+    /// Export…, Import… and Restore Defaults…, for the section header.
+    /// Restore Defaults is unavailable while every built-in is as it
+    /// ships.
     fn search_shortcut_tools(
         &self,
         shortcuts: &search_shortcuts::SearchShortcuts,
         mtm: MainThreadMarker,
-    ) -> Retained<NSView> {
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
-        row.widthAnchor()
-            .constraintEqualToConstant(pane_width())
-            .setActive(true);
-        let (add, _) = controls::push_button(
-            text(Text::SettingsAddSearchShortcut),
-            false,
-            sel!(addSearchShortcut:),
-            self,
-            mtm,
-        );
-        row.addView_inGravity(&add, objc2_app_kit::NSStackViewGravity::Leading);
-        for (title, action) in [
+    ) -> Vec<Retained<NSView>> {
+        [
             (Text::SettingsShortcutExport, sel!(exportSearchShortcuts:)),
             (Text::SettingsShortcutImport, sel!(importSearchShortcuts:)),
             (
                 Text::SettingsRestoreSearchShortcuts,
                 sel!(restoreSearchShortcuts:),
             ),
-        ] {
-            let (chip, button) = self.row_button(text(title), action, mtm);
+        ]
+        .into_iter()
+        .map(|(title, action)| {
+            let (fill, button) = self.row_button(text(title), action, mtm);
             if action == sel!(restoreSearchShortcuts:) {
                 button.setEnabled(shortcuts.differs_from_stock(settings::resolved_language()));
             }
-            row.addView_inGravity(&chip, objc2_app_kit::NSStackViewGravity::Trailing);
-        }
-        Retained::into_super(row)
+            fill
+        })
+        .collect()
     }
 
-    /// Every shortcut, one row each, in a list that scrolls past
-    /// [`LIST_HEIGHT`].
-    fn search_shortcut_list(
-        &self,
-        shortcuts: &search_shortcuts::SearchShortcuts,
-        mtm: MainThreadMarker,
-    ) -> Retained<NSView> {
-        let containers = settings::containers().list;
-        let list = NSStackView::new(mtm);
-        list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        list.setSpacing(space::MEDIUM);
-        list.setTranslatesAutoresizingMaskIntoConstraints(false);
-        if shortcuts.list.is_empty() {
-            list.addArrangedSubview(&controls::secondary_label(
-                text(Text::SettingsSearchShortcutsEmpty),
-                type_size::BODY,
-                mtm,
-            ));
-        }
-        for shortcut in &shortcuts.list {
-            list.addArrangedSubview(&self.search_shortcut_row(shortcut, &containers, mtm));
-        }
-        let document = FlippedView::new(mtm);
-        document.setTranslatesAutoresizingMaskIntoConstraints(false);
-        document.addSubview(&list);
-        let scroll = objc2_app_kit::NSScrollView::new(mtm);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        scroll.setDrawsBackground(false);
-        scroll.setHorizontalScrollElasticity(objc2_app_kit::NSScrollElasticity::None);
-        scroll.setDocumentView(Some(&document));
-        let clip = scroll.contentView();
-        for constraint in [
-            list.topAnchor()
-                .constraintEqualToAnchor_constant(&document.topAnchor(), space::EXTRA_SMALL),
-            list.leadingAnchor()
-                .constraintEqualToAnchor(&document.leadingAnchor()),
-            list.bottomAnchor()
-                .constraintEqualToAnchor_constant(&document.bottomAnchor(), -space::EXTRA_SMALL),
-            list.widthAnchor()
-                .constraintEqualToConstant(pane_width() - SCROLLER_ROOM),
-            document
-                .topAnchor()
-                .constraintEqualToAnchor(&clip.topAnchor()),
-            document
-                .leadingAnchor()
-                .constraintEqualToAnchor(&clip.leadingAnchor()),
-            document
-                .widthAnchor()
-                .constraintEqualToAnchor(&clip.widthAnchor()),
-            scroll.widthAnchor().constraintEqualToConstant(pane_width()),
-            scroll.heightAnchor().constraintEqualToConstant(LIST_HEIGHT),
-        ] {
-            constraint.setActive(true);
-        }
-        *self.ivars().search_list.borrow_mut() = Some(scroll.clone());
-        Retained::into_super(scroll)
-    }
-
-    /// How far the shortcut list is scrolled, before a rebuild replaces
-    /// it; `None` when no list is shown.
-    pub(super) fn search_list_offset(&self) -> Option<f64> {
-        let list = self.ivars().search_list.borrow();
-        list.as_ref()
-            .map(|scroll| scroll.contentView().bounds().origin.y)
-    }
-
-    /// Scrolls the new shortcut list to `offset`, so switching a shortcut
-    /// on or off near the end of the list does not jump back to its top.
-    /// Call once the window holds the new list.
-    pub(super) fn scroll_search_list_to(&self, offset: f64) {
-        let Some(scroll) = self.ivars().search_list.borrow().clone() else {
-            return;
-        };
-        scroll.layoutSubtreeIfNeeded();
-        let clip = scroll.contentView();
-        clip.scrollToPoint(NSPoint::new(0.0, offset));
-        scroll.reflectScrolledClipView(&clip);
-    }
-
-    /// One shortcut's row: the switch, the name and its `!trigger`, then
-    /// Edit… and Delete at the far end; under the name, the address and
-    /// where it applies. Every control's identifier is the shortcut's id.
+    /// One shortcut's row: the name and its `!trigger`, the address and
+    /// where it applies under them, then Edit…, Delete and the switch.
+    /// Every control's identifier is the shortcut's id.
     fn search_shortcut_row(
         &self,
         shortcut: &SearchShortcut,
         containers: &[crate::model::containers::Container],
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
-        let switch = panel::switch(
-            shortcut.enabled,
-            &colors::ACCENT.color(),
+        let mut row = Row::new(&shortcut.name)
+            .with_title_weight(Weight::Medium)
+            .with_title_accessory(controls::keycap(&shortcut.typed_trigger(), mtm))
+            .with_detail_view(details_line(shortcut, containers, mtm))
+            // Off: kept and editable, but plainly not in use.
+            .dimmed(!shortcut.enabled);
+        for (title, action) in [
+            (Text::SettingsEditContainer, sel!(editSearchShortcut:)),
+            (Text::WorkspaceDelete, sel!(deleteSearchShortcut:)),
+        ] {
+            let (fill, button) = self.row_button(text(title), action, mtm);
+            button.setIdentifier(Some(&NSString::from_str(&shortcut.id)));
+            name_row_button(&button, title, &shortcut.name);
+            row = row.with_trailing(fill);
+        }
+        let switch = self.switch(
             &shortcut.name,
+            shortcut.enabled,
             sel!(searchShortcutToggled:),
-            self,
+            Some(&shortcut.id),
             mtm,
         );
-        switch.setIdentifier(Some(&NSString::from_str(&shortcut.id)));
         switch.setToolTip(Some(&NSString::from_str(text(if shortcut.enabled {
             Text::SettingsSearchShortcutOn
         } else {
             Text::SettingsSearchShortcutOff
         }))));
-
-        let name = controls::label(&shortcut.name, type_size::BODY, Weight::Medium, mtm);
-        name.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
-        name.setToolTip(Some(&NSString::from_str(&shortcut.name)));
-        name.setContentCompressionResistancePriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityDefaultLow,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        let trigger = controls::key_label(&shortcut.typed_trigger(), mtm);
-        let title_line = NSStackView::new(mtm);
-        title_line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        title_line.setSpacing(space::SMALL);
-        title_line.addArrangedSubview(&name);
-        title_line.addArrangedSubview(&trigger);
-
-        let words = NSStackView::new(mtm);
-        words.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        words.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        words.setSpacing(space::HAIRLINE);
-        words.addArrangedSubview(&title_line);
-        words.addArrangedSubview(&details_line(shortcut, containers, mtm));
-        // The words take whatever room the switch and the chips leave, so
-        // every row's chips end on one line at the row's edge.
-        words.setContentHuggingPriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityDefaultLow - 1.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        // A vertical stack holds its width to its widest line with its
-        // own hugging priority; this one may grow past it.
-        words.setHuggingPriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityDefaultLow - 1.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        words.setContentCompressionResistancePriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityDefaultLow,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        if !shortcut.enabled {
-            // Off: kept and editable, but plainly not in use.
-            words.setAlphaValue(0.5);
-        }
-
-        let actions = NSStackView::new(mtm);
-        actions.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        actions.setSpacing(space::TIGHT);
-        for (title, action) in [
-            (Text::SettingsEditContainer, sel!(editSearchShortcut:)),
-            (Text::WorkspaceDelete, sel!(deleteSearchShortcut:)),
-        ] {
-            let (chip, button) = self.row_button(text(title), action, mtm);
-            button.setIdentifier(Some(&NSString::from_str(&shortcut.id)));
-            name_row_button(&button, title, &shortcut.name);
-            actions.addArrangedSubview(&chip);
-        }
-        actions.setContentCompressionResistancePriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        actions.setContentHuggingPriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
-        row.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterY);
-        row.setSpacing(space::MEDIUM);
-        row.addArrangedSubview(&switch);
-        row.addArrangedSubview(&words);
-        row.addArrangedSubview(&actions);
-        row.widthAnchor()
-            .constraintEqualToConstant(pane_width() - SCROLLER_ROOM)
-            .setActive(true);
-        Retained::into_super(row)
+        row.with_trailing(switch).build(CONTENT_WIDTH, mtm)
     }
 
     /// "Add Shortcut…": asks until what was typed passes the checks or
@@ -487,7 +333,7 @@ fn details_line(
         .url
         .strip_prefix("https://")
         .unwrap_or(&shortcut.url);
-    let address = controls::secondary_label(shown_address, type_size::CAPTION, mtm);
+    let address = controls::secondary_label(shown_address, type_size::FOOTNOTE, mtm);
     address.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
     address.setToolTip(Some(&NSString::from_str(&shortcut.url)));
     address.setContentCompressionResistancePriority_forOrientation(
@@ -498,11 +344,11 @@ fn details_line(
     line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     line.setSpacing(space::EXTRA_SMALL);
     line.addArrangedSubview(&address);
-    line.addArrangedSubview(&controls::secondary_label("·", type_size::CAPTION, mtm));
+    line.addArrangedSubview(&controls::secondary_label("·", type_size::FOOTNOTE, mtm));
     match &shortcut.containers {
         None => line.addArrangedSubview(&controls::secondary_label(
             text(Text::SearchShortcutScopeEverywhere),
-            type_size::CAPTION,
+            type_size::FOOTNOTE,
             mtm,
         )),
         Some(chosen) => {
@@ -511,7 +357,7 @@ fn details_line(
                 if id == SHARED_SCOPE {
                     line.addArrangedSubview(&controls::secondary_label(
                         text(Text::SearchShortcutScopeShared),
-                        type_size::CAPTION,
+                        type_size::FOOTNOTE,
                         mtm,
                     ));
                     named += 1;
@@ -525,7 +371,7 @@ fn details_line(
                     line.addArrangedSubview(&mark);
                     line.addArrangedSubview(&controls::secondary_label(
                         &container.name,
-                        type_size::CAPTION,
+                        type_size::FOOTNOTE,
                         mtm,
                     ));
                     named += 1;
@@ -535,7 +381,7 @@ fn details_line(
                 // Every chosen container was deleted: it applies nowhere.
                 line.addArrangedSubview(&controls::secondary_label(
                     text(Text::SearchShortcutScopeNowhere),
-                    type_size::CAPTION,
+                    type_size::FOOTNOTE,
                     mtm,
                 ));
             }

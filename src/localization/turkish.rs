@@ -167,7 +167,6 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ProtectionOffEverywhere => "İzleyici ve reklam engelleme kapalı",
         Text::ProtectionTurnOnEverywhere => "Korumayı Aç",
-        Text::SettingsProtection => "Koruma:",
         Text::SettingsBlockTrackers => "İzleyicileri ve reklamları engelle",
         Text::SettingsProtectionNote => {
             "Sayfa yüklenirken geçerli olur. Kapalıyken sayfalar engelleme olmadan yüklenir."
@@ -345,12 +344,10 @@ pub fn text(key: Text) -> &'static str {
             "%s site adından sonra gelmeli; böylece sözcüklerin siteyi seçemez."
         }
 
-        Text::SettingsAutoplay => "Otomatik oynatma:",
         Text::SettingsBlockAutoplay => "Sesli videoları kendiliğinden başlatma",
         Text::SettingsAutoplayNote => {
             "Yeni sekmelerde, açık sekmelerde ise bir sonraki sayfadan itibaren geçerli olur. Sessiz önizlemeler oynamaya devam eder. Tek bir site Görünüm > Site Bilgisi… içinden ayrı tutulabilir."
         }
-        Text::SettingsJson => "JSON:",
         Text::SettingsDensity => "Yoğunluk:",
         Text::SettingsDensityAiry => "Ferah",
         Text::SettingsHideSidebar => "Kenar çubuğunu gizleyince:",
@@ -829,7 +826,6 @@ pub fn text(key: Text) -> &'static str {
         Text::DownloadInStandardFolder => "İndirilenler'e kaydedildi",
         Text::MenuMoveTabToNewWindow => "Sekmeyi Yeni Pencereye Taşı",
         Text::TabMenuMoveToNewWindow => "Yeni Pencereye Taşı",
-        Text::SettingsTabPreviews => "Sekme önizlemeleri:",
         Text::SettingsTabPreviewsSwitch => "Üzerine gelince sekme önizlemesi göster",
         Text::SettingsTabPreviewsNote => {
             "Sayfanın başlığını, sitesini ve bir görüntüsünü gösteren küçük bir kart. Görüntü kart açılınca alınır, kapanınca atılır; uyuyan sekme bunun için uyandırılmaz."
@@ -905,5 +901,38 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPrivateWindowProxyNote => {
             "Gizli pencereler burada seçtiğin proxy'nin bir kopyasıyla, parolası dahil açılır ve o değişince onu izler. Proxy yoksa eskisi gibi doğrudan bağlanırlar. Açık gizli pencereler bir değişiklikten önce kurdukları bağlantıları sürdürebilir."
         }
+        Text::SettingsGroupBrowsing => "Gezinme",
+        Text::SettingsGroupPrivacy => "Gizlilik ve Güvenlik",
+        Text::SettingsGroupCustomisation => "Özelleştirme",
+        Text::SettingsBack => "Geri",
+        Text::SettingsForward => "İleri",
+        Text::SettingsNewTabPage => "Yeni Sekme Sayfası",
+        Text::SettingsNewTabClock => "Saat",
+        Text::SettingsNewTabClockNote => {
+            "Arama alanının üstünde büyük rakamlarla saat; Mac'inin kullandığı 24 saat ya da 12 saat biçiminde."
+        }
+        Text::SettingsNewTabSearch => "Arama",
+        Text::SettingsNewTabFavourites => "Favoriler",
+        Text::SettingsNewTabFavouritesNote => {
+            "En üst düzeydeki yer işaretlerin, tek sıra kutucuk olarak."
+        }
+        Text::SettingsNewTabRecent => "Son ziyaret edilenler",
+        Text::SettingsNewTabRecentNote => {
+            "Geçmişinden her site için küçük bir etiket. Gizli pencerelerde hiçbir zaman gösterilmez."
+        }
+        Text::SettingsNewTabSearchNote => {
+            "Arama alanı her zaman gösterilir. Yukarıdakilerin hepsi kapalıyken sayfada yalnızca o kalır."
+        }
+        Text::SettingsSectionBehaviour => "Davranış",
+        Text::SettingsNoSearchEngines => "Eklenmiş arama motoru yok",
+        Text::GitHubNotSignedIn => "Giriş yapılmadı",
+        Text::SettingsNoLiveFolders => "Canlı klasör yok",
+        Text::SettingsPrivateWindowProxyTitle => "Gizli pencerelerin proxy'si",
+        Text::SettingsSearchShortcutsTitle => "Arama kısayolları",
+        Text::SettingsShortcutCommands => "Komutlar",
+        Text::SettingsShortcutPreset => "Hazır set",
+        Text::SettingsShortcutFilter => "Göster",
+        Text::SettingsShortcutRecord => "Kısayol Kaydet",
+        Text::SettingsShortcutClear => "Kısayolu kaldır",
     }
 }
