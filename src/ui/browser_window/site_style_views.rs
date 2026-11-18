@@ -45,7 +45,7 @@ use crate::model::site_styles::{ADJUSTMENT_RANGE, Boost, BoostFont, SiteStyles};
 use crate::services::settings;
 use crate::ui::design::colors::Surfaces;
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{colors, radius, space, type_size};
+use crate::ui::design::{glass, palette, space, type_size};
 
 const CONTENT_WORLD_NAME: &str = "wong-site-styles";
 const ZAP_SCRIPT: &str = include_str!("assets/zap.js");
@@ -154,7 +154,7 @@ impl BrowserWindowController {
             return;
         }
         let boost = settings::site_styles().get(&site).boost;
-        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        let panel = Panel::new(self.mtm());
         let icon = self
             .selected_web_view()
             .and_then(|web_view| unsafe { web_view.URL() })
@@ -422,14 +422,14 @@ fn control_row(name: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<
 }
 
 /// The field for the user's own CSS: several lines in the monospaced
-/// font on a surface in the field colour, as the groups are.
+/// font in a translucent glass well, as round as the groups.
 fn css_field(css: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
     let field = NSTextField::textFieldWithString(&NSString::from_str(css), mtm);
     field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
         type_size::CAPTION,
         unsafe { objc2_app_kit::NSFontWeightRegular },
     )));
-    field.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    field.setTextColor(Some(&palette::glass::TEXT_PRIMARY.color()));
     field.setUsesSingleLineMode(false);
     if let Some(cell) = field.cell() {
         cell.setWraps(true);
@@ -450,9 +450,9 @@ fn css_field(css: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<N
     surface.setBoxType(NSBoxType::Custom);
     surface.setTitlePosition(NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    surface.setCornerRadius(radius::ROW);
+    surface.setCornerRadius(glass::CARD_RADIUS);
     surface.setBorderWidth(0.0);
-    surface.setFillColor(&colors::FIELD.color());
+    surface.setFillColor(&palette::glass::FIELD.color());
     surface.addSubview(&field);
     for constraint in [
         surface

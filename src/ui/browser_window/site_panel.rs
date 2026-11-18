@@ -34,7 +34,7 @@ use crate::model::site_status::{self, SiteFacts, Standing, StatusLine, Subject};
 use crate::services::settings;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{colors, symbol_size};
+use crate::ui::design::{palette, symbol_size};
 
 /// After the value on a button that opens a menu of choices.
 const MENU_MARK: &str = "▾";
@@ -56,7 +56,7 @@ impl BrowserWindowController {
         let Some(site) = site_of(&web_view) else {
             return;
         };
-        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        let panel = Panel::new(self.mtm());
         self.fill_site_panel(&panel, &site, &web_view);
         self.present_panel(PanelKind::Site, panel);
     }
@@ -374,7 +374,7 @@ fn placeholder_icon() -> Retained<NSImage> {
         "globe",
         symbol_size::EXTRA_LARGE,
         Weight::Regular,
-        &colors::TEXT_SECONDARY.color(),
+        &palette::glass::TEXT_SECONDARY.color(),
     )
 }
 

@@ -63,7 +63,7 @@ impl BrowserWindowController {
             .theme
             .clone()
             .unwrap_or_else(|| Theme::from_preset(&PRESETS[0]));
-        let panel = Panel::new(self.surfaces().floating, mtm);
+        let panel = Panel::new(mtm);
         let (count, wells, strength) =
             fill_theme_panel(&panel, &current.name, &theme, &self.accent(), self, mtm);
         self.present_panel(PanelKind::Theme, panel);

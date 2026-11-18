@@ -1,25 +1,34 @@
 //! The panel: the one component every small floating panel is built from
 //! (decision 55, ADR 0034 step S6): the site information panel, the Boost
-//! editor, the workspace theme panel and the downloads list.
+//! editor, the workspace theme panel, the downloads list and the
+//! certificate panel. Since the redesign's second round (decision 65/3A,
+//! ADR 0042) a panel is indigo glass, after LookAway's menu bar panel.
 //!
-//! A panel is a [`FloatingSurface`] of a fixed width holding a column of
+//! A panel is a [`GlassSurface`] of a fixed width holding a column of
 //! blocks:
 //!
-//! - a [`header`]: an optional picture, a title, an optional second line
-//!   and an optional control at the far end (the site panel's switch);
-//! - [`group`]s: rows 36 points high in a rounded box filled with the
-//!   field colour, a hairline between two rows. A row ([`row`],
+//! - a [`header`]: an optional picture, a title in white, an optional
+//!   second line in 66 % white and an optional control at the far end
+//!   (the site panel's switch);
+//! - [`group`]s: rows in an inner glass card (`glass::card`, translucent
+//!   white, 14 points round), a faint line between two rows. A row ([`row`],
 //!   [`action_row`]) has an optional picture, a title, an optional quiet
 //!   detail and an optional control at its far end. A [`value_row`]
 //!   names a value that may be long, and a [`text_row`] holds a few
 //!   lines of text;
 //! - anything else a panel needs as a block of its own (a grid of
-//!   swatches, a text field), under a [`caption`] when it wants a name;
+//!   swatches, a text field), under a periwinkle [`caption`] when it
+//!   wants a name;
 //! - an optional [`hint`] as the last block.
 //!
 //! The controls the rows carry come from here too, so they look the same
-//! in every panel: [`switch`], [`chip_button`], [`slider`],
-//! [`check_mark`].
+//! in every panel: [`switch`], [`chip_button`] (an outlined capsule),
+//! [`slider`], [`check_mark`]. [`quiet_switch`] also serves wong's
+//! dialogs, which keep their own look; it is left as it was.
+//!
+//! The glass shows its content in the dark appearance, so the controls
+//! AppKit draws (pop-up buttons, sliders, colour wells) come out light on
+//! dark in either appearance, as the text does.
 
 use objc2::Message;
 use objc2::rc::Retained;
@@ -33,17 +42,20 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
-use super::colors::{self, Token};
+use super::colors;
 use super::controls::{self, Weight};
-use super::surface::FloatingSurface;
+use super::glass::{self, GlassSurface, Tone};
+use super::palette;
 use super::tokens::{radius, space, symbol_size, type_size};
 
 /// Width of every panel.
 pub const WIDTH: f64 = 300.0;
 /// Height of a row in a group.
-pub const ROW_HEIGHT: f64 = 36.0;
-/// From the panel's edge to its blocks, and between two blocks.
-const PADDING: f64 = space::MEDIUM;
+pub const ROW_HEIGHT: f64 = 38.0;
+/// From the panel's edge to its blocks: LookAway's 16 points.
+const PADDING: f64 = glass::PADDING;
+/// Between two blocks.
+const BLOCK_GAP: f64 = space::MEDIUM;
 /// From a group's edge to a row's content.
 const ROW_INSET: f64 = space::MEDIUM;
 /// Above and below the text of a [`text_row`]: with one line of text the
@@ -69,22 +81,22 @@ const SLIDER_WIDTH: f64 = 140.0;
 /// The width left for a block inside a panel.
 pub const CONTENT_WIDTH: f64 = WIDTH - 2.0 * PADDING;
 
-/// A panel: the surface and the column its blocks go into.
+/// A panel: the glass and the column its blocks go into.
 pub struct Panel {
-    surface: Retained<FloatingSurface>,
+    surface: Retained<GlassSurface>,
     column: Retained<NSStackView>,
 }
 
 impl Panel {
-    /// An empty panel filled with `fill` (the floating token of a
-    /// standard or of a private window).
-    pub fn new(fill: Token, mtm: MainThreadMarker) -> Panel {
-        let surface = FloatingSurface::new(fill, true, mtm);
+    /// An empty panel on indigo glass, the same for standard and private
+    /// windows.
+    pub fn new(mtm: MainThreadMarker) -> Panel {
+        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
         let column = NSStackView::new(mtm);
         column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         column.setAlignment(NSLayoutAttribute::CenterX);
         column.setDistribution(NSStackViewDistribution::Fill);
-        column.setSpacing(PADDING);
+        column.setSpacing(BLOCK_GAP);
         column.setEdgeInsets(NSEdgeInsets {
             top: PADDING,
             left: PADDING,
@@ -112,7 +124,7 @@ impl Panel {
     }
 
     /// The panel's view, for whoever places it in a window.
-    pub fn view(&self) -> &FloatingSurface {
+    pub fn view(&self) -> &GlassSurface {
         &self.surface
     }
 
@@ -176,13 +188,17 @@ pub fn header(
     lines.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     lines.setAlignment(NSLayoutAttribute::Leading);
     lines.setSpacing(0.0);
-    let title_label = controls::label(title, type_size::BODY, Weight::Semibold, mtm);
-    title_label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    let title_label = glass::label(title, type_size::BODY, Weight::Semibold, Tone::Primary, mtm);
     shortens(&title_label);
     lines.addArrangedSubview(&title_label);
     if let Some(subtitle) = subtitle {
-        let subtitle_label = controls::label(subtitle, type_size::CAPTION, Weight::Regular, mtm);
-        subtitle_label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+        let subtitle_label = glass::label(
+            subtitle,
+            type_size::CAPTION,
+            Weight::Regular,
+            Tone::Secondary,
+            mtm,
+        );
         shortens(&subtitle_label);
         lines.addArrangedSubview(&subtitle_label);
     }
@@ -199,10 +215,15 @@ pub fn header(
 }
 
 /// A small name above a block that is not a group: 11 point semibold in
-/// the secondary colour, as the address palette names its groups.
+/// periwinkle, as the address palette names its groups.
 pub fn caption(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = controls::label(content, type_size::CAPTION, Weight::Semibold, mtm);
-    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    let label = glass::label(
+        content,
+        type_size::CAPTION,
+        Weight::Semibold,
+        Tone::Accent,
+        mtm,
+    );
     inset_text(&label, mtm)
 }
 
@@ -210,7 +231,7 @@ pub fn caption(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
 pub fn hint(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
     label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
-    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    label.setTextColor(Some(&Tone::Secondary.token().color()));
     label.setSelectable(false);
     label.setPreferredMaxLayoutWidth(CONTENT_WIDTH - 2.0 * TEXT_INSET);
     inset_text(&label, mtm)
@@ -238,16 +259,10 @@ fn inset_text(label: &NSTextField, mtm: MainThreadMarker) -> Retained<NSView> {
     holder
 }
 
-/// A group: `rows` in a rounded box filled with the field colour, a
-/// hairline between two rows.
+/// A group: `rows` in an inner glass card, a faint line between two
+/// rows.
 pub fn group(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
-    let surface = NSBox::new(mtm);
-    surface.setBoxType(NSBoxType::Custom);
-    surface.setTitlePosition(NSTitlePosition::NoTitle);
-    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    surface.setCornerRadius(radius::ROW);
-    surface.setBorderWidth(0.0);
-    surface.setFillColor(&colors::FIELD.color());
+    let surface = glass::card(mtm);
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(NSLayoutAttribute::Leading);
@@ -255,28 +270,28 @@ pub fn group(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSVie
     stack.setTranslatesAutoresizingMaskIntoConstraints(false);
     for (index, row) in rows.iter().enumerate() {
         if index > 0 {
-            add_full_width(&stack, &controls::hairline(mtm));
+            add_full_width(&stack, &separator(mtm));
         }
         add_full_width(&stack, row);
     }
-    if let Some(content) = surface.contentView() {
-        content.addSubview(&stack);
-        activate(&[
-            stack
-                .topAnchor()
-                .constraintEqualToAnchor(&content.topAnchor()),
-            stack
-                .leadingAnchor()
-                .constraintEqualToAnchor(&content.leadingAnchor()),
-            stack
-                .trailingAnchor()
-                .constraintEqualToAnchor(&content.trailingAnchor()),
-            stack
-                .bottomAnchor()
-                .constraintEqualToAnchor(&content.bottomAnchor()),
-        ]);
-    }
+    surface.addSubview(&stack);
+    activate(&glass::fill(&stack, &surface));
     Retained::into_super(surface)
+}
+
+/// The one-point line between two rows of a group, in the glass's
+/// separator colour.
+fn separator(mtm: MainThreadMarker) -> Retained<NSView> {
+    let line = NSBox::new(mtm);
+    line.setBoxType(NSBoxType::Custom);
+    line.setTitlePosition(NSTitlePosition::NoTitle);
+    line.setBorderWidth(0.0);
+    line.setFillColor(&palette::glass::SEPARATOR.color());
+    line.setTranslatesAutoresizingMaskIntoConstraints(false);
+    line.heightAnchor()
+        .constraintEqualToConstant(colors::HAIRLINE_WIDTH)
+        .setActive(true);
+    Retained::into_super(line)
 }
 
 fn add_full_width(stack: &NSStackView, view: &NSView) {
@@ -313,11 +328,15 @@ pub fn action_row(
 pub fn value_row(name: &str, value: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSView::new(mtm);
     row.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let name_label = controls::label(name, type_size::BODY, Weight::Regular, mtm);
-    name_label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    let name_label = glass::label(name, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
     never_squeezed(&name_label);
-    let value_label = controls::label(value, type_size::CALLOUT, Weight::Regular, mtm);
-    value_label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    let value_label = glass::label(
+        value,
+        type_size::CALLOUT,
+        Weight::Regular,
+        Tone::Secondary,
+        mtm,
+    );
     shortens(&value_label);
     value_label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
     value_label.setToolTip(Some(&NSString::from_str(value)));
@@ -361,7 +380,7 @@ pub fn text_row(content: &str, monospaced: bool, mtm: MainThreadMarker) -> Retai
         controls::font(type_size::CALLOUT, Weight::Regular)
     };
     label.setFont(Some(&font));
-    label.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    label.setTextColor(Some(&Tone::Primary.token().color()));
     label.setSelectable(true);
     label.setPreferredMaxLayoutWidth(CONTENT_WIDTH - 2.0 * ROW_INSET);
     label.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -394,8 +413,13 @@ fn build_row(
     row.setTranslatesAutoresizingMaskIntoConstraints(false);
     let mut constraints = vec![row.heightAnchor().constraintEqualToConstant(ROW_HEIGHT)];
 
-    let title = controls::label(content.title, type_size::BODY, Weight::Regular, mtm);
-    title.setTextColor(Some(&colors::TEXT_PRIMARY.color()));
+    let title = glass::label(
+        content.title,
+        type_size::BODY,
+        Weight::Regular,
+        Tone::Primary,
+        mtm,
+    );
     shortens(&title);
     title.setTranslatesAutoresizingMaskIntoConstraints(false);
     row.addSubview(&title);
@@ -474,8 +498,13 @@ fn build_row(
         gap_to_far_end = space::SMALL;
     }
     if let Some(detail) = content.detail {
-        let detail = controls::label(detail, type_size::CALLOUT, Weight::Regular, mtm);
-        detail.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+        let detail = glass::label(
+            detail,
+            type_size::CALLOUT,
+            Weight::Regular,
+            Tone::Secondary,
+            mtm,
+        );
         never_squeezed(&detail);
         detail.setTranslatesAutoresizingMaskIntoConstraints(false);
         // Under the row's button, so the words do not swallow a click.
@@ -627,58 +656,17 @@ fn switch_image(track: &NSColor, on: bool) -> Retained<NSImage> {
     )
 }
 
-/// A small outlined button with a word on it ("Forget", "Reset"), shaped
-/// like a key label: what a row offers beside its detail. Returns the
-/// chip to put into the row and the button inside it, which the caller
-/// may give an identifier.
+/// A small outlined capsule with a word on it ("Forget", "Reset"): what
+/// a row offers beside its detail (`glass::capsule_button`). Returns the
+/// capsule to put into the row and the button inside it, which the
+/// caller may give an identifier.
 pub fn chip_button(
     title: &str,
     action: Sel,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> (Retained<NSView>, Retained<NSButton>) {
-    let chip = NSBox::new(mtm);
-    chip.setBoxType(NSBoxType::Custom);
-    chip.setTitlePosition(NSTitlePosition::NoTitle);
-    chip.setContentViewMargins(NSSize::new(0.0, 0.0));
-    chip.setCornerRadius(radius::KEY);
-    chip.setBorderWidth(colors::HAIRLINE_WIDTH);
-    chip.setBorderColor(&colors::HAIRLINE.color());
-    chip.setFillColor(&colors::SELECTED_ROW.color());
-    let button = unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(title),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    };
-    button.setBordered(false);
-    button.setFont(Some(&controls::font(type_size::CAPTION, Weight::Medium)));
-    button.setContentTintColor(Some(&colors::TEXT_PRIMARY.color()));
-    button.setTranslatesAutoresizingMaskIntoConstraints(false);
-    chip.addSubview(&button);
-    activate(&[
-        button
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&chip.leadingAnchor(), space::TIGHT),
-        button
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&chip.trailingAnchor(), -space::TIGHT),
-        button
-            .topAnchor()
-            .constraintEqualToAnchor_constant(&chip.topAnchor(), space::HAIRLINE),
-        button
-            .bottomAnchor()
-            .constraintEqualToAnchor_constant(&chip.bottomAnchor(), -space::HAIRLINE),
-    ]);
-    for view in [&*chip as &NSView, &*button] {
-        view.setContentHuggingPriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-    }
-    (Retained::into_super(chip), button)
+    glass::capsule_button(title, None, action, target, mtm)
 }
 
 /// A slider for a row, its filled part in `accent`. Sends `action` to
@@ -713,13 +701,13 @@ pub fn slider(
 }
 
 /// The check mark of a status line that says protection is working, in
-/// the secondary colour: the panels carry no colour of their own.
+/// periwinkle: on glass the brand colour marks what is in order.
 pub fn check_mark(mtm: MainThreadMarker) -> Retained<NSView> {
     let image = controls::tinted_symbol_image(
         "checkmark",
         symbol_size::SMALL,
         Weight::Semibold,
-        &colors::TEXT_SECONDARY.color(),
+        &palette::glass::ACCENT.color(),
     );
     let view = NSImageView::imageViewWithImage(&image, mtm);
     view.setContentHuggingPriority_forOrientation(

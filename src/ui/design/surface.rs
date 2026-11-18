@@ -1,6 +1,9 @@
-//! The surface of things that float over the window: the address palette
-//! and the suggestion list (decision 55, ADR 0034, step S4); panels and
-//! popovers join in step S6.
+//! The opaque floating surface of Quiet Graphite (decision 55, ADR 0034).
+//! Since the redesign's second round (decision 65/3A, ADR 0042) the
+//! transient surfaces (address palette, suggestions, panels, popovers)
+//! are indigo glass (`design::glass`); this surface remains for the
+//! Glance card, which holds a page and so stays part of the browser
+//! window's own look.
 //!
 //! Every floating surface is the same family: opaque, filled with the
 //! floating colour token, rounded by `radius::OVERLAY`, outlined with a

@@ -32,7 +32,7 @@ use crate::model::certificate_info::{self, Problem};
 use crate::services::certificates::{self, ShownCertificate};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{colors, symbol_size};
+use crate::ui::design::{palette, symbol_size};
 
 /// `NSURLErrorServerCertificateUntrusted` and
 /// `NSURLErrorServerCertificateHasUnknownRoot`: the system's word that it
@@ -147,7 +147,7 @@ impl BrowserWindowController {
         else {
             return;
         };
-        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        let panel = Panel::new(self.mtm());
         fill_certificate_panel(&panel, &connection, self, self.mtm());
         self.present_panel(PanelKind::Certificate, panel);
         *self.ivars().shown_connection.borrow_mut() = Some(connection);
@@ -189,7 +189,7 @@ fn fill_certificate_panel(
         symbol,
         symbol_size::EXTRA_LARGE,
         Weight::Regular,
-        &colors::TEXT_SECONDARY.color(),
+        &palette::glass::TEXT_SECONDARY.color(),
     );
     panel.add(&panel::header(
         Some(&icon),

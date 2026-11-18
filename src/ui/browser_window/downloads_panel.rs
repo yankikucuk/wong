@@ -30,7 +30,7 @@ use crate::model::download_rules::{self, Note};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{colors, space, symbol_size};
+use crate::ui::design::{glass, palette, space, symbol_size, type_size};
 
 /// Most downloads the panel lists; older ones are in the library.
 const MAXIMUM_ROWS: usize = 8;
@@ -43,7 +43,7 @@ impl BrowserWindowController {
             self.dismiss_panel();
             return;
         }
-        let panel = Panel::new(self.surfaces().floating, self.mtm());
+        let panel = Panel::new(self.mtm());
         self.fill_downloads_panel(&panel);
         self.present_panel(PanelKind::Downloads, panel);
     }
@@ -60,11 +60,23 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let target: &AnyObject = self;
         let summaries = downloads::summaries(self.download_list(), mtm);
+        // The newest running download's progress as a big rounded
+        // numeral, the way LookAway shows its countdown on glass.
+        let progress = summaries
+            .iter()
+            .rev()
+            .find_map(|download| match download.state {
+                DownloadState::InProgress {
+                    fraction: Some(fraction),
+                } => Some(progress_text(Some(fraction))),
+                _ => None,
+            })
+            .map(|progress| glass::numeral(&progress, type_size::LARGE_TITLE, mtm));
         panel.add(&panel::header(
             None,
             text(Text::ToolbarDownloads),
             None,
-            None,
+            progress.as_deref().map(|numeral| &**numeral as &NSView),
             mtm,
         ));
         if !summaries.is_empty() {
@@ -232,7 +244,7 @@ pub(super) fn row_controls(
             mtm,
         );
         button.setControlSize(NSControlSize::Small);
-        button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+        button.setContentTintColor(Some(&palette::glass::TEXT_SECONDARY.color()));
         button.setTag(download.index as isize);
         stack.addArrangedSubview(&button);
     }
@@ -268,7 +280,7 @@ fn file_icon(download: &DownloadSummary) -> Retained<NSImage> {
                 "doc",
                 symbol_size::MEDIUM,
                 Weight::Regular,
-                &colors::TEXT_SECONDARY.color(),
+                &palette::glass::TEXT_SECONDARY.color(),
             )
         })
 }
