@@ -176,17 +176,17 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorOfflineDetail => "Wi-Fi'ı ya da ağ bağlantını kontrol edip tekrar dene.",
         Text::ErrorHostTitle => "Bu site bulunamadı",
         Text::ErrorHostDetail => {
-            "{site} bulunamadı. Adreste yazım hatası olup olmadığını kontrol et."
+            "{site} adına yanıt veren bir sunucu yok; adreste yazım hatası olup olmadığına bak."
         }
         Text::ErrorTimeoutTitle => "Site çok uzun süre yanıt vermedi",
-        Text::ErrorTimeoutDetail => "{site} yoğun ya da çalışmıyor olabilir. Birazdan tekrar dene.",
+        Text::ErrorTimeoutDetail => "{site} yoğun ya da çalışmıyor olabilir; birazdan tekrar dene.",
         Text::ErrorSecureTitle => "Güvenli bağlantı kurulamadı",
         Text::ErrorSecureDetail => {
             "wong {site} sitesinin kimliğini doğrulayamadığı için sayfayı açmadı."
         }
         Text::ErrorHttpOnlyTitle => "Bu sitenin güvenli bağlantısı yok",
         Text::ErrorHttpOnlyDetail => {
-            "wong siteleri güvenli bağlantıyla (https) açar. {site} düz http ile istendi; bu bağlantıda ağdaki başkaları gördüklerini ve gönderdiklerini okuyabilir ve değiştirebilir. Siteye henüz hiçbir şey gönderilmedi."
+            "{site} düz http ile istendi; bu bağlantıda ağdaki başkaları gördüklerini ve gönderdiklerini okuyup değiştirebileceği için wong siteye hiçbir şey göndermedi."
         }
         Text::ErrorOpenAnyway => "Yine de Aç",
         Text::ErrorShowCertificate => "Sertifikayı Göster",
@@ -221,14 +221,13 @@ pub fn text(key: Text) -> &'static str {
             "Yine de Aç, {site} sitesinin wong kapanana kadar şifrelemesiz açılmasına izin verir; gizli pencerede ise o pencere kapanana kadar."
         }
         Text::ErrorBlockedTitle => "Koruma bu sayfayı engelledi",
-        Text::ErrorBlockedDetail => {
-            "{site} izleyici ve reklam listelerinde. Yine de açmak için geldiğin sitede korumayı kapat."
-        }
+        Text::ErrorBlockedDetail => "{site}, wong'un engellediği izleyici ve reklam listelerinde.",
+        Text::ErrorBlockedTip => "Yine de açmak için geldiğin sitede korumayı kapat.",
         Text::ErrorGenericTitle => "Bu sayfa açılamadı",
         Text::ErrorGenericDetail => "{site} açılırken bir sorun oluştu.",
         Text::ErrorFileTitle => "wong bu dosyayı gösteremiyor",
         Text::ErrorFileDetail => {
-            "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde. macOS'un bu dosya için kullandığı uygulama onu açabilir."
+            "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde, ama macOS'un bu dosya için kullandığı uygulama onu açabilir."
         }
         Text::ErrorOpenInDefaultApp => "Varsayılan Uygulamada Aç",
         Text::SuggestSearchFor => "“{query}” için ara",
@@ -250,7 +249,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorRetry => "Tekrar Dene",
         Text::ErrorStoppedTitle => "Bu sayfa çalışmayı durdurdu",
         Text::ErrorStoppedDetail => {
-            "{site} sayfası bir sorunla karşılaştı ve durduruldu. Diğer sekmeleriniz etkilenmedi. Yeniden denemek için sayfayı yeniden yükleyin."
+            "{site} sayfası bir sorunla karşılaştı ve durduruldu; diğer sekmelerin etkilenmedi."
         }
         Text::ErrorReload => "Yeniden Yükle",
         Text::MenuStop => "Durdur",

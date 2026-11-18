@@ -174,16 +174,16 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorOfflineTitle => "You're offline",
         Text::ErrorOfflineDetail => "Check your Wi-Fi or network connection, then try again.",
         Text::ErrorHostTitle => "Can't find this site",
-        Text::ErrorHostDetail => "{site} could not be found. Check the address for typos.",
+        Text::ErrorHostDetail => "No server answers to {site}; check the address for typos.",
         Text::ErrorTimeoutTitle => "The site took too long to answer",
-        Text::ErrorTimeoutDetail => "{site} may be busy or down. Try again in a moment.",
+        Text::ErrorTimeoutDetail => "{site} may be busy or down; try again in a moment.",
         Text::ErrorSecureTitle => "Can't connect securely",
         Text::ErrorSecureDetail => {
             "wong couldn't verify the identity of {site}, so it didn't open the page."
         }
         Text::ErrorHttpOnlyTitle => "This site has no secure connection",
         Text::ErrorHttpOnlyDetail => {
-            "wong opens sites over a secure connection (https). {site} was asked for over plain http, where others on the network can read and change what you see and send. Nothing has been sent to it."
+            "{site} was asked for over plain http, where others on the network can read and change what you see and send, so wong has sent it nothing."
         }
         Text::ErrorOpenAnyway => "Open Anyway",
         Text::ErrorShowCertificate => "Show Certificate",
@@ -216,14 +216,15 @@ pub fn text(key: Text) -> &'static str {
             "Open Anyway lets {site} open without encryption until you quit wong; in a private window, until that window closes."
         }
         Text::ErrorBlockedTitle => "Blocked by protection",
-        Text::ErrorBlockedDetail => {
-            "{site} is on the tracker and ad lists. To open it anyway, turn protection off for the site you came from."
+        Text::ErrorBlockedDetail => "{site} is on the tracker and ad lists wong blocks.",
+        Text::ErrorBlockedTip => {
+            "To open it anyway, turn protection off for the site you came from."
         }
         Text::ErrorGenericTitle => "Can't open this page",
         Text::ErrorGenericDetail => "Something went wrong while opening {site}.",
         Text::ErrorFileTitle => "wong can't show this file",
         Text::ErrorFileDetail => {
-            "{site} is in a format wong can't show or play. The app macOS uses for it can open it."
+            "{site} is in a format wong can't show or play, but the app macOS uses for it can open it."
         }
         Text::ErrorOpenInDefaultApp => "Open in Default App",
         Text::SuggestSearchFor => "Search for “{query}”",
@@ -245,7 +246,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorRetry => "Try Again",
         Text::ErrorStoppedTitle => "This page stopped working",
         Text::ErrorStoppedDetail => {
-            "The page on {site} ran into a problem and was stopped. Your other tabs are not affected. Reload the page to try again."
+            "The page on {site} ran into a problem and was stopped; your other tabs are not affected."
         }
         Text::ErrorReload => "Reload",
         Text::MenuStop => "Stop",

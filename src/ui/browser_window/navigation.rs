@@ -209,14 +209,18 @@ impl BrowserWindowController {
             .as_ref()
             .map(certificate_panel::ShownConnection::problem_sentences)
             .unwrap_or_default();
+        let reload_keys = self.reload_keys();
         let html = error_page::render_with(
             kind,
             &address,
             &host,
             &detail,
-            &error_page::CertificateNotes {
-                reasons: &reasons,
-                offers_certificate: failed_connection.is_some(),
+            &error_page::PageContext {
+                certificate: error_page::CertificateNotes {
+                    reasons: &reasons,
+                    offers_certificate: failed_connection.is_some(),
+                },
+                reload_keys: reload_keys.as_deref(),
             },
         );
         self.show_generated_error_page(web_view, &html, &failing);
@@ -278,11 +282,32 @@ impl BrowserWindowController {
                     .map(|host| host.to_string())
                     .unwrap_or_else(|| address.clone())
             };
-            let html =
-                error_page::render(error_page::FailureKind::PageStopped, &address, &name, "");
+            let reload_keys = self.reload_keys();
+            let html = error_page::render_with(
+                error_page::FailureKind::PageStopped,
+                &address,
+                &name,
+                "",
+                &error_page::PageContext {
+                    reload_keys: reload_keys.as_deref(),
+                    ..error_page::PageContext::default()
+                },
+            );
             self.show_generated_error_page(web_view, &html, &page);
         }
         self.schedule_refresh();
+    }
+
+    /// The keys of View > Reload Page as its menu item shows them now
+    /// ("⌘R"), for the keycap on an error page's retry button; `None`
+    /// when the user took the command's shortcut away. Read from the menu
+    /// bar, so a changed shortcut (decision 39) is the one the page shows.
+    fn reload_keys(&self) -> Option<String> {
+        crate::app::menu_shortcuts::entries(self.mtm())
+            .into_iter()
+            .find(|entry| entry.command == "reloadPage:")
+            .and_then(|entry| entry.current)
+            .map(|shortcut| shortcut.display())
     }
 
     /// Explains in `web_view` that the local `file` cannot be shown, with a

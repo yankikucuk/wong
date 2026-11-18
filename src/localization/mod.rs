@@ -312,6 +312,8 @@ pub enum Text {
     ErrorOpenAnywayNote,
     ErrorBlockedTitle,
     ErrorBlockedDetail,
+    /// How to open a blocked page anyway, a row on its error page.
+    ErrorBlockedTip,
     ErrorGenericTitle,
     ErrorGenericDetail,
     ErrorRetry,

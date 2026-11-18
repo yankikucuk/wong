@@ -8,7 +8,6 @@
 //! scripts; "Try Again" is an ordinary link to the address.
 
 use crate::localization::{Text, text};
-use crate::ui::design::{colors, radius, space, type_size};
 
 /// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
 const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
@@ -104,21 +103,39 @@ pub struct CertificateNotes<'a> {
     pub offers_certificate: bool,
 }
 
+/// What the window knows beyond the failure itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PageContext<'a> {
+    /// Shown for a failed secure connection only.
+    pub certificate: CertificateNotes<'a>,
+    /// The keys of View > Reload Page as its menu item shows them ("⌘R"),
+    /// shown as a keycap on the button that tries again: ⌘R on an error
+    /// page loads the failed address again (`reload_tab`). Read from the
+    /// menu, so a shortcut the user changed is the one shown; `None` when
+    /// the command has no shortcut.
+    pub reload_keys: Option<&'a str>,
+}
+
 /// A complete HTML document explaining `kind` for `address` (shown as
 /// `host`). `detail` is the system's own description, shown for `Other`.
 pub fn render(kind: FailureKind, address: &str, host: &str, detail: &str) -> String {
-    render_with(kind, address, host, detail, &CertificateNotes::default())
+    render_with(kind, address, host, detail, &PageContext::default())
 }
 
-/// [`render`], with what is known about the server's certificate. The
-/// notes are shown for a failed secure connection only. The page offers
-/// no way past the failure: "Show Certificate" opens a panel that shows.
+/// [`render`], with what the window knows: the server's certificate and
+/// the reload shortcut. The certificate notes are shown for a failed
+/// secure connection only. The page offers no way past that failure:
+/// "Show Certificate" opens a panel that shows.
+///
+/// The page follows the shared page design (decision 65, ADR 0041): the
+/// page's icon tile, a short title, one sentence, a card with the address
+/// and what to check, then one primary button and the secondary actions.
 pub fn render_with(
     kind: FailureKind,
     address: &str,
     host: &str,
     detail: &str,
-    certificate: &CertificateNotes,
+    context: &PageContext,
 ) -> String {
     let (title, explanation) = match kind {
         FailureKind::Offline => (Text::ErrorOfflineTitle, Text::ErrorOfflineDetail),
@@ -134,82 +151,6 @@ pub fn render_with(
         FailureKind::Other => (Text::ErrorGenericTitle, Text::ErrorGenericDetail),
     };
     let explanation = text(explanation).replace("{site}", host);
-    let system_detail = if kind == FailureKind::Other && !detail.is_empty() {
-        format!(r#"<p class="detail">{}</p>"#, escape_html(detail))
-    } else {
-        String::new()
-    };
-    // A few things to check, for failures the user can do something about
-    // (decision 50).
-    let tips: &[Text] = match kind {
-        FailureKind::Offline => &[Text::ErrorTipConnection, Text::ErrorTipVpn],
-        // The explanation already says to check the address.
-        FailureKind::UnknownHost => &[Text::ErrorTipLater, Text::ErrorTipVpn],
-        FailureKind::TimedOut => &[Text::ErrorTipLater, Text::ErrorTipOtherSites],
-        _ => &[],
-    };
-    let mut tips: Vec<&str> = tips.iter().map(|tip| text(*tip)).collect();
-    let about_certificate = kind == FailureKind::InsecureConnection;
-    if about_certificate {
-        tips.extend(certificate.reasons.iter().map(String::as_str));
-    }
-    let tips = if tips.is_empty() {
-        String::new()
-    } else {
-        let items: String = tips
-            .iter()
-            .map(|tip| format!("<li>{}</li>", escape_html(tip)))
-            .collect();
-        format!(r#"<ul class="tips">{items}</ul>"#)
-    };
-    let show_certificate = if about_certificate && certificate.offers_certificate {
-        format!(
-            r#" <a class="retry" href="{}">{}</a>"#,
-            crate::services::internal_pages::SHOW_CERTIFICATE_URL,
-            escape_html(text(Text::ErrorShowCertificate))
-        )
-    } else {
-        String::new()
-    };
-    let shown_address = if kind == FailureKind::UnsupportedFile {
-        String::new()
-    } else {
-        format!(r#"<p class="address">{}</p>"#, escape_html(address))
-    };
-    let retry = if kind == FailureKind::BlockedByProtection {
-        // Trying again would be refused the same way.
-        String::new()
-    } else if kind == FailureKind::NoSecureConnectionOffered {
-        // Trying again would be refused the same way too; the user can
-        // let this one site through for the session. The window answers
-        // the link, the page never loads it.
-        format!(
-            r#"<a class="retry" href="{}">{}</a><p class="note">{}</p>"#,
-            crate::services::internal_pages::OPEN_ANYWAY_URL,
-            escape_html(text(Text::ErrorOpenAnyway)),
-            escape_html(&text(Text::ErrorOpenAnywayNote).replace("{site}", host))
-        )
-    } else if kind == FailureKind::UnsupportedFile {
-        // Trying again would fail the same way; the file's own app can.
-        format!(
-            r#"<a class="retry" href="{}">{}</a>"#,
-            crate::services::internal_pages::OPEN_IN_DEFAULT_APP_URL,
-            escape_html(text(Text::ErrorOpenInDefaultApp))
-        )
-    } else {
-        // The page did open before it stopped: loading it again is a
-        // reload, not another try.
-        let label = if kind == FailureKind::PageStopped {
-            Text::ErrorReload
-        } else {
-            Text::ErrorRetry
-        };
-        format!(
-            r#"<a class="retry" href="{}">{}</a>"#,
-            escape_html(address),
-            escape_html(text(label))
-        )
-    };
 
     format!(
         r#"<!doctype html>
@@ -217,86 +158,185 @@ pub fn render_with(
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <style>{style}</style>
 </head>
-<body>
-<main>
-<h1>{title}</h1>
-<p>{explanation}</p>
-{shown_address}
-{system_detail}
-{tips}
-{retry}{show_certificate}
+<body class="wong-page message-page">
+<main class="message">
+<div class="icon-tile large" aria-hidden="true">{glyph}</div>
+<h1 class="message-title">{title}</h1>
+<p class="message-lead">{explanation}</p>
+{details}
+{actions}
 </main>
 </body>
 </html>"#,
         title = escape_html(text(title)),
-        style = style(),
+        style = crate::services::internal_pages::PAGE_STYLE_SHEET,
+        glyph = glyph(kind),
         explanation = escape_html(&explanation),
+        details = details_card(kind, address, detail, &context.certificate),
+        actions = actions(kind, address, host, context),
     )
 }
 
-/// The page's style sheet, built from the design tokens so the error page
-/// matches the internal pages (ADR 0030): a card with the token colours
-/// in both appearances (ADR 0034). The button that tries again is a
-/// neutral field with a hairline; the accent only outlines it while it
-/// has the keyboard (decision 55: the accent is not a button's fill).
-fn style() -> String {
-    format!(
-        r#"
-:root {{
-  color-scheme: light dark;
-  --card: {card_light}; --text: {text_light}; --quiet: {quiet_light};
-  --field: {field_light}; --hairline: {hairline_light}; --accent: {accent_light};
-}}
-@media (prefers-color-scheme: dark) {{
-  :root {{
-    --card: {card_dark}; --text: {text_dark}; --quiet: {quiet_dark};
-    --field: {field_dark}; --hairline: {hairline_dark}; --accent: {accent_dark};
-  }}
-}}
-body {{
-  margin: 0; min-height: 100vh; display: grid; place-items: center;
-  background: var(--card); color: var(--text);
-  font: {body}px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
-}}
-main {{ max-width: 440px; padding: {extra_large}px; text-align: center; }}
-h1 {{ margin: 0 0 {small}px; font-size: {title}px; font-weight: 600; letter-spacing: -0.01em; }}
-p {{ margin: 0 0 {small}px; color: var(--quiet); }}
-.detail {{ font-size: {callout}px; }}
-.note {{ margin-top: {medium}px; font-size: {caption}px; }}
-.address {{ font: {callout}px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }}
-.tips {{ text-align: left; display: table; margin: {small}px auto {medium}px; padding-left: {large}px; color: var(--quiet); }}
-.retry {{
-  display: inline-block; margin-top: {medium}px; padding: {small}px {large}px;
-  border-radius: {control}px; border: 1px solid var(--hairline);
-  background: var(--field); color: var(--text); text-decoration: none; font-weight: 500;
-}}
-.retry:focus-visible {{ outline: 1.5px solid var(--accent); outline-offset: 0; }}
-"#,
-        card_light = colors::CARD.light.css(),
-        card_dark = colors::CARD.dark.css(),
-        text_light = colors::TEXT_PRIMARY.light.css(),
-        text_dark = colors::TEXT_PRIMARY.dark.css(),
-        quiet_light = colors::TEXT_SECONDARY.light.css(),
-        quiet_dark = colors::TEXT_SECONDARY.dark.css(),
-        field_light = colors::FIELD.light.css(),
-        field_dark = colors::FIELD.dark.css(),
-        hairline_light = colors::HAIRLINE.light.css(),
-        hairline_dark = colors::HAIRLINE.dark.css(),
-        accent_light = colors::ACCENT.light.css(),
-        accent_dark = colors::ACCENT.dark.css(),
-        control = radius::CONTROL,
-        body = type_size::BODY,
-        title = type_size::LARGE_TITLE,
-        callout = type_size::CALLOUT,
-        caption = type_size::CAPTION,
-        small = space::SMALL,
-        medium = space::MEDIUM,
-        large = space::LARGE,
-        extra_large = space::EXTRA_LARGE,
-    )
+/// The card under the sentence: the address that failed, the system's own
+/// message for an unexpected failure, a few things to check (decision 50)
+/// and, for a failed secure connection, what is wrong with the
+/// certificate. Empty when there is nothing to list.
+fn details_card(
+    kind: FailureKind,
+    address: &str,
+    detail: &str,
+    certificate: &CertificateNotes,
+) -> String {
+    let mut rows = Vec::new();
+    // A local file names itself in the sentence already.
+    if kind != FailureKind::UnsupportedFile {
+        rows.push(format!(
+            r#"<div class="row"><span class="row-mono address">{}</span></div>"#,
+            escape_html(address)
+        ));
+    }
+    if kind == FailureKind::Other && !detail.is_empty() {
+        rows.push(format!(
+            r#"<div class="row"><span class="row-mono detail">{}</span></div>"#,
+            escape_html(detail)
+        ));
+    }
+    let tips: &[Text] = match kind {
+        FailureKind::Offline => &[Text::ErrorTipConnection, Text::ErrorTipVpn],
+        // The sentence already says to check the address.
+        FailureKind::UnknownHost => &[Text::ErrorTipLater, Text::ErrorTipVpn],
+        // The sentence already says to try again in a moment.
+        FailureKind::TimedOut => &[Text::ErrorTipOtherSites, Text::ErrorTipVpn],
+        FailureKind::BlockedByProtection => &[Text::ErrorBlockedTip],
+        _ => &[],
+    };
+    let mut notes: Vec<&str> = tips.iter().map(|tip| text(*tip)).collect();
+    if kind == FailureKind::InsecureConnection {
+        notes.extend(certificate.reasons.iter().map(String::as_str));
+    }
+    rows.extend(notes.iter().map(|note| {
+        format!(
+            r#"<div class="row tip"><span class="dot"></span><span class="row-note">{}</span></div>"#,
+            escape_html(note)
+        )
+    }));
+    if rows.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<div class="card">{}</div>"#, rows.concat())
+    }
+}
+
+/// The buttons: one primary (try again, reload, open in the file's app)
+/// and the secondary actions. Links rather than buttons, since the page
+/// runs no script: the window answers the `wong://action/` links and the
+/// retry link is the failed address itself.
+fn actions(kind: FailureKind, address: &str, host: &str, context: &PageContext) -> String {
+    let keycap = |keys: Option<&str>| {
+        keys.map(|keys| format!(r#" <span class="keycap">{}</span>"#, escape_html(keys)))
+            .unwrap_or_default()
+    };
+    let link = |class: &str, href: &str, label: Text, keys: Option<&str>| {
+        format!(
+            r#"<a class="{class}" href="{}">{}{}</a>"#,
+            escape_html(href),
+            escape_html(text(label)),
+            keycap(keys)
+        )
+    };
+    match kind {
+        // Trying again would be refused the same way.
+        FailureKind::BlockedByProtection => String::new(),
+        // Trying again would be refused the same way too; the user can
+        // let this one site through for the session. Open Anyway lowers
+        // the page's protection, so it is a plain button, never the
+        // primary one. The window answers the link, the page never loads
+        // it.
+        FailureKind::NoSecureConnectionOffered => format!(
+            r#"<div class="actions">{}</div><p class="footnote">{}</p>"#,
+            link(
+                "button",
+                crate::services::internal_pages::OPEN_ANYWAY_URL,
+                Text::ErrorOpenAnyway,
+                None
+            ),
+            escape_html(&text(Text::ErrorOpenAnywayNote).replace("{site}", host))
+        ),
+        // Trying again would fail the same way; the file's own app can.
+        FailureKind::UnsupportedFile => format!(
+            r#"<div class="actions">{}</div>"#,
+            link(
+                "button primary",
+                crate::services::internal_pages::OPEN_IN_DEFAULT_APP_URL,
+                Text::ErrorOpenInDefaultApp,
+                None
+            )
+        ),
+        _ => {
+            // The page did open before it stopped: loading it again is a
+            // reload, not another try.
+            let label = if kind == FailureKind::PageStopped {
+                Text::ErrorReload
+            } else {
+                Text::ErrorRetry
+            };
+            let retry = link("button primary", address, label, context.reload_keys);
+            let show_certificate = if kind == FailureKind::InsecureConnection
+                && context.certificate.offers_certificate
+            {
+                link(
+                    "button",
+                    crate::services::internal_pages::SHOW_CERTIFICATE_URL,
+                    Text::ErrorShowCertificate,
+                    None,
+                )
+            } else {
+                String::new()
+            };
+            format!(r#"<div class="actions">{retry}{show_certificate}</div>"#)
+        }
+    }
+}
+
+/// The line drawing on the page's icon tile, one per kind of failure.
+fn glyph(kind: FailureKind) -> String {
+    let path = match kind {
+        // A Wi-Fi fan, struck through.
+        FailureKind::Offline => {
+            "M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M9 16a4.5 4.5 0 0 1 6 0M12 19.5h.01M4 4l16 16"
+        }
+        // A magnifier: the site was looked for and not found.
+        FailureKind::UnknownHost => "M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM15 15l5 5",
+        // An hourglass.
+        FailureKind::TimedOut => {
+            "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 4.5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 4.5-8 8.5s8 3.5 8 8.5"
+        }
+        // A closed lock with a cross: the identity was not verified.
+        FailureKind::InsecureConnection => {
+            "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 8 0v3M10 14l4 4M14 14l-4 4"
+        }
+        // An open lock: no encryption on offer.
+        FailureKind::NoSecureConnectionOffered => {
+            "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 7.6-1.7M12 15v2"
+        }
+        // A shield.
+        FailureKind::BlockedByProtection => {
+            "M12 3l7 3v5.5c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V6zM9 12h6"
+        }
+        // A document with a folded corner.
+        FailureKind::UnsupportedFile => {
+            "M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5"
+        }
+        // A warning triangle.
+        FailureKind::PageStopped => "M12 4l9 16H3zM12 10v4M12 17h.01",
+        // An exclamation mark in a circle.
+        FailureKind::Other => "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8v5M12 16h.01",
+    };
+    format!(r#"<svg class="glyph" viewBox="0 0 24 24"><path d="{path}"/></svg>"#)
 }
 
 fn escape_html(text: &str) -> String {
@@ -366,9 +406,12 @@ mod tests {
             "https://bad.example/",
             "bad.example",
             "",
-            &CertificateNotes {
-                reasons: &reasons,
-                offers_certificate: true,
+            &PageContext {
+                certificate: CertificateNotes {
+                    reasons: &reasons,
+                    offers_certificate: true,
+                },
+                reload_keys: None,
             },
         );
         assert!(html.contains("The certificate &lt;expired&gt; on 2026-01-01."));
@@ -390,9 +433,12 @@ mod tests {
             "https://bad.example/",
             "bad.example",
             "",
-            &CertificateNotes {
-                reasons: &reasons,
-                offers_certificate: true,
+            &PageContext {
+                certificate: CertificateNotes {
+                    reasons: &reasons,
+                    offers_certificate: true,
+                },
+                reload_keys: None,
             },
         );
         assert!(!offline.contains("show-certificate"));
@@ -426,7 +472,10 @@ mod tests {
         assert!(html.contains("old.example"));
         // The only link is the action the window answers; nothing on the
         // page leads to the http address itself.
-        assert!(html.contains(r#"<a class="retry" href="wong://action/open-anyway">"#));
+        // Open Anyway lowers the protection, so it is never the primary
+        // button.
+        assert!(html.contains(r#"<a class="button" href="wong://action/open-anyway">"#));
+        assert!(!html.contains("button primary"));
         assert!(!html.contains(r#"href="http://old.example/""#));
         assert!(html.contains(text(Text::ErrorOpenAnyway)));
         assert!(html.contains("default-src 'none'"));
@@ -443,7 +492,7 @@ mod tests {
         );
         assert!(html.contains(text(Text::ErrorStoppedTitle)));
         assert!(html.contains("heavy.example"));
-        assert!(html.contains(r#"<a class="retry" href="https://heavy.example/app">"#));
+        assert!(html.contains(r#"<a class="button primary" href="https://heavy.example/app">"#));
         assert!(html.contains(text(Text::ErrorReload)));
         // Nothing in the page loads the address by itself.
         assert!(html.contains("default-src 'none'"));
@@ -488,11 +537,66 @@ mod tests {
                 "ads.test",
                 ""
             )
-            .contains(r#"class="retry""#)
+            .contains(r#"class="button"#)
         );
         assert!(
             render(FailureKind::Offline, "https://a.test/", "a.test", "")
-                .contains(r#"class="retry""#)
+                .contains(r#"class="button primary""#)
         );
+    }
+
+    #[test]
+    fn the_page_uses_the_shared_design_with_one_primary_button() {
+        let reasons = ["The certificate expired.".to_string()];
+        let html = render_with(
+            FailureKind::InsecureConnection,
+            "https://bad.example/",
+            "bad.example",
+            "",
+            &PageContext {
+                certificate: CertificateNotes {
+                    reasons: &reasons,
+                    offers_certificate: true,
+                },
+                reload_keys: Some("⌘R"),
+            },
+        );
+        // The shared style sheet, inline: the page runs with the site's
+        // origin and cannot load a wong:// file.
+        assert!(html.contains(crate::services::internal_pages::PAGE_STYLE_SHEET));
+        assert!(html.contains(r#"<body class="wong-page message-page">"#));
+        assert_eq!(html.matches("button primary").count(), 1);
+        assert!(html.contains(r#"<a class="button" href="wong://action/show-certificate">"#));
+        // The live reload shortcut, as a keycap on the retry button.
+        assert!(html.contains(r#"<span class="keycap">⌘R</span></a>"#));
+        // Without a shortcut there is no keycap.
+        let plain = render(FailureKind::Offline, "https://a.test/", "a.test", "");
+        assert!(!plain.contains(r#"class="keycap""#));
+    }
+
+    /// Error pages say what happened in one sentence (decision 65): no
+    /// explanation has a second one.
+    #[test]
+    fn every_explanation_is_one_sentence() {
+        use crate::localization::{Language, text_in};
+        let explanations = [
+            Text::ErrorOfflineDetail,
+            Text::ErrorHostDetail,
+            Text::ErrorTimeoutDetail,
+            Text::ErrorSecureDetail,
+            Text::ErrorHttpOnlyDetail,
+            Text::ErrorBlockedDetail,
+            Text::ErrorGenericDetail,
+            Text::ErrorFileDetail,
+            Text::ErrorStoppedDetail,
+        ];
+        for language in Language::ALL {
+            for explanation in explanations {
+                let sentence = text_in(language, explanation);
+                let full_stops = sentence.trim_end_matches('.').matches(". ").count();
+                assert_eq!(full_stops, 0, "{language:?}: {sentence}");
+            }
+            assert!(!text_in(language, Text::ErrorBlockedTip).is_empty());
+        }
     }
 }
