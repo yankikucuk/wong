@@ -68,9 +68,18 @@ case "$IDENTITY" in
     *) DISTRIBUTABLE=no ;;
 esac
 echo "Signing with: $IDENTITY"
+# A secure timestamp is what notarization needs, so Developer ID builds ask
+# Apple's timestamp server for one. Apple Development builds run on this Mac
+# only and are never notarized; asking would make the build fail whenever
+# that server cannot be reached (seen 2026-11-18 behind a filtering network).
+if [ "$DISTRIBUTABLE" = yes ]; then
+    TIMESTAMP=--timestamp
+else
+    TIMESTAMP=--timestamp=none
+fi
 
 step "Signing the app (hardened runtime)"
-codesign --force --options runtime --timestamp \
+codesign --force --options runtime "$TIMESTAMP" \
     --entitlements packaging/wong.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 
@@ -84,7 +93,7 @@ rm -f "$DMG"
 # ULFO (LZFSE compressed) opens on every supported macOS and is smaller
 # than UDZO.
 diskutil image create from --format ULFO --volumeName wong "$STAGING" "$DMG" > /dev/null
-codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+codesign --force "$TIMESTAMP" --sign "$IDENTITY" "$DMG"
 
 if [ "$DISTRIBUTABLE" = yes ] && [ -n "${WONG_NOTARY_PROFILE:-}" ]; then
     step "Notarizing (this waits for Apple)"
