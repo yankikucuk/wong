@@ -555,3 +555,17 @@ Performance:
 - **Private windows ignore the shared store's proxy.** By design for
   now (decision 60 names the shared store); asked of the owner.
 
+### From the icons round (decision 60 b, ADR 0038)
+
+- **Escape does not cancel most dialogs in Turkish.** AppKit gives
+  Escape only to a button titled exactly "Cancel". The workspace and
+  container dialogs set it themselves now (`dialog::add_cancel_button`);
+  the others (bookmarks, folders, proxy, search engine, downloads,
+  deletes elsewhere) still need the same call. Found 2026-11-18.
+- **Workspace icons show only in their dialog.** The switcher, heading
+  and menus show marks and names (ADR 0034), so a chosen icon is not
+  seen elsewhere. Asked of the owner. Noted 2026-11-18.
+- **Not tried:** VoiceOver reading the icon grid (the roles and labels
+  were set but not listened to), Full Keyboard Access with Tab through
+  the dialog's pop-ups, and the packaged app. Noted 2026-11-18.
+

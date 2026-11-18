@@ -235,7 +235,9 @@ Workspaces keep tabs apart by purpose. The marks in the middle of the
 sidebar's footer switch between them: a short bar for the shown workspace,
 a dot for each of the others (their names are the tooltips). Right-click a
 mark to add a workspace (name and icon), and the bar to edit or delete the
-shown one. The Window menu has the same commands
+shown one. The New / Edit Workspace dialog shows sixty icons as a grid, ten
+to a row: click one, or Tab to the grid and move with the arrow keys
+([ADR 0038](docs/adr/0038-icons-for-workspaces-and-containers.md)). The Window menu has the same commands
 and ⌃⌘] / ⌃⌘[ for the next and previous workspace. A tab's menu moves it to
 another workspace. Each window shows one workspace at a time; the others'
 tabs wait and are saved with the session. Private windows have no
@@ -262,8 +264,12 @@ app go there (switching to it). Settings > General lists the routes.
 workspace a container (Personal, Work, Banking, Shopping or your own) in
 **Window > Edit Workspace**, and its tabs get their own cookie jar, so you
 can be logged in to the same site differently in two workspaces. Settings >
-Containers adds and deletes containers; a deleted container's data is removed
-the next time wong starts.
+Containers adds, edits (name, colour, icon) and deletes containers; a
+deleted container's data is removed the next time wong starts. A container
+has an icon from the same grid as workspaces, drawn in its colour wherever
+the container is shown: the workspace dialog, the sidebar heading and
+Settings. Containers saved before icons show a dot in their colour until
+they are edited (the four defaults get their icons at once).
 
 **Proxies per container:** in Settings > Containers, **Proxy…** beside a
 container sends that container's traffic through an HTTP (`CONNECT`) or
@@ -447,7 +453,8 @@ The interface follows the macOS language list (Turkish or English, otherwise
 English). **wong > Language** fixes a language and applies it immediately.
 Strings live in `src/localization/`, one file per language; adding a language
 is one new file plus one enum variant, and the compiler lists every string
-that still needs translating.
+that still needs translating. The names of the workspace and container icons
+are a table of their own (`icon_names.rs`), checked by a test instead.
 
 ## Privacy
 
@@ -837,6 +844,7 @@ src/
     site_status.rs           the lines of the site information panel (tested)
     library_list.rs          the library's sections and history day headings (tested)
     workspaces.rs            the workspace list and its rules (tested)
+    icons.rs                 the icons workspaces and containers pick from (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
     proxies.rs               a store's proxy setting and its checks (tested)
@@ -984,12 +992,14 @@ src/
       option_cards.rs        a choice as cards with a small drawn preview
       fields.rs              text, password and search fields with an accent outline
       dialog.rs              the fields and switches wong puts into system alerts
+      icon_grid.rs           a grid of icons to pick one from, keyboard and VoiceOver
       icon_plate.rs          site icons as shown: a light plate under dark marks
       controls.rs            shared buttons, labels, key labels, hairlines
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs
-      container_ui.rs        container colours, picker and dialogs
+      container_ui.rs        container colours, marks, picker and dialogs
+      icon_choices.rs        the icon grid as the workspace and container dialogs show it
       library_dialogs.rs     Add Bookmark and Clear History dialogs
       download_dialogs.rs    the save panel for a download, the folder picker, the quit question
       search_engine_dialog.rs  the dialog that adds a search engine
@@ -1046,6 +1056,7 @@ docs/adr/                    architecture decisions
 - [0035: Fixes from the code audit](docs/adr/0035-code-audit-fixes.md)
 - [0036: The feature round](docs/adr/0036-feature-round.md)
 - [0037: A proxy per container](docs/adr/0037-container-proxies.md)
+- [0038: Icons for workspaces and containers](docs/adr/0038-icons-for-workspaces-and-containers.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
