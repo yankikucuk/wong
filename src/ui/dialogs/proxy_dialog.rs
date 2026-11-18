@@ -114,6 +114,12 @@ pub fn ask(
         mtm,
     );
 
+    let (overlay_row, overlay_switch) = dialog::switch_row(
+        text(Text::ProxyOnlyOverlay),
+        typed.only_overlay_networks,
+        mtm,
+    );
+
     let watcher = KindWatcher::new(
         vec![
             host.input.clone(),
@@ -139,6 +145,7 @@ pub fn ask(
             (Text::ProxyUsername, username.surface),
             (Text::ProxyPassword, password.surface),
             (Text::ProxyExcluded, excluded.surface),
+            (Text::ProxyOnlyOverlayLabel, overlay_row),
         ],
         LABEL_WIDTH,
         mtm,
@@ -169,6 +176,7 @@ pub fn ask(
         username: username.input.stringValue().to_string(),
         password: password.input.stringValue().to_string(),
         excluded_domains: excluded.input.stringValue().to_string(),
+        only_overlay_networks: overlay_switch.state() == objc2_app_kit::NSControlStateValueOn,
     })
 }
 

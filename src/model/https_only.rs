@@ -137,7 +137,7 @@ pub fn is_proxied_overlay_host(host: &str, proxy: Option<&Proxy>) -> bool {
     let Some(proxy) = proxy else {
         return false;
     };
-    is_overlay_network_host(host) && !proxy.excludes(host)
+    is_overlay_network_host(host) && proxy.carries(host)
 }
 
 /// Whether `host` names a site on an overlay network that encrypts its
@@ -288,6 +288,7 @@ mod tests {
             username: String::new(),
             has_password: false,
             excluded_domains: Vec::new(),
+            only_overlay_networks: false,
         }
     }
 
@@ -482,5 +483,22 @@ mod tests {
         ] {
             assert!(!is_local_host(host), "{host}");
         }
+    }
+
+    #[test]
+    fn an_overlay_only_proxy_exempts_names_but_not_numeric_yggdrasil_addresses() {
+        let proxy = Proxy {
+            kind: crate::model::proxies::ProxyKind::HttpConnect,
+            host: "127.0.0.1".to_string(),
+            port: 4444,
+            username: String::new(),
+            has_password: false,
+            excluded_domains: Vec::new(),
+            only_overlay_networks: true,
+        };
+        assert!(is_proxied_overlay_host("excodes.i2p", Some(&proxy)));
+        assert!(is_proxied_overlay_host("site.ygg", Some(&proxy)));
+        // Match domains cannot name an address: it connects directly.
+        assert!(!is_proxied_overlay_host("200::1", Some(&proxy)));
     }
 }

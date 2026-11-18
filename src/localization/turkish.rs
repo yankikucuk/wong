@@ -726,6 +726,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyPortExample => "1080",
         Text::ProxyOptional => "İsteğe bağlı",
         Text::ProxyExcludedExample => "example.com, intranet.lan",
+        Text::ProxyOnlyOverlay => "Sadece .i2p ve .ygg siteleri için",
+        Text::ProxyOnlyOverlayLabel => "Kullanım:",
         Text::ProxyProblemHostMissing => "Proxy sunucusunun adını ya da IP adresini girin.",
         Text::ProxyProblemHostMalformed => {
             "Sunucu bir ana makine adı (harf, rakam, tire ve nokta) ya da IP adresi olmalı; şema ya da port olmadan."

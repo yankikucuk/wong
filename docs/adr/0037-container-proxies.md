@@ -260,3 +260,19 @@ default were never changed; checked before and after).
 Not checked: a private window with the shared store's proxy as source,
 an HTTP CONNECT proxy as source, deleting the source container (the
 same path as None), the packaged app.
+
+## Later: a proxy only for .i2p and .ygg (2026-11-18)
+
+Yankı's "Code" workspace sent every site to i2pd's HTTP proxy, which
+cannot reach the ordinary web, so YouTube failed there. The proxy dialog
+now has **Only for .i2p and .ygg sites** (`Proxy::only_overlay_networks`,
+stored only when on). wong then gives the configuration Network.framework
+match domains `i2p` and `ygg` (`nw_proxy_config_add_match_domain`), so
+those names use the proxy and every other host connects directly, still
+in the container's own data store. The plain-http exception of decision
+60c follows the same rule (`Proxy::carries`): Yggdrasil's numeric
+addresses cannot be named by a match domain, connect directly under this
+setting and are therefore not exempt. Settings shows such a proxy as
+`HTTP 127.0.0.1:4444 · .i2p .ygg`. Checked with a uniquely named debug
+build against i2pd: youtube.com loaded directly and excodes.i2p through
+the proxy, without the http warning, in the same container.

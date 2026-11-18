@@ -717,6 +717,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyPortExample => "1080",
         Text::ProxyOptional => "Optional",
         Text::ProxyExcludedExample => "example.com, intranet.lan",
+        Text::ProxyOnlyOverlay => "Only for .i2p and .ygg sites",
+        Text::ProxyOnlyOverlayLabel => "Use:",
         Text::ProxyProblemHostMissing => "Enter the proxy server's name or IP address.",
         Text::ProxyProblemHostMalformed => {
             "The server must be a host name (letters, digits, hyphens and dots) or an IP address, without a scheme or a port."

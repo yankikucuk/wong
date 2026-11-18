@@ -55,6 +55,8 @@ unsafe extern "C" {
     fn nw_proxy_config_set_failover_allowed(config: *mut AnyObject, failover_allowed: bool);
 
     fn nw_proxy_config_add_excluded_domain(config: *mut AnyObject, domain: *const c_char);
+    /// Limits the proxy to host names ending in `domain` (macOS 14).
+    fn nw_proxy_config_add_match_domain(config: *mut AnyObject, domain: *const c_char);
 }
 
 /// Gives `store` the proxy that `scope` has in the settings, or takes its
@@ -202,6 +204,14 @@ fn configuration(proxy: &Proxy, password: Option<&str>) -> Option<Retained<AnyOb
         for domain in &proxy.excluded_domains {
             if let Ok(domain) = CString::new(domain.as_str()) {
                 nw_proxy_config_add_excluded_domain(configuration_pointer, domain.as_ptr());
+            }
+        }
+        // Match domains make every other host connect directly.
+        if proxy.only_overlay_networks {
+            for domain in crate::model::proxies::OVERLAY_MATCH_DOMAINS {
+                if let Ok(domain) = CString::new(domain) {
+                    nw_proxy_config_add_match_domain(configuration_pointer, domain.as_ptr());
+                }
             }
         }
     }

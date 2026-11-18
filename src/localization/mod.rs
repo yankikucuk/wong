@@ -710,6 +710,10 @@ pub enum Text {
     ProxyPortExample,
     ProxyOptional,
     ProxyExcludedExample,
+    /// The proxy dialog's switch: use the proxy only for `.i2p` and `.ygg`.
+    ProxyOnlyOverlay,
+    /// Its label in the form's label column.
+    ProxyOnlyOverlayLabel,
     ProxyProblemHostMissing,
     ProxyProblemHostMalformed,
     ProxyProblemPort,

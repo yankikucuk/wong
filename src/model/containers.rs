@@ -424,6 +424,7 @@ mod tests {
             username: String::new(),
             has_password: false,
             excluded_domains: Vec::new(),
+            only_overlay_networks: false,
         }
     }
 

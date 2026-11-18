@@ -83,7 +83,19 @@ pub struct Proxy {
     /// subdomains), lower case, without a leading dot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_domains: Vec<String>,
+    /// Only names under [`OVERLAY_MATCH_DOMAINS`] (`.i2p`, `.ygg`) go
+    /// through this proxy; every other site connects directly (Yankı,
+    /// 2026-11-18: an I2P proxy cannot reach the ordinary web, yet the
+    /// container's cookies should still serve both).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub only_overlay_networks: bool,
 }
+
+/// The domains a proxy set to [`Proxy::only_overlay_networks`] is used
+/// for, as Network.framework match domains (a suffix of the host name).
+/// Yggdrasil's numeric addresses cannot be named this way, so they connect
+/// directly under that setting.
+pub const OVERLAY_MATCH_DOMAINS: [&str; 2] = ["i2p", "ygg"];
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -93,7 +105,12 @@ impl Proxy {
     /// What Settings shows beside a store with this proxy, such as
     /// `SOCKS5 127.0.0.1:4447` or `HTTP [fd00::1]:8080`.
     pub fn summary(&self) -> String {
-        format!("{} {}", self.kind.short_name(), self.address())
+        let summary = format!("{} {}", self.kind.short_name(), self.address());
+        if self.only_overlay_networks {
+            format!("{summary} · .i2p .ygg")
+        } else {
+            summary
+        }
     }
 
     /// `host:port`, with brackets around an IPv6 address.
@@ -117,6 +134,23 @@ impl Proxy {
         self.excluded_domains
             .iter()
             .any(|domain| host.ends_with(domain.as_str()))
+    }
+
+    /// Whether `host` surely goes through this proxy: not excluded and,
+    /// when the proxy is only for overlay networks, a name under one of
+    /// [`OVERLAY_MATCH_DOMAINS`] as a whole label (`forum.i2p`, not
+    /// `noti2p` or a numeric address).
+    pub fn carries(&self, host: &str) -> bool {
+        if self.excludes(host) {
+            return false;
+        }
+        if !self.only_overlay_networks {
+            return true;
+        }
+        let host = normalized_host(host);
+        OVERLAY_MATCH_DOMAINS
+            .iter()
+            .any(|domain| host.ends_with(&format!(".{domain}")))
     }
 
     /// Drops a stored proxy that would not pass [`validate`] (a settings
@@ -153,6 +187,8 @@ pub struct ProxyDraft {
     pub password: String,
     /// Separated by commas, spaces or new lines.
     pub excluded_domains: String,
+    /// See [`Proxy::only_overlay_networks`].
+    pub only_overlay_networks: bool,
 }
 
 impl ProxyDraft {
@@ -169,6 +205,7 @@ impl ProxyDraft {
             username: proxy.username.clone(),
             password: password.to_string(),
             excluded_domains: proxy.excluded_domains.join(", "),
+            only_overlay_networks: proxy.only_overlay_networks,
         }
     }
 }
@@ -236,6 +273,7 @@ pub fn validate(draft: &ProxyDraft) -> Result<ValidProxy, ProxyProblem> {
             username,
             has_password,
             excluded_domains,
+            only_overlay_networks: draft.only_overlay_networks,
         }),
         password: has_password.then_some(password),
     })
@@ -550,5 +588,50 @@ mod tests {
         assert_eq!(cleaned.host, "ok.example");
         assert!(!cleaned.has_password, "no password without a user name");
         assert_eq!(cleaned.excluded_domains, vec!["a.example"]);
+    }
+
+    #[test]
+    fn an_overlay_only_proxy_carries_only_i2p_and_ygg_names() {
+        let mut typed = socks("127.0.0.1", "4447");
+        typed.only_overlay_networks = true;
+        let proxy = validate(&typed).unwrap().proxy.unwrap();
+        assert!(proxy.only_overlay_networks);
+        for host in ["excodes.i2p", "forum.I2P", "site.ygg", "a.b.ygg."] {
+            assert!(proxy.carries(host), "{host}");
+        }
+        for host in [
+            "youtube.com",
+            "i2p",
+            "noti2p",
+            "example.i2p.com",
+            "200::1",
+            "[200::1]",
+        ] {
+            assert!(!proxy.carries(host), "{host}");
+        }
+        assert!(proxy.summary().ends_with(" · .i2p .ygg"));
+    }
+
+    #[test]
+    fn a_full_proxy_carries_every_host_it_does_not_exclude() {
+        let mut typed = socks("127.0.0.1", "4447");
+        typed.excluded_domains = "example.com".to_string();
+        let proxy = validate(&typed).unwrap().proxy.unwrap();
+        assert!(!proxy.only_overlay_networks);
+        assert!(proxy.carries("youtube.com"));
+        assert!(proxy.carries("excodes.i2p"));
+        assert!(!proxy.carries("www.example.com"));
+    }
+
+    #[test]
+    fn settings_saved_before_the_option_load_as_a_full_proxy() {
+        let json = r#"{"kind":"http-connect","host":"127.0.0.1","port":4444}"#;
+        let proxy: Proxy = serde_json::from_str(json).unwrap();
+        assert!(!proxy.only_overlay_networks);
+        assert!(
+            !serde_json::to_string(&proxy)
+                .unwrap()
+                .contains("only_overlay")
+        );
     }
 }
