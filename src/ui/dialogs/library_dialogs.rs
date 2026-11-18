@@ -182,6 +182,17 @@ fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
 /// is set from what its rows need: forms of two rows and of three, with
 /// fields or with a pop-up, all get the room they ask for.
 pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
+    form_with_label_width(rows, DIALOG_LABEL_WIDTH, mtm)
+}
+
+/// [`form`] with labels `label_width` wide, for a dialog whose labels
+/// need more room than a name and a colour (the proxy dialog's "User
+/// name:", "Kullanıcı adı:").
+pub(crate) fn form_with_label_width(
+    rows: &[(Text, Retained<NSView>)],
+    label_width: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setSpacing(space::SMALL);
@@ -190,7 +201,7 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
         label
             .widthAnchor()
-            .constraintEqualToConstant(DIALOG_LABEL_WIDTH)
+            .constraintEqualToConstant(label_width)
             .setActive(true);
         control
             .widthAnchor()
@@ -204,7 +215,7 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
         stack.addArrangedSubview(&row);
     }
     stack.setFrameSize(NSSize::new(
-        DIALOG_LABEL_WIDTH + space::SMALL + DIALOG_CONTROL_WIDTH,
+        label_width + space::SMALL + DIALOG_CONTROL_WIDTH,
         stack.fittingSize().height,
     ));
     Retained::into_super(stack)

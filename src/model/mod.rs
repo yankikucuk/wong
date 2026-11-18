@@ -23,6 +23,7 @@ pub mod page_menu;
 pub mod page_share;
 pub mod page_source;
 pub mod pending_titles;
+pub mod proxies;
 pub mod search_engine;
 pub mod session;
 pub mod share_format;

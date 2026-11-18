@@ -692,6 +692,49 @@ pub fn text(key: Text) -> &'static str {
             "Her kapsayıcının çerezleri ve site verileri ayrıdır. Bir çalışma alanına Pencere > Çalışma Alanını Düzenle'den atanır."
         }
         Text::SettingsAddContainer => "Kapsayıcı Ekle…",
+        Text::SettingsProxyButton => "Proxy…",
+        Text::SettingsSharedStore => "Kapsayıcı yok (ortak)",
+        Text::SettingsProxiesNote => {
+            "Bir proxy yalnızca kendi satırının trafiğini taşır. Proxy'ye ulaşılamazsa sayfalar açılmaz; wong proxy'yi atlayıp doğrudan bağlanmaz. Parolalar Anahtar Zinciri'nde saklanır."
+        }
+        Text::ProxyDialogTitle => "{name} için proxy",
+        Text::ProxyDialogNote => {
+            "Doğrudan bağlanmak için Yok'u seçin. Hariç tutulan alan adlarındaki (virgülle ayrılır) siteler de doğrudan bağlanır. Proxy varken .i2p, .ygg ve Yggdrasil adreslerindeki http siteleri uyarısız açılır."
+        }
+        Text::ProxyType => "Tür:",
+        Text::ProxyTypeNone => "Yok (doğrudan)",
+        Text::ProxyTypeHttpConnect => "HTTP (CONNECT)",
+        Text::ProxyTypeSocks5 => "SOCKS5",
+        Text::ProxyServer => "Sunucu:",
+        Text::ProxyPort => "Port:",
+        Text::ProxyUsername => "Kullanıcı adı:",
+        Text::ProxyPassword => "Parola:",
+        Text::ProxyExcluded => "Hariç:",
+        Text::ProxyServerExample => "127.0.0.1 ya da proxy.example",
+        Text::ProxyPortExample => "1080",
+        Text::ProxyOptional => "İsteğe bağlı",
+        Text::ProxyExcludedExample => "example.com, intranet.lan",
+        Text::ProxyProblemHostMissing => "Proxy sunucusunun adını ya da IP adresini girin.",
+        Text::ProxyProblemHostMalformed => {
+            "Sunucu bir ana makine adı (harf, rakam, tire ve nokta) ya da IP adresi olmalı; şema ya da port olmadan."
+        }
+        Text::ProxyProblemPort => "Port 1 ile 65535 arasında bir tam sayı olmalı.",
+        Text::ProxyProblemUsername => {
+            "Kullanıcı adı en fazla 255 bayt olabilir ve satır sonu içeremez."
+        }
+        Text::ProxyProblemPassword => "Parola en fazla 255 bayt olabilir ve satır sonu içeremez.",
+        Text::ProxyProblemPasswordWithoutUsername => "Parola için bir kullanıcı adı gerekir.",
+        Text::ProxyProblemExcludedDomain => "“{domain}” bir alan adı ya da IP adresi değil.",
+        Text::ProxyProblemKeychain => {
+            "Parola Anahtar Zinciri'ne kaydedilemedi; hiçbir şey değiştirilmedi."
+        }
+        Text::DialogSave => "Kaydet",
+        Text::ProxyRestartTitle => "Değişikliği tamamlamak için wong yeniden başlatılsın mı?",
+        Text::ProxyRestartMessage => {
+            "“{name}” için yeni bağlantılar yeni ayarı hemen kullanır. Zaten açık olan bağlantılar kapanana dek eski yoldan sürebilir. Her bağlantının yeni ayarı kullanması için wong'u yeniden başlatın; pencereleriniz ve sekmeleriniz geri gelir."
+        }
+        Text::ProxyRestartNow => "wong'u Yeniden Başlat",
+        Text::ProxyRestartLater => "Sonra",
         Text::ContainerNewTitle => "Yeni Kapsayıcı",
         Text::ContainerColor => "Renk:",
         Text::ContainerDeleteMessage => {

@@ -504,11 +504,24 @@ define_class!(
             }
             containers.remove(&id);
             settings::set_containers(&containers);
+            // Its proxy password has nothing left to serve.
+            crate::services::proxy_configuration::save_password(
+                &crate::model::containers::ProxyScope::Container(id.clone()),
+                None,
+            );
             let mut workspaces = settings::workspaces();
             workspaces.clear_container(&id);
             settings::set_workspaces(&workspaces);
             crate::ui::browser_window::BrowserWindowController::workspaces_changed();
             self.rebuild();
+        }
+
+        /// "Proxy…" beside a container or the shared store; its identifier
+        /// is the container id, or `containers_pane::SHARED_STORE_IDENTIFIER`.
+        #[unsafe(method(editProxy:))]
+        fn edit_proxy_action(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            self.edit_proxy(&id);
         }
 
         #[unsafe(method(removeExtension:))]

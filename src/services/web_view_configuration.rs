@@ -7,6 +7,9 @@ use objc2::rc::Retained;
 use objc2_foundation::{MainThreadMarker, NSString};
 use objc2_web_kit::{WKAudiovisualMediaTypes, WKWebViewConfiguration, WKWebsiteDataStore};
 
+use crate::model::containers::ProxyScope;
+use crate::services::proxy_configuration;
+
 /// Whether a window keeps what it learns about the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowsingMode {
@@ -80,23 +83,80 @@ pub fn application_name_for_user_agent() -> String {
     })
 }
 
+thread_local! {
+    /// Each container's data store, made once and then shared by every
+    /// tab of the container in every window. One object per container
+    /// means a changed proxy setting (decision 60a) reaches every open
+    /// tab of that container through [`apply_proxy_settings`].
+    static CONTAINER_STORES: std::cell::RefCell<std::collections::HashMap<String, Retained<WKWebsiteDataStore>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+
+    /// Whether a standard window has used the shared store in this run.
+    static SHARED_STORE_USED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The data store for a new window. Call once per window and pass the result
-/// to [`make_configuration`] for each of its tabs.
+/// to [`make_configuration`] for each of its tabs. The shared store gets
+/// its proxy setting (decision 60a); a private window's store never has
+/// a proxy.
 pub fn make_data_store(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
     match mode {
-        BrowsingMode::Standard => unsafe { WKWebsiteDataStore::defaultDataStore(mtm) },
+        BrowsingMode::Standard => {
+            let store = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
+            proxy_configuration::apply(&store, &ProxyScope::Shared);
+            SHARED_STORE_USED.set(true);
+            store
+        }
         BrowsingMode::Private => unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) },
     }
 }
 
 /// The data store of container `id` (decision 38): its own cookies, local
-/// storage and caches. `None` for an id that is not a UUID.
+/// storage and caches, and its own proxy (decision 60a). `None` for an id
+/// that is not a UUID.
 pub fn container_data_store(
     id: &str,
     mtm: MainThreadMarker,
 ) -> Option<Retained<WKWebsiteDataStore>> {
+    let key = id.to_ascii_lowercase();
+    if let Some(store) = CONTAINER_STORES.with_borrow(|stores| stores.get(&key).cloned()) {
+        return Some(store);
+    }
     let uuid = uuid_from(id)?;
-    Some(unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&uuid, mtm) })
+    let store = unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&uuid, mtm) };
+    proxy_configuration::apply(&store, &ProxyScope::Container(key.clone()));
+    CONTAINER_STORES.with_borrow_mut(|stores| stores.insert(key, store.clone()));
+    Some(store)
+}
+
+/// Whether the store of `scope` has been in use in this run, so its
+/// network session may hold connections made under the previous proxy
+/// setting (WebKit keeps reusing them after a change).
+pub fn store_in_use(scope: &ProxyScope) -> bool {
+    match scope {
+        ProxyScope::Shared => SHARED_STORE_USED.get(),
+        ProxyScope::Container(id) => {
+            CONTAINER_STORES.with_borrow(|stores| stores.contains_key(&id.to_ascii_lowercase()))
+        }
+    }
+}
+
+/// Gives the shared store and every container store made so far the
+/// proxy the settings now say (decision 60a). Settings calls it after
+/// the user changes a proxy; stores made later get theirs when made.
+pub fn apply_proxy_settings(mtm: MainThreadMarker) {
+    let shared = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
+    proxy_configuration::apply(&shared, &ProxyScope::Shared);
+    let stores: Vec<(String, Retained<WKWebsiteDataStore>)> =
+        CONTAINER_STORES.with_borrow(|stores| {
+            stores
+                .iter()
+                .map(|(id, store)| (id.clone(), store.clone()))
+                .collect()
+        });
+    for (id, store) in stores {
+        proxy_configuration::apply(&store, &ProxyScope::Container(id));
+    }
 }
 
 /// Every persistent store wong uses: the shared one and each container's,

@@ -15,6 +15,7 @@ pub mod internal_pages;
 pub mod library;
 pub mod live_folder_fetch;
 pub mod own_requests;
+pub mod proxy_configuration;
 pub mod reader;
 pub mod session_store;
 pub mod settings;

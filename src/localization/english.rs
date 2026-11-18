@@ -679,6 +679,51 @@ pub fn text(key: Text) -> &'static str {
             "Each container keeps its own cookies and site data. Choose one for a workspace in Window > Edit Workspace."
         }
         Text::SettingsAddContainer => "Add Container…",
+        Text::SettingsProxyButton => "Proxy…",
+        Text::SettingsSharedStore => "No container (shared)",
+        Text::SettingsProxiesNote => {
+            "A proxy carries the traffic of its own row only. When it cannot be reached, pages fail instead of connecting around it. Passwords are kept in the Keychain."
+        }
+        Text::ProxyDialogTitle => "Proxy for {name}",
+        Text::ProxyDialogNote => {
+            "Choose None to connect directly. Sites under the excluded domains (separated by commas) connect directly too. With a proxy, http sites on .i2p, .ygg and Yggdrasil addresses open without the warning."
+        }
+        Text::ProxyType => "Type:",
+        Text::ProxyTypeNone => "None (direct)",
+        Text::ProxyTypeHttpConnect => "HTTP (CONNECT)",
+        Text::ProxyTypeSocks5 => "SOCKS5",
+        Text::ProxyServer => "Server:",
+        Text::ProxyPort => "Port:",
+        Text::ProxyUsername => "User name:",
+        Text::ProxyPassword => "Password:",
+        Text::ProxyExcluded => "Excluded:",
+        Text::ProxyServerExample => "127.0.0.1 or proxy.example",
+        Text::ProxyPortExample => "1080",
+        Text::ProxyOptional => "Optional",
+        Text::ProxyExcludedExample => "example.com, intranet.lan",
+        Text::ProxyProblemHostMissing => "Enter the proxy server's name or IP address.",
+        Text::ProxyProblemHostMalformed => {
+            "The server must be a host name (letters, digits, hyphens and dots) or an IP address, without a scheme or a port."
+        }
+        Text::ProxyProblemPort => "The port must be a whole number from 1 to 65535.",
+        Text::ProxyProblemUsername => {
+            "The user name may be at most 255 bytes long and may not contain line breaks."
+        }
+        Text::ProxyProblemPassword => {
+            "The password may be at most 255 bytes long and may not contain line breaks."
+        }
+        Text::ProxyProblemPasswordWithoutUsername => "A password needs a user name.",
+        Text::ProxyProblemExcludedDomain => "“{domain}” is not a domain name or an IP address.",
+        Text::ProxyProblemKeychain => {
+            "The password could not be saved in the Keychain, so nothing was changed."
+        }
+        Text::DialogSave => "Save",
+        Text::ProxyRestartTitle => "Restart wong to finish the change?",
+        Text::ProxyRestartMessage => {
+            "New connections of “{name}” use the new setting at once. Connections that are already open can go on the old way until they close. Restart wong so that every connection uses the new setting; your windows and tabs come back."
+        }
+        Text::ProxyRestartNow => "Restart wong",
+        Text::ProxyRestartLater => "Later",
         Text::ContainerNewTitle => "New Container",
         Text::ContainerColor => "Color:",
         Text::ContainerDeleteMessage => {

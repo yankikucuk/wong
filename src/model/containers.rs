@@ -14,9 +14,15 @@
 //! `pending_removal` and its store is removed at the next launch, before any
 //! tab opens.
 //!
+//! A container, and the shared store, may also have a proxy of its own
+//! (decision 60a, `proxies`, ADR 0037). It is kept here with the
+//! containers; files written before proxies existed load unchanged.
+//!
 //! Pure Rust and tested.
 
 use serde::{Deserialize, Serialize};
+
+use crate::model::proxies::Proxy;
 
 /// Colours a container can have, in the order the editor lists them.
 pub const COLORS: [&str; 8] = [
@@ -48,6 +54,10 @@ pub struct Container {
     pub name: String,
     /// One of [`COLORS`].
     pub color: String,
+    /// The proxy the container's store goes through; `None` connects
+    /// directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<Proxy>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +66,32 @@ pub struct Containers {
     /// Ids of deleted containers whose data stores are still to be removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_removal: Vec<String>,
+    /// The proxy of the shared store, which workspaces without a
+    /// container use; `None` connects directly. Private windows have
+    /// stores of their own and never use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_proxy: Option<Proxy>,
+}
+
+/// Which store a proxy setting belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProxyScope {
+    /// The shared store of workspaces without a container.
+    Shared,
+    /// The store of the container with this id.
+    Container(String),
+}
+
+impl ProxyScope {
+    /// The Keychain account the scope's proxy password is saved under:
+    /// the container id, or `shared`. A container id is a UUID, so the
+    /// two can never meet.
+    pub fn keychain_account(&self) -> &str {
+        match self {
+            ProxyScope::Shared => "shared",
+            ProxyScope::Container(id) => id,
+        }
+    }
 }
 
 impl Containers {
@@ -70,9 +106,11 @@ impl Containers {
                     id: id.to_string(),
                     name: clean_name(name),
                     color: color.to_string(),
+                    proxy: None,
                 })
                 .collect(),
             pending_removal: Vec::new(),
+            shared_proxy: None,
         }
     }
 
@@ -93,8 +131,10 @@ impl Containers {
         for container in &mut containers.list {
             container.name = clean_name(&container.name);
             container.color = valid_color(&container.color);
+            container.proxy = container.proxy.take().and_then(Proxy::cleaned);
         }
         containers.pending_removal.retain(|id| is_uuid(id));
+        containers.shared_proxy = containers.shared_proxy.take().and_then(Proxy::cleaned);
         containers
     }
 
@@ -116,8 +156,47 @@ impl Containers {
             id: id.to_string(),
             name: clean_name(name),
             color: valid_color(color),
+            proxy: None,
         });
         true
+    }
+
+    /// The proxy of the store `scope` names; `None` for a direct
+    /// connection or a container that does not exist.
+    pub fn proxy(&self, scope: &ProxyScope) -> Option<&Proxy> {
+        match scope {
+            ProxyScope::Shared => self.shared_proxy.as_ref(),
+            ProxyScope::Container(id) => self
+                .list
+                .iter()
+                .find(|container| container.id.eq_ignore_ascii_case(id))?
+                .proxy
+                .as_ref(),
+        }
+    }
+
+    /// Sets (or with `None` removes) the proxy of the store `scope`
+    /// names. Returns whether the store exists.
+    pub fn set_proxy(&mut self, scope: &ProxyScope, proxy: Option<Proxy>) -> bool {
+        match scope {
+            ProxyScope::Shared => {
+                self.shared_proxy = proxy;
+                true
+            }
+            ProxyScope::Container(id) => {
+                let found = self
+                    .list
+                    .iter_mut()
+                    .find(|container| container.id.eq_ignore_ascii_case(id));
+                match found {
+                    Some(container) => {
+                        container.proxy = proxy;
+                        true
+                    }
+                    None => false,
+                }
+            }
+        }
     }
 
     /// Removes a container and queues its store for removal at the next
@@ -233,6 +312,72 @@ mod tests {
         assert_eq!(containers.pending_removal, vec![id.to_string()]);
         containers.removal_done(id);
         assert!(containers.pending_removal.is_empty());
+    }
+
+    fn socks_proxy(port: u16) -> Proxy {
+        Proxy {
+            kind: crate::model::proxies::ProxyKind::Socks5,
+            host: "127.0.0.1".to_string(),
+            port,
+            username: String::new(),
+            has_password: false,
+            excluded_domains: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn settings_written_before_proxies_load_unchanged() {
+        let old = r#"{"list":[{"id":"5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11","name":"Home","color":"blue"}]}"#;
+        let containers = Containers::from_json(Some(old), NAMES);
+        assert_eq!(containers.list.len(), 1);
+        assert_eq!(containers.list[0].proxy, None);
+        assert_eq!(containers.shared_proxy, None);
+        // And nothing about proxies is written while none is set.
+        assert!(!containers.to_json().contains("proxy"));
+    }
+
+    #[test]
+    fn a_proxy_belongs_to_one_store_only() {
+        let mut containers = Containers::initial(NAMES);
+        let work = ProxyScope::Container(containers.list[1].id.clone());
+        assert!(containers.set_proxy(&work, Some(socks_proxy(4447))));
+        assert_eq!(containers.proxy(&work), Some(&socks_proxy(4447)));
+        assert_eq!(containers.proxy(&ProxyScope::Shared), None);
+        for other in [0, 2, 3] {
+            let scope = ProxyScope::Container(containers.list[other].id.clone());
+            assert_eq!(containers.proxy(&scope), None);
+        }
+        assert!(containers.set_proxy(&ProxyScope::Shared, Some(socks_proxy(9050))));
+        let reloaded = Containers::from_json(Some(&containers.to_json()), NAMES);
+        assert_eq!(reloaded.proxy(&work), Some(&socks_proxy(4447)));
+        assert_eq!(
+            reloaded.proxy(&ProxyScope::Shared),
+            Some(&socks_proxy(9050))
+        );
+        assert!(containers.set_proxy(&work, None));
+        assert_eq!(containers.proxy(&work), None);
+        let missing = ProxyScope::Container("9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55".to_string());
+        assert!(!containers.set_proxy(&missing, Some(socks_proxy(1))));
+    }
+
+    #[test]
+    fn broken_stored_proxies_are_dropped() {
+        let json = r#"{"list":[{"id":"5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11","name":"Home",
+            "color":"blue","proxy":{"kind":"socks5","host":"no spaces allowed","port":1080}}],
+            "shared_proxy":{"kind":"http-connect","host":"proxy.lan","port":3128}}"#;
+        let containers = Containers::from_json(Some(json), NAMES);
+        assert_eq!(containers.list[0].proxy, None);
+        assert_eq!(
+            containers.shared_proxy.as_ref().map(Proxy::summary),
+            Some("HTTP proxy.lan:3128".to_string())
+        );
+    }
+
+    #[test]
+    fn keychain_accounts_differ_per_store() {
+        assert_eq!(ProxyScope::Shared.keychain_account(), "shared");
+        let id = "5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11";
+        assert_eq!(ProxyScope::Container(id.to_string()).keychain_account(), id);
     }
 
     #[test]
