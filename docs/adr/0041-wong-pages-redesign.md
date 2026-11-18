@@ -57,10 +57,11 @@ The sheet declares the redesign's token table as custom properties:
 - **Light secondary text is `#6e6e73`,** one step darker than the
   palette's `#86868b`: pages set long runs of 12–13 px secondary text,
   and `#86868b` on the `#f7f7f7` card is about 3.4:1, below 4.5:1.
-- **Private windows** tint the same steps towards indigo (LookAway's brand
-  surface colour) with an indigo-violet accent, set by `class="private"`
-  on the root element so the overscroll area is tinted too (source page,
-  JSON viewer). Error pages and the reader have no private form, as
+- **Private windows** keep the same surfaces as every page and change only
+  the accent to violet, set by `class="private"` on the root element
+  (source page, JSON viewer, new tab page). An earlier indigo tint of the
+  surfaces was removed on 2026-11-18 (decision 66: no blue or indigo
+  backgrounds). Error pages and the reader have no private form, as
   before.
 - **Increase Contrast** strengthens separators and secondary text.
 - Type: SF Pro (`-apple-system`), SF Pro Rounded (`ui-rounded`) for
@@ -183,8 +184,7 @@ remains.
   Dark and private pages have a faint glow of their own tint at the top,
   after LookAway's break screen.
 - **Private windows** are served with `class="private"` on the root
-  element, so the shared indigo tokens apply from the first paint and to
-  the overscroll area. They show the clock, the search field and
+  element, so the private accent applies from the first paint. They show the clock, the search field and
   favourites as set, plus the private note, and no Customise.
 - **Customise** keeps its corner button and gains a clock switch beside
   favourites and recent sites, drawn as macOS-style switches on a small

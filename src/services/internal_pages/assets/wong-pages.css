@@ -123,19 +123,13 @@
 }
 
 /*
- * A private window's pages (`<html class="private">`): the same steps,
- * tinted towards indigo, LookAway's brand surface colour, with an
- * indigo-violet accent. Set on the root element so the page and the
- * overscroll area take it from the first paint.
+ * A private window's pages (`<html class="private">`): the same surfaces
+ * as any page (decision 66: no blue or indigo backgrounds anywhere); only
+ * the accent turns violet, so buttons, rings and focus tell a private
+ * window apart. Set on the root element so it applies from the first
+ * paint.
  */
 :root.private {
-  --page: #f6f5fd;
-  --card: #eeecf9;
-  --control: #e0ddf3;
-  --control-hover: #d6d2ee;
-  --row-hover: #e6e3f6;
-  --separator: #dfdcf1;
-  --icon-circle: #8a86a8;
   --accent: #5a48c9;
   --accent-hover: #4e3db8;
   --focus-ring: rgba(90, 72, 201, 0.45);
@@ -143,13 +137,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root.private {
-    --page: #191930;
-    --card: #21213c;
-    --control: #2f2f52;
-    --control-hover: #38385e;
-    --row-hover: #282847;
-    --separator: #2b2b4a;
-    --icon-circle: #34345a;
     --accent: #6d5fe6;
     --accent-hover: #7b6ef0;
     --focus-ring: rgba(142, 152, 237, 0.55);
@@ -790,7 +777,7 @@ body.message-page {
 
 @media (prefers-color-scheme: dark) {
   :root.private .start-page {
-    --start-glow: rgba(109, 95, 230, 0.22);
+    --start-glow: rgba(109, 95, 230, 0.10);
   }
 }
 
