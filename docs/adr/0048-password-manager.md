@@ -355,3 +355,27 @@ Import from Bitwarden….
   instead of asking. Both are `#[cfg(debug_assertions)]` and are not in
   the release binary that `scripts/bundle.sh` signs (checked with
   `strings`).
+- Debug builds only: `--wong-test-trust-certificate=<SHA-256>` accepts
+  exactly that server certificate, and only from `127.0.0.1` or
+  `localhost` (`services::test_certificate`). wong has no certificate
+  exception of its own (decision 57), and trusting a test certificate
+  system-wide asks for the owner's password, so the local https test
+  page is served with a self-signed certificate this switch names.
+- The test binary gets a unique name, so its defaults, WebKit data and
+  Keychain service (`….dev.<name>`) are its own; its HOME is a throwaway
+  folder whose `Library/Keychains` points at the real one (without it,
+  the Keychain cannot find the login keychain and macOS asks where it
+  is).
+
+## Found while building
+
+- On the Turkish Q (PC) layout macOS moved ⌘\\ to ⌘, (Settings' key)
+  through its automatic key-equivalent localization. Fill Password's
+  item opts out (`main_menu`, `menu_shortcuts::keeps_its_keys`).
+- Moving the focus into the password field after a fill reported a new
+  focus and opened the field menu again; the script now ignores the
+  focus its own fill causes.
+- The field menu opens on focus, and on a click into a field that has
+  the focus already, only when logins match, so a page without saved
+  logins never shows it; ⌘\\ always answers, with a line saying why
+  nothing can be filled when that is so.

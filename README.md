@@ -730,6 +730,59 @@ why it is a switch. Pages in private windows can never be inspected.
 wong has no inspector window of its own: WebKit gives apps no public
 way to open one. See [ADR 0036](docs/adr/0036-feature-round.md).
 
+## Passwords
+
+wong keeps the passwords of the sites you log in to, on this Mac only:
+in the macOS Keychain (login keychain), one item per login, never sent
+to any server ([ADR 0048](docs/adr/0048-password-manager.md), with the
+threat model).
+
+- **Saving.** After you log in to a secure (https) site, with a form or
+  a page that logs in by script, a bar at the top of the page asks
+  **Save password for example.com?** with **Never** and **Save**, and
+  ✕ for not now. When that site and user name are saved with another
+  password, it asks **Update password?** instead. Never remembers the
+  site for the container you are in; Settings > Passwords lists those
+  sites with Remove. Private windows never show the bar and never save.
+- **Filling.** Nothing is filled when a page loads. Click or focus a
+  user name or password field and a small menu lists the saved logins
+  for that exact site; pick one. **Edit > Fill Password** (⌘\\) shows
+  the same menu for the field you were in, or for the page. Only visible
+  fields of that form get values, so hidden fields a page plants to
+  catch passwords stay empty.
+- **Which logins a page sees.** The exact origin it was saved on:
+  scheme, host and port, https only (`www.example.com`,
+  `example.com:8443` and look-alike names are other sites). A login
+  with **Also subdomains** also fills sites under the host it was saved
+  on. A login belongs to the container it was saved in; **All
+  containers** offers it everywhere. Private windows may fill logins
+  saved without a container and all-container ones. A frame from
+  another site inside a page (an advert, an embedded login) is never
+  filled and never listened to.
+- **The lock.** Showing, copying or filling a password first asks for
+  Touch ID or your Mac's password, then stays unlocked for 15 minutes
+  (Settings > Passwords: every time, 1, 5, 15 or 60 minutes). wong
+  locks at once when the screen locks, the screen saver starts, the Mac
+  sleeps, you switch users or wong quits; **Lock Now** does it by hand.
+- **Settings > Passwords** lists every login (site, user name,
+  container) with a search field, **Show** / **Hide** (a shown password
+  hides itself after 30 seconds), **Copy** (the pasteboard is marked
+  concealed and cleared after a minute), **Edit…** (user name,
+  password, All containers, Also subdomains) and **Delete…**.
+- **Import from Bitwarden…** reads Bitwarden's unencrypted export, JSON
+  or CSV, once and without copying it: each login with a secure address
+  becomes a login of the container you choose (or of all containers).
+  Notes, cards, logins without an https address or without a password,
+  and logins saved already are counted and left out; a saved login with
+  another password is never overwritten. It asks for Touch ID or your
+  password before it saves, and afterwards offers to move the export,
+  which holds your passwords unencrypted, to the Trash. Encrypted
+  exports cannot be read and are recognised as such.
+
+Not built yet (phases 2 and 3 of decision 80): a password generator,
+automatic filling per site, warnings about weak or reused passwords,
+other imports, export, one-time codes and passkeys.
+
 ## Site logins
 
 Sites that ask for a user name and password with HTTP authentication (router
@@ -830,6 +883,9 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
   how long history is kept (one day to forever, 30 days by default), the
   addresses live folders fetch, and a button that removes all website data
   (cookies, caches, site storage).
+- **Passwords:** the saved logins with search, Show, Copy, Edit… and
+  Delete…; how long the lock stays open, with Lock Now; the sites
+  answered "Never"; Import from Bitwarden… (see **Passwords**).
 - **Containers:** the separate cookie jars workspaces can use, the proxy
   of each and of the shared store, and which of them private windows use.
 - **Extensions:** the installed web extensions.
@@ -960,6 +1016,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
 | ⌘E | Find the text selected on the page |
+| ⌘\\ | Fill a saved password into the focused login field (on layouts without a backslash key, change it in Settings > Shortcuts) |
 | ⌘+ / ⌘− / ⌘0 | Zoom in / out / actual size (remembered per site) |
 | ⌘R | Reload |
 | ⌥⌘R | Reload from origin, without the cache |
@@ -1023,6 +1080,9 @@ src/
     page_menu.rs             what a page's context menu offers for what was clicked (tested)
     page_share.rs            what Share hands to the macOS share picker (tested)
     page_source.rs           View Page Source: reading and rendering a page's source (tested)
+    passwords/               the password manager's rules (ADR 0048, all tested): origins and punycode,
+                             matching, save or update, the lock, frames, page messages, the Keychain
+                             record, the store trait, Bitwarden JSON and CSV import
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
@@ -1040,6 +1100,9 @@ src/
     certificates.rs          the certificates a server presented, with fingerprints (tested)
     web_view_configuration.rs  privacy settings for every web view; one data store per container
     proxy_configuration.rs   a store's proxy into WebKit (Network.framework), its Keychain password
+    passwords/               the password manager's system side (ADR 0048): the Keychain store,
+                             LocalAuthentication, the events that lock it, the concealed pasteboard
+    test_certificate.rs      debug builds only: the local test page's certificate (ADR 0048)
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
       filter_converter.rs    Adblock Plus -> WebKit rules (tested)
@@ -1138,6 +1201,9 @@ src/
       page_overrides.rs      tabs showing a generated page (reader, error)
       error_page.rs          explanation page for failed loads (tested)
       find_bar.rs            find in page
+      password_fill.rs       saving and filling logins: the frame checks, the field menu, ⌘\
+      password_bar.rs        the "Save password?" bar
+      assets/passwords.js    finds login forms and submits, fills; in its own content world
       printing.rs            print and Export as PDF
       waiting_view.rs        note shown while a page waits for protection
       page_theme.rs          the colour tokens handed to scripts that draw over pages (tested)
@@ -1194,6 +1260,7 @@ src/
       search_engine_dialog.rs  the dialog that adds a search engine
       search_shortcut_dialog.rs  the dialog that adds or edits a search shortcut and its scope
       proxy_dialog.rs        the dialog that sets a container's proxy
+      password_dialogs.rs    editing and deleting a login, the import questions
   localization/              interface strings, one file per language (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
@@ -1256,6 +1323,7 @@ docs/adr/                    architecture decisions
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
 - [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
 - [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
+- [0048: A built-in password manager, phase 1](docs/adr/0048-password-manager.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

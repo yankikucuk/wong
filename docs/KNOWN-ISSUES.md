@@ -906,3 +906,49 @@ Performance:
   extension stores nothing in its pages' own website data, so only the
   removal of its extension storage (`storage.local`, `storage.sync`)
   and of its files was seen working. Noted 2026-11-18.
+
+### From the password manager, phase 1 (decision 80, ADR 0048)
+
+- **No Touch ID on the Keychain item itself.** An item that asks for
+  Touch ID on every read needs the data protection keychain, which needs
+  a provisioning profile with a keychain access group; this Mac has only
+  an iOS team profile, and a binary claiming the entitlement without one
+  is killed at launch (measured 2026-11-19). The lock is wong's own
+  (LocalAuthentication before every reveal, copy or fill). Other
+  programs of the user can read wong's items after macOS's own "allow
+  access" prompt, and list their metadata (sites, user names) without
+  one. To fix: a macOS provisioning profile (ADR 0048, "Can the item
+  carry Touch ID itself?").
+- **A rebuilt debug binary cannot read the items an earlier one saved.**
+  The login keychain trusts the program that made an item by its code
+  signature, and an unsigned debug build's changes with every build;
+  debug builds have the Keychain's prompts switched off, so the read
+  just fails. Release builds signed by `scripts/bundle.sh` keep their
+  signature's identity across builds. Deleting still works.
+- **⌘\\ on keyboards without a backslash key.** macOS would move the
+  shortcut to another key (on Turkish Q (PC) it chose ⌘,, which is
+  Settings), so wong keeps ⌘\\ as it is; where it cannot be typed,
+  Settings > Shortcuts gives Fill Password another one. Found
+  2026-11-19 on the owner's Turkish layout.
+- **The keystroke itself was not pressed in the GUI check.** Key events
+  posted to the test build's process (`CGEventPostToPid`) typed text
+  but triggered no menu shortcut at all (⌘F neither), and session-wide
+  keys were not allowed; Edit > Fill Password, the command ⌘\\ is bound
+  to, was chosen through accessibility instead, and the menu's shortcut
+  was read back as ⌘\\. Worth one real press.
+- **The field menu in a window that is not in front.** A page that
+  focuses a login field while wong is in the background opens the menu
+  only sometimes (macOS closes pop-up menus of inactive apps). In front
+  it opens every time.
+- **What a shown password replaces.** While a password is shown in
+  Settings > Passwords, its row's second line shows the password instead
+  of the user name and container.
+- **Copies wong cannot wipe.** wong overwrites the passwords it holds
+  when it is done with them, but not the copies AppKit (text fields) and
+  WebKit (the page's values) make (ADR 0048, threat model).
+- **Import was tested with unit tests only.** The open panel, the
+  container choice and the Move to Trash button were not driven in the
+  GUI check.
+- **Registrable domains.** "Also subdomains" covers hosts under the
+  saved host, never its parent or siblings (no public suffix list); a
+  login saved on `accounts.example.com` does not fill `example.com`.
