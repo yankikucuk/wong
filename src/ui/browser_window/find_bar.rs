@@ -1,6 +1,7 @@
 //! Find in page (⌘F): a small bar floating at the top right of the page,
-//! like Safari's. It is one of the round's floating surfaces (decision
-//! 55, ADR 0034): opaque, hairlined, with the family's shadow.
+//! like Safari's. It is one of the transient surfaces on indigo glass
+//! (decision 65/3A, ADR 0042): a capsule of glass holding the search
+//! field in a translucent well, the arrows and a "Done esc" capsule.
 //!
 //! The search runs while typing. Enter or ⌘G moves to the next match,
 //! ⇧Enter or ⇧⌘G to the previous one, Esc or Done closes the bar. WebKit
@@ -21,37 +22,47 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 
 use crate::localization::{Text, text};
-use crate::ui::design::colors::{self, Token};
-use crate::ui::design::controls::{self};
-use crate::ui::design::surface::FloatingSurface;
-use crate::ui::design::{fields, panel, space, symbol_size, type_size};
+use crate::ui::design::colors;
+use crate::ui::design::controls;
+use crate::ui::design::glass::{self, GlassSurface, Tone};
+use crate::ui::design::{fields, space, symbol_size, type_size};
 
 const SEARCH_FIELD_WIDTH: f64 = 220.0;
+/// From the bar's edge to the field and the buttons.
+const BAR_INSET: f64 = space::SMALL;
+/// The bar is a capsule: half its height (the field and its insets).
+const BAR_RADIUS: f64 = (fields::HEIGHT + 2.0 * BAR_INSET) / 2.0;
 
 /// The bar and the controls the controller talks to.
 pub struct FindBar {
-    pub root: Retained<FloatingSurface>,
+    pub root: Retained<GlassSurface>,
     pub field: Retained<NSSearchField>,
     status: Retained<NSTextField>,
     done: Retained<NSButton>,
 }
 
 impl FindBar {
-    /// Builds the hidden bar on a surface filled with `fill` (the
-    /// window's floating colour). Its buttons send `findPrevious:`,
-    /// `findNext:` and `hideFindBar:` to `target`.
-    pub fn new(target: &AnyObject, fill: Token, mtm: MainThreadMarker) -> FindBar {
+    /// Builds the hidden bar on its glass. Its buttons send
+    /// `findPrevious:`, `findNext:` and `hideFindBar:` to `target`.
+    pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> FindBar {
         let field = fields::search_field(&colors::ACCENT.color(), mtm);
         // Searching is driven by the controller on every keystroke.
         field.setSendsSearchStringImmediately(false);
         field.setSendsWholeSearchString(true);
         let field_surface = fields::surface(&field, fields::HEIGHT, mtm);
+        glass::restyle_field(&field_surface, fields::HEIGHT);
         field_surface
             .widthAnchor()
             .constraintEqualToConstant(SEARCH_FIELD_WIDTH)
             .setActive(true);
 
-        let status = controls::secondary_label("", type_size::CAPTION, mtm);
+        let status = glass::label(
+            "",
+            type_size::CAPTION,
+            controls::Weight::Regular,
+            Tone::Secondary,
+            mtm,
+        );
 
         let previous = controls::symbol_button(
             "chevron.up",
@@ -70,25 +81,26 @@ impl FindBar {
             mtm,
         );
         for arrow in [&previous, &next] {
-            arrow.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+            arrow.setContentTintColor(Some(&Tone::Secondary.token().color()));
         }
-        let (done_chip, done) = panel::chip_button("", sel!(hideFindBar:), target, mtm);
+        let (done_chip, done) =
+            glass::capsule_button("", Some("esc"), sel!(hideFindBar:), target, mtm);
 
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::SMALL);
         row.setEdgeInsets(NSEdgeInsets {
-            top: space::SMALL,
-            left: space::SMALL,
-            bottom: space::SMALL,
-            right: space::MEDIUM,
+            top: BAR_INSET,
+            left: BAR_INSET,
+            bottom: BAR_INSET,
+            right: BAR_INSET,
         });
         for view in [&*field_surface, &status, &previous, &next, &done_chip] {
             row.addArrangedSubview(view);
         }
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let root = FloatingSurface::new(fill, true, mtm);
+        let root = GlassSurface::new(BAR_RADIUS, true, mtm);
         root.addSubview(&row);
         for constraint in super::page_card::fill(&row, &root) {
             constraint.setActive(true);

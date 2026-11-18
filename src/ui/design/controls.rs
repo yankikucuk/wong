@@ -221,58 +221,10 @@ pub fn secondary_label(content: &str, size: f64, mtm: MainThreadMarker) -> Retai
     label
 }
 
-/// A key label: the keys' glyphs ("esc", "↩", "⌘T") in a small outlined
-/// chip, the way every floating surface names a key (decision 55).
-pub fn key_label(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let chip = NSBox::new(mtm);
-    chip.setBoxType(NSBoxType::Custom);
-    chip.setTitlePosition(NSTitlePosition::NoTitle);
-    chip.setCornerRadius(radius::KEY);
-    chip.setBorderWidth(colors::HAIRLINE_WIDTH);
-    chip.setBorderColor(&colors::HAIRLINE.color());
-    chip.setFillColor(&NSColor::clearColor());
-    chip.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let glyphs = label(keys, type_size::CAPTION, Weight::Medium, mtm);
-    glyphs.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
-    glyphs.setTranslatesAutoresizingMaskIntoConstraints(false);
-    // The chip is as large as its glyphs plus padding, and never squeezed.
-    for orientation in [
-        NSLayoutConstraintOrientation::Horizontal,
-        NSLayoutConstraintOrientation::Vertical,
-    ] {
-        glyphs.setContentCompressionResistancePriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            orientation,
-        );
-        chip.setContentHuggingPriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            orientation,
-        );
-    }
-    chip.addSubview(&glyphs);
-    for constraint in [
-        glyphs
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&chip.leadingAnchor(), space::EXTRA_SMALL),
-        glyphs
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&chip.trailingAnchor(), -space::EXTRA_SMALL),
-        glyphs
-            .topAnchor()
-            .constraintEqualToAnchor_constant(&chip.topAnchor(), space::HAIRLINE),
-        glyphs
-            .bottomAnchor()
-            .constraintEqualToAnchor_constant(&chip.bottomAnchor(), -space::HAIRLINE),
-    ] {
-        constraint.setActive(true);
-    }
-    Retained::into_super(chip)
-}
-
 /// A keycap (ADR 0040): `keys` ("Esc", "⌘L") in 11-point semibold inside
 /// a one-point outlined rounded rectangle, the way LookAway names a key
-/// in a hint ("Press [Esc] twice"). Unlike [`key_label`], which serves
-/// the Quiet Graphite surfaces, it is drawn with the redesign's palette.
+/// in a hint ("Press [Esc] twice"), drawn with the redesign's palette.
+/// On glass, `glass::keycap` is its light-on-indigo twin.
 pub fn keycap(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     use super::palette;
     use super::shape::{Corners, Fill, ShapeView};

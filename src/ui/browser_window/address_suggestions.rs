@@ -4,11 +4,11 @@
 //! The list is one view shown in one of two places:
 //!
 //! - **In the address palette**, under its input row and a hairline, as
-//!   part of the same opaque panel (`address_palette`).
+//!   part of the same glass panel (`address_palette`).
 //! - **Under the field edited in place** (a click on the field in the
 //!   toolbar or the sidebar), in a borderless panel attached to the
-//!   browser window as a child window, so it moves with it. The panel has
-//!   the same floating surface.
+//!   browser window as a child window, so it moves with it. The panel is
+//!   the same indigo glass (`design::glass`, ADR 0042).
 //!
 //! Neither takes the keyboard: focus stays in the address field, and the
 //! window controller forwards ↑, ↓, Enter and Esc here
@@ -16,20 +16,21 @@
 //!
 //! The list comes ordered from `model::suggestion_list`: the first row says
 //! what Return does and starts selected, then open tabs, pages and commands,
-//! each group under a small label. A row is one line: the site's icon (or a
-//! quiet symbol), the title, the detail in the secondary colour and the
-//! row's keys as a key label. The selected row is a neutral fill with a
-//! hairline. Rows are buttons whose tag is the suggestion index; clicks go
-//! to the controller's `pickSuggestion:`. A footer names the keys.
+//! each group under a small periwinkle label. A row is one line: the
+//! site's icon (or a quiet symbol), the title in white, the detail in
+//! 66 % white and the row's keys as a keycap. The selected row is a
+//! brighter translucent card with a faint outline. Rows are buttons whose
+//! tag is the suggestion index; clicks go to the controller's
+//! `pickSuggestion:`. A footer names the keys in keycaps.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSImage, NSImageScaling, NSImageView,
-    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSPanel, NSStackView,
-    NSStackViewDistribution, NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSBackingStoreType, NSButton, NSColor, NSImage, NSImageScaling, NSImageView, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSPanel, NSStackView, NSStackViewDistribution,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowOrderingMode,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -40,14 +41,14 @@ use crate::model::suggestion_list::{
 };
 use crate::services::library::Suggestion;
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::surface::FloatingSurface;
-use crate::ui::design::{colors, radius, space, symbol_size, type_size};
+use crate::ui::design::glass::{self, GlassSurface, Tone};
+use crate::ui::design::{space, symbol_size, type_size};
 
 /// A suggestion row.
 const ROW_HEIGHT: f64 = 38.0;
 /// From the panel's edge to a row's fill, so the selected row floats
-/// inside the panel with a concentric corner.
-const ROW_MARGIN: f64 = space::TIGHT;
+/// inside the glass.
+const ROW_MARGIN: f64 = glass::ROW_MARGIN;
 /// From a row's fill to its icon and to its last label.
 const ROW_PADDING: f64 = 10.0;
 /// The icon at the start of a row, in points: a site icon's size.
@@ -82,8 +83,8 @@ pub enum Placement<'a> {
 /// The list, the panel it can float in, and what it currently lists.
 pub struct AddressSuggestions {
     panel: Retained<NSPanel>,
-    /// The panel's opaque surface; the list fills it while it is there.
-    panel_surface: Retained<FloatingSurface>,
+    /// The panel's glass; the list fills it while it is there.
+    panel_surface: Retained<GlassSurface>,
     /// The rows from top to bottom; moved between the two places.
     list: Retained<NSStackView>,
     /// Whether the list is in the address palette right now.
@@ -95,10 +96,8 @@ pub struct AddressSuggestions {
 }
 
 impl AddressSuggestions {
-    /// Builds the empty list and its panel, whose surface is filled with
-    /// `fill` (the floating token of a standard or of a private window);
-    /// nothing shows yet.
-    pub fn new(fill: colors::Token, mtm: MainThreadMarker) -> AddressSuggestions {
+    /// Builds the empty list and its glass panel; nothing shows yet.
+    pub fn new(mtm: MainThreadMarker) -> AddressSuggestions {
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(PANEL_MINIMUM_WIDTH, ROW_HEIGHT),
@@ -115,7 +114,8 @@ impl AddressSuggestions {
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(true);
-        let panel_surface = FloatingSurface::new(fill, false, mtm);
+        let panel_surface = GlassSurface::new(glass::SURFACE_RADIUS, false, mtm);
+        panel_surface.fill_own_window();
         panel_surface.setTranslatesAutoresizingMaskIntoConstraints(true);
         panel.setContentView(Some(&panel_surface));
 
@@ -334,16 +334,22 @@ fn line(height: f64, mtm: MainThreadMarker) -> Retained<NSStackView> {
     line
 }
 
-/// A group's small label ("Open tabs", "Bookmarks and history",
-/// "Commands"), at the bottom of its space so it sits close to its rows.
+/// A group's small periwinkle label ("Open tabs", "Bookmarks and
+/// history", "Commands"), at the bottom of its space so it sits close to
+/// its rows.
 fn heading(kind: SuggestionKind, mtm: MainThreadMarker) -> Retained<NSView> {
     let title = match kind {
         SuggestionKind::OpenTab => Text::SuggestOpenTabs,
         SuggestionKind::Command => Text::SuggestCommands,
         SuggestionKind::Page | SuggestionKind::Action => Text::SuggestPages,
     };
-    let label = controls::label(text(title), type_size::CAPTION, Weight::Semibold, mtm);
-    label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
+    let label = glass::label(
+        text(title),
+        type_size::CAPTION,
+        Weight::Semibold,
+        Tone::Accent,
+        mtm,
+    );
     let holder = line(HEADING_HEIGHT, mtm);
     holder.setAlignment(NSLayoutAttribute::Bottom);
     holder.setEdgeInsets(NSEdgeInsets {
@@ -356,30 +362,16 @@ fn heading(kind: SuggestionKind, mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(holder)
 }
 
-/// The keys that work in the list, each as a key label with what it does.
+/// The keys that work in the list, each as a keycap with what it does
+/// (↑↓ select, ↩ open, ⌘↩ new tab, esc close).
 fn footer(mtm: MainThreadMarker) -> Retained<NSView> {
-    let holder = line(FOOTER_HEIGHT, mtm);
-    holder.setAlignment(NSLayoutAttribute::CenterY);
-    holder.setSpacing(space::EXTRA_SMALL);
-    // Pushes the hints to the trailing end.
-    holder.addArrangedSubview(&NSView::new(mtm));
     let hints = [
-        ("↑↓", Text::SuggestHintSelect),
-        ("↩", Text::SuggestHintOpen),
-        ("⌘↩", Text::SuggestHintNewTab),
-        ("esc", Text::SuggestHintClose),
+        ("↑↓", text(Text::SuggestHintSelect)),
+        ("↩", text(Text::SuggestHintOpen)),
+        ("⌘↩", text(Text::SuggestHintNewTab)),
+        ("esc", text(Text::SuggestHintClose)),
     ];
-    for (position, (keys, meaning)) in hints.into_iter().enumerate() {
-        let chip = controls::key_label(keys, mtm);
-        let label = controls::label(text(meaning), type_size::CAPTION, Weight::Regular, mtm);
-        label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));
-        holder.addArrangedSubview(&chip);
-        holder.addArrangedSubview(&label);
-        if position + 1 < hints.len() {
-            holder.setCustomSpacing_afterView(space::MEDIUM, &label);
-        }
-    }
-    Retained::into_super(holder)
+    glass::key_hints(&hints, FOOTER_HEIGHT, TEXT_INSET, mtm)
 }
 
 /// The symbol a row shows when it has no site icon.
@@ -414,7 +406,7 @@ fn row_icon(
                 None,
             );
             let view = NSImageView::imageViewWithImage(&symbol, mtm);
-            view.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+            view.setContentTintColor(Some(&Tone::Secondary.token().color()));
             view
         }
     };
@@ -430,7 +422,7 @@ fn row_icon(
 
 /// One row: the icon, the title, the detail and the keys at the end, with
 /// a transparent button on top that reports the click. The selected row
-/// is the neutral selected fill with a hairline (decision 55), not the
+/// is the glass highlight (`glass::set_row_highlighted`), not the
 /// system's selection colour.
 fn make_row(
     item: &Suggestion,
@@ -440,42 +432,16 @@ fn make_row(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let surface = NSBox::new(mtm);
-    surface.setBoxType(NSBoxType::Custom);
-    surface.setCornerRadius(radius::ROW);
-    surface.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
-    surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    surface.setBorderColor(&colors::HAIRLINE.color());
-    if is_selected {
-        surface.setFillColor(&colors::SELECTED_ROW.color());
-        surface.setBorderWidth(colors::HAIRLINE_WIDTH);
-    } else {
-        surface.setFillColor(&NSColor::clearColor());
-        surface.setBorderWidth(0.0);
-    }
-    surface.setTranslatesAutoresizingMaskIntoConstraints(false);
-    surface
-        .heightAnchor()
-        .constraintEqualToConstant(ROW_HEIGHT)
-        .setActive(true);
+    let surface = glass::list_row(ROW_HEIGHT, mtm);
+    glass::set_row_highlighted(&surface, is_selected);
 
     let title_text = if item.title.trim().is_empty() {
         &item.url
     } else {
         &item.title
     };
-    let title = label(
-        title_text,
-        type_size::BODY,
-        &colors::TEXT_PRIMARY.color(),
-        mtm,
-    );
-    let detail = label(
-        &item.detail,
-        type_size::CALLOUT,
-        &colors::TEXT_SECONDARY.color(),
-        mtm,
-    );
+    let title = label(title_text, type_size::BODY, Tone::Primary, mtm);
+    let detail = label(&item.detail, type_size::CALLOUT, Tone::Secondary, mtm);
     // The title gives way first when space runs out.
     detail.setContentCompressionResistancePriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityDefaultHigh - 1.0,
@@ -492,14 +458,18 @@ fn make_row(
         bottom: 0.0,
         right: ROW_PADDING,
     });
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
     row.addArrangedSubview(&row_icon(item, icon, mtm));
     row.addArrangedSubview(&title);
     row.addArrangedSubview(&NSView::new(mtm));
     row.addArrangedSubview(&detail);
     if let Some(keys) = item.keys.as_deref().filter(|keys| !keys.is_empty()) {
-        row.addArrangedSubview(&controls::key_label(keys, mtm));
+        row.addArrangedSubview(&glass::keycap(keys, mtm));
     }
-    surface.setContentView(Some(&row));
+    surface.addSubview(&row);
+    for constraint in super::page_card::fill(&row, &surface) {
+        constraint.setActive(true);
+    }
 
     let click_area = unsafe {
         NSButton::buttonWithTitle_target_action(
@@ -522,11 +492,10 @@ fn make_row(
     Retained::into_super(surface)
 }
 
-/// A one-line label that truncates at its end and gives way when the row
-/// is narrow.
-fn label(text: &str, size: f64, color: &NSColor, mtm: MainThreadMarker) -> Retained<NSTextField> {
-    let label = controls::label(text, size, Weight::Regular, mtm);
-    label.setTextColor(Some(color));
+/// A one-line label on glass in `tone` that truncates at its end and
+/// gives way when the row is narrow.
+fn label(text: &str, size: f64, tone: Tone, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let label = glass::label(text, size, Weight::Regular, tone, mtm);
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     label.setContentCompressionResistancePriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityDefaultLow,

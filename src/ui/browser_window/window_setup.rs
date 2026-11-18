@@ -240,10 +240,7 @@ impl BrowserWindowController {
         ));
         let _ = ivars.address_field.set(address_field);
         let _ = ivars.address_container.set(container);
-        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(
-            surfaces.floating,
-            mtm,
-        ));
+        *ivars.suggestions.borrow_mut() = Some(address_suggestions::AddressSuggestions::new(mtm));
         let waiting = waiting_view::WaitingView::new(surfaces.card, mtm);
         let waiting_root = waiting.view();
         page_container.addSubview(&waiting_root);
@@ -288,7 +285,7 @@ impl BrowserWindowController {
         }
         let _ = ivars.loading_bar.set((bar, bar_width));
 
-        let find = find_bar::FindBar::new(self, surfaces.floating, mtm);
+        let find = find_bar::FindBar::new(self, mtm);
         unsafe { find.field.setDelegate(Some(ProtocolObject::from_ref(self))) };
         page_container.addSubview(&find.root);
         for constraint in [
@@ -305,13 +302,8 @@ impl BrowserWindowController {
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
         // Added last, so it floats above the card and the sidebar.
-        let palette = address_palette::AddressPalette::new(
-            &layout_views.root,
-            &card.frame,
-            self,
-            surfaces.floating,
-            mtm,
-        );
+        let palette =
+            address_palette::AddressPalette::new(&layout_views.root, &card.frame, self, mtm);
         let _ = ivars.address_palette.set(palette);
         let _ = ivars.window_layout.set(layout_views);
         let _ = ivars.sidebar.set(sidebar);
