@@ -35,6 +35,9 @@
 //!   data in a store of their own, under a fixed origin per extension, so
 //!   the tabs' browsing never makes WebKit's tracking prevention delete it
 //!   (a Manifest V3 background lost its service worker that way).
+//! - **Inspecting.** With Settings > General > Developer on, extension
+//!   pages (background, service worker, popup, options) are inspectable
+//!   from Safari's Develop menu like tabs (ADR 0036); off, they are not.
 //! - **Native messaging.** wong has no helper apps: every native message
 //!   is refused, after a pause so polling extensions cannot spin.
 
@@ -234,6 +237,7 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
             context.setBaseURL(&base_url);
         }
         context.setHasAccessToPrivateData(false);
+        context.setInspectable(crate::services::settings::developer_tools());
         for permission in extension.requestedPermissions().iter() {
             context.setPermissionStatus_forPermission(
                 WKWebExtensionContextPermissionStatus::GrantedExplicitly,
@@ -270,6 +274,19 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
         contexts.push((id.to_string(), context));
     });
     BrowserWindowController::apply_settings_to_all_windows();
+}
+
+/// Settings > General > Developer changed: every loaded extension's pages
+/// (background, popup, options) become inspectable from Safari's Develop
+/// menu, or stop being so, with the tabs (ADR 0036). Extension pages never
+/// belong to a private window, so only the switch decides.
+pub fn developer_tools_changed() {
+    let inspectable = crate::services::settings::developer_tools();
+    CONTEXTS.with_borrow(|contexts| {
+        for (_, context) in contexts {
+            unsafe { context.setInspectable(inspectable) };
+        }
+    });
 }
 
 /// The base URL of extension `id`'s pages: `webkit-extension://<id>/`.

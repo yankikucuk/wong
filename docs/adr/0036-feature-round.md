@@ -627,6 +627,10 @@ Safari's Web Inspector can attach to a page from Safari's Develop menu
 (the entry for this Mac, then wong), and so can any other tool on this
 Mac that speaks WebKit's inspection protocol. Open tabs follow the
 switch at once, also those of workspaces that are not shown.
+Extension pages follow it too (`WKWebExtensionContext.isInspectable`,
+added 2026-11-18 for decision 76): the background or service worker,
+the popup and the options page of every loaded extension appear under
+wong in the Develop menu while the switch is on.
 
 **No inspector window of wong's own.** WebKit's public interface lets
 an app allow inspection; it has no call to open an inspector and no

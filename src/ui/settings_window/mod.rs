@@ -220,12 +220,14 @@ define_class!(
             }
         }
 
-        /// Settings > General > Developer (decision 57): open tabs
-        /// become inspectable, or stop being so, at once.
+        /// Settings > General > Developer (decision 57): open tabs and
+        /// the loaded extensions' pages become inspectable, or stop
+        /// being so, at once.
         #[unsafe(method(developerToolsToggled:))]
         fn developer_tools_toggled(&self, sender: &NSButton) {
             settings::set_developer_tools(sender.state() == objc2_app_kit::NSControlStateValueOn);
             BrowserWindowController::developer_tools_changed();
+            crate::ui::extensions::developer_tools_changed();
         }
 
         /// Settings > General > Downloads > "Choose…" (decision 57).
