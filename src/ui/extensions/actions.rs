@@ -16,13 +16,13 @@
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, NSObjectProtocol};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, Sel};
 use objc2::{MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSButton, NSImage, NSLayoutConstraint, NSMenu, NSMenuDelegate,
-    NSUserInterfaceItemIdentification, NSView,
+    NSButton, NSControl, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint, NSMenu,
+    NSMenuDelegate, NSResponder, NSUserInterfaceItemIdentification, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSCopying, NSString};
+use objc2_foundation::{MainThreadMarker, NSCopying, NSRect, NSString};
 
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::palette;
@@ -169,6 +169,67 @@ fn make_badge(text: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(capsule)
 }
 
+// MARK: The button
+
+define_class!(
+    /// An extension's toolbar button. A plain `NSButton` does not open its
+    /// `menu` on a right click (or ⌃-click), so this one does.
+    // SAFETY: NSButton allows subclassing; no ivars, no Drop impl.
+    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WongExtensionButton"]
+    pub struct ExtensionButton;
+
+    impl ExtensionButton {
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            self.show_menu(event);
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if event.modifierFlags().contains(NSEventModifierFlags::Control) {
+                self.show_menu(event);
+            } else {
+                let _: () = unsafe { msg_send![super(self), mouseDown: event] };
+            }
+        }
+    }
+);
+
+impl ExtensionButton {
+    /// A borderless button showing `image` that sends `action` to `target`.
+    pub fn new(
+        image: &NSImage,
+        target: &AnyObject,
+        action: Sel,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
+        let button: Retained<Self> =
+            unsafe { msg_send![Self::alloc(mtm), initWithFrame: NSRect::ZERO] };
+        button.setImage(Some(image));
+        button.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageOnly);
+        button.setBordered(false);
+        unsafe {
+            button.setTarget(Some(target));
+            button.setAction(Some(action));
+        }
+        button
+    }
+
+    /// Opens the button's menu (the extension's button items) under the
+    /// pointer, filled for the tab shown now.
+    fn show_menu(&self, event: &NSEvent) {
+        let Some(menu) = self.menu() else {
+            return;
+        };
+        fill_button_menu(&menu);
+        if menu.numberOfItems() > 0 {
+            NSMenu::popUpContextMenu_withEvent_forView(&menu, event, self);
+        }
+    }
+}
+
 // MARK: The button's menu
 
 thread_local! {
@@ -177,10 +238,32 @@ thread_local! {
     static MENU_DELEGATE: OnceCell<Retained<ActionMenuDelegate>> = const { OnceCell::new() };
 }
 
-/// A menu for extension `id`'s toolbar button. It is filled each time it
-/// opens with the items the extension added for its button
-/// (`contextMenus.create({contexts: ["browser_action"]})`), through
-/// `menuItemsForTab:` of the window's selected tab.
+/// Puts the items extension `menu.title()` added for its button
+/// (`contextMenus.create({contexts: ["browser_action"]})`, `"action"` or
+/// `"page_action"`) into `menu`: the `menuItems` of its action for the
+/// window's selected tab. (`menuItemsForTab:` is a different list, the
+/// items for the `"tab"` context, which belong in a tab's own menu.)
+///
+/// Called when the button's state is refreshed and again when the menu
+/// is about to open: AppKit does not open an empty menu at all, so a menu
+/// filled only on opening would never open.
+pub fn fill_button_menu(menu: &NSMenu) {
+    let id = menu.title().to_string();
+    let items = super::menu_items_for_button(&id, menu);
+    menu.removeAllItems();
+    for item in items {
+        // WebKit makes fresh items for each request; one that already
+        // sits in another menu is copied, since an item can only belong
+        // to one menu.
+        if unsafe { item.menu() }.is_some() {
+            menu.addItem(&item.copy());
+        } else {
+            menu.addItem(&item);
+        }
+    }
+}
+
+/// A menu for extension `id`'s toolbar button; see [`fill_button_menu`].
 pub fn make_button_menu(id: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     // The title is never shown for a context menu; it names the extension
     // the menu belongs to when it is about to open.
@@ -205,13 +288,7 @@ define_class!(
     unsafe impl NSMenuDelegate for ActionMenuDelegate {
         #[unsafe(method(menuNeedsUpdate:))]
         fn menu_needs_update(&self, menu: &NSMenu) {
-            menu.removeAllItems();
-            let id = menu.title().to_string();
-            for item in super::menu_items_for_button(&id, menu) {
-                // A copy keeps WebKit's target and action, and an item
-                // can only belong to one menu.
-                menu.addItem(&item.copy());
-            }
+            fill_button_menu(menu);
         }
     }
 );

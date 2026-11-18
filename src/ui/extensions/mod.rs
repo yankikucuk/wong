@@ -457,7 +457,9 @@ fn menu_items_for_button(
         return Vec::new();
     };
     let tab = tab_for(&web_view, &window);
-    unsafe { context.menuItemsForTab(ProtocolObject::from_ref(&*tab)) }.to_vec()
+    unsafe { context.actionForTab(Some(ProtocolObject::from_ref(&*tab))) }
+        .map(|action| unsafe { action.menuItems() }.to_vec())
+        .unwrap_or_default()
 }
 
 /// Offers a key to every loaded extension's commands, in install order.

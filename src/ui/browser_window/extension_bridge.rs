@@ -46,15 +46,14 @@ impl BrowserWindowController {
             .into_iter()
             .find(|extension| extension.id == id)?;
         let fallback = extension_fallback_icon(extension.icon.as_deref())?;
-        let button = unsafe {
-            NSButton::buttonWithImage_target_action(
+        // A button that opens its menu on a right click (`actions`).
+        let button: Retained<NSButton> =
+            Retained::into_super(extensions::actions::ExtensionButton::new(
                 &fallback,
-                Some(self),
-                Some(sel!(extensionActionClicked:)),
+                self,
+                sel!(extensionActionClicked:),
                 mtm,
-            )
-        };
-        button.setBordered(false);
+            ));
         button.setToolTip(Some(&NSString::from_str(&extension.name)));
         button.setIdentifier(Some(&NSString::from_str(id)));
         objc2_app_kit::NSAccessibility::setAccessibilityLabel(
@@ -100,6 +99,9 @@ impl BrowserWindowController {
             return;
         };
         extensions::actions::apply(button, &state, &extension.name, &fallback, self.mtm());
+        if let Some(menu) = button.menu() {
+            extensions::actions::fill_button_menu(&menu);
+        }
     }
 
     /// The toolbar button of extension `id`, to show its popup under.
