@@ -290,6 +290,18 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
+            // The shapes are measured for a preview of the model's size;
+            // a larger view (a choice tile's thumbnail) scales them up.
+            let bounds = self.bounds();
+            if bounds.size.width > 0.0 && bounds.size.height > 0.0 {
+                use objc2_app_kit::NSAffineTransformNSAppKitAdditions;
+                let transform = objc2_foundation::NSAffineTransform::transform();
+                transform.scaleXBy_yBy(
+                    bounds.size.width / option_preview::WIDTH,
+                    bounds.size.height / option_preview::HEIGHT,
+                );
+                transform.concat();
+            }
             for shape in option_preview::shapes(self.ivars().preview) {
                 let (fill, hairline) = tokens_of(shape.part);
                 // Half a point in, so a one-point hairline falls on
@@ -317,6 +329,12 @@ define_class!(
         }
     }
 );
+
+/// A drawn preview of `preview` that fills whatever size it is given,
+/// for the redesign's choice tiles (`design::choice_tiles`).
+pub fn preview_view(preview: Preview, mtm: MainThreadMarker) -> Retained<NSView> {
+    Retained::into_super(PreviewView::new(preview, mtm))
+}
 
 impl PreviewView {
     fn new(preview: Preview, mtm: MainThreadMarker) -> Retained<Self> {

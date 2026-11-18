@@ -26,6 +26,17 @@ pub mod space {
     /// Around a window's main content when it stands alone (welcome,
     /// empty states).
     pub const HUGE: f64 = 32.0;
+
+    /// Inside a grouped card: from the card's edge to a row's text, and
+    /// the gap between cards that follow each other without a header
+    /// (ADR 0040). On the 2-point half grid, as LookAway measures.
+    pub const CARD_INSET: f64 = 10.0;
+    /// The side margins of a settings pane and the space between groups
+    /// of the sidebar (ADR 0040).
+    pub const PANE_MARGIN: f64 = 20.0;
+    /// Above a section header outside a card (ADR 0040): generous, so a
+    /// pane breathes between its sections.
+    pub const SECTION_GAP: f64 = 28.0;
 }
 
 /// Corner radii, from the window's corner inwards.
@@ -54,6 +65,23 @@ pub mod radius {
     /// Key labels ("esc", "↩"): the smallest outlined shape.
     pub const KEY: f64 = 5.0;
 
+    /// A 24-point navigation icon tile (ADR 0040).
+    pub const ICON_TILE: f64 = 6.0;
+    /// Filled buttons (ADR 0040).
+    pub const BUTTON: f64 = 7.0;
+    /// Thumbnail choice tiles (ADR 0040).
+    pub const THUMBNAIL: f64 = 8.0;
+    /// The selected row of the floating sidebar (ADR 0040).
+    pub const SELECTION: f64 = 10.0;
+    /// A grouped card of settings rows (ADR 0040).
+    pub const GROUPED_CARD: f64 = 12.0;
+    /// The floating, inset sidebar of the Settings window (ADR 0040).
+    pub const FLOATING_SIDEBAR: f64 = 18.0;
+    /// Menu-bar-style popovers and heads-up cards on glass (ADR 0040).
+    /// Defined for the glass round (R2), which is the first to use it.
+    #[allow(dead_code)]
+    pub const POPOVER: f64 = 24.0;
+
     /// A capsule: half the height of the shape it rounds.
     pub fn capsule(height: f64) -> f64 {
         height / 2.0
@@ -72,6 +100,21 @@ pub mod type_size {
     pub const CALLOUT: f64 = 12.0;
     /// Section labels, captions, notes.
     pub const CAPTION: f64 = 11.0;
+
+    /// Full-screen moments: the new tab page's clock, empty states
+    /// (ADR 0040; bold, numerals in SF Pro Rounded). The clock's style
+    /// sheet declares it (a test keeps them equal); native views use it
+    /// from the third round (R3).
+    #[allow(dead_code)]
+    pub const DISPLAY: f64 = 44.0;
+    /// Big counters on glass (ADR 0040; bold, SF Pro Rounded). Defined
+    /// for the glass round (R2).
+    #[allow(dead_code)]
+    pub const NUMERAL: f64 = 34.0;
+    /// A pane's or panel's title (ADR 0040; bold).
+    pub const TITLE: f64 = 15.0;
+    /// Help paragraphs under a setting (ADR 0040; secondary colour).
+    pub const FOOTNOTE: f64 = 12.0;
 }
 
 /// SF Symbol point sizes.
@@ -127,8 +170,35 @@ mod tests {
             space::LARGE,
             space::EXTRA_LARGE,
             space::HUGE,
+            space::PANE_MARGIN,
+            space::SECTION_GAP,
         ] {
             assert_eq!(value % 4.0, 0.0, "{value} is off the grid");
+        }
+        // The card inset is LookAway's measured 10, on the half grid.
+        assert_eq!(space::CARD_INSET % 2.0, 0.0);
+    }
+
+    #[test]
+    fn the_new_tab_clock_uses_the_display_size() {
+        let style_sheet = include_str!("../../services/internal_pages/assets/start-clock.css");
+        assert!(style_sheet.contains(&format!("font-size: {}px;", type_size::DISPLAY)));
+    }
+
+    #[test]
+    fn the_redesign_radii_grow_from_tile_to_popover() {
+        let radii = [
+            radius::KEY,
+            radius::ICON_TILE,
+            radius::BUTTON,
+            radius::THUMBNAIL,
+            radius::SELECTION,
+            radius::GROUPED_CARD,
+            radius::FLOATING_SIDEBAR,
+            radius::POPOVER,
+        ];
+        for pair in radii.windows(2) {
+            assert!(pair[0] < pair[1], "{pair:?}");
         }
     }
 

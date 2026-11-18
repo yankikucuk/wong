@@ -38,6 +38,8 @@
 //! makes sense for that component, but spacing, radii, type sizes and
 //! colours come from the tokens.
 
+pub mod buttons;
+pub mod choice_tiles;
 pub mod colors;
 pub mod controls;
 pub mod corners;
@@ -45,12 +47,18 @@ pub mod density;
 pub mod dialog;
 pub mod fields;
 pub mod flipped_view;
+pub mod grouped;
 pub mod icon_grid;
 pub mod icon_plate;
+pub mod icon_tiles;
 pub mod option_cards;
+pub mod palette;
 pub mod panel;
+pub mod popup;
 pub mod segments;
+pub mod shape;
 pub mod surface;
+pub mod switch;
 pub mod tokens;
 
 pub use tokens::{control_size, radius, space, symbol_size, type_size};

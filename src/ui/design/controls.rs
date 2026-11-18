@@ -47,6 +47,22 @@ pub fn font(size: f64, weight: Weight) -> Retained<NSFont> {
     NSFont::systemFontOfSize_weight(size, weight.font_weight())
 }
 
+/// SF Pro Rounded at `size` and `weight`: the redesign's numerals (the
+/// new tab page's clock, counters on glass; ADR 0040). Falls back to the
+/// plain system font if the rounded design is missing.
+pub fn rounded_font(size: f64, weight: Weight) -> Retained<NSFont> {
+    let plain = font(size, weight);
+    // SAFETY: the design name is a constant AppKit exports.
+    let rounded = unsafe {
+        plain
+            .fontDescriptor()
+            .fontDescriptorWithDesign(objc2_app_kit::NSFontDescriptorSystemDesignRounded)
+    };
+    rounded
+        .and_then(|descriptor| NSFont::fontWithDescriptor_size(&descriptor, size))
+        .unwrap_or(plain)
+}
+
 /// An SF Symbol at `point_size` (one of `symbol_size`). `label` is what
 /// VoiceOver says for the image; pass `None` when the control around it
 /// carries the label.
@@ -90,6 +106,33 @@ pub fn tinted_symbol_image(
     );
     let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(
         &objc2_foundation::NSArray::from_slice(&[color]),
+    );
+    image
+        .imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&palette))
+        .unwrap_or(image)
+}
+
+/// An SF Symbol in two colours: its first layer in `primary`, the rest in
+/// `secondary` (ⓧ: the cross in the colour of what is behind, the disc
+/// in a quiet grey), for glyphs whose layers must differ.
+pub fn two_tone_symbol_image(
+    name: &str,
+    point_size: f64,
+    weight: Weight,
+    primary: &NSColor,
+    secondary: &NSColor,
+) -> Retained<NSImage> {
+    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+        &NSString::from_str(name),
+        None,
+    )
+    .expect("SF Symbols ship with macOS");
+    let size = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+        point_size,
+        weight.font_weight(),
+    );
+    let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(
+        &objc2_foundation::NSArray::from_slice(&[primary, secondary]),
     );
     image
         .imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&palette))
@@ -224,6 +267,56 @@ pub fn key_label(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
         constraint.setActive(true);
     }
     Retained::into_super(chip)
+}
+
+/// A keycap (ADR 0040): `keys` ("Esc", "⌘L") in 11-point semibold inside
+/// a one-point outlined rounded rectangle, the way LookAway names a key
+/// in a hint ("Press [Esc] twice"). Unlike [`key_label`], which serves
+/// the Quiet Graphite surfaces, it is drawn with the redesign's palette.
+pub fn keycap(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    use super::palette;
+    use super::shape::{Corners, Fill, ShapeView};
+    let cap = ShapeView::new(Fill::None, Corners::Radius(radius::KEY), mtm);
+    cap.set_rim(Some((palette::RECORDER_RIM, colors::HAIRLINE_WIDTH)));
+    let glyphs = label(keys, type_size::CAPTION, Weight::Semibold, mtm);
+    glyphs.setTextColor(Some(&palette::TEXT_SECONDARY.color()));
+    glyphs.setTranslatesAutoresizingMaskIntoConstraints(false);
+    cap.addSubview(&glyphs);
+    for orientation in [
+        NSLayoutConstraintOrientation::Horizontal,
+        NSLayoutConstraintOrientation::Vertical,
+    ] {
+        glyphs.setContentCompressionResistancePriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            orientation,
+        );
+        cap.setContentHuggingPriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            orientation,
+        );
+    }
+    for constraint in [
+        glyphs
+            .leadingAnchor()
+            .constraintEqualToAnchor_constant(&cap.leadingAnchor(), space::TIGHT),
+        glyphs
+            .trailingAnchor()
+            .constraintEqualToAnchor_constant(&cap.trailingAnchor(), -space::TIGHT),
+        glyphs
+            .topAnchor()
+            .constraintEqualToAnchor_constant(&cap.topAnchor(), space::HAIRLINE),
+        glyphs
+            .bottomAnchor()
+            .constraintEqualToAnchor_constant(&cap.bottomAnchor(), -space::HAIRLINE),
+    ] {
+        constraint.setActive(true);
+    }
+    cap.setAccessibilityElement(true);
+    cap.setAccessibilityRole(Some(unsafe {
+        objc2_app_kit::NSAccessibilityStaticTextRole
+    }));
+    cap.setAccessibilityLabel(Some(&NSString::from_str(keys)));
+    Retained::into_super(cap)
 }
 
 /// A small tag that names a state of the window ("Private"): `content`
