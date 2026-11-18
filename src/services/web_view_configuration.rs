@@ -93,12 +93,19 @@ thread_local! {
 
     /// Whether a standard window has used the shared store in this run.
     static SHARED_STORE_USED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// The stores of private windows, held weakly so a closed window's
+    /// store (and what it holds in memory) goes when the window goes.
+    /// [`apply_proxy_settings`] gives the live ones the private-window
+    /// proxy again after a change (decision 61a).
+    static PRIVATE_STORES: std::cell::RefCell<Vec<objc2::rc::Weak<WKWebsiteDataStore>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The data store for a new window. Call once per window and pass the result
 /// to [`make_configuration`] for each of its tabs. The shared store gets
-/// its proxy setting (decision 60a); a private window's store never has
-/// a proxy.
+/// its proxy setting (decision 60a); a private window's store gets the
+/// proxy chosen for private windows, if one is (decision 61a).
 pub fn make_data_store(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
     match mode {
         BrowsingMode::Standard => {
@@ -107,7 +114,15 @@ pub fn make_data_store(mode: BrowsingMode, mtm: MainThreadMarker) -> Retained<WK
             SHARED_STORE_USED.set(true);
             store
         }
-        BrowsingMode::Private => unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) },
+        BrowsingMode::Private => {
+            let store = unsafe { WKWebsiteDataStore::nonPersistentDataStore(mtm) };
+            proxy_configuration::apply_private(&store);
+            PRIVATE_STORES.with_borrow_mut(|stores| {
+                stores.retain(|weak| weak.load().is_some());
+                stores.push(objc2::rc::Weak::from_retained(&store));
+            });
+            store
+        }
     }
 }
 
@@ -141,9 +156,11 @@ pub fn store_in_use(scope: &ProxyScope) -> bool {
     }
 }
 
-/// Gives the shared store and every container store made so far the
-/// proxy the settings now say (decision 60a). Settings calls it after
-/// the user changes a proxy; stores made later get theirs when made.
+/// Gives the shared store, every container store made so far and every
+/// open private window's store the proxy the settings now say
+/// (decisions 60a and 61a). Settings calls it after the user changes a
+/// proxy or the private-window choice; stores made later get theirs when
+/// made.
 pub fn apply_proxy_settings(mtm: MainThreadMarker) {
     let shared = unsafe { WKWebsiteDataStore::defaultDataStore(mtm) };
     proxy_configuration::apply(&shared, &ProxyScope::Shared);
@@ -156,6 +173,11 @@ pub fn apply_proxy_settings(mtm: MainThreadMarker) {
         });
     for (id, store) in stores {
         proxy_configuration::apply(&store, &ProxyScope::Container(id));
+    }
+    let private_stores: Vec<Retained<WKWebsiteDataStore>> =
+        PRIVATE_STORES.with_borrow(|stores| stores.iter().filter_map(|weak| weak.load()).collect());
+    for store in private_stores {
+        proxy_configuration::apply_private(&store);
     }
 }
 

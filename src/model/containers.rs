@@ -109,6 +109,30 @@ impl ProxyScope {
             ProxyScope::Container(id) => id,
         }
     }
+
+    /// How the scope is written in the settings (the private-window proxy
+    /// choice, decision 61a): the same words as the Keychain account.
+    pub fn code(&self) -> &str {
+        self.keychain_account()
+    }
+
+    /// The scope a [`ProxyScope::code`] names.
+    pub fn from_code(code: &str) -> ProxyScope {
+        match code {
+            "shared" => ProxyScope::Shared,
+            id => ProxyScope::Container(id.to_ascii_lowercase()),
+        }
+    }
+}
+
+/// One proxy that is set somewhere, as the private-window proxy pop-up
+/// lists it (decision 61a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DefinedProxy {
+    pub scope: ProxyScope,
+    /// The container it belongs to; `None` for the shared store.
+    pub container: Option<Container>,
+    pub proxy: Proxy,
 }
 
 impl Containers {
@@ -196,6 +220,24 @@ impl Containers {
         container.color = valid_color(color);
         container.symbol = icons::known_or_none(symbol);
         true
+    }
+
+    /// Every proxy that is set: the shared store's first, then each
+    /// container's in list order.
+    pub fn defined_proxies(&self) -> Vec<DefinedProxy> {
+        let shared = self.shared_proxy.iter().map(|proxy| DefinedProxy {
+            scope: ProxyScope::Shared,
+            container: None,
+            proxy: proxy.clone(),
+        });
+        let containers = self.list.iter().filter_map(|container| {
+            Some(DefinedProxy {
+                scope: ProxyScope::Container(container.id.clone()),
+                container: Some(container.clone()),
+                proxy: container.proxy.clone()?,
+            })
+        });
+        shared.chain(containers).collect()
     }
 
     /// The proxy of the store `scope` names; `None` for a direct
@@ -408,6 +450,34 @@ mod tests {
         assert_eq!(containers.proxy(&work), None);
         let missing = ProxyScope::Container("9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55".to_string());
         assert!(!containers.set_proxy(&missing, Some(socks_proxy(1))));
+    }
+
+    #[test]
+    fn the_defined_proxies_are_listed_shared_first_and_scopes_round_trip() {
+        let mut containers = Containers::initial(NAMES);
+        assert!(containers.defined_proxies().is_empty());
+        let banking = ProxyScope::Container(containers.list[2].id.clone());
+        containers.set_proxy(&banking, Some(socks_proxy(4447)));
+        containers.set_proxy(&ProxyScope::Shared, Some(socks_proxy(9050)));
+        let defined = containers.defined_proxies();
+        let scopes: Vec<&ProxyScope> = defined.iter().map(|defined| &defined.scope).collect();
+        assert_eq!(scopes, [&ProxyScope::Shared, &banking]);
+        assert_eq!(defined[0].container, None);
+        assert_eq!(
+            defined[1]
+                .container
+                .as_ref()
+                .map(|container| container.name.as_str()),
+            Some(NAMES[2])
+        );
+        assert_eq!(defined[1].proxy, socks_proxy(4447));
+        for scope in [ProxyScope::Shared, banking] {
+            assert_eq!(ProxyScope::from_code(scope.code()), scope);
+        }
+        assert_eq!(
+            ProxyScope::from_code("5A6F3B1E-8C2D-4E7A-9B10-2F4C6D8E0A11"),
+            ProxyScope::Container("5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11".into())
+        );
     }
 
     #[test]

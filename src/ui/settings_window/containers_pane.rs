@@ -1,5 +1,6 @@
-//! The Containers pane: separate cookie jars, and the proxy of each
-//! (decision 60a, ADR 0037).
+//! The Containers pane: separate cookie jars, the proxy of each
+//! (decision 60a, ADR 0037), and which of those proxies private windows
+//! open with (decision 61a).
 
 use super::*;
 use crate::model::containers::ProxyScope;
@@ -148,6 +149,78 @@ impl SettingsWindowController {
             }
             return;
         }
+    }
+}
+
+impl SettingsWindowController {
+    /// "Open private windows with a proxy" (decision 61a): a pop-up of
+    /// None and every proxy set in the list above it, each named by its
+    /// container's mark and name (or the shared store's name) and a
+    /// summary such as `SOCKS5 127.0.0.1:4447`. When the chosen proxy was
+    /// removed since, None is shown and a note says private windows now
+    /// open without one.
+    pub(super) fn private_window_proxy_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let defined = settings::containers().defined_proxies();
+        let source = settings::private_window_proxy_source();
+        let selected = source
+            .as_ref()
+            .and_then(|source| defined.iter().position(|proxy| proxy.scope == *source))
+            .map_or(0, |index| index + 1);
+        // As wide as the store rows above it: an item names a store and
+        // its proxy.
+        let popup = self.popup_of_width(
+            &[text(Text::SettingsPrivateWindowProxyNone)],
+            0,
+            sel!(privateWindowProxyChanged:),
+            ROW_WIDTH,
+            mtm,
+        );
+        if let Some(menu) = popup.menu() {
+            for proxy in &defined {
+                let item = objc2_app_kit::NSMenuItem::new(mtm);
+                let owner = match &proxy.container {
+                    Some(container) => {
+                        item.setImage(Some(&crate::ui::dialogs::container_ui::mark(container)));
+                        container.name.clone()
+                    }
+                    None => text(Text::SettingsSharedStore).to_string(),
+                };
+                item.setTitle(&NSString::from_str(&format!(
+                    "{owner} — {}",
+                    proxy.proxy.summary()
+                )));
+                menu.addItem(&item);
+            }
+        }
+        popup.selectItemAtIndex(selected as isize);
+        let mut rows = vec![into_view(popup)];
+        if source.is_some() && selected == 0 {
+            let lost = NSTextField::wrappingLabelWithString(
+                &NSString::from_str(text(Text::SettingsPrivateWindowProxyLost)),
+                mtm,
+            );
+            lost.setFont(Some(&controls::font(type_size::CAPTION, Weight::Medium)));
+            lost.setTextColor(Some(&NSColor::systemOrangeColor()));
+            lost.setPreferredMaxLayoutWidth(ROW_WIDTH);
+            rows.push(into_view(lost));
+        }
+        rows.push(note(Text::SettingsPrivateWindowProxyNote, mtm));
+        stacked(rows, mtm)
+    }
+
+    /// The private-window proxy pop-up chose item `index` (0 is None,
+    /// then `Containers::defined_proxies`). Open private windows follow
+    /// at once; their connections made before may stay as they were.
+    pub(super) fn choose_private_window_proxy(&self, index: isize) {
+        let defined = settings::containers().defined_proxies();
+        let source = usize::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|index| defined.get(index))
+            .map(|proxy| proxy.scope.clone());
+        settings::set_private_window_proxy_source(source.as_ref());
+        crate::services::web_view_configuration::apply_proxy_settings(self.mtm());
+        self.rebuild();
     }
 }
 

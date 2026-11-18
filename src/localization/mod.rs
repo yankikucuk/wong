@@ -777,7 +777,7 @@ pub enum Text {
     SettingsTabPreviews,
     SettingsTabPreviewsSwitch,
     SettingsTabPreviewsNote,
-    // Search shortcuts (decision 60d).
+    // Search shortcuts (decision 60d) and the private-window proxy (61a).
     SettingsPaneSearch,
     SettingsAddSearchShortcut,
     SettingsRestoreSearchShortcuts,
@@ -822,6 +822,10 @@ pub enum Text {
     SearchShortcutScopeEverywhere,
     SearchShortcutScopeShared,
     SearchShortcutScopeNowhere,
+    SettingsPrivateWindowProxy,
+    SettingsPrivateWindowProxyNone,
+    SettingsPrivateWindowProxyLost,
+    SettingsPrivateWindowProxyNote,
 }
 
 thread_local! {

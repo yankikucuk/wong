@@ -63,9 +63,27 @@ unsafe extern "C" {
 /// configuration to the store's network session at once.
 pub fn apply(store: &WKWebsiteDataStore, scope: &ProxyScope) {
     let containers = crate::services::settings::containers();
-    let configurations = containers
-        .proxy(scope)
-        .and_then(|proxy| configuration_array(proxy, scope));
+    set_configurations(store, containers.proxy(scope).map(|proxy| (proxy, scope)));
+}
+
+/// Gives a private window's store the proxy chosen for private windows
+/// (decision 61a, `settings::private_window_proxy`), with the password
+/// of the proxy it was chosen from, or takes its proxy away when none is
+/// chosen or the chosen one is gone. Call when the window's store is
+/// made and whenever a proxy setting changes, so a change to the source
+/// is followed.
+pub fn apply_private(store: &WKWebsiteDataStore) {
+    let chosen = crate::services::settings::private_window_proxy();
+    set_configurations(
+        store,
+        chosen.as_ref().map(|(source, proxy)| (proxy, source)),
+    );
+}
+
+/// Sets `store`'s proxy configurations to `proxy` (with the password
+/// saved for the scope given beside it), or to none.
+fn set_configurations(store: &WKWebsiteDataStore, proxy: Option<(&Proxy, &ProxyScope)>) {
+    let configurations = proxy.and_then(|(proxy, scope)| configuration_array(proxy, scope));
     // SAFETY: `proxyConfigurations` is a nullable copy property of
     // WKWebsiteDataStore (macOS 14; wong needs 27) holding
     // nw_proxy_config_t objects; nil means no proxy.
@@ -79,7 +97,8 @@ pub fn apply(store: &WKWebsiteDataStore, scope: &ProxyScope) {
 
 /// The store a stored proxy belongs to: a container's store by its
 /// identifier, the shared store by having none. Private windows'
-/// stores (not persistent) belong to no scope and never get a proxy.
+/// stores (not persistent) belong to no scope: their proxy is the one
+/// chosen for private windows ([`proxy_of`]).
 pub fn scope_of(store: &WKWebsiteDataStore) -> Option<ProxyScope> {
     if let Some(identifier) = unsafe { store.identifier() } {
         let id = identifier.UUIDString().to_string().to_ascii_lowercase();
@@ -88,12 +107,17 @@ pub fn scope_of(store: &WKWebsiteDataStore) -> Option<ProxyScope> {
     unsafe { store.isPersistent() }.then_some(ProxyScope::Shared)
 }
 
-/// The proxy `store`'s traffic goes through, as the settings say.
+/// The proxy `store`'s traffic goes through, as the settings say: its
+/// scope's, or for a private window's store the one chosen for private
+/// windows. The http exception for I2P and Yggdrasil (decision 60c)
+/// asks this, so it holds in a private window with a proxy too.
 pub fn proxy_of(store: &WKWebsiteDataStore) -> Option<Proxy> {
-    let scope = scope_of(store)?;
-    crate::services::settings::containers()
-        .proxy(&scope)
-        .cloned()
+    match scope_of(store) {
+        Some(scope) => crate::services::settings::containers()
+            .proxy(&scope)
+            .cloned(),
+        None => crate::services::settings::private_window_proxy().map(|(_, proxy)| proxy),
+    }
 }
 
 /// The saved password of the proxy of `scope`, or an empty string.

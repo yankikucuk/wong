@@ -321,6 +321,13 @@ define_class!(
             self.restore_search_shortcuts();
         }
 
+        /// Settings > Containers > Private windows (decision 61a): index 0
+        /// is None, then `Containers::defined_proxies`.
+        #[unsafe(method(privateWindowProxyChanged:))]
+        fn private_window_proxy_changed(&self, sender: &NSPopUpButton) {
+            self.choose_private_window_proxy(sender.indexOfSelectedItem());
+        }
+
         /// "Remove" next to a site route; its identifier is the domain.
         #[unsafe(method(signInToGitHub:))]
         fn sign_in_to_github(&self, _sender: Option<&AnyObject>) {
@@ -869,7 +876,13 @@ impl SettingsWindowController {
                 (Text::SettingsGitHub, self.github_row(mtm)),
                 (Text::SettingsWebsiteData, self.website_data_row(mtm)),
             ],
-            Pane::Containers => vec![(Text::SettingsCookieJars, self.containers_list(mtm))],
+            Pane::Containers => vec![
+                (Text::SettingsCookieJars, self.containers_list(mtm)),
+                (
+                    Text::SettingsPrivateWindowProxy,
+                    self.private_window_proxy_row(mtm),
+                ),
+            ],
             Pane::Extensions => {
                 vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
             }
@@ -903,7 +916,20 @@ impl SettingsWindowController {
         action: objc2::runtime::Sel,
         mtm: MainThreadMarker,
     ) -> Retained<NSPopUpButton> {
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(CONTROL_WIDTH, 26.0));
+        self.popup_of_width(titles, selected, action, CONTROL_WIDTH, mtm)
+    }
+
+    /// [`Self::popup`] `width` points wide, for a pop-up whose items are
+    /// longer than a word or two (a proxy's owner and summary).
+    fn popup_of_width(
+        &self,
+        titles: &[&str],
+        selected: usize,
+        action: objc2::runtime::Sel,
+        width: f64,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSPopUpButton> {
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, 26.0));
         let popup: Retained<NSPopUpButton> =
             unsafe { msg_send![NSPopUpButton::alloc(mtm), initWithFrame: frame, pullsDown: false] };
         for title in titles {
@@ -913,7 +939,7 @@ impl SettingsWindowController {
         // Same width for every pop-up, whatever its longest title.
         popup
             .widthAnchor()
-            .constraintEqualToConstant(CONTROL_WIDTH)
+            .constraintEqualToConstant(width)
             .setActive(true);
         unsafe {
             popup.setTarget(Some(self));

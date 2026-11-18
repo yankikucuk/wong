@@ -8,6 +8,7 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults};
 
 use crate::localization::Language;
+use crate::model::containers::ProxyScope;
 use crate::model::search_engine::SearchEngines;
 use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
 use crate::model::site_permissions::{self, Capability, Decision};
@@ -24,6 +25,7 @@ const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
 const SEARCH_SHORTCUTS_KEY: &str = "SearchShortcuts";
+const PRIVATE_WINDOW_PROXY_KEY: &str = "PrivateWindowProxy";
 const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
 const DEVELOPER_TOOLS_KEY: &str = "DeveloperTools";
 const DOWNLOAD_FOLDER_KEY: &str = "DownloadFolder";
@@ -566,6 +568,28 @@ pub fn migrate_search_shortcuts() {
         let engines = search_engines();
         write_string(CUSTOM_SEARCH_ENGINES_KEY, Some(&engines.custom_json()));
     }
+}
+
+/// Which proxy private windows open with (decision 61a): the shared
+/// store's or a container's, by scope; `None` (the default) for none.
+/// The choice names the source rather than copying it, so a later change
+/// to that proxy is followed; when the source has no proxy any more,
+/// [`private_window_proxy`] gives none.
+pub fn private_window_proxy_source() -> Option<ProxyScope> {
+    read_string(PRIVATE_WINDOW_PROXY_KEY).map(|code| ProxyScope::from_code(&code))
+}
+
+pub fn set_private_window_proxy_source(source: Option<&ProxyScope>) {
+    write_string(PRIVATE_WINDOW_PROXY_KEY, source.map(ProxyScope::code));
+}
+
+/// The proxy private windows open with, and the scope whose Keychain
+/// item holds its password: the chosen source's proxy as it is now, or
+/// `None` when nothing is chosen or the source lost its proxy.
+pub fn private_window_proxy() -> Option<(ProxyScope, crate::model::proxies::Proxy)> {
+    let source = private_window_proxy_source()?;
+    let proxy = containers().proxy(&source)?.clone();
+    Some((source, proxy))
 }
 
 /// Whether sites may ask for the location (decision 31). Off by default:
