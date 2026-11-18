@@ -624,12 +624,21 @@ Performance:
   `--reader-…` properties, so a font, size or paper setting can override
   them without touching the page design; nothing sets them today.
   Noted 2026-11-18.
-- **The certificate page showed no reasons in the test.** On
-  `expired.badssl.com` the page said "Can't connect securely" with the
-  address and Try Again, but listed no certificate problem and offered
-  no Show Certificate: the window had no certificate for that failure.
-  The layout for both is unit tested; the cause was not looked into (it
-  predates the redesign). Noted 2026-11-18.
+- **The certificate page showed no reasons in the test.** Explained and
+  fixed 2026-11-18 (decision 67(b), ADR 0036 "A secure connection that
+  brings no certificate"). On this Mac's network a filter answers port
+  443 for every `*.badssl.com` host with a plain HTTP redirect, so no TLS
+  handshake happens and there is no certificate to read or show (the
+  error is `-1200` over `-9836`, with no trust object). The page now says
+  so ("No certificate arrived: something answered without a secure
+  connection …") and still offers no Show Certificate. Reasons and the
+  panel for real certificates were checked with
+  `expired-rsa-dv.ssl.com` and local servers with self-signed,
+  wrong-host, untrusted-root and expired certificates.
+- **badssl.com cannot be tested from this network.** Behind the filter
+  above, the four badssl.com cases all show the "no certificate arrived"
+  reason; their own certificate reasons can only be seen from another
+  network. Noted 2026-11-18.
 - **Light captures were forced.** Light screenshots were taken with
   `NSRequiresAquaSystemAppearance` set for wong alone while the system
   was dark. Noted 2026-11-18.

@@ -1032,3 +1032,59 @@ bookmark, save image, search, share, view source), pause and resume buttons
 and the save panel, the panels' controls, the Settings cards, closing the
 last tab of a workspace, cancelling a download, a cold launch from a link,
 and moving a tab into another window by dropping it there.
+
+## A secure connection that brings no certificate (decision 67(b), 2026-11-18)
+
+**What was seen.** On `expired.badssl.com` (and `wrong.host`,
+`self-signed`, `untrusted-root`) the "Can't connect securely" page listed
+no reason and offered no Show Certificate.
+
+**Why.** No certificate ever reached wong. The network this Mac is on
+puts a filter in front of every `*.badssl.com` host: port 443 answers
+with a plain `HTTP/1.1 307` (`Via: 1.0 middlebox`) to the provider's
+block page instead of a TLS handshake. WebKit reports
+`NSURLErrorSecureConnectionFailed` (`-1200`) over the TLS status `-9836`
+("bad protocol version"), with no trust object and no certificates in
+the error, so there was nothing to read reasons from and nothing to
+show. Where a server does send a certificate, capture already worked:
+the error then carries both `NSURLErrorFailingURLPeerTrustErrorKey` and
+`NSErrorPeerCertificateChainKey` (code `-1202`), the page names the
+problems and Show Certificate opens the chain. The page was right not to
+offer a certificate; it was wrong to say nothing.
+
+**Now.**
+
+- When a secure connection fails without a certificate, the page gives
+  one reason in the card, from the TLS status
+  (`model::certificate_info::missing_certificate`, read by
+  `services::certificates::tls_status` from the underlying
+  `NSOSStatusErrorDomain` error or CFNetwork's stream error code):
+  "No certificate arrived: something answered without a secure
+  connection, such as a filter on this network or a server with an
+  outdated protocol" for `-9836` and `-9847`, else "No certificate
+  arrived: the connection ended before the server sent one". Show
+  Certificate is still offered only when there is a chain.
+- `chain_in_error` also reads the bare certificates
+  (`NSErrorPeerCertificateChainKey`) and looks through underlying errors,
+  so a chain a later system keeps elsewhere in the error is still found.
+- Nothing about the policy changed: the page and the panel only show,
+  and no certificate macOS refused can be accepted (decision 57).
+
+**Measured (development build, dark).** The four badssl.com addresses
+show the "something answered without a secure connection" reason and no
+Show Certificate. `https://expired-rsa-dv.ssl.com/` shows "The site's
+certificate expired on 2016-08-02" with Show Certificate, and the panel
+lists its chain. Local https servers on `localhost` with throwaway
+certificates show "issued by the site itself" (self-signed), "for other
+sites, not for localhost" (a certificate for `wrong.host.example`), "the
+issuer is not one this Mac trusts" (a local root) and "expired on
+2025-04-12" (an expired leaf from that root), each with Show Certificate.
+The panel showed the three-certificate chain of `expired-rsa-dv.ssl.com`
+(valid 2016-08-01 to 2016-08-02) and the two-certificate local chain,
+each with its reason at the top. The panels were opened by a temporary
+hook that was never committed; no pointer or key events were sent,
+because the person at the Mac had another app in front.
+
+**Not tried.** badssl.com's own certificates from a network without the
+filter; a server that really speaks only an outdated protocol (it gives
+the same status, so the same sentence).
