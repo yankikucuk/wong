@@ -76,44 +76,110 @@
   // Whether a person can see and type into `element`. Hidden-field traps
   // (display none, invisible, zero size, off screen, transparent, covered,
   // aria-hidden) are not visible and are never filled.
+  //
+  // The rules (security review M3): at least 4 by 4 points and not
+  // squashed by a transform; no ancestor hidden, inert, aria-hidden,
+  // display none, visibility hidden, clipped (clip-path, clip) or filtered
+  // to nothing (opacity() or blur()); the opacity of the field and all its
+  // ancestors multiplied together at least 0.1; text and background not
+  // both transparent.
+  const MINIMUM_SIZE = 4;
+  const MINIMUM_OPACITY = 0.1;
+  const MAXIMUM_BLUR_PX = 2;
+
   function isVisible(element) {
     if (!element.isConnected || element.disabled || element.type === "hidden") {
       return false;
     }
     const rect = element.getBoundingClientRect();
-    if (rect.width < 4 || rect.height < 4) {
+    if (rect.width < MINIMUM_SIZE || rect.height < MINIMUM_SIZE) {
       return false;
     }
-    if (rect.right + window.scrollX < 0 || rect.bottom + window.scrollY < 0) {
+    // A transform that scales the field to almost nothing.
+    if (element.offsetWidth > 0 && rect.width < element.offsetWidth * MINIMUM_OPACITY) {
       return false;
     }
+    let opacity = 1;
     for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
-      if (node.hidden || node.getAttribute("aria-hidden") === "true") {
+      if (node.hidden || node.inert || node.getAttribute("aria-hidden") === "true") {
         return false;
       }
       const style = getComputedStyle(node);
       if (style.display === "none" || style.visibility === "hidden" ||
-          style.visibility === "collapse" || parseFloat(style.opacity) < 0.1) {
+          style.visibility === "collapse") {
+        return false;
+      }
+      if (style.clipPath && style.clipPath !== "none") {
+        return false;
+      }
+      if (style.clip && style.clip !== "auto") {
+        return false;
+      }
+      if (filterHides(style.filter)) {
+        return false;
+      }
+      opacity *= parseFloat(style.opacity);
+      if (!(opacity >= MINIMUM_OPACITY)) {
         return false;
       }
     }
-    return !isCovered(element, rect);
+    const own = getComputedStyle(element);
+    return !(isTransparent(own.color) && isTransparent(own.backgroundColor));
   }
 
-  // Whether another element lies over the middle of `element` (a field
-  // tucked under an opaque box). Only checked while the middle is on
-  // screen; a label of the field itself does not count.
-  function isCovered(element, rect) {
+  // Whether a CSS filter makes what it applies to invisible: opacity()
+  // below the minimum or a blur too strong to read.
+  function filterHides(filter) {
+    if (!filter || filter === "none") {
+      return false;
+    }
+    const opacity = /opacity\(\s*([\d.]+)(%?)\s*\)/.exec(filter);
+    if (opacity) {
+      const value = parseFloat(opacity[1]) / (opacity[2] === "%" ? 100 : 1);
+      if (value < MINIMUM_OPACITY) {
+        return true;
+      }
+    }
+    const blur = /blur\(\s*([\d.]+)px\s*\)/.exec(filter);
+    return Boolean(blur && parseFloat(blur[1]) > MAXIMUM_BLUR_PX);
+  }
+
+  function isTransparent(colour) {
+    if (!colour || colour === "transparent") {
+      return true;
+    }
+    // rgb(r, g, b) has no alpha; rgba(r, g, b, a) and rgb(r g b / a) do.
+    const inner = /^rgba?\(([^)]*)\)$/.exec(colour.trim());
+    if (!inner) {
+      return false;
+    }
+    const parts = inner[1].split(/[\s,/]+/).filter((part) => part !== "");
+    if (parts.length !== 4) {
+      return false;
+    }
+    const alpha = parts[3];
+    const value = alpha.endsWith("%") ? parseFloat(alpha) / 100 : parseFloat(alpha);
+    return value === 0;
+  }
+
+  // Whether a field can be filled: visible, its middle inside the viewport
+  // on every side, and the topmost element at its middle is the field
+  // itself or something inside it, never an element over it and never an
+  // ancestor (a field under an overlay, or with pointer-events off inside
+  // a box, is a trap). Filling is something the user asks for while
+  // looking at the field, so a field out of view is not filled.
+  function isFillable(element) {
+    if (!isVisible(element)) {
+      return false;
+    }
+    const rect = element.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
       return false;
     }
     const hit = document.elementFromPoint(x, y);
-    if (!hit || hit === element || element.contains(hit) || hit.contains(element)) {
-      return false;
-    }
-    return !(hit instanceof HTMLLabelElement && hit.control === element);
+    return Boolean(hit) && (hit === element || element.contains(hit));
   }
 
   // The inputs a login form is made of: its <form>, or for fields outside
@@ -125,32 +191,43 @@
     return Array.from(document.querySelectorAll("input")).filter((input) => !input.form);
   }
 
-  // The username field that belongs with `passwordField`. With `visibleOnly`
-  // (filling) a hidden one never counts; for saving, a hidden field with a
-  // username hint still tells the name (multi-step logins keep it there).
-  function usernameFor(passwordField, visibleOnly) {
+  // The username field that belongs with `passwordField`: one with an
+  // `autocomplete` username or email hint, in the same form and before the
+  // password field; otherwise the nearest text field before it. With
+  // `forFill` only fillable fields count and nothing else is guessed; for
+  // saving, a hidden hinted field still tells the name (multi-step logins
+  // keep it there) and a field named like a user name is a last resort.
+  function usernameFor(passwordField, forFill) {
     const inputs = scopeInputs(passwordField);
-    const usable = (input) => (visibleOnly ? isVisible(input) : true);
-    const hinted = inputs.find((input) => {
+    const position = inputs.indexOf(passwordField);
+    const before = position < 0 ? [] : inputs.slice(0, position);
+    const usable = (input) => (forFill ? isFillable(input) : true);
+    const hinted = before.find((input) => {
       const hints = autocompleteOf(input);
       return (hints.includes("username") || hints.includes("email")) && usable(input) &&
-        (isTextField(input) || (!visibleOnly && input.type === "hidden"));
+        (isTextField(input) || (!forFill && input.type === "hidden"));
     });
     if (hinted) {
       return hinted;
     }
-    const position = inputs.indexOf(passwordField);
-    for (let index = position - 1; index >= 0; index -= 1) {
-      const input = inputs[index];
-      if (isTextField(input) && isVisible(input)) {
+    for (let index = before.length - 1; index >= 0; index -= 1) {
+      const input = before[index];
+      if (isTextField(input) && (forFill ? isFillable(input) : isVisible(input))) {
         return input;
       }
     }
-    return inputs.find((input) => looksLikeUsername(input) && usable(input)) || null;
+    if (forFill) {
+      return null;
+    }
+    return inputs.find((input) => looksLikeUsername(input)) || null;
   }
 
   function visiblePasswordFields(inputs) {
     return inputs.filter((input) => isPasswordField(input) && isVisible(input));
+  }
+
+  function fillablePasswordFields(inputs) {
+    return inputs.filter((input) => isPasswordField(input) && isFillable(input));
   }
 
   // The password field a submit of `form` (or of the page, without one)
@@ -357,15 +434,15 @@
   // The form to fill: the one of the login field focused last, or the
   // first visible password field's.
   function fillTarget() {
-    if (lastFocused && lastFocused.isConnected && isVisible(lastFocused)) {
+    if (lastFocused && lastFocused.isConnected && isFillable(lastFocused)) {
       const inputs = scopeInputs(lastFocused);
       const password = isPasswordField(lastFocused) ? lastFocused
-        : visiblePasswordFields(inputs)[0] || null;
+        : fillablePasswordFields(inputs)[0] || null;
       const username = isPasswordField(lastFocused)
         ? usernameFor(lastFocused, true) : lastFocused;
       return { username, password };
     }
-    const password = visiblePasswordFields(Array.from(document.querySelectorAll("input")))[0];
+    const password = fillablePasswordFields(Array.from(document.querySelectorAll("input")))[0];
     if (!password) {
       return { username: null, password: null };
     }
@@ -398,10 +475,10 @@
     if (!target.password && !target.username) {
       return "no field";
     }
-    if (target.username && username !== "" && isVisible(target.username)) {
+    if (target.username && username !== "" && isFillable(target.username)) {
       setValue(target.username, username);
     }
-    if (target.password && isVisible(target.password)) {
+    if (target.password && isFillable(target.password)) {
       setValue(target.password, password);
       filling = true;
       try {
