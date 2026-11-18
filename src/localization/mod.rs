@@ -309,6 +309,12 @@ pub enum Text {
     CertificateProblemSelfSigned,
     CertificateProblemUntrustedIssuer,
     CertificateProblemUnverified,
+    /// A secure connection failed before any certificate arrived, because
+    /// what answered was not a secure connection (a network filter, an
+    /// outdated server).
+    CertificateMissingNotSecureAnswer,
+    /// A secure connection failed before any certificate arrived.
+    CertificateMissingEndedEarly,
     ErrorOpenAnywayNote,
     ErrorBlockedTitle,
     ErrorBlockedDetail,

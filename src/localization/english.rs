@@ -212,6 +212,12 @@ pub fn text(key: Text) -> &'static str {
             "The certificate's issuer is not one this Mac trusts."
         }
         Text::CertificateProblemUnverified => "macOS could not verify the site's certificate.",
+        Text::CertificateMissingNotSecureAnswer => {
+            "No certificate arrived: something answered without a secure connection, such as a filter on this network or a server with an outdated protocol."
+        }
+        Text::CertificateMissingEndedEarly => {
+            "No certificate arrived: the connection ended before the server sent one."
+        }
         Text::ErrorOpenAnywayNote => {
             "Open Anyway lets {site} open without encryption until you quit wong; in a private window, until that window closes."
         }

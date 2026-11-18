@@ -574,6 +574,30 @@ mod tests {
         assert!(!plain.contains(r#"class="keycap""#));
     }
 
+    /// Decision 67(b): a secure connection that failed before any
+    /// certificate arrived (a network filter answering in the site's
+    /// place) still says why, and offers no certificate it does not have.
+    #[test]
+    fn a_failure_without_a_certificate_gives_its_reason_and_offers_nothing_to_show() {
+        let reasons = [text(Text::CertificateMissingNotSecureAnswer).to_string()];
+        let html = render_with(
+            FailureKind::InsecureConnection,
+            "https://expired.badssl.com/",
+            "expired.badssl.com",
+            "",
+            &PageContext {
+                certificate: CertificateNotes {
+                    reasons: &reasons,
+                    offers_certificate: false,
+                },
+                reload_keys: None,
+            },
+        );
+        assert!(html.contains(&escape_html(&reasons[0])));
+        assert!(!html.contains("show-certificate"));
+        assert_eq!(html.matches("button primary").count(), 1);
+    }
+
     /// Error pages say what happened in one sentence (decision 65): no
     /// explanation has a second one.
     #[test]

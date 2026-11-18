@@ -217,6 +217,12 @@ pub fn text(key: Text) -> &'static str {
             "Sertifikayı veren kurum bu Mac'in güvendiği kurumlardan değil."
         }
         Text::CertificateProblemUnverified => "macOS sitenin sertifikasını doğrulayamadı.",
+        Text::CertificateMissingNotSecureAnswer => {
+            "Hiç sertifika gelmedi: güvenli bağlantı kurmadan bir şey yanıt verdi; bu ağdaki bir filtre ya da eski bir protokol kullanan bir sunucu olabilir."
+        }
+        Text::CertificateMissingEndedEarly => {
+            "Hiç sertifika gelmedi: bağlantı, sunucu sertifikasını göndermeden kapandı."
+        }
         Text::ErrorOpenAnywayNote => {
             "Yine de Aç, {site} sitesinin wong kapanana kadar şifrelemesiz açılmasına izin verir; gizli pencerede ise o pencere kapanana kadar."
         }

@@ -13,6 +13,8 @@
 //!   alone, and wong never overrides that answer.
 //! - [`problems`] names what is wrong with a chain that was refused, from
 //!   the fields alone: no clock but the one passed in, no network.
+//! - [`missing_certificate`] says why a secure connection that failed
+//!   brought no certificate at all, from the system's TLS status.
 //! - [`date_text`] and [`fingerprint_text`] turn values into the text the
 //!   panel shows.
 //!
@@ -111,6 +113,39 @@ pub fn problems(
         });
     }
     found
+}
+
+/// `errSSLPeerProtocolVersion` ("bad protocol version") and
+/// `errSSLRecordOverflow`: what the system reports when the bytes that
+/// came back are not a TLS answer it can read. A middlebox that answers
+/// port 443 with plain HTTP (a network filter's redirect) gives the
+/// first, and so does a server that only speaks an outdated protocol.
+const NOT_A_SECURE_ANSWER_STATUSES: [i64; 2] = [-9836, -9847];
+
+/// Why a secure connection failed before any certificate arrived, so the
+/// "Can't connect securely" page has a reason to give even without a
+/// chain to show (decision 67(b)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingCertificate {
+    /// What answered was not a secure connection at all: something on the
+    /// network answered in the site's place, or the server uses a
+    /// protocol this Mac no longer accepts.
+    NotASecureAnswer,
+    /// The connection ended before the server sent a certificate, for a
+    /// reason the system did not name more precisely.
+    EndedEarly,
+}
+
+/// Why a failed secure connection carries no certificate, from the
+/// system's TLS status (the `OSStatus` of the underlying error), when it
+/// gave one.
+pub fn missing_certificate(tls_status: Option<i64>) -> MissingCertificate {
+    match tls_status {
+        Some(status) if NOT_A_SECURE_ANSWER_STATUSES.contains(&status) => {
+            MissingCertificate::NotASecureAnswer
+        }
+        _ => MissingCertificate::EndedEarly,
+    }
 }
 
 /// Whether `certificate` is for `host`: one of its alternative names
@@ -712,6 +747,34 @@ e240f5c643407dc4f9";
         assert_eq!(
             problems(&[], "test.example", during, false),
             [Problem::Unverified]
+        );
+    }
+
+    #[test]
+    fn a_handshake_answered_by_something_else_is_named_as_such() {
+        // What a network filter's plain HTTP answer on port 443 gives
+        // (seen on `*.badssl.com` behind such a filter, 2026-11-18).
+        assert_eq!(
+            missing_certificate(Some(-9836)),
+            MissingCertificate::NotASecureAnswer
+        );
+        assert_eq!(
+            missing_certificate(Some(-9847)),
+            MissingCertificate::NotASecureAnswer
+        );
+    }
+
+    #[test]
+    fn other_handshake_failures_only_say_that_no_certificate_came() {
+        assert_eq!(missing_certificate(None), MissingCertificate::EndedEarly);
+        // errSSLClosedAbort and errSSLPeerHandshakeFail.
+        assert_eq!(
+            missing_certificate(Some(-9806)),
+            MissingCertificate::EndedEarly
+        );
+        assert_eq!(
+            missing_certificate(Some(-9824)),
+            MissingCertificate::EndedEarly
         );
     }
 }

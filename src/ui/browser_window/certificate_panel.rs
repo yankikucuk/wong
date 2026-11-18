@@ -28,7 +28,7 @@ use objc2_web_kit::WKWebView;
 use super::floating_panel::PanelKind;
 use super::{BrowserWindowController, page_key};
 use crate::localization::{Text, text};
-use crate::model::certificate_info::{self, Problem};
+use crate::model::certificate_info::{self, MissingCertificate, Problem};
 use crate::services::certificates::{self, ShownCertificate};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
@@ -77,6 +77,16 @@ impl ShownConnection {
             chain,
             selected: 0,
         })
+    }
+
+    /// What the "Can't connect securely" page says when the secure
+    /// connection behind `error` failed before any certificate arrived,
+    /// so there is no chain to read reasons from or to show (decision
+    /// 67(b)). A network filter that answers port 443 itself is the
+    /// common case: the page then names it rather than saying nothing.
+    pub(super) fn reason_without_certificate(error: &NSError) -> String {
+        let reason = certificate_info::missing_certificate(certificates::tls_status(error));
+        text(missing_certificate_text(reason)).to_string()
     }
 
     /// The connection of the page `web_view` shows, when it came over
@@ -169,6 +179,15 @@ impl BrowserWindowController {
         self.refill_panel(PanelKind::Certificate, |panel| {
             fill_certificate_panel(panel, &connection, self, self.mtm());
         });
+    }
+}
+
+/// The sentence for a secure connection that failed without a
+/// certificate.
+fn missing_certificate_text(reason: MissingCertificate) -> Text {
+    match reason {
+        MissingCertificate::NotASecureAnswer => Text::CertificateMissingNotSecureAnswer,
+        MissingCertificate::EndedEarly => Text::CertificateMissingEndedEarly,
     }
 }
 

@@ -201,14 +201,21 @@ impl BrowserWindowController {
         let detail = error.localizedDescription().to_string();
         // What the server presented, when a secure connection failed
         // (decision 57): the page says what is wrong with it and offers
-        // the certificates.
-        let failed_connection = (kind == error_page::FailureKind::InsecureConnection)
+        // the certificates. When the connection failed before any
+        // certificate arrived (a network filter answering in the site's
+        // place, decision 67(b)), the page says that instead and offers
+        // nothing to show.
+        let is_secure_failure = kind == error_page::FailureKind::InsecureConnection;
+        let failed_connection = is_secure_failure
             .then(|| certificate_panel::ShownConnection::failed(&host, error))
             .flatten();
-        let reasons = failed_connection
-            .as_ref()
-            .map(certificate_panel::ShownConnection::problem_sentences)
-            .unwrap_or_default();
+        let reasons = match &failed_connection {
+            Some(connection) => connection.problem_sentences(),
+            None if is_secure_failure => {
+                vec![certificate_panel::ShownConnection::reason_without_certificate(error)]
+            }
+            None => Vec::new(),
+        };
         let reload_keys = self.reload_keys();
         let html = error_page::render_with(
             kind,
