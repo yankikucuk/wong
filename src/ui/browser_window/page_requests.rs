@@ -312,7 +312,7 @@ impl AskingPage {
         mode: BrowsingMode,
     ) -> AskingPage {
         let shown_page = unsafe { web_view.backForwardList().currentItem() }
-            .map(|item| unsafe { item.URL() })
+            .and_then(|item| history_item_url(&item))
             .and_then(|page| origin_of_url(&page));
         let origin = shown_page.or_else(|| file.and_then(origin_of_url));
         AskingPage::named(origin, mode)
@@ -355,6 +355,14 @@ fn is_same_site(page_host: &str, asking_host: &str) -> bool {
     let page = page_host.trim_start_matches("www.").to_ascii_lowercase();
     let asking = asking_host.trim_start_matches("www.").to_ascii_lowercase();
     page == asking || page.ends_with(&format!(".{asking}")) || asking.ends_with(&format!(".{page}"))
+}
+
+/// A history item's address, or `None` when WebKit has none for it. The
+/// objc2 getter is declared never nil and would panic and abort the app on
+/// nil, as `url_response_of` in the window controller explains for
+/// navigation responses; this asks with an optional result instead.
+fn history_item_url(item: &objc2_web_kit::WKBackForwardListItem) -> Option<Retained<NSURL>> {
+    unsafe { objc2::msg_send![item, URL] }
 }
 
 #[cfg(test)]

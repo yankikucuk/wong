@@ -700,11 +700,14 @@ define_class!(
         ) {
             // A local file WebKit cannot show is not copied into Downloads
             // as a web download would be; the tab explains it instead.
-            let local_file = unsafe { response.response() }
-                .URL()
-                .filter(|url| url.isFileURL());
+            // Without a response there is nothing to decide on; WebKit's
+            // own handling goes on (see `url_response_of`).
+            let Some(url_response) = url_response_of(response) else {
+                return decision_handler.call((WKNavigationResponsePolicy::Allow,));
+            };
+            let local_file = url_response.URL().filter(|url| url.isFileURL());
             let shown = unsafe { response.canShowMIMEType() }
-                && !unsafe { response.response() }
+                && !url_response
                     .MIMEType()
                     .is_some_and(|mime| local_files::is_unplayable_media(&mime.to_string()));
             if let (Some(file), false) = (local_file, shown) {
@@ -712,12 +715,12 @@ define_class!(
                 self.show_unsupported_file(web_view, &file);
                 return;
             }
-            if !should_download(response) {
+            if !should_download(response, &url_response) {
                 return decision_handler.call((WKNavigationResponsePolicy::Allow,));
             }
             // The site must be allowed to download first (decision 53b).
             let decision_handler = decision_handler.copy();
-            let file = unsafe { response.response() }.URL();
+            let file = url_response.URL();
             self.ask_before_download(web_view, file.as_deref(), move |allowed| {
                 decision_handler.call((if allowed {
                     WKNavigationResponsePolicy::Download
@@ -2386,11 +2389,15 @@ fn tab_title(web_view: &WKWebView) -> String {
 
 /// A response becomes a download when the tab cannot display its type or
 /// the server asks for it to be saved (`Content-Disposition: attachment`).
-fn should_download(response: &WKNavigationResponse) -> bool {
+fn should_download(
+    response: &WKNavigationResponse,
+    url_response: &objc2_foundation::NSURLResponse,
+) -> bool {
     if !unsafe { response.canShowMIMEType() } {
         return true;
     }
-    let http = unsafe { response.response() }
+    let http = url_response
+        .retain()
         .downcast::<objc2_foundation::NSHTTPURLResponse>()
         .ok();
     http.and_then(|http| http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
@@ -2401,6 +2408,17 @@ fn should_download(response: &WKNavigationResponse) -> bool {
                 .to_ascii_lowercase()
                 .starts_with("attachment")
         })
+}
+
+/// The URL response inside a navigation response, or `None` when WebKit
+/// passes none. Apple's header and the objc2 binding declare it never nil,
+/// so the generated getter panics on nil; WebKit did pass nil once and the
+/// panic aborted the app (crash of build 212, 2026-11-18). Asking through
+/// `msg_send!` with an optional result turns that case into `None`.
+fn url_response_of(
+    response: &WKNavigationResponse,
+) -> Option<Retained<objc2_foundation::NSURLResponse>> {
+    unsafe { msg_send![response, response] }
 }
 
 /// Identifies a tab's web view in per-tab sets; valid while the tab is open.
