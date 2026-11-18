@@ -24,4 +24,6 @@ pub mod settings;
 pub mod sha256;
 pub mod site_icon_store;
 pub mod site_icons;
+#[cfg(debug_assertions)]
+pub mod test_certificate;
 pub mod web_view_configuration;

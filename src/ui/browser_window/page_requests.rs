@@ -192,6 +192,15 @@ impl BrowserWindowController {
         >,
     ) {
         let challenge = unwrap_forwarding_proxy(challenge);
+        // Debug builds only: the local test page's certificate, when one
+        // was named at launch (ADR 0048).
+        #[cfg(debug_assertions)]
+        if let Some(credential) = crate::services::test_certificate::credential_for(&challenge) {
+            return completion_handler.call((
+                NSURLSessionAuthChallengeDisposition::UseCredential,
+                Retained::as_ptr(&credential).cast_mut(),
+            ));
+        }
         let space = challenge.protectionSpace();
         let previous_failures = challenge.previousFailureCount();
         let method = space.authenticationMethod();

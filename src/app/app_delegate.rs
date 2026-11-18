@@ -536,7 +536,9 @@ fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
 /// know (the test authenticator, ADR 0048); release builds have none.
 fn is_test_switch(argument: &str) -> bool {
     #[cfg(debug_assertions)]
-    if argument == crate::services::passwords::authenticator::TEST_AUTHENTICATOR_ARGUMENT {
+    if argument == crate::services::passwords::authenticator::TEST_AUTHENTICATOR_ARGUMENT
+        || crate::services::test_certificate::is_argument(argument)
+    {
         return true;
     }
     let _ = argument;
