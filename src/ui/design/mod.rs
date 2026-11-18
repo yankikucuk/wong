@@ -23,6 +23,8 @@
 //!   switches in the round's look.
 //! - `fields`: text, password and search fields on a surface in the field
 //!   colour, outlined in the accent while they are edited.
+//! - `flipped_view`: a view whose origin is at the top left, so a list in
+//!   a scroll view starts at the top.
 //! - `icon_grid`: a grid of icons to pick one from (a workspace's or a
 //!   container's icon); the chosen one on a neutral fill with a hairline.
 //! - `icon_plate`: site icons as they are shown: a dark mark gets a
@@ -42,6 +44,7 @@ pub mod corners;
 pub mod density;
 pub mod dialog;
 pub mod fields;
+pub mod flipped_view;
 pub mod icon_grid;
 pub mod icon_plate;
 pub mod option_cards;

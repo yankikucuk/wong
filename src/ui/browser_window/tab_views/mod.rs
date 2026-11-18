@@ -178,28 +178,8 @@ pub fn pinned_badge(host: Option<&str>, title: &str) -> String {
         .unwrap_or_else(|| "•".to_string())
 }
 
-define_class!(
-    /// A view whose origin is at the top left, so a stack view inside a
-    /// scroll view starts at the top instead of the bottom.
-    // SAFETY: NSView allows subclassing and FlippedView adds no state.
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "WongFlippedView"]
-    pub struct FlippedView;
-
-    impl FlippedView {
-        #[unsafe(method(isFlipped))]
-        fn is_flipped(&self) -> bool {
-            true
-        }
-    }
-);
-
-impl FlippedView {
-    pub(super) fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        unsafe { msg_send![Self::alloc(mtm), init] }
-    }
-}
+/// Lists in scroll views start at the top (`design::flipped_view`).
+pub use crate::ui::design::flipped_view::FlippedView;
 
 /// The icon a row shows for a site: its own icon at row size when one is
 /// known, else the neutral placeholder.
