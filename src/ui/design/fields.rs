@@ -68,12 +68,20 @@ macro_rules! accent_field_class {
                     let _: () =
                         unsafe { msg_send![super(self), textDidEndEditing: notification] };
                     let none: Option<&AnyObject> = None;
+                    // In the common modes, so the outline also goes while
+                    // a modal dialog runs (Tab from a dialog's field to
+                    // its icon grid); the default mode alone waits for
+                    // the dialog to close.
+                    let modes = objc2_foundation::NSArray::from_slice(&[unsafe {
+                        objc2_foundation::NSRunLoopCommonModes
+                    }]);
                     let _: () = unsafe {
                         msg_send![
                             self,
                             performSelector: sel!(wongFieldIdle),
                             withObject: none,
-                            afterDelay: 0.0f64
+                            afterDelay: 0.0f64,
+                            inModes: &*modes
                         ]
                     };
                 }
