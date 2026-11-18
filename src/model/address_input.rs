@@ -9,6 +9,13 @@
 //! Local files open too (decision 48): `file://` addresses, and paths that
 //! start with `/` or `~/`, which become `file://` addresses. They are never
 //! turned into a search, so a file's path is not sent anywhere.
+//!
+//! Names on the overlay networks I2P and Yggdrasil (`site.i2p`,
+//! `site.ygg`, with or without a path) open over `http://` (decision
+//! 61b): their sites have no certificates, and the networks encrypt end
+//! to end themselves. Whether the page then loads is decided elsewhere
+//! (`https_only`): only in a store whose proxy carries those networks;
+//! everywhere else the http refusal page explains.
 
 use crate::model::search_engine::SearchEngines;
 
@@ -27,6 +34,7 @@ const ALLOWED_SCHEMES: [&str; 5] = ["https://", "http://", "about:", "wong://", 
 /// "localhost:8080/app"   -> "http://localhost:8080/app"
 /// "rust ownership rules" -> "https://duckduckgo.com/?q=rust%20ownership%20rules"
 /// "w rust"               -> the engine with the keyword "w", searching for "rust"
+/// "site.i2p/page"        -> "http://site.i2p/page"
 /// ```
 pub fn resolve(input: &str, engines: &SearchEngines) -> Option<String> {
     let home = std::env::var("HOME").ok();
@@ -56,7 +64,7 @@ fn resolve_with_home(input: &str, engines: &SearchEngines, home: Option<&str>) -
     }
 
     let host = host_part(trimmed);
-    if is_local_host(host) {
+    if is_local_host(host) || is_overlay_network_name(host) {
         return Some(format!("http://{trimmed}"));
     }
     if looks_like_domain(host) {
@@ -110,7 +118,7 @@ pub fn looks_like_address(input: &str) -> bool {
         return true;
     }
     let host = host_part(trimmed);
-    is_local_host(host) || looks_like_domain(host)
+    is_local_host(host) || is_overlay_network_name(host) || looks_like_domain(host)
 }
 
 /// Returns the host (with an optional port) of a scheme-less address, that is
@@ -140,6 +148,30 @@ fn is_ipv4(host: &str) -> bool {
     octets.len() == 4 && octets.iter().all(|octet| octet.parse::<u8>().is_ok())
 }
 
+/// Whether `host_with_port` is a name on I2P or Yggdrasil (`*.i2p`,
+/// `*.ygg`, decision 61b): at least one label before the network's own,
+/// every label made of letters, digits and hyphens. The network's name
+/// alone (`i2p`) is a search, not a site.
+fn is_overlay_network_name(host_with_port: &str) -> bool {
+    let host = strip_port(host_with_port).to_lowercase();
+    let Some((name, _network)) = host
+        .strip_suffix(".i2p")
+        .map(|name| (name, "i2p"))
+        .or_else(|| host.strip_suffix(".ygg").map(|name| (name, "ygg")))
+    else {
+        return false;
+    };
+    !name.is_empty() && name.split('.').all(is_host_label)
+}
+
+/// A label of a host name: letters, digits and inner hyphens.
+fn is_host_label(label: &str) -> bool {
+    !label.is_empty()
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+}
+
 /// A domain needs at least one dot, labels made of letters, digits and
 /// hyphens, and an alphabetic top-level label of two or more characters.
 /// Non-ASCII letters are allowed so internationalised domains (`çiçek.com.tr`)
@@ -151,12 +183,7 @@ fn looks_like_domain(host_with_port: &str) -> bool {
         return false;
     }
 
-    let labels_are_valid = labels.iter().all(|label| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
-    });
+    let labels_are_valid = labels.iter().all(|label| is_host_label(label));
     let top_level = labels.last().copied().unwrap_or_default();
     let top_level_is_valid =
         top_level.chars().count() >= 2 && top_level.chars().all(char::is_alphabetic);
@@ -346,6 +373,37 @@ mod tests {
             super::resolve("w", &engines),
             Some(format!("{SEARCH_URL_PREFIX}w"))
         );
+    }
+
+    #[test]
+    fn overlay_network_names_open_over_http() {
+        assert_eq!(resolve("site.i2p"), Some("http://site.i2p".into()));
+        assert_eq!(
+            resolve("Forum.I2P/topic?id=4#end"),
+            Some("http://Forum.I2P/topic?id=4#end".into())
+        );
+        assert_eq!(
+            resolve("ukeu3k5oycgaauneqgtnvselmt4yemvoilkln7jpvamvfx7dnkdq.b32.i2p/"),
+            Some("http://ukeu3k5oycgaauneqgtnvselmt4yemvoilkln7jpvamvfx7dnkdq.b32.i2p/".into())
+        );
+        assert_eq!(resolve("site.ygg"), Some("http://site.ygg".into()));
+        assert_eq!(
+            resolve("wiki.site.ygg:8080/a"),
+            Some("http://wiki.site.ygg:8080/a".into())
+        );
+        assert!(looks_like_address("site.i2p"));
+        // A scheme typed by hand is kept, https included.
+        assert_eq!(resolve("https://site.i2p"), Some("https://site.i2p".into()));
+        // The network's name alone, odd labels and words stay searches.
+        for typed in ["i2p", ".i2p", "-a.i2p", "a..ygg", "what is i2p"] {
+            assert!(
+                resolve(typed).unwrap().starts_with(SEARCH_URL_PREFIX),
+                "{typed}"
+            );
+        }
+        // Lookalikes are ordinary domains, opened over https.
+        assert_eq!(resolve("i2p.example"), Some("https://i2p.example".into()));
+        assert_eq!(resolve("site.yggx"), Some("https://site.yggx".into()));
     }
 
     #[test]
