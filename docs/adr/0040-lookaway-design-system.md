@@ -39,10 +39,11 @@ and retires what they used:
 |---|---|---|
 | R1 | Settings window, its controls, new tab page options | built |
 | R2 | address palette, panels, popovers, the ⌘L bar | to do |
-| R3 | wong's own dialogs, every wong:// page, the welcome tour | to do |
+| R3 | wong's own dialogs, every wong:// page, the welcome tour | built (ADR 0041, 0043) |
 
-Until R3, the welcome tour still uses `option_cards` and the Quiet
-Graphite colours, and the dialogs Settings opens are system alerts.
+R3 replaced the welcome tour's option cards and every system alert
+(ADR 0043). Decision 66 (2026-11-18) removed every blue or indigo
+surface colour: floating surfaces use the window and card steps above.
 
 ### Colour (`palette.rs`)
 
