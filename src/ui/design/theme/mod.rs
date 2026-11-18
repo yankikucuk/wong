@@ -16,10 +16,16 @@
 //! dialogs) and `colors` (the browser window's chrome). A colour that is
 //! the same in both appearances is still written in both files, so each
 //! appearance can change alone.
+//!
+//! A test (`theme::stray_colours`) fails when a colour value appears
+//! anywhere else under `src/`; its short allow-list names the few
+//! exceptions and why.
 
 pub mod dark;
 pub mod light;
 pub mod page_tokens;
 pub mod shade;
+#[cfg(test)]
+mod stray_colours;
 
 pub use shade::Shade;

@@ -134,7 +134,8 @@ mod tests {
     #[test]
     fn the_threshold_sits_between_the_dark_surface_and_a_mid_grey() {
         let grey = |value: u8| picture(16, 120, [value, value, value], 255);
-        // #1B1C1E, the window's ground in dark appearance.
+        // The browser window's ground in dark appearance
+        // (`theme::dark::CHROME_WINDOW`) is about this dark.
         assert!(needs_light_plate(&grey(0x1C)));
         assert!(needs_light_plate(&grey(0x30)));
         assert!(!needs_light_plate(&grey(0x40)));

@@ -10,7 +10,7 @@
 //! accent is kept for what is chosen, the focus ring and primary actions.
 //!
 //! - [`TransientSurface`]: the surface itself, in the window step of the
-//!   palette (`#1F2022` dark, white light), [`SURFACE_RADIUS`] round, a
+//!   palette (`palette::WINDOW`), [`SURFACE_RADIUS`] round, a
 //!   one-point rim like the Settings sidebar's and a soft shadow.
 //! - [`card`]: an inner card one step up, [`CARD_RADIUS`] round.
 //! - [`list_row`] and [`set_row_highlighted`]: a row of a list whose
