@@ -732,6 +732,8 @@ The first launch shows a short tour of three cards: what wong is and
 where tabs go (the choice applies at once), importing bookmarks and making
 wong the default browser, and three shortcuts worth knowing. Every card
 but the last can be skipped. **wong > Welcome to wong…** shows it again.
+The tour uses the same look as Settings: the tab layout is chosen from
+two picture tiles, and the other cards are grouped cards of rows.
 
 ## Settings
 
@@ -792,6 +794,18 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
 On/off settings are switches in the accent blue, choices are borderless
 pop-ups with a small chevron disc, and the actions beside list entries
 (Remove, Forget, Options…) are filled buttons.
+
+## Dialogs
+
+Every question wong asks is its own dialog, not a system alert: a card
+with an icon tile, a bold title, a short message, any fields it needs,
+and filled buttons. The button the dialog leads with is blue (red when
+it removes something) and shows **↩**; the button that changes nothing
+shows **esc**. Return and Escape work in every language, ⌘. cancels as
+Escape does, Tab moves between the fields, and the first field has the
+keyboard when the dialog opens. Questions about one window (a page's
+`alert()`, a site asking for downloads, Add Bookmark) slide in as a sheet
+of that window; the others stand in the middle of the screen.
 
 ## Requirements
 
@@ -1071,9 +1085,10 @@ src/
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
       segments.rs            a segmented picker with a neutral chosen segment
       flipped_view.rs        a view with its origin at the top, for lists in scroll views
-      option_cards.rs        a choice as cards with a small drawn preview
+      option_cards.rs        the drawn miniature of wong in a choice tile
       fields.rs              text, password and search fields with an accent outline
-      dialog.rs              the fields and switches wong puts into system alerts
+      dialog.rs              the fields and switches wong puts into its dialogs
+      dialog_window.rs       wong's own dialog window: card, icon tile, keycap buttons (ADR 0043)
       icon_grid.rs           a grid of icons to pick one from, keyboard and VoiceOver
       icon_plate.rs          site icons as shown: a light plate under dark marks
       controls.rs            shared buttons, labels, key labels, hairlines
@@ -1143,6 +1158,7 @@ docs/adr/                    architecture decisions
 - [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
+- [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

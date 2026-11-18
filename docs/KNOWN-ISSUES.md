@@ -284,7 +284,9 @@ web view without a window:
   2026-11-15.
 - **Alerts keep the system accent on their default button,** and
   pop-up buttons keep the system focus ring. Both are drawn by AppKit
-  (ADR 0034 says why they stay). Noted 2026-11-15.
+  (ADR 0034 says why they stay). Noted 2026-11-15. The alerts part was
+  resolved 2026-11-18: wong's own dialogs replaced them (ADR 0043); the
+  pop-ups in dialog forms keep the system focus ring.
 - **Settings' pane picker is tight.** Seven words share 504 points;
   "Containers" and "Extensions" nearly touch in English, and Turkish
   was not looked at. A word that does not fit is cut with an
@@ -588,6 +590,8 @@ Performance:
   (`NSRequiresAquaSystemAppearance` in its defaults) while the system was
   dark; the system alert then draws a grey material. Settings windows
   were right. A real light system was not used. Noted 2026-11-18.
+  Resolved 2026-11-18: the dialogs are wong's own and draw their card in
+  the light tokens (ADR 0043).
 - **Not tried:** VoiceOver on the shortcut list and the scope switches,
   Full Keyboard Access through the shortcut dialog, the shared store's
   proxy or an HTTP CONNECT proxy as the private-window source, deleting
@@ -604,9 +608,8 @@ Performance:
   menus further down the Shortcuts list (only its top was looked at);
   the clock in 12-hour format (this Mac uses 24 hours; the rule is unit
   tested); the light appearance of a real light system (light was forced
-  on wong alone, as before). Still as before until R2 and R3: the alerts
-  and dialogs Settings opens are system alerts, and the welcome tour keeps
-  the Quiet Graphite option cards.
+  on wong alone, as before). The alerts Settings opened and the welcome
+  tour's option cards were replaced in R3a (ADR 0043).
 - **The traffic lights are placed by an empty toolbar.** The Settings
   window has an empty unified toolbar so the title bar is as tall as
   LookAway's and the traffic lights line up with the back and forward
@@ -663,3 +666,34 @@ Performance:
   site icon that fails to load, and dark Turkish / light English
   combinations (dark English and light Turkish were captured). Noted
   2026-11-18.
+### From wong's own dialogs (decision 65/4A, ADR 0043)
+
+- **Seen and driven on screen (2026-11-18).** New and edit workspace
+  (icon grid, Tab into the grid, arrow keys, Return), delete workspace,
+  new container, the proxy (opened from Settings > Containers, type picked
+  from the pop-up with Return, fields typed, saved), "Restart wong" (in
+  English and Turkish, Escape = Later), search engine, search shortcut,
+  folder name, new live folder, Clear History, quit with downloads, Add
+  Bookmark (a sheet; Return added the bookmark), a site's download
+  permission (a sheet; Escape = Don't Allow), a page's `prompt()` (typed
+  text came back), the insecure-page note, the bookmark import result
+  and the welcome tour's three pages. Return and Escape were tried in
+  English and Turkish; dark and light (light forced on wong alone, as
+  before). Most dialogs were opened by a temporary launch hook that is
+  not in the code; the proxy, restart, import, permission, page dialogs,
+  insecure note and welcome were reached through wong's own menus and
+  pages.
+- **Not tried:** VoiceOver on the dialogs (roles and labels are set,
+  not listened to), Full Keyboard Access Tab onto the buttons and
+  pop-ups, ⌘. (unit tested only), an input method composing in a dialog
+  field, the extension consent and access dialogs (no extension was
+  installed), the login sheet, a page's `alert()` and `confirm()` (the
+  same path as `prompt()`), the share import and export messages, the
+  search shortcut import summary, Restore Defaults, Apply Preset, and the
+  packaged app. Noted 2026-11-18.
+- **Pop-ups in dialog forms are the system's bordered pop-ups.** They
+  follow light and dark but not the redesign's borderless pop-up (ADR
+  0043, "Not chosen"). Noted 2026-11-18.
+- **A dialog cannot be moved while it is a sheet.** App-modal dialogs
+  can be dragged by their card; a sheet stays where AppKit puts it, as an
+  alert's did. Noted 2026-11-18.
