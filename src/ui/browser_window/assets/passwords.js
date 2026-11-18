@@ -459,7 +459,10 @@
   // with the login the user chose. Fills nothing unless this frame, and
   // the top frame for a subframe, still have the origins wong checked.
   window.wongPasswordsFill = (expectedOrigin, expectedTop, username, password) => {
-    if (location.origin !== expectedOrigin) {
+    // Both the address's origin and the document's own: a sandboxed or
+    // otherwise opaque document has the address of the site but the
+    // origin "null", and is not the site (security review L5).
+    if (location.origin !== expectedOrigin || self.origin !== expectedOrigin) {
       return "origin changed";
     }
     if (window !== window.top) {
