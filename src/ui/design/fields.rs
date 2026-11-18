@@ -143,13 +143,26 @@ pub fn text_field(value: &str, accent: &NSColor, mtm: MainThreadMarker) -> Retai
     let this = TextField::alloc(mtm).set_ivars(ivars(accent));
     let field: Retained<TextField> = unsafe { msg_send![super(this), init] };
     field.setStringValue(&NSString::from_str(value));
+    keep_on_one_line(&field);
     Retained::into_super(field)
+}
+
+/// A field made with plain `init` wraps long text onto a second line
+/// inside its one-line surface (a long search address in a dialog);
+/// this one scrolls sideways instead, as the system's fields do.
+fn keep_on_one_line(field: &NSTextField) {
+    field.setUsesSingleLineMode(true);
+    if let Some(cell) = field.cell() {
+        cell.setWraps(false);
+        cell.setScrollable(true);
+    }
 }
 
 /// An empty password field, marking its focus with `accent`.
 pub fn secure_field(accent: &NSColor, mtm: MainThreadMarker) -> Retained<NSSecureTextField> {
     let this = SecureField::alloc(mtm).set_ivars(ivars(accent));
     let field: Retained<SecureField> = unsafe { msg_send![super(this), init] };
+    keep_on_one_line(&field);
     Retained::into_super(field)
 }
 

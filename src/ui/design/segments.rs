@@ -59,7 +59,10 @@ impl Segments {
 
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setDistribution(NSStackViewDistribution::FillEqually);
+        // Equal shares where the words allow, but never narrower than a
+        // segment's word: with eight panes in Settings, a fixed equal share
+        // cut "Containers" and "Extensions" ("Contain…").
+        row.setDistribution(NSStackViewDistribution::Fill);
         row.setSpacing(STRIP_INSET);
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
         strip.addSubview(&row);
@@ -90,6 +93,21 @@ impl Segments {
                     .heightAnchor()
                     .constraintEqualToAnchor(&row.heightAnchor()),
             );
+            let word_width = segment.button.fittingSize().width.ceil() + 2.0 * space::SMALL;
+            let at_least_the_word = segment
+                .surface
+                .widthAnchor()
+                .constraintGreaterThanOrEqualToConstant(word_width);
+            at_least_the_word.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
+            constraints.push(at_least_the_word);
+            if let Some(first) = segments.first() {
+                let equal_share = segment
+                    .surface
+                    .widthAnchor()
+                    .constraintEqualToAnchor(&first.surface.widthAnchor());
+                equal_share.setPriority(objc2_app_kit::NSLayoutPriorityDefaultLow);
+                constraints.push(equal_share);
+            }
         }
         for constraint in constraints {
             constraint.setActive(true);
@@ -152,8 +170,9 @@ fn make_segment(
     button.setFont(Some(&controls::font(type_size::CALLOUT, Weight::Medium)));
     button.setTag(position as isize);
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
-    // The segments share the strip equally; a long word is cut, not the
-    // strip widened.
+    // The segments share the strip, each at least as wide as its word
+    // (`Segments::new`); when even that does not fit, a long word is cut,
+    // not the strip widened.
     button.setContentCompressionResistancePriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityDefaultLow,
         objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
