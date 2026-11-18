@@ -436,7 +436,7 @@ fn confirm_import(outcome: &ImportOutcome, file_name: &str, mtm: MainThreadMarke
     }
     crate::ui::design::dialog_window::Dialog::new(text(Text::SearchShortcutImportTitle))
         .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
-            "square.and.arrow.down.fill",
+            "square.and.arrow.down",
         ))
         .message(&paragraphs.join("\n\n"))
         .confirm(text(Text::SearchShortcutImportConfirm))

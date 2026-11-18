@@ -316,7 +316,7 @@ pub fn run_import_bookmarks(mtm: MainThreadMarker) {
     let dialog = if added > 0 {
         crate::ui::browser_window::BrowserWindowController::library_did_change();
         Dialog::new(&text(Text::ImportDoneTitle).replace("{count}", &added.to_string()))
-            .icon(DialogIcon::Symbol("square.and.arrow.down.fill"))
+            .icon(DialogIcon::Symbol("square.and.arrow.down"))
             .message(&text(Text::ImportDoneDetail).replace("{folder}", folder))
     } else {
         Dialog::new(text(Text::ImportNothingTitle))

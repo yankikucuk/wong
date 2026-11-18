@@ -243,7 +243,7 @@ impl BrowserWindowController {
                 .replace("{name}", &name)
                 .replace("{count}", &count.to_string()),
         )
-        .icon(DialogIcon::Symbol("square.and.arrow.down.fill"))
+        .icon(DialogIcon::Symbol("square.and.arrow.down"))
         .message(text(Text::ShareImportNote))
         .confirm(text(Text::ShareImport))
         .cancel()
