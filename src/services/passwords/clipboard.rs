@@ -1,6 +1,9 @@
 //! Copying a password to the pasteboard, from Settings only (ADR 0048,
 //! "Data flow").
 //!
+//! The copy stays on this Mac (`NSPasteboardContentsCurrentHostOnly`, so
+//! Universal Clipboard does not carry it to other devices).
+//!
 //! The password is marked `org.nspasteboard.ConcealedType`, the
 //! convention clipboard managers follow to leave it out of their history,
 //! and `org.nspasteboard.TransientType`, which asks them not to keep it at
@@ -9,8 +12,8 @@
 //! wong never wipes what the user copied next.
 
 use block2::RcBlock;
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
-use objc2_foundation::{NSArray, NSString, NSTimer};
+use objc2_app_kit::{NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString};
+use objc2_foundation::{NSString, NSTimer};
 
 use crate::model::passwords::secret::Secret;
 
@@ -30,10 +33,9 @@ pub fn copy_concealed(password: &Secret) {
     let transient = NSString::from_str(TRANSIENT_TYPE);
     // SAFETY: AppKit's pasteboard type constant lives for the process.
     let string_type = unsafe { NSPasteboardTypeString };
-    let types = NSArray::from_slice(&[string_type, &*concealed, &*transient]);
-    // SAFETY: the types are pasteboard type strings; no owner is needed
-    // because every type is written right away.
-    unsafe { pasteboard.declareTypes_owner(&types, None) };
+    // This Mac only: no Universal Clipboard hand-off to other devices
+    // (security review L1). It also removes what was there before.
+    pasteboard.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
     pasteboard.setString_forType(&NSString::from_str(password.expose()), string_type);
     pasteboard.setString_forType(&NSString::from_str(""), &concealed);
     pasteboard.setString_forType(&NSString::from_str(""), &transient);
