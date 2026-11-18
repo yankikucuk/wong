@@ -247,6 +247,13 @@ impl BrowserWindowController {
         self.close_address_palette();
         self.refresh_address_field();
         self.open_new_tab(Some(url));
+        // Leave the field as ↩ does; with the field still first responder
+        // the floating bar stayed open over the new tab until Esc.
+        if let (Some(window), Some(web_view)) =
+            (self.ivars().window.get(), self.selected_web_view())
+        {
+            window.makeFirstResponder(Some(&web_view));
+        }
     }
 
     pub(super) fn hide_suggestions(&self) {

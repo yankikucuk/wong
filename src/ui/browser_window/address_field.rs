@@ -12,8 +12,9 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSFocusRingType, NSLayoutConstraint, NSResponder,
-    NSTextAlignment, NSTextField, NSTextView, NSTitlePosition, NSView,
+    NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSEventModifierFlags, NSEventType,
+    NSFocusRingType, NSLayoutConstraint, NSResponder, NSTextAlignment, NSTextField, NSTextView,
+    NSTitlePosition, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSNotification, NSSize, NSString};
 
@@ -92,6 +93,27 @@ define_class!(
             };
         }
 
+        /// ⌘↩ while typing: AppKit offers ⌘-keys to views as key
+        /// equivalents and never turns ⌘↩ into the editor's
+        /// `insertNewline:`, so the window controller's "open in a new
+        /// tab" branch (`handle_address_field_command`) was never reached.
+        /// Sent here as `insertNewline:` through the editor, it takes the
+        /// same path as ↩ and the controller sees ⌘ held in the event.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // No early `return`: the macro wraps the body and expects one
+            // final value.
+            match self.currentEditor().filter(|_| is_command_return(event)) {
+                Some(editor) => {
+                    let _: () = unsafe {
+                        msg_send![&*editor, doCommandBySelector: objc2::sel!(insertNewline:)]
+                    };
+                    true
+                }
+                None => unsafe { msg_send![super(self), performKeyEquivalent: event] },
+            }
+        }
+
         #[unsafe(method(shortenIfIdle))]
         fn shorten_if_idle(&self) {
             if self.currentEditor().is_none() {
@@ -102,6 +124,19 @@ define_class!(
         }
     }
 );
+
+/// Key codes of Return and the keypad's Enter.
+const RETURN_KEY_CODES: [u16; 2] = [36, 76];
+
+/// Whether `event` is ⌘↩ (or ⌘ with keypad Enter) and no other modifier.
+fn is_command_return(event: &NSEvent) -> bool {
+    let held = event.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask;
+    // Keypad Enter carries the NumericPad flag; it is not a modifier.
+    let held = held & !NSEventModifierFlags::NumericPad;
+    event.r#type() == NSEventType::KeyDown
+        && RETURN_KEY_CODES.contains(&event.keyCode())
+        && held == NSEventModifierFlags::Command
+}
 
 impl AddressField {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
