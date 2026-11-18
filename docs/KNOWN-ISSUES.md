@@ -780,3 +780,31 @@ Performance:
   opening was too late to catch it), Reduce Motion switched on, clicks
   on the capsules and real typing (the hook drove the same methods),
   VoiceOver, a very large page, and the packaged app. Noted 2026-11-18.
+### From the neutral light greys (ADR 0040 and 0041)
+
+- **Seen on screen, light and English (2026-11-18):** Settings (General
+  and Tabs), the ⌘L palette, the site panel, a dialog (folder name), the
+  new tab page, history and the "Can't find this site" error page, beside
+  the browser window's own chrome. The light appearance was forced for
+  wong alone by a temporary launch hook (the system was dark), which also
+  opened each surface without activating the app; captured by window id,
+  never committed, no click or key sent. Sampled pixels: the chrome's
+  sidebar #F0F1F1 (blue one above red); the Settings window, its cards,
+  the site panel, the dialog, history and the error page are pure greys
+  (#FFFFFF, #F9F9F9); the separators #EBEBED, the selected sidebar row
+  #EAEBEC, the sidebar rim #E7E8E9 and history's letter circles #9FA0A1
+  lean blue by at most two, as the chrome does. The Tabs choice tiles
+  keep their orchid-to-indigo wallpaper, as answered.
+- **Native secondary text stays below 4.5:1 on a card.** `palette::
+  TEXT_SECONDARY` (#868788, LookAway's #86868B made neutral) is 3.36:1 on
+  the #F7F7F7 card and 3.60:1 on white, as it was before. It is used for
+  short labels, help text and group headers in Settings and transient
+  surfaces; the pages use #6e6f70 (4.70:1). Making the windows' value
+  AA as well would be a contrast change, not a hue change, and was left
+  for a decision. Noted 2026-11-18.
+- **The new tab page was captured with the floating address palette
+  open** over it (an empty new tab opens it), so its ground reads dimmed
+  by the scrim (#DADADA, a pure grey). Noted 2026-11-18.
+- **Not tried:** Increase Contrast (its two light values changed), a
+  private window, the reader, JSON and source pages (same sheet as the
+  pages captured), Turkish, and the packaged app. Noted 2026-11-18.

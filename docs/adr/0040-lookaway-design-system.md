@@ -197,3 +197,35 @@ behind the new tab page's clock, and a private window's violet accent.
 The test `dark_surfaces_are_as_neutral_as_the_browser_window` replaces
 the one that asserted the blue-violet lean: no dark grey of the palette
 may stray further from pure grey than the chrome's own surfaces do.
+
+## Later: neutral light greys
+
+The owner then asked for light mode to get the same treatment if it had
+the same problem, leaving the accent alone. The light browser chrome is
+the reference: `colors::WINDOW` #ECEDEE (green one above red, blue two
+above), `colors::CARD` and `colors::FLOATING` white, so its surfaces'
+channels are at most two apart and never lean warm.
+
+Most of LookAway's light shades already met that: #FFFFFF, #F9F9F9,
+#F7F7F7, #E4E4E4, #DCDCDC are pure greys, and `SEPARATOR` #E6E6E8,
+`NAVIGATION_CAPSULE` #F4F4F6 and `TEXT_PRIMARY` #1D1D1F lean blue by two,
+no more than the chrome. Four did not, and each became the grey of the
+same relative luminance in the chrome's lean, so the elevation steps
+(white window > #F7F7F7 card > #E4E4E4 control) and every contrast stay
+within 0.02:1 of where they were:
+
+| Token | Light before | Spread, lean | Light now |
+|---|---|---|---|
+| `SIDEBAR_RIM` (and the transient surfaces' rim) | #E2E2E6 | 4, blue | #E1E2E3 |
+| `SELECTION` | #E7E5E6 | 2, pink (red highest) | #E5E6E7 |
+| `ICON_CIRCLE` | #8E8E93 | 5, blue | #8E8F90 |
+| `TEXT_SECONDARY` | #86868B | 5, blue | #868788 |
+
+`TEXT_SECONDARY` on the #F7F7F7 card stays at 3.36:1 (it was 3.38:1):
+LookAway's value for short labels, kept as it was; the pages, which set
+long runs of it, use a darker grey (ADR 0041). The test
+`light_surfaces_are_as_neutral_as_the_browser_window` checks every light
+grey of the palette against the chrome's spread and lean, and
+`elevation_falls_from_window_to_card_to_control_in_light_mode` the steps.
+The accent blue, the danger red, the ramp, `WALLPAPER_FOOT` and the
+switches' white knobs are unchanged.

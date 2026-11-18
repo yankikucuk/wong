@@ -233,3 +233,28 @@ keep their violet, as the owner answered. A test,
 `the_dark_page_tokens_are_neutral_greys`, checks that every opaque colour
 of the dark token block other than the accents and danger is a grey whose
 channels are at most five apart, the browser chrome's own spread.
+
+## Later: neutral light greys
+
+The pages' light tokens follow `palette.rs` (ADR 0040, "Later: neutral
+light greys"): the light browser chrome (#ecedee) is the reference, and
+every light grey whose channels were more than two apart, or that leaned
+elsewhere than the chrome, became the grey of the same luminance in the
+chrome's lean. `--page`, `--card`, `--control`, `--control-hover`,
+`--row-hover`, `--separator` and `--text` already qualified.
+
+| Token | Light before | Light now | Contrast |
+|---|---|---|---|
+| `--icon-circle` | `#8e8e93` | `#8e8f90` | white glyph 3.26 → 3.24:1 |
+| `--text-secondary` | `#6e6e73` | `#6e6f70` | on `--card` 4.73 → 4.70:1 |
+| `--separator` (Increase Contrast) | `#c7c7cc` | `#c7c8c9` | unchanged step |
+| `--text-secondary` (Increase Contrast) | `#545458` | `#535455` | on `--card` 7.04 → 7.08:1 |
+
+The secondary text keeps the AA level that made R3b choose a darker grey
+than the windows' (`#6e6f70` on `#f7f7f7` is 4.70:1, above 4.5:1). Two
+tests guard this: `the_light_page_tokens_are_neutral_greys` (every opaque
+grey of the light block and of the light Increase Contrast block, accents,
+danger and ramp aside) and
+`light_secondary_page_text_reads_at_aa_contrast_on_the_card`. The accent,
+the private accent, the danger red, the ramp and the new tab page's glow
+are unchanged.
