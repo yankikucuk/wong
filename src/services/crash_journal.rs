@@ -272,7 +272,7 @@ fn show_crash_notice(directory: &Path, file_name: &str, mtm: MainThreadMarker) {
     let file = directory.join(file_name);
     Dialog::titled(Text::CrashNoticeTitle)
         .message(text(Text::CrashNoticeMessage))
-        .icon(DialogIcon::Warning("exclamationmark.triangle.fill"))
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
         .confirm(text(Text::CrashNoticeShow))
         .dismiss(text(Text::CrashNoticeLater))
         .show_floating(
