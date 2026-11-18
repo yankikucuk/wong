@@ -59,6 +59,7 @@ use crate::ui::design::segments::Segments;
 use crate::ui::design::{colors, panel, space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
+use objc2_app_kit::{NSControlTextEditingDelegate, NSTableViewDataSource, NSTableViewDelegate};
 
 /// Widest a live folder's row label gets in Settings, in points.
 const LIVE_FOLDER_LABEL_WIDTH: f64 = 240.0;
@@ -77,6 +78,42 @@ define_class!(
     pub struct SettingsWindowController;
 
     unsafe impl NSObjectProtocol for SettingsWindowController {}
+
+    /// Required by `NSTableViewDelegate`; no method is used.
+    unsafe impl NSControlTextEditingDelegate for SettingsWindowController {}
+
+    /// The Shortcuts list (`shortcuts_pane::shortcut_rows`).
+    unsafe impl NSTableViewDataSource for SettingsWindowController {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn number_of_rows(&self, _table: &objc2_app_kit::NSTableView) -> isize {
+            isize::try_from(self.shortcut_list_row_count()).unwrap_or(0)
+        }
+    }
+
+    unsafe impl NSTableViewDelegate for SettingsWindowController {
+        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
+        fn view_for_row(
+            &self,
+            _table: &objc2_app_kit::NSTableView,
+            _column: Option<&objc2_app_kit::NSTableColumn>,
+            row: isize,
+        ) -> Option<Retained<NSView>> {
+            usize::try_from(row)
+                .ok()
+                .and_then(|row| self.shortcut_list_row_view(row))
+        }
+
+        #[unsafe(method(tableView:heightOfRow:))]
+        fn height_of_row(&self, _table: &objc2_app_kit::NSTableView, row: isize) -> f64 {
+            usize::try_from(row).map_or(0.0, |row| self.shortcut_list_row_height(row))
+        }
+
+        /// Rows are not selectable: their chips are the controls.
+        #[unsafe(method(tableView:shouldSelectRow:))]
+        fn should_select_row(&self, _table: &objc2_app_kit::NSTableView, _row: isize) -> bool {
+            false
+        }
+    }
 
     impl SettingsWindowController {
         /// A segment of the pane picker; its tag is the pane's place in
@@ -544,6 +581,10 @@ pub struct SettingsWindowState {
     shortcut_preset: Cell<usize>,
     shortcut_conflict: RefCell<Option<shortcuts_pane::Conflict>>,
     shortcut_search: RefCell<Option<Retained<objc2_app_kit::NSSearchField>>>,
+    /// The Shortcuts list's rows and their measured heights, read by the
+    /// table as it scrolls (`shortcuts_pane`).
+    shortcut_list: RefCell<Vec<shortcuts_pane::ShortcutListItem>>,
+    shortcut_row_heights: Cell<shortcuts_pane::RowHeights>,
 }
 
 thread_local! {
@@ -614,6 +655,8 @@ impl SettingsWindowController {
             shortcut_preset: Cell::new(0),
             shortcut_conflict: RefCell::new(None),
             shortcut_search: RefCell::new(None),
+            shortcut_list: RefCell::new(Vec::new()),
+            shortcut_row_heights: Cell::new(shortcuts_pane::RowHeights::default()),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {

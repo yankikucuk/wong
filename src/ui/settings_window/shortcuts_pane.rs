@@ -217,57 +217,60 @@ impl SettingsWindowController {
         Retained::into_super(row)
     }
 
-    /// The scrolling list of commands, filtered.
+    /// The scrolling list of commands, filtered: a table that builds a
+    /// row only when it scrolls into view. Laying out every row at once
+    /// (an earlier stack of about 120 rows, each with its chips and
+    /// constraints) kept the pane from appearing for about 1.5 seconds,
+    /// even in release builds.
     fn shortcut_rows(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let list = NSStackView::new(mtm);
-        list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        list.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        list.setSpacing(space::HAIRLINE);
-        let recording = self
-            .ivars()
-            .recording
-            .borrow()
-            .as_ref()
-            .map(|recording| (recording.command.clone(), recording.extra));
         let query = self.ivars().shortcut_query.borrow().trim().to_lowercase();
         let filter = ShortcutFilter::ALL
             .get(self.ivars().shortcut_filter.get())
             .copied()
             .unwrap_or(ShortcutFilter::All);
-        let mut current_menu = String::new();
-        for entry in crate::app::menu_shortcuts::entries(mtm) {
-            if !filter.keeps(&entry) || !matches_query(&entry, &query) {
-                continue;
-            }
-            if entry.menu != current_menu {
-                // A heading per menu, like the menu bar.
-                let heading = controls::secondary_label(&entry.menu, type_size::CAPTION, mtm);
-                heading.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
-                if let (false, Some(last)) = (
-                    current_menu.is_empty(),
-                    list.arrangedSubviews().lastObject(),
-                ) {
-                    list.setCustomSpacing_afterView(space::MEDIUM, &last);
-                }
-                list.addArrangedSubview(&heading);
-                current_menu = entry.menu.clone();
-            }
-            list.addArrangedSubview(&self.shortcut_row(&entry, recording.as_ref(), mtm));
-        }
-        if list.arrangedSubviews().count() == 0 {
-            list.addArrangedSubview(&controls::secondary_label(
-                text(Text::SettingsShortcutNoMatch),
-                type_size::BODY,
+        let entries: Vec<_> = crate::app::menu_shortcuts::entries(mtm)
+            .into_iter()
+            .filter(|entry| filter.keeps(entry) && matches_query(entry, &query))
+            .collect();
+        if entries.is_empty() {
+            self.ivars().shortcut_list.borrow_mut().clear();
+            return list_sized(
+                &into_view(controls::secondary_label(
+                    text(Text::SettingsShortcutNoMatch),
+                    type_size::BODY,
+                    mtm,
+                )),
                 mtm,
-            ));
+            );
         }
+        let items = list_items(entries);
+        let heights = self.measure_list_rows(&items, mtm);
+        *self.ivars().shortcut_list.borrow_mut() = items;
+        self.ivars().shortcut_row_heights.set(heights);
+
+        let table = objc2_app_kit::NSTableView::new(mtm);
+        let column = objc2_app_kit::NSTableColumn::initWithIdentifier(
+            objc2_app_kit::NSTableColumn::alloc(mtm),
+            &NSString::from_str("command"),
+        );
+        column.setWidth(pane_width() - SCROLLER_ROOM);
+        table.addTableColumn(&column);
+        table.setHeaderView(None);
+        table.setStyle(objc2_app_kit::NSTableViewStyle::Plain);
+        table.setBackgroundColor(&NSColor::clearColor());
+        table.setGridStyleMask(objc2_app_kit::NSTableViewGridLineStyle::empty());
+        table.setIntercellSpacing(NSSize::new(0.0, 0.0));
+        table.setSelectionHighlightStyle(objc2_app_kit::NSTableViewSelectionHighlightStyle::None);
+        table.setFocusRingType(objc2_app_kit::NSFocusRingType::None);
+        unsafe {
+            table.setDataSource(Some(objc2::runtime::ProtocolObject::from_ref(self)));
+            table.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(self)));
+        }
+
         let scroll = objc2_app_kit::NSScrollView::new(mtm);
         scroll.setHasVerticalScroller(true);
         scroll.setDrawsBackground(false);
-        scroll.setDocumentView(Some(&list));
-        list.layoutSubtreeIfNeeded();
-        let list_size = list.fittingSize();
-        list.setFrameSize(list_size);
+        scroll.setDocumentView(Some(&table));
         scroll
             .widthAnchor()
             .constraintEqualToConstant(pane_width())
@@ -276,11 +279,62 @@ impl SettingsWindowController {
             .heightAnchor()
             .constraintEqualToConstant(SHORTCUT_LIST_HEIGHT)
             .setActive(true);
-        // A stack view is not flipped: start the list at its top.
-        let top = (list_size.height - SHORTCUT_LIST_HEIGHT).max(0.0);
-        scroll.contentView().scrollToPoint(NSPoint::new(0.0, top));
-        scroll.reflectScrolledClipView(&scroll.contentView());
         Retained::into_super(scroll)
+    }
+
+    /// The heights of a heading and of a command row, measured once per
+    /// list from one sample of each (the table asks for heights without
+    /// building rows).
+    fn measure_list_rows(&self, items: &[ShortcutListItem], mtm: MainThreadMarker) -> RowHeights {
+        let heading = list_heading("—", mtm).fittingSize().height;
+        let command = items
+            .iter()
+            .find_map(|item| match item {
+                ShortcutListItem::Command(entry) => Some(entry),
+                ShortcutListItem::Heading { .. } => None,
+            })
+            .map(|entry| self.shortcut_row(entry, None, mtm).fittingSize().height)
+            .unwrap_or(heading);
+        RowHeights { heading, command }
+    }
+
+    /// The table's height for row `index` (`tableView:heightOfRow:`): a
+    /// command row plus the stack's old hairline gap, and a heading with
+    /// the larger gap that set a menu apart from the one above it.
+    pub(super) fn shortcut_list_row_height(&self, index: usize) -> f64 {
+        let heights = self.ivars().shortcut_row_heights.get();
+        match self.ivars().shortcut_list.borrow().get(index) {
+            Some(ShortcutListItem::Heading { first: true, .. }) => {
+                heights.heading + space::HAIRLINE
+            }
+            Some(ShortcutListItem::Heading { first: false, .. }) => {
+                heights.heading + space::MEDIUM + space::HAIRLINE
+            }
+            _ => heights.command + space::HAIRLINE,
+        }
+    }
+
+    /// The view for row `index` (`tableView:viewForTableColumn:row:`),
+    /// built when the row scrolls into view.
+    pub(super) fn shortcut_list_row_view(&self, index: usize) -> Option<Retained<NSView>> {
+        let mtm = self.mtm();
+        let recording = self
+            .ivars()
+            .recording
+            .borrow()
+            .as_ref()
+            .map(|recording| (recording.command.clone(), recording.extra));
+        let list = self.ivars().shortcut_list.borrow();
+        let view = match list.get(index)? {
+            ShortcutListItem::Heading { menu, .. } => list_heading(menu, mtm),
+            ShortcutListItem::Command(entry) => self.shortcut_row(entry, recording.as_ref(), mtm),
+        };
+        Some(bottom_aligned(&view, mtm))
+    }
+
+    /// How many rows the table has (`numberOfRowsInTableView:`).
+    pub(super) fn shortcut_list_row_count(&self) -> usize {
+        self.ivars().shortcut_list.borrow().len()
     }
 
     /// One command, as wide as the list: its title at the leading end,
@@ -595,5 +649,143 @@ fn preset_name(preset: Preset) -> &'static str {
         Preset::Wong => text(Text::SettingsShortcutPresetWong),
         Preset::Chrome => "Chrome",
         Preset::Arc => "Arc",
+    }
+}
+
+/// One row of the Shortcuts list: a menu's heading or one of its commands.
+pub(super) enum ShortcutListItem {
+    /// `first` is the list's top heading, which needs no gap above it.
+    Heading {
+        menu: String,
+        first: bool,
+    },
+    Command(crate::app::menu_shortcuts::Entry),
+}
+
+/// Measured heights of the list's two kinds of row; see
+/// `measure_list_rows`.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct RowHeights {
+    heading: f64,
+    command: f64,
+}
+
+/// The entries in menu order, with a heading before each menu's first
+/// command, like the menu bar.
+fn list_items(entries: Vec<crate::app::menu_shortcuts::Entry>) -> Vec<ShortcutListItem> {
+    let mut items = Vec::new();
+    let mut current_menu: Option<String> = None;
+    for entry in entries {
+        if current_menu.as_deref() != Some(entry.menu.as_str()) {
+            items.push(ShortcutListItem::Heading {
+                menu: entry.menu.clone(),
+                first: current_menu.is_none(),
+            });
+            current_menu = Some(entry.menu.clone());
+        }
+        items.push(ShortcutListItem::Command(entry));
+    }
+    items
+}
+
+/// A menu's heading in the list.
+fn list_heading(menu: &str, mtm: MainThreadMarker) -> Retained<NSView> {
+    let heading = controls::secondary_label(menu, type_size::CAPTION, mtm);
+    heading.setFont(Some(&controls::font(type_size::CAPTION, Weight::Semibold)));
+    into_view(heading)
+}
+
+/// Wraps a row in a cell that the table sizes: the row keeps its own
+/// height at the cell's bottom, so the extra height of a row (the gap a
+/// heading keeps above it) stays empty at the top.
+fn bottom_aligned(row: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    let cell = NSView::new(mtm);
+    row.setTranslatesAutoresizingMaskIntoConstraints(false);
+    cell.addSubview(row);
+    row.leadingAnchor()
+        .constraintEqualToAnchor(&cell.leadingAnchor())
+        .setActive(true);
+    row.bottomAnchor()
+        .constraintEqualToAnchor_constant(&cell.bottomAnchor(), -space::HAIRLINE)
+        .setActive(true);
+    cell
+}
+
+/// `view` at the top of a box as large as the list, so the window keeps
+/// its size while a search finds nothing.
+fn list_sized(view: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    let area = NSView::new(mtm);
+    view.setTranslatesAutoresizingMaskIntoConstraints(false);
+    area.addSubview(view);
+    view.leadingAnchor()
+        .constraintEqualToAnchor(&area.leadingAnchor())
+        .setActive(true);
+    view.topAnchor()
+        .constraintEqualToAnchor(&area.topAnchor())
+        .setActive(true);
+    area.widthAnchor()
+        .constraintEqualToConstant(pane_width())
+        .setActive(true);
+    area.heightAnchor()
+        .constraintEqualToConstant(SHORTCUT_LIST_HEIGHT)
+        .setActive(true);
+    area
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::menu_shortcuts::Entry;
+
+    fn entry(menu: &str, title: &str) -> Entry {
+        Entry {
+            command: format!("{menu}/{title}"),
+            menu: menu.to_string(),
+            title: title.to_string(),
+            current: None,
+            extras: Vec::new(),
+            changed: false,
+            enabled: true,
+        }
+    }
+
+    /// What `list_items` made, as "# Menu" (with "first" on the top
+    /// heading) and command titles.
+    fn outline(items: &[ShortcutListItem]) -> Vec<String> {
+        items
+            .iter()
+            .map(|item| match item {
+                ShortcutListItem::Heading { menu, first: true } => format!("# {menu} first"),
+                ShortcutListItem::Heading { menu, first: false } => format!("# {menu}"),
+                ShortcutListItem::Command(entry) => entry.title.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_heading_comes_before_each_menu_and_only_the_top_one_is_first() {
+        let items = list_items(vec![
+            entry("File", "New Tab"),
+            entry("File", "Close Tab"),
+            entry("View", "Reload"),
+            entry("Window", "Next Tab"),
+        ]);
+        assert_eq!(
+            outline(&items),
+            [
+                "# File first",
+                "New Tab",
+                "Close Tab",
+                "# View",
+                "Reload",
+                "# Window",
+                "Next Tab"
+            ]
+        );
+    }
+
+    #[test]
+    fn no_entries_make_no_rows() {
+        assert!(list_items(Vec::new()).is_empty());
     }
 }
