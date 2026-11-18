@@ -229,6 +229,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorOpenInDefaultApp => "Open in Default App",
         Text::SuggestSearchFor => "Search for “{query}”",
         Text::SuggestGoTo => "Go to {site}",
+        Text::SuggestSearchSiteFor => "Search {name} for “{query}”",
+        Text::SuggestOpenShortcutSite => "Open {name}",
         Text::SuggestSwitchToTab => "Switch to Tab",
         Text::SuggestOpenTabs => "Open tabs",
         Text::SuggestPages => "Bookmarks and history",
@@ -311,17 +313,15 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsSearchEngines => "Your search engines:",
         Text::SettingsAddSearchEngine => "Add Search Engine…",
         Text::SettingsSearchEnginesNote => {
-            "Type an engine's keyword, a space and your words in the address field to search with it. wong contacts an engine only when you search with it."
+            "An engine you add can be the default search engine. To search a site with a word typed before or after your words, such as !w, add a search shortcut in Settings > Search. wong contacts an engine only when you search with it."
         }
         Text::SearchEngineNewTitle => "Add a search engine",
         Text::SearchEngineNewNote => {
-            "The address must start with https:// and contain %s once, where your words go. The keyword is optional."
+            "The address must start with https:// and contain %s once, where your words go."
         }
         Text::SearchEngineName => "Name:",
         Text::SearchEngineAddress => "Address:",
-        Text::SearchEngineKeyword => "Keyword:",
         Text::SearchEngineAddressExample => "https://example.com/search?q=%s",
-        Text::SearchEngineKeywordExample => "optional, for example w",
         Text::SearchEngineProblemName => "Give the engine a name of up to 40 characters.",
         Text::SearchEngineProblemNameTaken => "Another search engine already has this name.",
         Text::SearchEngineProblemHttps => {
@@ -337,10 +337,6 @@ pub fn text(key: Text) -> &'static str {
         Text::SearchEngineProblemPlaceholderInHost => {
             "%s must come after the site's name, so your words cannot choose the site."
         }
-        Text::SearchEngineProblemKeyword => {
-            "A keyword is one word of up to 20 characters, without spaces."
-        }
-        Text::SearchEngineProblemKeywordTaken => "Another search engine already has this keyword.",
 
         Text::SettingsAutoplay => "Autoplay:",
         Text::SettingsBlockAutoplay => "Don't start videos with sound by themselves",
@@ -829,5 +825,71 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsTabPreviewsNote => {
             "A small card with the page's title, its site and a picture of the page. The picture is taken when the card opens and dropped when it closes; a sleeping tab is not woken for it."
         }
+        Text::SettingsPaneSearch => "Search",
+        Text::SettingsAddSearchShortcut => "Add Shortcut…",
+        Text::SettingsRestoreSearchShortcuts => "Restore Defaults…",
+        Text::SettingsSearchShortcutsNote => {
+            "Type a shortcut before or after your words to search that site: !w rust or rust !w. Typed alone, it opens the site. Shortcuts limited to some containers work in the workspaces that use them; private windows use only the ones for every container. wong contacts a site only when you search it."
+        }
+        Text::SettingsSearchShortcutsEmpty => {
+            "No search shortcuts. Add one, or restore the built-in ones."
+        }
+        Text::SettingsSearchShortcutOn => "On: click to turn off",
+        Text::SettingsSearchShortcutOff => "Off: click to turn on",
+        Text::SettingsSearchShortcutCannotTurnOn => "This shortcut can't be turned on",
+        Text::SearchShortcutNewTitle => "Add a search shortcut",
+        Text::SearchShortcutEditTitle => "Edit search shortcut",
+        Text::SearchShortcutDialogNote => {
+            "Type the shortcut after ! in the address field. The address must start with https:// and contain %s once, where your words go."
+        }
+        Text::SearchShortcutTriggerExample => "for example !w",
+        Text::SearchShortcutTrigger => "Shortcut:",
+        Text::SearchShortcutScope => "Use in:",
+        Text::SearchShortcutScopeList => "Containers:",
+        Text::SearchShortcutScopeAll => "Every container",
+        Text::SearchShortcutScopeChosen => "Only the ones below",
+        Text::SearchShortcutProblemName => "Give the shortcut a name of up to 40 characters.",
+        Text::SearchShortcutProblemTrigger => {
+            "The shortcut is one word of up to 20 letters, digits, hyphens, underscores or dots, typed after !."
+        }
+        Text::SearchShortcutProblemTriggerTaken => {
+            "{trigger} is already used by “{name}” where this shortcut applies. Choose another shortcut, or turn that one off first."
+        }
+        Text::SearchShortcutProblemNoContainer => {
+            "Choose at least one container, or use the shortcut in every container."
+        }
+        Text::SearchShortcutDeleteTitle => "Delete the search shortcut “{name}”?",
+        Text::SearchShortcutDeleteBuiltInNote => "It is built in: Restore Defaults brings it back.",
+        Text::SearchShortcutDeleteOwnNote => "This can't be undone.",
+        Text::SearchShortcutRestoreTitle => "Restore the built-in search shortcuts?",
+        Text::SearchShortcutRestoreNote => {
+            "Built-in shortcuts you edited, turned off or deleted come back as they ship. Your own shortcuts stay; a built-in whose shortcut one of yours uses comes back turned off."
+        }
+        Text::SearchShortcutRestore => "Restore",
+        Text::SearchShortcutExportFailed => "The search shortcuts could not be saved to that file.",
+        Text::SearchShortcutImportUnreadable => {
+            "That file could not be read, or is larger than 1 MB."
+        }
+        Text::SearchShortcutImportNotAFile => "That file is not a wong search shortcuts file.",
+        Text::SearchShortcutImportNewer => {
+            "That file was made by a newer wong. Update wong to import it."
+        }
+        Text::SearchShortcutImportTitle => "Replace your search shortcuts?",
+        Text::SearchShortcutImportSummary => {
+            "“{file}” has {count} usable shortcuts. They replace the ones you have now."
+        }
+        Text::SearchShortcutImportSkipped => "{count} entries are left out:",
+        Text::SearchShortcutImportMore => "…and {count} more.",
+        Text::SearchShortcutImportSwitchedOff => {
+            "Turned off because another shortcut uses the same word: {names}."
+        }
+        Text::SearchShortcutImportReplace => "Replace",
+        Text::SearchShortcutEntryMalformed => "a name, shortcut or address is missing",
+        Text::SearchShortcutEntryNoContainer => "none of its containers exist here",
+        Text::SearchShortcutEntryTooMany => "the file has more than 500 shortcuts",
+        Text::SearchShortcutEntryNumber => "Entry {number}",
+        Text::SearchShortcutScopeEverywhere => "Every container",
+        Text::SearchShortcutScopeShared => "No container",
+        Text::SearchShortcutScopeNowhere => "No container left: not in use",
     }
 }

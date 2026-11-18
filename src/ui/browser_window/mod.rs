@@ -905,7 +905,7 @@ define_class!(
         #[unsafe(method(navigateFromAddressField:))]
         fn navigate_from_address_field(&self, sender: &NSTextField) {
             let typed = sender.stringValue().to_string();
-            if let Some(url) = address_input::resolve(&typed, &settings::search_engines()) {
+            if let Some(url) = address_input::resolve(&typed, &self.search_engines()) {
                 self.open_from_address_field(&url);
             }
         }

@@ -1,12 +1,12 @@
 //! The Settings window (wong > Settings…, ⌘,), project decision 23.
 //!
-//! One pane per category (decision 40, `panes`): General, Tabs, Websites,
-//! Privacy, Containers, Extensions and Shortcuts. The panes are picked
+//! One pane per category (decision 40, `panes`): General, Search, Tabs,
+//! Websites, Privacy, Containers, Extensions and Shortcuts. The panes are picked
 //! from the round's segmented picker at the top of the window
 //! (`design::segments`, decision 56c): a toolbar tints the chosen pane
 //! with the system accent, and the round's selections are neutral fills. Each pane is
-//! label/control rows, except Shortcuts, whose command list fills a wider
-//! window; the window takes the pane's size and its title.
+//! label/control rows, except Search and Shortcuts, whose lists fill a
+//! wider window; the window takes the pane's size and its title.
 //!
 //! Look (decision 55, step S7): the window stands on the window colour
 //! token, labels and notes use the text tokens, on/off settings are the
@@ -18,9 +18,9 @@
 //! rebuilt each time the window is shown or a setting changes, so labels
 //! follow the current language and the site list is always current.
 //!
-//! Each pane's rows are built in its own file (`general_pane`, `tabs_pane`,
-//! `websites_pane`, `privacy_pane`, `containers_pane`, `extensions_pane`,
-//! `shortcuts_pane`); `form` holds the row helpers they share. This file
+//! Each pane's rows are built in its own file (`general_pane`,
+//! `search_pane`, `tabs_pane`, `websites_pane`, `privacy_pane`,
+//! `containers_pane`, `extensions_pane`, `shortcuts_pane`); `form` holds the row helpers they share. This file
 //! keeps the window, its pane picker and the Objective-C action methods.
 
 mod containers_pane;
@@ -29,6 +29,7 @@ mod form;
 mod general_pane;
 pub mod panes;
 mod privacy_pane;
+mod search_pane;
 mod shortcuts_pane;
 mod tabs_pane;
 mod websites_pane;
@@ -47,7 +48,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSArray, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use self::form::{form, into_view, name_row_button, note, stacked, wide_note};
+use self::form::{form, into_view, name_row_button, note, note_of_width, stacked, wide_note};
 use self::shortcuts_pane::install_shortcut_recorder;
 use crate::localization::{Language, Text, text};
 use crate::model::site_permissions::{Capability, Decision};
@@ -273,6 +274,51 @@ define_class!(
             engines.remove(&name);
             settings::set_search_engines(&engines);
             self.rebuild();
+        }
+
+        /// Settings > Search > "Add Shortcut…" (decision 60d).
+        #[unsafe(method(addSearchShortcut:))]
+        fn add_search_shortcut_action(&self, _sender: Option<&AnyObject>) {
+            self.add_search_shortcut();
+        }
+
+        /// "Edit…" beside a search shortcut; its identifier is the
+        /// shortcut's id.
+        #[unsafe(method(editSearchShortcut:))]
+        fn edit_search_shortcut_action(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            self.edit_search_shortcut(&id);
+        }
+
+        /// "Delete" beside a search shortcut; its identifier is the
+        /// shortcut's id.
+        #[unsafe(method(deleteSearchShortcut:))]
+        fn delete_search_shortcut_action(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            self.delete_search_shortcut(&id);
+        }
+
+        /// The switch beside a search shortcut; its identifier is the
+        /// shortcut's id.
+        #[unsafe(method(searchShortcutToggled:))]
+        fn search_shortcut_toggled(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            self.toggle_search_shortcut(&id, sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        #[unsafe(method(exportSearchShortcuts:))]
+        fn export_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
+            self.export_search_shortcuts();
+        }
+
+        #[unsafe(method(importSearchShortcuts:))]
+        fn import_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
+            self.import_search_shortcuts();
+        }
+
+        #[unsafe(method(restoreSearchShortcuts:))]
+        fn restore_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
+            self.restore_search_shortcuts();
         }
 
         /// "Remove" next to a site route; its identifier is the domain.
@@ -618,6 +664,9 @@ pub struct SettingsWindowState {
     /// table as it scrolls (`shortcuts_pane`).
     shortcut_list: RefCell<Vec<shortcuts_pane::ShortcutListItem>>,
     shortcut_row_heights: Cell<shortcuts_pane::RowHeights>,
+    /// The Search pane's list while it is shown, so a rebuild keeps how
+    /// far it was scrolled (`search_pane`).
+    search_list: RefCell<Option<Retained<objc2_app_kit::NSScrollView>>>,
 }
 
 thread_local! {
@@ -690,6 +739,7 @@ impl SettingsWindowController {
             shortcut_search: RefCell::new(None),
             shortcut_list: RefCell::new(Vec::new()),
             shortcut_row_heights: Cell::new(shortcuts_pane::RowHeights::default()),
+            search_list: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -720,6 +770,9 @@ impl SettingsWindowController {
         };
         let mtm = self.mtm();
         let pane = self.ivars().pane.get();
+        // Kept only while the Search pane is rebuilt in place.
+        let search_offset = self.search_list_offset().filter(|_| pane == Pane::Search);
+        self.ivars().search_list.borrow_mut().take();
         // Like macOS's settings windows, the title names the pane.
         window.setTitle(&NSString::from_str(text(pane.title())));
 
@@ -755,6 +808,8 @@ impl SettingsWindowController {
             // The command list uses the window's whole width; a label
             // column would take a quarter of it for one word.
             Pane::Shortcuts => content.addArrangedSubview(&self.shortcuts_list(mtm)),
+            // Each shortcut's row needs the window's width (`search_pane`).
+            Pane::Search => content.addArrangedSubview(&self.search_shortcuts_pane(mtm)),
             _ => content.addArrangedSubview(&form(self.pane_rows(pane, mtm), mtm)),
         }
         // Keeps the width when a pane's controls are narrow.
@@ -766,6 +821,9 @@ impl SettingsWindowController {
         window.setContentView(Some(&content));
         let size = content.fittingSize();
         self.resize_keeping_top(window, NSSize::new(width, size.height));
+        if let Some(offset) = search_offset {
+            self.scroll_search_list_to(offset);
+        }
     }
 
     /// The rows of `pane`.
@@ -815,8 +873,8 @@ impl SettingsWindowController {
             Pane::Extensions => {
                 vec![(Text::SettingsInstalledExtensions, self.extensions_list(mtm))]
             }
-            // Not a form: the pane fills the window (`rebuild`).
-            Pane::Shortcuts => Vec::new(),
+            // Not forms: these panes fill the window (`rebuild`).
+            Pane::Shortcuts | Pane::Search => Vec::new(),
         }
     }
 

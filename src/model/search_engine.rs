@@ -3,12 +3,17 @@
 //! alternatives the user can pick in Settings > General.
 //!
 //! The user can add engines of their own (decision 57, ADR 0036 "Custom
-//! search engines"): a name, an address with `%s` where the words go, and
-//! optionally a keyword. Typing `<keyword> <words>` in the address field
-//! searches with that engine; a custom engine can also be the default.
-//! [`validated`] is the gate every added engine passes: https only,
-//! exactly one `%s`, and not in the host, so typed words can never
-//! choose which server they are sent to.
+//! search engines"): a name and an address with `%s` where the words go.
+//! A custom engine can be the default. [`validated_address`] is the gate
+//! every added engine, and every search shortcut (`search_shortcuts`),
+//! passes: https only, exactly one `%s`, and not in the host, so typed
+//! words can never choose which server they are sent to.
+//!
+//! Engines once had an optional keyword (`<keyword> <words>`). Search
+//! shortcuts replaced it (decision 60d, ADR 0039): the keywords stored
+//! before are read once by [`legacy_keywords`] and become shortcuts.
+//! [`SearchEngines::plan`] looks for a shortcut first (`!w rust`), then
+//! falls back to the default engine.
 //!
 //! wong never contacts an engine by itself: no suggestions, no icons.
 //! An engine's address is only ever loaded in a tab, when the user
@@ -18,6 +23,8 @@
 //! the custom engines as JSON.
 
 use serde::{Deserialize, Serialize};
+
+use crate::model::search_shortcuts::{SearchShortcut, find_bang};
 
 /// A search engine wong can send typed text to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +94,9 @@ impl SearchEngine {
 }
 
 /// Percent-encodes everything except RFC 3986 unreserved characters, so the
-/// query survives as a single `q` parameter value.
-fn percent_encode(text: &str) -> String {
+/// query survives as a single `q` parameter value (or a path segment).
+/// Search shortcuts encode the same way.
+pub(crate) fn percent_encode(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len() * 3);
     for byte in text.bytes() {
         let is_unreserved =
@@ -108,9 +116,8 @@ pub const PLACEHOLDER: &str = "%s";
 /// Before a custom engine's name in the stored default (`custom:Name`).
 const CUSTOM_CODE_PREFIX: &str = "custom:";
 
-/// The longest name, keyword and address a custom engine may have.
-const NAME_LIMIT: usize = 40;
-const KEYWORD_LIMIT: usize = 20;
+/// The longest name and address a custom engine may have.
+pub(crate) const NAME_LIMIT: usize = 40;
 const ADDRESS_LIMIT: usize = 2000;
 
 /// A search engine the user added.
@@ -120,10 +127,6 @@ pub struct CustomEngine {
     pub name: String,
     /// An https address with one [`PLACEHOLDER`] after its host.
     pub address: String,
-    /// The word that picks this engine in the address field
-    /// (`<keyword> <words>`), if it has one.
-    #[serde(default)]
-    pub keyword: Option<String>,
 }
 
 impl CustomEngine {
@@ -153,23 +156,23 @@ pub enum EngineProblem {
     /// The `%s` is in the host (or before it), where the typed words
     /// would choose the server.
     PlaceholderInHost,
-    /// The keyword has a space or control character, or is too long.
-    KeywordMalformed,
-    /// Another added engine already has the keyword.
-    KeywordTaken,
+}
+
+/// Whether `name` can name an engine or a shortcut: not empty, at most
+/// [`NAME_LIMIT`] characters, no control characters. Expects it trimmed.
+pub(crate) fn is_usable_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().count() <= NAME_LIMIT && !name.chars().any(char::is_control)
 }
 
 /// Checks a custom engine as typed in Settings and returns it cleaned
-/// up (trimmed; an empty keyword is none). `existing` are the engines
-/// already added.
+/// up (trimmed). `existing` are the engines already added.
 pub fn validated(
     name: &str,
     address: &str,
-    keyword: &str,
     existing: &[CustomEngine],
 ) -> Result<CustomEngine, EngineProblem> {
     let name = name.trim();
-    if name.is_empty() || name.chars().count() > NAME_LIMIT || name.chars().any(char::is_control) {
+    if !is_usable_name(name) {
         return Err(EngineProblem::NameMissing);
     }
     let same_name = |other: &str| other.to_lowercase() == name.to_lowercase();
@@ -180,7 +183,17 @@ pub fn validated(
     {
         return Err(EngineProblem::NameTaken);
     }
+    Ok(CustomEngine {
+        name: name.to_string(),
+        address: validated_address(address)?,
+    })
+}
 
+/// Checks an address template typed for an engine or a search shortcut
+/// and returns it trimmed, with its scheme in lower case: https only, a
+/// plain host, no spaces, exactly one [`PLACEHOLDER`], and that one after
+/// the host, so the typed words can never pick the server.
+pub fn validated_address(address: &str) -> Result<String, EngineProblem> {
     let address = address.trim();
     let after_scheme = address
         .get(..HTTPS_PREFIX.len())
@@ -188,10 +201,7 @@ pub fn validated(
         .map(|_| &address[HTTPS_PREFIX.len()..])
         .ok_or(EngineProblem::AddressNotHttps)?;
     let has_odd_characters = address.chars().any(|c| c.is_whitespace() || c.is_control());
-    let authority = after_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
+    let authority = authority_of(after_scheme);
     if has_odd_characters || address.len() > ADDRESS_LIMIT || authority.is_empty() {
         return Err(EngineProblem::AddressMalformed);
     }
@@ -211,29 +221,24 @@ pub fn validated(
     if !host_is_plain {
         return Err(EngineProblem::AddressMalformed);
     }
+    Ok(format!("{HTTPS_PREFIX}{after_scheme}"))
+}
 
-    let keyword = keyword.trim();
-    let keyword_is_odd = keyword.chars().count() > KEYWORD_LIMIT
-        || keyword.chars().any(|c| c.is_whitespace() || c.is_control());
-    if keyword_is_odd {
-        return Err(EngineProblem::KeywordMalformed);
-    }
-    let keyword_taken = !keyword.is_empty()
-        && existing.iter().any(|engine| {
-            engine
-                .keyword
-                .as_deref()
-                .is_some_and(|taken| taken.to_lowercase() == keyword.to_lowercase())
-        });
-    if keyword_taken {
-        return Err(EngineProblem::KeywordTaken);
-    }
+/// The host (and port) of an address without its scheme: everything
+/// before the first `/`, `?` or `#`.
+fn authority_of(after_scheme: &str) -> &str {
+    after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+}
 
-    Ok(CustomEngine {
-        name: name.to_string(),
-        address: format!("{HTTPS_PREFIX}{after_scheme}"),
-        keyword: (!keyword.is_empty()).then(|| keyword.to_string()),
-    })
+/// The site's front page for an address [`validated_address`] accepted:
+/// `https://`, its host and `/`. A search shortcut typed without words
+/// opens it (`!w` alone opens Wikipedia).
+pub fn home_of(address: &str) -> String {
+    let after_scheme = address.get(HTTPS_PREFIX.len()..).unwrap_or_default();
+    format!("{HTTPS_PREFIX}{}/", authority_of(after_scheme))
 }
 
 const HTTPS_PREFIX: &str = "https://";
@@ -241,22 +246,39 @@ const HTTPS_PREFIX: &str = "https://";
 /// What a search from the address field will do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchPlan {
-    /// The engine that will be used, by its name.
+    /// The engine or search shortcut that will be used, by its name.
     pub engine_name: String,
-    /// The words that will be searched for (without a keyword).
+    /// The words that will be searched for (without a shortcut's `!w`).
     pub query: String,
     /// The results page to load.
     pub url: String,
+    /// The search shortcut the typed text named, when it named one.
+    pub shortcut: Option<ShortcutUse>,
+}
+
+/// How a search shortcut is used by a [`SearchPlan`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortcutUse {
+    /// The shortcut's trigger, without the `!`.
+    pub trigger: String,
+    /// The shortcut was typed alone, without words: the plan opens the
+    /// site's front page ([`home_of`]) instead of searching.
+    pub opens_home: bool,
 }
 
 /// The engines the address field searches with: the built-in ones, the
-/// ones the user added, and which of them is the default.
+/// ones the user added, which of them is the default, and the search
+/// shortcuts that apply where the text is typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchEngines {
     default_built_in: SearchEngine,
     /// The name of the custom engine that is the default, when one is.
     default_custom: Option<String>,
     custom: Vec<CustomEngine>,
+    /// The shortcuts that are switched on and apply in the window the
+    /// text is typed in (`SearchShortcuts::active_for`). Empty unless
+    /// [`SearchEngines::with_shortcuts`] gave some.
+    shortcuts: Vec<SearchShortcut>,
 }
 
 impl Default for SearchEngines {
@@ -272,6 +294,7 @@ impl From<SearchEngine> for SearchEngines {
             default_built_in: engine,
             default_custom: None,
             custom: Vec::new(),
+            shortcuts: Vec::new(),
         }
     }
 }
@@ -281,6 +304,51 @@ impl From<SearchEngine> for SearchEngines {
 struct StoredEngines {
     #[serde(default)]
     engines: Vec<CustomEngine>,
+}
+
+/// A custom engine as stored before search shortcuts existed, with the
+/// keyword it may have had. Read only by [`legacy_keywords`].
+#[derive(Deserialize)]
+struct LegacyEngine {
+    name: String,
+    address: String,
+    #[serde(default)]
+    keyword: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct LegacyEngines {
+    #[serde(default)]
+    engines: Vec<LegacyEngine>,
+}
+
+/// An engine's keyword from before search shortcuts (decision 60d).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyKeyword {
+    pub engine_name: String,
+    pub address: String,
+    pub keyword: String,
+}
+
+/// The keywords of the custom engines stored in `custom_json`, in their
+/// order, for the one-time move into search shortcuts. Engines without a
+/// keyword, and text that is not the stored form, give nothing.
+pub fn legacy_keywords(custom_json: Option<&str>) -> Vec<LegacyKeyword> {
+    let stored: LegacyEngines = custom_json
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+    stored
+        .engines
+        .into_iter()
+        .filter_map(|engine| {
+            let keyword = engine.keyword?.trim().to_string();
+            (!keyword.is_empty()).then_some(LegacyKeyword {
+                engine_name: engine.name,
+                address: engine.address,
+                keyword,
+            })
+        })
+        .collect()
 }
 
 impl SearchEngines {
@@ -294,8 +362,7 @@ impl SearchEngines {
             .unwrap_or_default();
         let mut custom: Vec<CustomEngine> = Vec::new();
         for engine in stored.engines {
-            let keyword = engine.keyword.as_deref().unwrap_or_default();
-            if let Ok(engine) = validated(&engine.name, &engine.address, keyword, &custom) {
+            if let Ok(engine) = validated(&engine.name, &engine.address, &custom) {
                 custom.push(engine);
             }
         }
@@ -359,9 +426,19 @@ impl SearchEngines {
         }
     }
 
+    /// These engines with `shortcuts` as the search shortcuts [`plan`]
+    /// looks for: the ones switched on that apply where the text is
+    /// typed (`SearchShortcuts::active_for`).
+    ///
+    /// [`plan`]: SearchEngines::plan
+    pub fn with_shortcuts(mut self, shortcuts: Vec<SearchShortcut>) -> SearchEngines {
+        self.shortcuts = shortcuts;
+        self
+    }
+
     /// Adds an engine after checking it ([`validated`]).
-    pub fn add(&mut self, name: &str, address: &str, keyword: &str) -> Result<(), EngineProblem> {
-        let engine = validated(name, address, keyword, &self.custom)?;
+    pub fn add(&mut self, name: &str, address: &str) -> Result<(), EngineProblem> {
+        let engine = validated(name, address, &self.custom)?;
         self.custom.push(engine);
         Ok(())
     }
@@ -381,54 +458,49 @@ impl SearchEngines {
         self.custom.iter().find(|engine| engine.name == name)
     }
 
-    /// The added engine whose keyword starts `text`, and the words after
-    /// the keyword. A keyword alone, without words, picks nothing.
-    fn keyword_search<'a>(&'a self, text: &'a str) -> Option<(&'a CustomEngine, &'a str)> {
-        let (first_word, rest) = text.split_once(char::is_whitespace)?;
-        let words = rest.trim();
-        if words.is_empty() {
-            return None;
-        }
-        let engine = self.custom.iter().find(|engine| {
-            engine
-                .keyword
-                .as_deref()
-                .is_some_and(|keyword| keyword.to_lowercase() == first_word.to_lowercase())
-        })?;
-        Some((engine, words))
-    }
-
     /// What searching for `text` (as typed in the address field) will
-    /// do: with the engine its first word is the keyword of, else with
-    /// the default engine.
+    /// do: with the search shortcut it names at its start or its end
+    /// (`!w rust`, `rust !w`; `search_shortcuts::find_bang`), else with
+    /// the default engine. A shortcut alone opens its site's front page.
     pub fn plan(&self, text: &str) -> SearchPlan {
         let text = text.trim();
-        if let Some((engine, words)) = self.keyword_search(text) {
-            return SearchPlan {
-                engine_name: engine.name.clone(),
-                query: words.to_string(),
-                url: engine.search_url(words),
-            };
+        let Some(found) = find_bang(text, &self.shortcuts) else {
+            return self.default_search(text);
+        };
+        let shortcut = found.shortcut;
+        let opens_home = found.query.is_empty();
+        SearchPlan {
+            engine_name: shortcut.name.clone(),
+            url: if opens_home {
+                home_of(&shortcut.url)
+            } else {
+                shortcut.search_url(found.query)
+            },
+            query: found.query.to_string(),
+            shortcut: Some(ShortcutUse {
+                trigger: shortcut.trigger.clone(),
+                opens_home,
+            }),
         }
-        self.default_search(text)
     }
 
-    /// A search for `text` with the default engine, whatever its first
-    /// word is: for words that were not typed into the address field (a
-    /// selection on a page), where a keyword would be a surprise.
+    /// A search for `text` with the default engine, whatever it holds:
+    /// for words that were not typed into the address field (a selection
+    /// on a page), where a search shortcut would be a surprise.
     pub fn default_search(&self, text: &str) -> SearchPlan {
         let text = text.trim();
-        match self.default_custom_engine() {
-            Some(engine) => SearchPlan {
-                engine_name: engine.name.clone(),
-                query: text.to_string(),
-                url: engine.search_url(text),
-            },
-            None => SearchPlan {
-                engine_name: self.default_built_in.name().to_string(),
-                query: text.to_string(),
-                url: self.default_built_in.search_url(text),
-            },
+        let (engine_name, url) = match self.default_custom_engine() {
+            Some(engine) => (engine.name.clone(), engine.search_url(text)),
+            None => (
+                self.default_built_in.name().to_string(),
+                self.default_built_in.search_url(text),
+            ),
+        };
+        SearchPlan {
+            engine_name,
+            query: text.to_string(),
+            url,
+            shortcut: None,
         }
     }
 }
@@ -440,7 +512,7 @@ mod tests {
     fn engines_with_wiki() -> SearchEngines {
         let mut engines = SearchEngines::default();
         engines
-            .add("Wiki", "https://wiki.example/search?q=%s&lang=en", "w")
+            .add("Wiki", "https://wiki.example/search?q=%s&lang=en")
             .expect("a valid engine");
         engines
     }
@@ -448,8 +520,7 @@ mod tests {
     #[test]
     fn an_added_engine_must_be_https_with_one_placeholder_after_the_host() {
         let none: &[CustomEngine] = &[];
-        let check =
-            |address: &str| validated("Mine", address, "", none).map(|engine| engine.address);
+        let check = |address: &str| validated("Mine", address, none).map(|engine| engine.address);
         assert_eq!(
             check(" HTTPS://search.example/?q=%s "),
             Ok("https://search.example/?q=%s".to_string())
@@ -502,73 +573,38 @@ mod tests {
     }
 
     #[test]
-    fn names_and_keywords_must_be_usable_and_free() {
+    fn names_must_be_usable_and_free() {
         let engines = engines_with_wiki();
         let existing = engines.custom();
         let address = "https://other.example/?q=%s";
         assert_eq!(
-            validated("  ", address, "", existing),
+            validated("  ", address, existing),
             Err(EngineProblem::NameMissing)
         );
         assert_eq!(
-            validated("wiki", address, "", existing),
+            validated("wiki", address, existing),
             Err(EngineProblem::NameTaken)
         );
         assert_eq!(
-            validated("duckduckgo", address, "", existing),
+            validated("duckduckgo", address, existing),
             Err(EngineProblem::NameTaken)
         );
-        assert_eq!(
-            validated("Other", address, "W", existing),
-            Err(EngineProblem::KeywordTaken)
-        );
-        assert_eq!(
-            validated("Other", address, "two words", existing),
-            Err(EngineProblem::KeywordMalformed)
-        );
-        let other = validated(" Other ", address, " o ", existing).expect("valid");
+        let other = validated(" Other ", address, existing).expect("valid");
         assert_eq!(other.name, "Other");
-        assert_eq!(other.keyword.as_deref(), Some("o"));
-        assert_eq!(
-            validated("Plain", address, "", existing).map(|engine| engine.keyword),
-            Ok(None)
-        );
     }
 
     #[test]
-    fn a_keyword_and_words_search_with_that_engine() {
+    fn without_shortcuts_everything_goes_to_the_default_engine() {
         let engines = engines_with_wiki();
-        let plan = engines.plan("w rust & wong");
-        assert_eq!(plan.engine_name, "Wiki");
-        assert_eq!(plan.query, "rust & wong");
-        assert_eq!(
-            plan.url,
-            "https://wiki.example/search?q=rust%20%26%20wong&lang=en"
-        );
-        assert_eq!(engines.plan("W  tabs").engine_name, "Wiki");
-    }
-
-    #[test]
-    fn everything_else_goes_to_the_default_engine() {
-        let engines = engines_with_wiki();
-        for typed in ["w", "w ", "wong browser", "ww rust", "rust w"] {
+        for typed in ["w", "w rust", "!w rust", "wong browser", "rust !w"] {
             let plan = engines.plan(typed);
             assert_eq!(plan.engine_name, "DuckDuckGo", "{typed}");
             assert_eq!(plan.query, typed.trim(), "{typed}");
+            assert_eq!(plan.shortcut, None, "{typed}");
         }
         assert_eq!(
             engines.plan(" wong browser ").url,
             "https://duckduckgo.com/?q=wong%20browser"
-        );
-    }
-
-    #[test]
-    fn the_typed_words_cannot_leave_their_place_in_the_address() {
-        let engines = engines_with_wiki();
-        let plan = engines.plan("w a/../b?x=1#y %s &lang=tr");
-        assert_eq!(
-            plan.url,
-            "https://wiki.example/search?q=a%2F..%2Fb%3Fx%3D1%23y%20%25s%20%26lang%3Dtr&lang=en"
         );
     }
 
@@ -595,9 +631,7 @@ mod tests {
     #[test]
     fn the_engines_round_trip_through_storage() {
         let mut engines = engines_with_wiki();
-        engines
-            .add("Docs", "https://docs.example/?q=%s", "")
-            .unwrap();
+        engines.add("Docs", "https://docs.example/?q=%s").unwrap();
         engines.set_default("custom:Docs");
         let restored =
             SearchEngines::from_stored(Some(&engines.default_code()), Some(&engines.custom_json()));
@@ -609,6 +643,8 @@ mod tests {
             .collect();
         assert_eq!(names.len(), SearchEngine::ALL.len() + 2);
         assert_eq!(names[names.len() - 2..], ["Wiki", "Docs"]);
+        // Keywords are no longer written.
+        assert!(!engines.custom_json().contains("keyword"));
     }
 
     #[test]
@@ -616,7 +652,7 @@ mod tests {
         let stored = r#"{"engines":[
             {"name":"Plain","address":"http://plain.example/?q=%s"},
             {"name":"Good","address":"https://good.example/?q=%s","keyword":"g"},
-            {"name":"Twin","address":"https://twin.example/?q=%s","keyword":"G"},
+            {"name":"good","address":"https://twin.example/?q=%s","keyword":"G"},
             {"name":"Host","address":"https://%s/"}
         ]}"#;
         let engines = SearchEngines::from_stored(Some("custom:Plain"), Some(stored));
@@ -634,6 +670,37 @@ mod tests {
         assert_eq!(
             SearchEngines::from_stored(Some("ecosia"), None).default_code(),
             "ecosia"
+        );
+    }
+
+    #[test]
+    fn the_keywords_stored_before_shortcuts_can_be_read_once() {
+        let stored = r#"{"engines":[
+            {"name":"Wiki","address":"https://wiki.example/?q=%s","keyword":" w "},
+            {"name":"Plain","address":"https://plain.example/?q=%s"},
+            {"name":"Empty","address":"https://empty.example/?q=%s","keyword":""}
+        ]}"#;
+        assert_eq!(
+            legacy_keywords(Some(stored)),
+            [LegacyKeyword {
+                engine_name: "Wiki".into(),
+                address: "https://wiki.example/?q=%s".into(),
+                keyword: "w".into(),
+            }]
+        );
+        assert!(legacy_keywords(None).is_empty());
+        assert!(legacy_keywords(Some("[]")).is_empty());
+    }
+
+    #[test]
+    fn an_address_has_a_front_page() {
+        assert_eq!(
+            home_of("https://en.wikipedia.org/w/index.php?search=%s"),
+            "https://en.wikipedia.org/"
+        );
+        assert_eq!(
+            home_of("https://search.example:8443?q=%s"),
+            "https://search.example:8443/"
         );
     }
 
@@ -663,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_is_searched_with_the_default_engine_even_after_a_keyword() {
+    fn a_selection_is_searched_with_the_default_engine() {
         let mut engines = engines_with_wiki();
         let plan = engines.default_search("  w tab sleeping ");
         assert_eq!(plan.engine_name, "DuckDuckGo");

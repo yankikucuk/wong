@@ -26,6 +26,7 @@ pub mod page_source;
 pub mod pending_titles;
 pub mod proxies;
 pub mod search_engine;
+pub mod search_shortcuts;
 pub mod session;
 pub mod share_format;
 pub mod share_text;

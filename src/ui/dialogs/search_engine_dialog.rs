@@ -1,7 +1,8 @@
 //! The dialog that adds a search engine (project decision 57, ADR 0036
-//! "Custom search engines"): name, address and keyword. Settings >
-//! General opens it; the rules an engine must pass are in
-//! `model::search_engine`.
+//! "Custom search engines"): name and address. Settings > General opens
+//! it; the rules an engine must pass are in `model::search_engine`.
+//! Engines had a keyword here once; search shortcuts replaced it
+//! (decision 60d, `search_shortcut_dialog`).
 
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn};
 use objc2_foundation::{MainThreadMarker, NSString};
@@ -20,7 +21,6 @@ const FIELD_WIDTH: f64 = 260.0;
 pub struct TypedEngine {
     pub name: String,
     pub address: String,
-    pub keyword: String,
 }
 
 /// Asks for a new search engine, starting from `typed` (what was typed
@@ -46,17 +46,10 @@ pub fn ask(
         FIELD_WIDTH,
         mtm,
     );
-    let keyword = dialog::text_field(
-        &typed.keyword,
-        Some(text(Text::SearchEngineKeywordExample)),
-        FIELD_WIDTH,
-        mtm,
-    );
     let accessory = form(
         &[
             (Text::SearchEngineName, name.surface),
             (Text::SearchEngineAddress, address.surface),
-            (Text::SearchEngineKeyword, keyword.surface),
         ],
         mtm,
     );
@@ -68,12 +61,12 @@ pub fn ask(
     Some(TypedEngine {
         name: name.input.stringValue().to_string(),
         address: address.input.stringValue().to_string(),
-        keyword: keyword.input.stringValue().to_string(),
     })
 }
 
-/// What to tell the user about `problem`.
-fn problem_text(problem: EngineProblem) -> Text {
+/// What to tell the user about `problem`; the search shortcut dialog
+/// says the same about an address.
+pub fn problem_text(problem: EngineProblem) -> Text {
     match problem {
         EngineProblem::NameMissing => Text::SearchEngineProblemName,
         EngineProblem::NameTaken => Text::SearchEngineProblemNameTaken,
@@ -82,7 +75,5 @@ fn problem_text(problem: EngineProblem) -> Text {
         EngineProblem::PlaceholderMissing => Text::SearchEngineProblemNoPlaceholder,
         EngineProblem::PlaceholderRepeated => Text::SearchEngineProblemManyPlaceholders,
         EngineProblem::PlaceholderInHost => Text::SearchEngineProblemPlaceholderInHost,
-        EngineProblem::KeywordMalformed => Text::SearchEngineProblemKeyword,
-        EngineProblem::KeywordTaken => Text::SearchEngineProblemKeywordTaken,
     }
 }

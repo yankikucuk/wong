@@ -234,6 +234,8 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorOpenInDefaultApp => "Varsayılan Uygulamada Aç",
         Text::SuggestSearchFor => "“{query}” için ara",
         Text::SuggestGoTo => "{site} adresine git",
+        Text::SuggestSearchSiteFor => "{name} içinde “{query}” ara",
+        Text::SuggestOpenShortcutSite => "{name} sitesini aç",
         Text::SuggestSwitchToTab => "Sekmeye geç",
         Text::SuggestOpenTabs => "Açık sekmeler",
         Text::SuggestPages => "Yer imleri ve geçmiş",
@@ -316,17 +318,15 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsSearchEngines => "Arama motorların:",
         Text::SettingsAddSearchEngine => "Arama Motoru Ekle…",
         Text::SettingsSearchEnginesNote => {
-            "Bir motorla aramak için adres alanına anahtar sözcüğünü, bir boşluk ve aradığın sözcükleri yaz. wong bir motora yalnızca onunla arama yaptığında bağlanır."
+            "Eklediğin motor varsayılan arama motoru olabilir. Bir sitede, sözcüklerinin önüne ya da arkasına yazılan !w gibi bir kısayolla aramak için Ayarlar > Arama'da bir arama kısayolu ekle. wong bir motora yalnızca onunla arama yaptığında bağlanır."
         }
         Text::SearchEngineNewTitle => "Arama motoru ekle",
         Text::SearchEngineNewNote => {
-            "Adres https:// ile başlamalı ve sözcüklerinin geleceği yerde bir kez %s içermeli. Anahtar sözcük isteğe bağlıdır."
+            "Adres https:// ile başlamalı ve sözcüklerinin geleceği yerde bir kez %s içermeli."
         }
         Text::SearchEngineName => "Ad:",
         Text::SearchEngineAddress => "Adres:",
-        Text::SearchEngineKeyword => "Anahtar sözcük:",
         Text::SearchEngineAddressExample => "https://example.com/search?q=%s",
-        Text::SearchEngineKeywordExample => "isteğe bağlı, örneğin w",
         Text::SearchEngineProblemName => "Motora en çok 40 karakterlik bir ad ver.",
         Text::SearchEngineProblemNameTaken => "Bu adı başka bir arama motoru kullanıyor.",
         Text::SearchEngineProblemHttps => {
@@ -343,12 +343,6 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SearchEngineProblemPlaceholderInHost => {
             "%s site adından sonra gelmeli; böylece sözcüklerin siteyi seçemez."
-        }
-        Text::SearchEngineProblemKeyword => {
-            "Anahtar sözcük boşluksuz, en çok 20 karakterlik tek bir sözcüktür."
-        }
-        Text::SearchEngineProblemKeywordTaken => {
-            "Bu anahtar sözcüğü başka bir arama motoru kullanıyor."
         }
 
         Text::SettingsAutoplay => "Otomatik oynatma:",
@@ -840,5 +834,71 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsTabPreviewsNote => {
             "Sayfanın başlığını, sitesini ve bir görüntüsünü gösteren küçük bir kart. Görüntü kart açılınca alınır, kapanınca atılır; uyuyan sekme bunun için uyandırılmaz."
         }
+        Text::SettingsPaneSearch => "Arama",
+        Text::SettingsAddSearchShortcut => "Kısayol Ekle…",
+        Text::SettingsRestoreSearchShortcuts => "Varsayılanları Geri Yükle…",
+        Text::SettingsSearchShortcutsNote => {
+            "Bir sitede aramak için kısayolu sözcüklerinin önüne ya da arkasına yaz: !w rust ya da rust !w. Tek başına yazılırsa siteyi açar. Bazı kapsayıcılarla sınırlı kısayollar, o kapsayıcıları kullanan çalışma alanlarında çalışır; gizli pencereler yalnızca tüm kapsayıcılar için olanları kullanır. wong bir siteye yalnızca orada arama yaptığında bağlanır."
+        }
+        Text::SettingsSearchShortcutsEmpty => {
+            "Arama kısayolu yok. Bir tane ekle ya da hazır olanları geri yükle."
+        }
+        Text::SettingsSearchShortcutOn => "Açık: kapatmak için tıkla",
+        Text::SettingsSearchShortcutOff => "Kapalı: açmak için tıkla",
+        Text::SettingsSearchShortcutCannotTurnOn => "Bu kısayol açılamıyor",
+        Text::SearchShortcutNewTitle => "Arama kısayolu ekle",
+        Text::SearchShortcutEditTitle => "Arama kısayolunu düzenle",
+        Text::SearchShortcutDialogNote => {
+            "Kısayolu adres alanına ! işaretinden sonra yaz. Adres https:// ile başlamalı ve sözcüklerinin geleceği yerde bir kez %s içermeli."
+        }
+        Text::SearchShortcutTriggerExample => "örneğin !w",
+        Text::SearchShortcutTrigger => "Kısayol:",
+        Text::SearchShortcutScope => "Nerede:",
+        Text::SearchShortcutScopeList => "Kapsayıcılar:",
+        Text::SearchShortcutScopeAll => "Tüm kapsayıcılar",
+        Text::SearchShortcutScopeChosen => "Yalnızca aşağıdakiler",
+        Text::SearchShortcutProblemName => "Kısayola en çok 40 karakterlik bir ad ver.",
+        Text::SearchShortcutProblemTrigger => {
+            "Kısayol, ! işaretinden sonra yazılan, en çok 20 harf, rakam, tire, alt çizgi ya da noktadan oluşan tek bir sözcüktür."
+        }
+        Text::SearchShortcutProblemTriggerTaken => {
+            "{trigger} bu kısayolun geçerli olduğu yerde “{name}” tarafından kullanılıyor. Başka bir kısayol seç ya da önce onu kapat."
+        }
+        Text::SearchShortcutProblemNoContainer => {
+            "En az bir kapsayıcı seç ya da kısayolu tüm kapsayıcılarda kullan."
+        }
+        Text::SearchShortcutDeleteTitle => "“{name}” arama kısayolu silinsin mi?",
+        Text::SearchShortcutDeleteBuiltInNote => {
+            "Bu hazır bir kısayol: Varsayılanları Geri Yükle onu geri getirir."
+        }
+        Text::SearchShortcutDeleteOwnNote => "Bu geri alınamaz.",
+        Text::SearchShortcutRestoreTitle => "Hazır arama kısayolları geri yüklensin mi?",
+        Text::SearchShortcutRestoreNote => {
+            "Düzenlediğin, kapattığın ya da sildiğin hazır kısayollar ilk hâllerine döner. Kendi kısayolların kalır; kısayolunu seninkilerden birinin kullandığı hazır kısayol kapalı olarak geri gelir."
+        }
+        Text::SearchShortcutRestore => "Geri Yükle",
+        Text::SearchShortcutExportFailed => "Arama kısayolları bu dosyaya kaydedilemedi.",
+        Text::SearchShortcutImportUnreadable => "Bu dosya okunamadı ya da 1 MB'tan büyük.",
+        Text::SearchShortcutImportNotAFile => "Bu dosya bir wong arama kısayolları dosyası değil.",
+        Text::SearchShortcutImportNewer => {
+            "Bu dosya daha yeni bir wong ile yapılmış. İçe aktarmak için wong'u güncelle."
+        }
+        Text::SearchShortcutImportTitle => "Arama kısayolların değiştirilsin mi?",
+        Text::SearchShortcutImportSummary => {
+            "“{file}” içinde kullanılabilir {count} kısayol var. Şu anki kısayollarının yerini alırlar."
+        }
+        Text::SearchShortcutImportSkipped => "{count} kayıt alınmıyor:",
+        Text::SearchShortcutImportMore => "…ve {count} kayıt daha.",
+        Text::SearchShortcutImportSwitchedOff => {
+            "Aynı sözcüğü başka bir kısayol kullandığı için kapalı gelir: {names}."
+        }
+        Text::SearchShortcutImportReplace => "Değiştir",
+        Text::SearchShortcutEntryMalformed => "adı, kısayolu ya da adresi eksik",
+        Text::SearchShortcutEntryNoContainer => "kapsayıcılarından hiçbiri burada yok",
+        Text::SearchShortcutEntryTooMany => "dosyada 500'den fazla kısayol var",
+        Text::SearchShortcutEntryNumber => "{number}. kayıt",
+        Text::SearchShortcutScopeEverywhere => "Tüm kapsayıcılar",
+        Text::SearchShortcutScopeShared => "Kapsayıcı yok",
+        Text::SearchShortcutScopeNowhere => "Kapsayıcısı kalmadı: kullanılmıyor",
     }
 }

@@ -83,7 +83,8 @@ pub(super) fn wide_note(content: Text, mtm: MainThreadMarker) -> Retained<NSView
     )
 }
 
-fn note_of_width(content: Text, width: f64, mtm: MainThreadMarker) -> Retained<NSView> {
+/// A note wrapped to `width` points (a pane that fills its window).
+pub(super) fn note_of_width(content: Text, width: f64, mtm: MainThreadMarker) -> Retained<NSView> {
     let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text(content)), mtm);
     label.setFont(Some(&controls::font(type_size::CAPTION, Weight::Regular)));
     label.setTextColor(Some(&colors::TEXT_SECONDARY.color()));

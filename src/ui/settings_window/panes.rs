@@ -10,6 +10,8 @@ pub enum Pane {
     /// Language, search engine, default browser.
     #[default]
     General,
+    /// Search shortcuts (decision 60d).
+    Search,
     /// Tab layout, sleeping tabs, site routing.
     Tabs,
     /// What sites may do: autoplay, location, camera and microphone.
@@ -25,8 +27,9 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 7] = [
+    pub const ALL: [Pane; 8] = [
         Pane::General,
+        Pane::Search,
         Pane::Tabs,
         Pane::Websites,
         Pane::Privacy,
@@ -39,6 +42,7 @@ impl Pane {
     pub fn identifier(self) -> &'static str {
         match self {
             Pane::General => "wong.settings.general",
+            Pane::Search => "wong.settings.search",
             Pane::Tabs => "wong.settings.tabs",
             Pane::Websites => "wong.settings.websites",
             Pane::Privacy => "wong.settings.privacy",
@@ -55,11 +59,11 @@ impl Pane {
     }
 
     /// How wide the Settings window is while the pane shows, in points.
-    /// The form panes share one width; Shortcuts is wider, because its
-    /// rows hold a command's name and several shortcuts side by side.
+    /// The form panes share one width; Shortcuts and Search are wider,
+    /// because their rows hold a name and several things beside it.
     pub fn window_width(self) -> f64 {
         match self {
-            Pane::Shortcuts => 720.0,
+            Pane::Shortcuts | Pane::Search => 720.0,
             _ => 560.0,
         }
     }
@@ -68,6 +72,7 @@ impl Pane {
     pub fn title(self) -> Text {
         match self {
             Pane::General => Text::SettingsGeneral,
+            Pane::Search => Text::SettingsPaneSearch,
             Pane::Tabs => Text::SettingsPaneTabs,
             Pane::Websites => Text::SettingsPaneWebsites,
             Pane::Privacy => Text::SettingsPrivacy,
@@ -83,10 +88,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_shortcuts_pane_is_wider() {
+    fn only_the_list_panes_are_wider() {
         let form_width = Pane::General.window_width();
         for pane in Pane::ALL {
-            if pane == Pane::Shortcuts {
+            if matches!(pane, Pane::Shortcuts | Pane::Search) {
                 assert!(pane.window_width() > form_width);
             } else {
                 assert_eq!(pane.window_width(), form_width, "{pane:?}");

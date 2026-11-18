@@ -9,6 +9,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults
 
 use crate::localization::Language;
 use crate::model::search_engine::SearchEngines;
+use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
 use crate::model::site_permissions::{self, Capability, Decision};
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
@@ -22,6 +23,7 @@ const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
 const SEARCH_ENGINE_KEY: &str = "SearchEngine";
 const SITE_SETTINGS_KEY: &str = "SiteSettings";
 const CUSTOM_SEARCH_ENGINES_KEY: &str = "CustomSearchEngines";
+const SEARCH_SHORTCUTS_KEY: &str = "SearchShortcuts";
 const MINIMUM_FONT_SIZE_KEY: &str = "MinimumFontSize";
 const DEVELOPER_TOOLS_KEY: &str = "DeveloperTools";
 const DOWNLOAD_FOLDER_KEY: &str = "DownloadFolder";
@@ -515,10 +517,53 @@ pub fn search_engines() -> SearchEngines {
 }
 
 pub fn set_search_engines(engines: &SearchEngines) {
+    // Engines are written without keywords now: the keywords must have
+    // become search shortcuts before that (decision 60d).
+    migrate_search_shortcuts();
     write_string(SEARCH_ENGINE_KEY, Some(&engines.default_code()));
     if engines.custom().is_empty() {
         write_string(CUSTOM_SEARCH_ENGINES_KEY, None);
     } else {
+        write_string(CUSTOM_SEARCH_ENGINES_KEY, Some(&engines.custom_json()));
+    }
+}
+
+/// The engines for text typed in a window at `scope`: [`search_engines`]
+/// with the search shortcuts that are on and apply there (decision 60d).
+pub fn search_engines_for(scope: &WindowScope) -> SearchEngines {
+    search_engines().with_shortcuts(search_shortcuts().active_for(scope))
+}
+
+/// The search shortcuts (decision 60d, ADR 0039). The first read after
+/// the update makes them ([`migrate_search_shortcuts`]). Unedited
+/// built-in addresses follow the interface language as it is now.
+pub fn search_shortcuts() -> SearchShortcuts {
+    migrate_search_shortcuts();
+    read_string(SEARCH_SHORTCUTS_KEY)
+        .and_then(|json| SearchShortcuts::from_json(&json, resolved_language()))
+        .unwrap_or_else(|| SearchShortcuts::stock(resolved_language()))
+}
+
+pub fn set_search_shortcuts(shortcuts: &SearchShortcuts) {
+    write_string(SEARCH_SHORTCUTS_KEY, Some(&shortcuts.to_json()));
+}
+
+/// Makes the search shortcuts once, on the first run that has them: the
+/// built-ins plus one shortcut for each custom engine's keyword, then
+/// writes the engines again without their keywords. Does nothing once the
+/// shortcuts are stored, so it runs at launch and before any write of
+/// the engines, and never twice.
+pub fn migrate_search_shortcuts() {
+    if read_string(SEARCH_SHORTCUTS_KEY).is_some() {
+        return;
+    }
+    let stored_engines = read_string(CUSTOM_SEARCH_ENGINES_KEY);
+    let keywords = crate::model::search_engine::legacy_keywords(stored_engines.as_deref());
+    let mut new_uuid = || objc2_foundation::NSUUID::new().UUIDString().to_string();
+    let shortcuts = SearchShortcuts::migrated(&keywords, resolved_language(), &mut new_uuid);
+    set_search_shortcuts(&shortcuts);
+    if stored_engines.is_some() {
+        let engines = search_engines();
         write_string(CUSTOM_SEARCH_ENGINES_KEY, Some(&engines.custom_json()));
     }
 }

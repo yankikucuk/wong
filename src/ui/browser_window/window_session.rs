@@ -174,7 +174,7 @@ impl BrowserWindowController {
         }
         let initial_urls: Vec<String> = initial_inputs
             .iter()
-            .filter_map(|input| address_input::resolve(input, &settings::search_engines()))
+            .filter_map(|input| address_input::resolve(input, &controller.search_engines()))
             .collect();
         if initial_urls.is_empty() {
             controller.open_new_tab(None);
@@ -217,7 +217,7 @@ impl BrowserWindowController {
         match front {
             Some(controller) => {
                 for address in addresses {
-                    if let Some(url) = address_input::resolve(address, &settings::search_engines())
+                    if let Some(url) = address_input::resolve(address, &controller.search_engines())
                     {
                         let opened = controller.routed_workspace(&url).is_some_and(|target| {
                             controller.switch_workspace_opening(&target, Some(&url))

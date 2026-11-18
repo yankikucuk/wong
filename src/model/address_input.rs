@@ -33,7 +33,7 @@ const ALLOWED_SCHEMES: [&str; 5] = ["https://", "http://", "about:", "wong://", 
 /// "apple.com"            -> "https://apple.com"
 /// "localhost:8080/app"   -> "http://localhost:8080/app"
 /// "rust ownership rules" -> "https://duckduckgo.com/?q=rust%20ownership%20rules"
-/// "w rust"               -> the engine with the keyword "w", searching for "rust"
+/// "!w rust", "rust !w"   -> the search shortcut "w", searching for "rust"
 /// "site.i2p/page"        -> "http://site.i2p/page"
 /// ```
 pub fn resolve(input: &str, engines: &SearchEngines) -> Option<String> {
@@ -355,16 +355,27 @@ mod tests {
     }
 
     #[test]
-    fn a_keyword_before_the_words_picks_its_engine() {
-        let mut engines = SearchEngines::default();
-        engines
-            .add("Wiki", "https://wiki.example/?search=%s", "w")
-            .expect("a valid engine");
-        assert_eq!(
-            super::resolve("w tab sleeping", &engines),
-            Some("https://wiki.example/?search=tab%20sleeping".into())
+    fn a_search_shortcut_picks_its_site() {
+        use crate::localization::Language;
+        use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
+        let engines = SearchEngines::default().with_shortcuts(
+            SearchShortcuts::stock(Language::English).active_for(&WindowScope::Shared),
         );
-        // An address stays an address, and one word stays a search.
+        let wikipedia = "https://en.wikipedia.org/w/index.php?search=";
+        assert_eq!(
+            super::resolve("!w tab sleeping", &engines),
+            Some(format!("{wikipedia}tab%20sleeping"))
+        );
+        assert_eq!(
+            super::resolve("rust !W", &engines),
+            Some(format!("{wikipedia}rust"))
+        );
+        // Alone, the shortcut opens the site's front page.
+        assert_eq!(
+            super::resolve("!w", &engines),
+            Some("https://en.wikipedia.org/".into())
+        );
+        // An address stays an address, and a plain word stays a search.
         assert_eq!(
             super::resolve("w.example", &engines),
             Some("https://w.example".into())
@@ -373,6 +384,7 @@ mod tests {
             super::resolve("w", &engines),
             Some(format!("{SEARCH_URL_PREFIX}w"))
         );
+        assert!(!looks_like_address("!w"));
     }
 
     #[test]

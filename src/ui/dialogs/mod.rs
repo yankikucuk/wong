@@ -7,4 +7,5 @@ pub mod icon_choices;
 pub mod library_dialogs;
 pub mod proxy_dialog;
 pub mod search_engine_dialog;
+pub mod search_shortcut_dialog;
 pub mod workspace_dialogs;

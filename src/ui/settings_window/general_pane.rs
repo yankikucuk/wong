@@ -44,15 +44,12 @@ impl SettingsWindowController {
         ))
     }
 
-    /// The search engines the user added (decision 57): name, keyword
-    /// and address of each with "Remove", and the button that adds one.
+    /// The search engines the user added (decision 57): name and address
+    /// of each with "Remove", and the button that adds one.
     pub(super) fn custom_engines_list(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for engine in settings::search_engines().custom() {
-            let description = match &engine.keyword {
-                Some(keyword) => format!("{} ({keyword}) — {}", engine.name, engine.address),
-                None => format!("{} — {}", engine.name, engine.address),
-            };
+            let description = format!("{} — {}", engine.name, engine.address);
             let label = controls::label(&description, type_size::BODY, Weight::Regular, mtm);
             // A long address is cut at its end, so the site it goes to
             // stays readable; the tooltip has it all.
@@ -85,7 +82,7 @@ impl SettingsWindowController {
         stacked(rows, mtm)
     }
 
-    /// "Add Search Engine…": asks for name, address and keyword until
+    /// "Add Search Engine…": asks for name and address until
     /// they pass the check or the dialog is cancelled, then adds the
     /// engine.
     pub(super) fn add_search_engine(&self) {
@@ -98,7 +95,7 @@ impl SettingsWindowController {
                 return;
             };
             let mut engines = settings::search_engines();
-            match engines.add(&answer.name, &answer.address, &answer.keyword) {
+            match engines.add(&answer.name, &answer.address) {
                 Ok(()) => {
                     settings::set_search_engines(&engines);
                     return;

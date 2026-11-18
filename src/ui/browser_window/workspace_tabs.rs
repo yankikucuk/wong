@@ -10,6 +10,7 @@
 //! Switching swaps the shown tab list with a waiting one. The workspace
 //! list itself (names, icons) is shared by all windows; see `workspaces`.
 
+use crate::model::search_shortcuts::WindowScope;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_web_kit::WKWebView;
@@ -164,6 +165,25 @@ impl BrowserWindowController {
         } else {
             String::new()
         }
+    }
+
+    /// Where text typed in this window is searched from, for search
+    /// shortcuts (decision 60d): the container of the current workspace,
+    /// the shared store for a workspace without one, or a private window.
+    pub(super) fn search_scope(&self) -> WindowScope {
+        if self.ivars().mode == BrowsingMode::Private {
+            return WindowScope::Private;
+        }
+        match self.workspace_container(None) {
+            container if container.is_empty() => WindowScope::Shared,
+            container => WindowScope::Container(container),
+        }
+    }
+
+    /// The search engines for text typed in this window, with the search
+    /// shortcuts that apply where it is ([`Self::search_scope`]).
+    pub(super) fn search_engines(&self) -> crate::model::search_engine::SearchEngines {
+        settings::search_engines_for(&self.search_scope())
     }
 
     /// The data store for tabs of `container` (empty: the window's own).

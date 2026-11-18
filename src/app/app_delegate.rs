@@ -57,6 +57,9 @@ define_class!(
             downloads::set_change_handler(BrowserWindowController::downloads_did_change, mtm);
             downloads::set_destination_asker(download_dialogs::ask_where_to_save, mtm);
             change_notices::set_handler(forward_change);
+            // Custom engines' keywords become search shortcuts once,
+            // before anything can write the engines (decision 60d).
+            crate::services::settings::migrate_search_shortcuts();
             // Windows open at once. Until the blocking rules are ready,
             // page loads are held back (see `decide_navigation`), so no page
             // loads unprotected. Cached rules are ready within milliseconds;

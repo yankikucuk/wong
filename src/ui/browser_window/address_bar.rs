@@ -65,11 +65,19 @@ impl BrowserWindowController {
             ..page
         })
         .collect();
+        // Text that names a search shortcut (`!w rust`) is a search;
+        // menu commands that happen to match its letters are noise.
+        let names_shortcut = self.search_engines().plan(&typed).shortcut.is_some();
+        let commands = if names_shortcut {
+            Vec::new()
+        } else {
+            self.command_suggestions(&typed)
+        };
         let items = suggestion_list::arrange(
             self.action_suggestion(&typed),
             self.open_tab_suggestions(&typed),
             pages,
-            self.command_suggestions(&typed),
+            commands,
         );
         self.present_suggestions(items);
     }
@@ -102,11 +110,12 @@ impl BrowserWindowController {
     }
 
     /// The first row: what Return does with `typed` (search for it, or go
-    /// to the address it names). A search names the engine it will use:
-    /// the default one, or the one whose keyword starts `typed`
-    /// (decision 57).
+    /// to the address it names). A search names what it will use: the
+    /// default engine, or the search shortcut typed at the start or the
+    /// end (decision 60d: "Search Wikipedia for “rust”", with `!w` beside
+    /// it; a shortcut alone says it opens the site).
     fn action_suggestion(&self, typed: &str) -> Option<library::Suggestion> {
-        let engines = settings::search_engines();
+        let engines = self.search_engines();
         let url = address_input::resolve(typed, &engines)?;
         let (title, detail) = if address_input::looks_like_address(typed) {
             let site = address_input::display_form(&url);
@@ -116,10 +125,22 @@ impl BrowserWindowController {
             )
         } else {
             let plan = engines.plan(typed);
-            (
-                text(Text::SuggestSearchFor).replace("{query}", &plan.query),
-                plan.engine_name,
-            )
+            match &plan.shortcut {
+                Some(used) if used.opens_home => (
+                    text(Text::SuggestOpenShortcutSite).replace("{name}", &plan.engine_name),
+                    format!("!{}", used.trigger),
+                ),
+                Some(used) => (
+                    text(Text::SuggestSearchSiteFor)
+                        .replace("{name}", &plan.engine_name)
+                        .replace("{query}", &plan.query),
+                    format!("!{}", used.trigger),
+                ),
+                None => (
+                    text(Text::SuggestSearchFor).replace("{query}", &plan.query),
+                    plan.engine_name,
+                ),
+            }
         };
         Some(library::Suggestion {
             url,
