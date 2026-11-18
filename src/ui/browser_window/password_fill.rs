@@ -15,10 +15,15 @@
 //! 3. a focused login field gets the field menu when logins match
 //!    (`model::passwords::matching`); ⌘\ shows the same menu.
 //!
-//! Choosing a login asks the lock gate, reads the password, checks the
-//! frame's origin once more and calls `wongPasswordsFill` in that frame
-//! and that world only, with the values as arguments. The script checks
-//! the origins again before it sets anything.
+//! Choosing a login asks the lock gate, reads the password and calls
+//! `wongPasswordsFill` in that frame and that world only, with the values
+//! as arguments. Before the call wong compares the web view's *current*
+//! address with the origin the login matched; the frame info it has is
+//! the snapshot WebKit took when the field reported, so it cannot tell
+//! whether that frame navigated since. The guard against such races is
+//! the script's own live check, in the frame, right before it sets
+//! anything: `location.origin` and `self.origin` of the document and, for
+//! a subframe, the top frame's origin (security review L6).
 //!
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
@@ -627,8 +632,11 @@ impl BrowserWindowController {
         });
     }
 
-    /// Sends one login to the frame it is for, after checking once more
-    /// that the frame and the page still have the origin it matched.
+    /// Sends one login to the frame it is for. The web view's current
+    /// address must still have the matched origin, and the login must
+    /// still match the tab's place; the frame's own origin is the
+    /// snapshot of its last report, so the live check that the frame is
+    /// still that site is the script's (`wongPasswordsFill`).
     fn send_login_to_frame(
         &self,
         request: &MenuRequest,
