@@ -62,6 +62,13 @@ impl Place {
         }
     }
 
+    /// Whether a fill here may note the login's last use. Writing that
+    /// rewrites the Keychain item, and a private window writes nothing
+    /// to disk (decision 80, 6A; security review M4).
+    pub fn records_use(&self) -> bool {
+        !matches!(self, Place::Private)
+    }
+
     /// The container key a login saved here gets ("" for the shared
     /// store), or `None` in a private window, where nothing is saved.
     pub fn container_key(&self) -> Option<&str> {
@@ -207,5 +214,12 @@ mod tests {
         assert_eq!(Place::of(false, "").container_key(), Some(""));
         assert_eq!(Place::of(false, "Work").container_key(), Some("work"));
         assert!(!login("", false).saved_in(&Place::Private));
+    }
+
+    #[test]
+    fn a_fill_in_a_private_window_leaves_no_trace_on_disk() {
+        assert!(!Place::Private.records_use());
+        assert!(Place::Shared.records_use());
+        assert!(Place::Container("work".to_string()).records_use());
     }
 }

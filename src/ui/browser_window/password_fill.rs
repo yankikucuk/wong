@@ -580,6 +580,8 @@ impl BrowserWindowController {
         let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
         let arguments = NSDictionary::from_slices(&key_refs, &value_refs);
         let id = login.id.clone();
+        // A private window's fill is not written down anywhere (M4).
+        let records_use = place.records_use();
         let completion =
             block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                 // SAFETY: WebKit passes a valid object or null.
@@ -588,7 +590,9 @@ impl BrowserWindowController {
                     .is_some_and(|answer| answer.to_string() == FILLED);
                 if filled {
                     crate::services::crash_journal::note("password filled");
-                    passwords::with(|manager| manager.mark_used(&id));
+                    if records_use {
+                        passwords::with(|manager| manager.mark_used(&id));
+                    }
                 }
             });
         unsafe {
