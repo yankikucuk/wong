@@ -258,3 +258,12 @@ danger and ramp aside) and
 `light_secondary_page_text_reads_at_aa_contrast_on_the_card`. The accent,
 the private accent, the danger red, the ramp and the new tab page's glow
 are unchanged.
+
+## Later: colour tokens generated from the theme files (ADR 0045)
+
+`wong-pages.css` no longer writes its colour tokens. Its light, dark,
+private, Increase Contrast and new-tab glow blocks are generated from
+`src/ui/design/theme/dark.rs` and `light.rs` when
+`internal_pages::page_style_sheet()` builds the sheet, in the place of
+its `@colour-tokens` line; the rest of the sheet only says `var(--…)`.
+The values are unchanged.

@@ -96,7 +96,9 @@ surfaces or white in light mode, grouped cards with rows, filled buttons
 with one primary, keycap hints, and a small orchid-to-gold icon tile.
 They follow the system's light or dark appearance and Increase Contrast,
 and load nothing from the network. See
-[ADR 0041](docs/adr/0041-wong-pages-redesign.md).
+[ADR 0041](docs/adr/0041-wong-pages-redesign.md). The sheet holds no
+colour of its own; its colour tokens come from the theme files (see
+[Changing colours](#changing-colours)).
 
 ## History and bookmarks
 
@@ -818,6 +820,31 @@ keyboard when the dialog opens. Questions about one window (a page's
 `alert()`, a site asking for downloads, Add Bookmark) slide in as a sheet
 of that window; the others stand in the middle of the screen.
 
+## Changing colours
+
+Every colour wong draws with lives in two files, one per appearance:
+
+- `src/ui/design/theme/dark.rs`: every colour in dark mode.
+- `src/ui/design/theme/light.rs`: every colour in light mode, under the
+  same names.
+
+Edit one of them and nothing else. Each constant says where it shows;
+they are grouped as surfaces, lines, text, accent, controls, semantic
+colours, the ramp, the `wong://` pages and the browser window's chrome.
+A colour that is the same in both modes is written in both files, so
+each mode can change alone; a name missing from one file does not
+compile.
+
+The Settings window, panels, dialogs and the browser window read the
+constants through the tokens in `palette.rs` and `colors.rs`. The pages'
+CSS custom properties (light, dark, private windows, Increase Contrast,
+the new tab page's glow) are written from the same constants when wong
+builds its page style sheet, so `wong-pages.css` only says `var(--…)`.
+The test `theme::stray_colours` fails when a colour value appears
+anywhere else under `src/`. Colours the user picks (workspace themes)
+are their data and are not in the theme files. See
+[ADR 0045](docs/adr/0045-one-file-per-colour-mode.md).
+
 ## Requirements
 
 - macOS 27 or later
@@ -982,7 +1009,7 @@ src/
     internal_pages/          wong://history, wong://bookmarks, wong://start, wong://source
       routes.rs              request routing and api/ (tested)
       assets/                the pages' HTML, CSS and JavaScript
-        wong-pages.css       the one style sheet of every page in a tab (ADR 0041)
+        wong-pages.css       the one style sheet of every page in a tab (ADR 0041); colours via var() only
         start.html, start.js the new tab page: clock, search field, favourites, Customise
     downloads/               saving files, pause and resume, quarantine, the downloads list
       file_names.rs          safe, unique destination names (tested)
@@ -1081,8 +1108,14 @@ src/
       registry.rs            installed extensions list and copying (tested)
     design/                  the design system (ADR 0030, ADR 0034, ADR 0040)
       tokens.rs              spacing, radii, type sizes (tested against the CSS)
-      colors.rs              Quiet Graphite colour tokens, light and dark (tested against the CSS)
-      palette.rs             the redesign's colour tokens, ramp and glass (tested)
+      theme/                 every colour value, one file per appearance (ADR 0045)
+        dark.rs              all dark-mode colours: edit colours here
+        light.rs             all light-mode colours, same names: edit colours here
+        shade.rs             the colour value type; the one place that builds an NSColor from numbers
+        page_tokens.rs       writes wong-pages.css's colour custom properties from the two files (tested)
+        stray_colours.rs     test: no colour value anywhere else under src/
+      colors.rs              Quiet Graphite colour tokens of the browser window, pairing theme constants
+      palette.rs             the redesign's colour tokens and ramp, pairing theme constants (tested)
       shape.rs               one rounded fill, gradient or rim that follows the appearance
       grouped.rs             grouped cards: rows, separators, section headers
       switch.rs              the redesign's switch
@@ -1171,6 +1204,7 @@ docs/adr/                    architecture decisions
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
 - [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
 - [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
+- [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

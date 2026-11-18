@@ -229,3 +229,13 @@ grey of the palette against the chrome's spread and lean, and
 `elevation_falls_from_window_to_card_to_control_in_light_mode` the steps.
 The accent blue, the danger red, the ramp, `WALLPAPER_FOOT` and the
 switches' white knobs are unchanged.
+
+## Later: one file per colour mode (decision 69(2))
+
+The values in the tables above now live in `src/ui/design/theme/dark.rs`
+and `theme/light.rs` (ADR 0045), one file per appearance under the same
+names; `palette.rs` and `colors.rs` only pair those constants into
+tokens, and the pages' CSS colour tokens are generated from them. Every
+value stayed exactly as recorded here. To change one, edit the two theme
+files, not `palette.rs`; the tables in this record describe what was
+decided, the theme files are what is drawn.
