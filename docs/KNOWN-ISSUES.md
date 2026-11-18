@@ -408,17 +408,14 @@ Performance:
   tab's value only between two loads, and then only for two tabs on
   different sites. Noted 2026-11-15.
 - **Adding a search engine was only looked at.** The list in Settings >
-  General, the dialog and the first suggestion row for a keyword search
-  were seen in window captures (dark and light), with engines written
-  to the settings beforehand and the dialog opened by a temporary hook.
-  Not yet tried by hand: typing into the dialog and adding, the dialog
-  coming back with what was wrong, Remove, an added engine as the
-  default, and Return on a keyword search. The checks and the address
-  a search builds are unit tested (`model::search_engine`). Noted
-  2026-11-15.
-- **Built-in engines have no keyword, and an added engine cannot be
-  edited.** To change one, remove it and add it again. Noted
-  2026-11-15.
+  General and the dialog were seen in window captures (dark and light),
+  and the dialog was opened and closed with Escape by hand (2026-11-18).
+  Not yet tried by hand: adding an engine, Remove, and an added engine
+  as the default. The checks are unit tested (`model::search_engine`).
+  Keywords are gone: search shortcuts replaced them (ADR 0039). Noted
+  2026-11-15, updated 2026-11-18.
+- **An added engine cannot be edited.** To change one, remove it and
+  add it again. Noted 2026-11-15.
 - **The minimum font size was changed by a hook, not by hand.** Seen in
   window captures: a test page before and after the size was set while
   it was open, and the pop-up in Settings > Websites (dark and light).
@@ -552,16 +549,12 @@ Performance:
   deleting the container (the shared store's was removed by choosing
   "None"), Glance, pop-ups and site routing in a proxied container, and
   the packaged app (the checks ran on the debug build). Noted 2026-11-18.
-- **Private windows ignore the shared store's proxy.** By design for
-  now (decision 60 names the shared store); asked of the owner.
+- **Private windows and proxies:** answered by decision 61; Settings >
+  Containers > Private windows picks the proxy they use (ADR 0037, last
+  section). Updated 2026-11-18.
 
 ### From the icons round (decision 60 b, ADR 0038)
 
-- **Escape does not cancel most dialogs in Turkish.** AppKit gives
-  Escape only to a button titled exactly "Cancel". The workspace and
-  container dialogs set it themselves now (`dialog::add_cancel_button`);
-  the others (bookmarks, folders, proxy, search engine, downloads,
-  deletes elsewhere) still need the same call. Found 2026-11-18.
 - **Workspace icons show only in their dialog.** The switcher, heading
   and menus show marks and names (ADR 0034), so a chosen icon is not
   seen elsewhere. Asked of the owner. Noted 2026-11-18.
@@ -569,3 +562,30 @@ Performance:
   were set but not listened to), Full Keyboard Access with Tab through
   the dialog's pop-ups, and the packaged app. Noted 2026-11-18.
 
+### From search shortcuts and the private-window proxy (decisions 60d, 61; ADR 0039, ADR 0037)
+
+- **`w rust` no longer searches with a keyword.** Keywords of custom
+  engines became search shortcuts typed with `!` (`!w rust`); the bare
+  form is gone on purpose (one rule, and a plain first word cannot
+  hijack a search). Asked of the owner whether the bare form should stay
+  for moved keywords. Noted 2026-11-18.
+- **Import replaces the whole set.** As Settings > Shortcuts does; it
+  asks first and names what it leaves out. Merging a file into the
+  current set is not offered. Noted 2026-11-18.
+- **A removed private-window proxy is remembered.** When the chosen
+  source loses its proxy, private windows open without one and Settings
+  says so; if the same container gets a proxy again, private windows use
+  it again without being asked. Noted 2026-11-18.
+- **The Settings picker is tight in Turkish.** Eight panes in the
+  560-point window: every word fits ("Kapsayıcılar", "Web Siteleri"),
+  with little room between them. Noted 2026-11-18.
+- **Light captures of alerts look grey.** The light screenshots were
+  taken by forcing the light appearance on wong alone
+  (`NSRequiresAquaSystemAppearance` in its defaults) while the system was
+  dark; the system alert then draws a grey material. Settings windows
+  were right. A real light system was not used. Noted 2026-11-18.
+- **Not tried:** VoiceOver on the shortcut list and the scope switches,
+  Full Keyboard Access through the shortcut dialog, the shared store's
+  proxy or an HTTP CONNECT proxy as the private-window source, deleting
+  the source container (the same path as choosing None, which was
+  tried), and the packaged app. Noted 2026-11-18.

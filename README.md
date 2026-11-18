@@ -107,12 +107,24 @@ default) is removed at launch.
   bookmarks, then pages you visit often. Rows show the site's icon when
   the window has it, and their keys as small key labels.
 - **Search engines:** Settings > General > Add Search Engine… adds an
-  engine of your own: a name, an address with `%s` where the words go,
-  and optionally a keyword. The address must be `https://` and contain
-  `%s` exactly once, after the site's name. Typing the keyword, a space
-  and your words (`w tab sleeping`) searches with that engine; the first
-  row of the list names the engine Return will use. An added engine can
-  also be chosen as the default.
+  engine of your own: a name and an address with `%s` where the words
+  go. The address must be `https://` and contain `%s` exactly once,
+  after the site's name. An added engine can be chosen as the default.
+- **Search shortcuts ("bangs"):** `!w rust` or `rust !w` searches
+  Wikipedia for "rust"; the shortcut is matched as a whole word, in any
+  case, at the start or the end. Typed alone (`!w`) it opens the site's
+  front page. The first row of the list says what Return will do
+  ("Search Wikipedia for “rust”"), and ⌘↩ opens it in a new tab. Built
+  in: `!w` Wikipedia and `!wt` Wiktionary (Turkish editions in a
+  Turkish interface), `!yt` YouTube, `!ddg` DuckDuckGo, `!k` Kagi, `!g`
+  Google, `!gh` GitHub, `!maps` OpenStreetMap, `!r` Reddit, `!so` Stack
+  Overflow, `!mdn` MDN. Settings > Search adds, edits, switches off,
+  deletes, restores, exports and imports them, and can limit one to some
+  containers: it then works only in workspaces that use them. Private
+  windows use only the shortcuts for every container. A `!word` that is
+  no shortcut is searched as typed, so DuckDuckGo's own bangs still
+  work. Keywords of engines added earlier became shortcuts once (`w
+  rust` is now `!w rust`). See [ADR 0039](docs/adr/0039-search-shortcuts.md).
 - **Commands from the address field:** typing part of a menu command's
   name ("split", "zoom in", "yeni klasor") lists the matching commands,
   with their shortcuts, above the page suggestions; choosing one runs it
@@ -153,7 +165,10 @@ sidebar's footer, or in the toolbar when tabs are on top. Its new tab page says 
 private window keeps and shows favourites only. A private window never
 adds to the site icon cache. A tab dragged out of a private window gets
 a private window that shares its cookies (see **Tabs**); no other two
-private windows share anything.
+private windows share anything. Private windows connect directly unless
+Settings > Containers > Private windows picks one of the proxies set
+there (see **Workspaces**, "Proxies per container"), and they use only
+the search shortcuts that apply to every container.
 
 ## Loading and errors
 
@@ -275,7 +290,10 @@ they are edited (the four defaults get their icons at once).
 container sends that container's traffic through an HTTP (`CONNECT`) or
 SOCKS5 proxy, with an optional user name, password and excluded domains;
 the row "No container (shared)" does the same for workspaces without a
-container. Other containers, and private windows, are not affected. The
+container. Other containers are not affected. **Private windows:**
+under the list, a pop-up picks which of these proxies private windows
+open with (none by default); they follow it when it changes, and when it
+is removed they open without one and the pane says so. The
 password is kept in the macOS Keychain, the rest with the containers.
 When the proxy cannot be reached, pages fail instead of going around it.
 WebKit keeps using connections that were open before a change, so wong
@@ -497,8 +515,9 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
 - Default search engine is DuckDuckGo; Settings > General offers
   Startpage, Brave Search, Kagi and Ecosia, and takes engines of your
   own (see **History and bookmarks**, "Search engines"). wong asks an
-  engine for nothing by itself: no suggestions while you type, no icons.
-  An engine is contacted only when you search with it.
+  engine or a search shortcut's site for nothing by itself: no
+  suggestions while you type, no icons. A site is contacted only when
+  you search with it.
 - The user agent matches Safari, so wong users blend into the largest crowd
   instead of carrying a unique token.
 
@@ -591,6 +610,10 @@ without the warning: names under `.i2p` and `.ygg`, and Yggdrasil
 addresses (`200::/7`). Those networks encrypt end to end by themselves.
 Without a proxy, or for a domain the proxy excludes, they are treated
 like any other http site ([ADR 0037](docs/adr/0037-container-proxies.md)).
+A private window with a proxy (Settings > Containers > Private windows)
+does the same. Typed without a scheme, `name.i2p` and `name.ygg` (with
+a path or not) open as `http://`, since those sites have no https;
+without a proxy the explanation page then says why nothing loaded.
 
 Pages loaded over plain `http://` show a warning triangle inside the
 address field, at its leading edge, where a secure page shows nothing.
@@ -685,11 +708,16 @@ but the last can be skipped. **wong > Welcome to wong…** shows it again.
 row of names at the top of the window:
 
 - **General:** interface language, search engine, the search engines you
-  added (with their keywords), where downloads are saved and whether each
+  added, where downloads are saved and whether each
   file's place is asked for, and which app opens web links, with a button that makes wong the default browser (macOS asks you
   to confirm; only the installed wong.app can be chosen).
   The Developer switch (off by default) lets Safari's Web Inspector
   look into pages; never into private windows.
+- **Search:** the search shortcuts, one row each with a switch, its
+  `!trigger`, address and containers, Edit… and Delete; Add Shortcut…,
+  Export…, Import… (it says which entries it leaves out and why, then
+  asks) and Restore Defaults… (built-ins back as they ship, your own
+  kept). The window is wider for this pane.
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
   two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
@@ -707,7 +735,8 @@ row of names at the top of the window:
   how long history is kept (one day to forever, 30 days by default), the
   addresses live folders fetch, and a button that removes all website data
   (cookies, caches, site storage).
-- **Containers:** the separate cookie jars workspaces can use.
+- **Containers:** the separate cookie jars workspaces can use, the proxy
+  of each and of the shared store, and which of them private windows use.
 - **Extensions:** the installed web extensions.
 - **Shortcuts:** every menu command, grouped by menu, with its shortcuts
   in a column at the far end; the window is wider for this pane. Help >
@@ -795,7 +824,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘P | Print (the print sheet also saves as PDF) |
 | ⌘N | New window |
 | ⇧⌘N | New private window |
-| ⌘L | Focus the address field (⌘↩ in its list opens in a new tab; a search engine's keyword and a space before the words search with that engine) |
+| ⌘L | Focus the address field (⌘↩ in its list opens in a new tab; `!w` before or after the words searches with that search shortcut) |
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
 | ⌘E | Find the text selected on the page |
@@ -849,10 +878,11 @@ src/
     containers.rs            containers (separate cookie jars) and their rules (tested)
     proxies.rs               a store's proxy setting and its checks (tested)
     developer_tools.rs       which pages developer tools may look into (tested)
-    address_input.rs         typed text -> URL or DuckDuckGo search (tested)
+    address_input.rs         typed text -> URL or search; .i2p/.ygg names over http (tested)
     certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
     https_only.rs            which plain http pages open: local, "Open Anyway", overlay hosts behind a proxy (tested)
-    search_engine.rs         built-in and added search engines, keywords, the checks (tested)
+    search_engine.rs         built-in and added search engines, the address checks (tested)
+    search_shortcuts.rs      search shortcuts (bangs): built-ins, scope, migration, file (tested)
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
@@ -989,6 +1019,7 @@ src/
       surface.rs             the opaque surface of everything that floats
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
       segments.rs            a segmented picker with a neutral chosen segment
+      flipped_view.rs        a view with its origin at the top, for lists in scroll views
       option_cards.rs        a choice as cards with a small drawn preview
       fields.rs              text, password and search fields with an accent outline
       dialog.rs              the fields and switches wong puts into system alerts
@@ -1003,6 +1034,7 @@ src/
       library_dialogs.rs     Add Bookmark and Clear History dialogs
       download_dialogs.rs    the save panel for a download, the folder picker, the quit question
       search_engine_dialog.rs  the dialog that adds a search engine
+      search_shortcut_dialog.rs  the dialog that adds or edits a search shortcut and its scope
       proxy_dialog.rs        the dialog that sets a container's proxy
   localization/              interface strings, one file per language (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
@@ -1057,6 +1089,7 @@ docs/adr/                    architecture decisions
 - [0036: The feature round](docs/adr/0036-feature-round.md)
 - [0037: A proxy per container](docs/adr/0037-container-proxies.md)
 - [0038: Icons for workspaces and containers](docs/adr/0038-icons-for-workspaces-and-containers.md)
+- [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

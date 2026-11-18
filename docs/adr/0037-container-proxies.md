@@ -1,7 +1,8 @@
 # 0037: A proxy per container
 
 Date: 2026-11-18
-Status: accepted (project decision 60 a, c and e)
+Status: accepted (project decision 60 a, c and e; decision 61 added
+the private-window proxy and typed overlay names, see the last section)
 
 The owner asked for each container ("profile") to be able to go through a
 proxy of its own, for workspaces without a container to have one too,
@@ -14,9 +15,8 @@ separation of ADR 0015 to be checked for real.
 - **Per store, never shared.** Every container's `WKWebsiteDataStore`
   (ADR 0015) and the shared store, which workspaces without a container
   use, can have a proxy. Setting one changes no other store. Private
-  windows keep their own in-memory stores and never use a proxy,
-  including the shared one's (decision 60 names the shared store only;
-  see "Open questions").
+  windows keep their own in-memory stores; since decision 61 they can
+  open with a copy of one of these proxies (see the last section).
 - **Kinds:** none, an HTTP proxy that tunnels with `CONNECT`, or SOCKS5.
   Fields: server (host name or IP address), port, optional user name and
   password, optional excluded domains (each covers its subdomains).
@@ -173,9 +173,81 @@ the other container by design, ADR 0015) and site routing.
 
 ## Open questions
 
-- Should a private window use the shared store's proxy? Today it does
-  not (decision 60 speaks of the shared store only). A user who sets a
-  default proxy for privacy may expect private windows to use it too.
-- The address field opens `name.i2p` typed without a scheme as https,
-  which I2P sites rarely serve; typing `http://` works. Opening overlay
-  names as http when the current workspace has a proxy is possible.
+Both questions this section held were answered by decision 61 (below).
+
+## Private windows and typed overlay names (decision 61, 2026-11-18)
+
+### Open private windows with a proxy (61a)
+
+- **The setting.** Settings > Containers, under the list of stores:
+  "Private windows:" with a pop-up of **No proxy** (the default: private
+  windows connect directly, as before) and every proxy already set, the
+  shared store's first, then each container's, each shown with the
+  container's mark and name (or "No container (shared)") and the summary
+  (`Banking — SOCKS5 127.0.0.1:4447`). It sits there rather than in
+  Privacy because it picks one of the proxies listed just above it.
+- **What is stored is the source, not a copy** (`PrivateWindowProxy`
+  key: `shared` or a container id). Each private window's store gets the
+  source's proxy when the window opens
+  (`proxy_configuration::apply_private`), with the password read from
+  the source's Keychain item; nothing is copied into a second Keychain
+  item.
+- **It follows the source.** Every change to a proxy re-applies it to
+  the shared store, each container store and every open private
+  window's store (`web_view_configuration::apply_proxy_settings`; the
+  private stores are held weakly, so a closed window's in-memory data is
+  not kept alive). Choosing another entry applies to open private
+  windows too.
+- **A removed source means no proxy, said in Settings.** When the
+  source's proxy is set to None, or its container is deleted, private
+  windows open without a proxy and the pop-up shows "No proxy" with an
+  orange line saying the chosen proxy was removed. The choice itself is
+  kept: if the same source gets a proxy again, private windows use it
+  again, and the line goes. Picking an entry (or No proxy) replaces it.
+  Failing closed (refusing to load) was considered and rejected: the
+  owner's rule is "none by default = private windows work as today", and
+  the note makes the change visible.
+- **The http exception holds there.** `proxy_configuration::proxy_of`
+  answers for a private store with the private-window proxy, so plain
+  http on `.i2p`, `.ygg` and `200::/7` opens in a private window that has
+  a proxy (decision 60c), and is refused in one without.
+- **Connections already open** keep their route after a change, as in
+  any store; the note under the pop-up says so. No restart is offered:
+  it would end the private windows.
+
+### Overlay names typed without a scheme open over http (61b)
+
+`model/address_input.rs` (`is_overlay_network_name`, unit tested): a
+typed `name.i2p` or `name.ygg`, with a port, path, query or fragment or
+without, opens as `http://…` in every window. At least one label before
+the network's name is needed, each of letters, digits and inner hyphens;
+`i2p` alone, `.i2p` and odd labels stay searches, and lookalikes
+(`i2p.example`, `site.yggx`) stay ordinary domains over https. A scheme
+typed by hand is kept. Whether the page then loads is still decided by
+the https-only rule: in a store whose proxy carries the name it opens;
+anywhere else the refusal page explains, as for any http site.
+
+### What was checked (2026-11-18)
+
+Debug build, throwaway `HOME`, a logging SOCKS5 proxy with a user name
+and password, a local site the proxy maps `.i2p` names to, and a
+keychain inside the throwaway home (the Security framework reads the
+default keychain from `$HOME`, so the user's own keychain list and
+default were never changed; checked before and after).
+
+- Banking given `SOCKS5 127.0.0.1:4447` with a password (Keychain item
+  in the throwaway keychain only) and chosen for private windows. In a
+  new private window `example.com` and `site.i2p` (typed without a
+  scheme) went through the proxy, authenticated, as host names; the i2p
+  page showed without the warning symbol.
+- The same `site.i2p/page` typed in a standard window without a proxy:
+  `http://site.i2p/page`, the refusal page, nothing at the proxy.
+- Banking's port changed to a second proxy on 4448: the open private
+  window's next site (`www.iana.org`) went to 4448.
+- Banking's proxy set to None: Settings showed "No proxy" and the orange
+  line, the Keychain item was gone, and the private window's next site
+  reached neither proxy.
+
+Not checked: a private window with the shared store's proxy as source,
+an HTTP CONNECT proxy as source, deleting the source container (the
+same path as None), the packaged app.

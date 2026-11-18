@@ -281,6 +281,11 @@ workspaces that are not shown.
 
 ## Custom search engines with keywords
 
+> **Superseded in part (2026-11-18):** keywords were replaced by search
+> shortcuts (decision 60d, [ADR 0039](0039-search-shortcuts.md)); stored
+> keywords moved into shortcuts once, typed as `!keyword`. Added engines
+> stay, as choices for the default engine, with a name and an address.
+
 **What it does.** Settings > General lists the search engines the user
 added and has **Add Search Engine…**: a name, an address with `%s`
 where the words go, and optionally a keyword. In the address field,
