@@ -385,6 +385,85 @@ mod tests {
         assert!(checked >= 8, "only {checked} dark greys found");
     }
 
+    /// The opaque `--name: #rrggbb;` declarations of `block`, leaving out
+    /// the accents, the danger red and the ramp, which are colours on
+    /// purpose.
+    fn opaque_greys(block: &str) -> Vec<(&str, [u8; 3])> {
+        block
+            .lines()
+            .map(str::trim)
+            .filter_map(|line| line.split_once(": #"))
+            .filter(|(name, _)| {
+                !["accent", "danger", "ramp"]
+                    .iter()
+                    .any(|colour| name.contains(colour))
+            })
+            .map(|(name, value)| {
+                let hex = value.trim_end_matches(';');
+                let channel =
+                    |index: usize| u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap();
+                (name, [channel(0), channel(1), channel(2)])
+            })
+            .collect()
+    }
+
+    /// The light counterpart of decision 67c: the pages' light greys are
+    /// as neutral as the browser window's light chrome (`#ecedee`:
+    /// channels at most two apart, red <= green <= blue), in the default
+    /// tokens and in the Increase Contrast block alike.
+    #[test]
+    fn the_light_page_tokens_are_neutral_greys() {
+        let (light, _) = PAGE_STYLE_SHEET
+            .split_once("@media (prefers-color-scheme: dark)")
+            .expect("the sheet has a dark block");
+        let (_, contrast) = PAGE_STYLE_SHEET
+            .split_once("@media (prefers-contrast: more) {")
+            .expect("the sheet has an Increase Contrast block");
+        let contrast = contrast
+            .split_once("\n}\n")
+            .map_or(contrast, |(block, _)| block);
+        let greys: Vec<_> = opaque_greys(light)
+            .into_iter()
+            .chain(opaque_greys(contrast))
+            .collect();
+        for (name, [red, green, blue]) in &greys {
+            assert!(
+                red <= green && green <= blue && blue - red <= 2,
+                "{name} #{red:02x}{green:02x}{blue:02x} should be a neutral grey"
+            );
+        }
+        assert!(greys.len() >= 10, "only {} light greys found", greys.len());
+    }
+
+    /// Pages set long runs of small secondary text, so it keeps at least
+    /// 4.5:1 on the light card, the WCAG AA level (ADR 0041).
+    #[test]
+    fn light_secondary_page_text_reads_at_aa_contrast_on_the_card() {
+        fn luminance(hex: &str) -> f64 {
+            let linear = |index: usize| {
+                let channel =
+                    f64::from(u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16).unwrap())
+                        / 255.0;
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(0) + 0.7152 * linear(1) + 0.0722 * linear(2)
+        }
+        let token = |name: &str| {
+            let (_, rest) = PAGE_STYLE_SHEET
+                .split_once(&format!("{name}: #"))
+                .expect("the token is declared");
+            rest[..6].to_owned()
+        };
+        let text = luminance(&token("--text-secondary"));
+        let card = luminance(&token("--card"));
+        let contrast = (card + 0.05) / (text + 0.05);
+        assert!(contrast >= 4.5, "contrast {contrast:.2}:1");
+    }
+
     /// Pages load nothing from outside wong (no web fonts, no CDN, no
     /// `@import`), and cards stand out by their fill, not a shadow.
     #[test]

@@ -25,7 +25,14 @@
 //! steps leaned blue-violet; each was replaced by the grey of the same
 //! luminance in the chrome's faint cool lean (green one above red, blue
 //! three above), so every step and every contrast stayed where it was.
-//! The light shades are LookAway's, unchanged.
+//!
+//! The light greys follow the light chrome the same way (`colors::WINDOW`
+//! is `#ECEDEE`: green one above red, blue two above). Most of LookAway's
+//! light shades already were that neutral; the four that were not (the
+//! bluish rim, the pinkish selection, Apple's bluish `#8E8E93` and
+//! `#86868B` greys for the icon circle and secondary text) became the
+//! grey of the same relative luminance in the chrome's lean. Their
+//! contrasts are unchanged, to the hundredth.
 
 use super::colors::{Shade, Token};
 
@@ -53,7 +60,7 @@ pub const SIDEBAR_TINT: Token = Token {
 /// a light grey line in dark mode, where a shadow would not read.
 pub const SIDEBAR_RIM: Token = Token {
     dark: Shade::opaque(0x48_49_4B),
-    light: Shade::opaque(0xE2_E2_E6),
+    light: Shade::opaque(0xE1_E2_E3),
 };
 
 /// A grouped card of rows, one step above the window.
@@ -71,7 +78,7 @@ pub const CONTROL: Token = Token {
 /// The selected sidebar row: a neutral highlight, never the accent.
 pub const SELECTION: Token = Token {
     dark: Shade::opaque(0x2D_2E_30),
-    light: Shade::opaque(0xE7_E5_E6),
+    light: Shade::opaque(0xE5_E6_E7),
 };
 
 /// The faint outline of the selected sidebar row.
@@ -109,7 +116,7 @@ pub const RECORDER_RIM: Token = Token {
 /// settings and saved for navigation.
 pub const ICON_CIRCLE: Token = Token {
     dark: Shade::opaque(0x3A_3B_3D),
-    light: Shade::opaque(0x8E_8E_93),
+    light: Shade::opaque(0x8E_8F_90),
 };
 
 /// Titles and everything meant to be read first.
@@ -121,7 +128,7 @@ pub const TEXT_PRIMARY: Token = Token {
 /// Subtitles, values, help text and sidebar group headers.
 pub const TEXT_SECONDARY: Token = Token {
     dark: Shade::opaque(0x9A_9B_9D),
-    light: Shade::opaque(0x86_86_8B),
+    light: Shade::opaque(0x86_87_88),
 };
 
 /// The accent: switches that are on, the chosen tile's ring, links and
@@ -278,6 +285,58 @@ mod tests {
                 "{token:?} should be a neutral grey like the browser window"
             );
         }
+    }
+
+    /// Whether a shade leans the way the browser window's light chrome
+    /// does (`#ECEDEE`), or not at all: red never above green, green
+    /// never above blue. A warm or magenta grey fails.
+    fn leans_like_the_light_chrome(shade: Shade) -> bool {
+        shade.red <= shade.green && shade.green <= shade.blue
+    }
+
+    /// Light mode is as neutral as the browser window's own light chrome:
+    /// no light grey of the palette leans further from pure grey than the
+    /// chrome's surfaces, nor towards another hue than they do.
+    #[test]
+    fn light_surfaces_are_as_neutral_as_the_browser_window() {
+        use super::super::colors;
+        let chrome_spread = [colors::WINDOW, colors::CARD, colors::FLOATING]
+            .into_iter()
+            .map(|token| channel_spread(token.light))
+            .max()
+            .expect("the chrome has surfaces");
+        for token in [
+            WINDOW,
+            SIDEBAR_TINT,
+            SIDEBAR_RIM,
+            CARD,
+            CONTROL,
+            SELECTION,
+            SEPARATOR,
+            NAVIGATION_CAPSULE,
+            RECORDER,
+            ICON_CIRCLE,
+            TEXT_PRIMARY,
+            TEXT_SECONDARY,
+            SWITCH_OFF_TRACK,
+            SWITCH_OFF_KNOB,
+        ] {
+            assert!(
+                channel_spread(token.light) <= chrome_spread
+                    && leans_like_the_light_chrome(token.light),
+                "{token:?} should be a neutral grey like the light browser window"
+            );
+        }
+    }
+
+    /// Making the light greys neutral kept LookAway's elevation: the
+    /// window is white, a card one step darker, a control another.
+    #[test]
+    fn elevation_falls_from_window_to_card_to_control_in_light_mode() {
+        let lightness =
+            |shade: Shade| u32::from(shade.red) + u32::from(shade.green) + u32::from(shade.blue);
+        assert!(lightness(WINDOW.light) > lightness(CARD.light));
+        assert!(lightness(CARD.light) > lightness(CONTROL.light));
     }
 
     #[test]

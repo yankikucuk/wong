@@ -24,13 +24,20 @@
  * colours, decision 65 2A), the same the app's own windows use; the test
  * `the_shared_style_sheet_declares_the_redesign_tokens` in
  * `internal_pages` pins them. One deliberate difference: the light
- * secondary text is #6e6e73, not #86868b, because pages set long runs of
- * 12-13px secondary text, which needs 4.5:1 on the light card.
+ * secondary text is #6e6f70, not the windows' #868788, because pages set
+ * long runs of 12-13px secondary text, which needs 4.5:1 on the light
+ * card (#6e6f70 on #f7f7f7 is 4.70:1).
  *
  * The dark greys are neutral, like the browser window's own chrome
  * (decision 67c): LookAway's blue-violet steps became the greys of the
  * same luminance, so the steps and contrasts are unchanged. Only the new
  * tab page's clock glow and a private window's accent keep a violet.
+ *
+ * The light greys are neutral in the same way, in the light chrome's
+ * lean (#ecedee: green one above red, blue two above). Apple's bluish
+ * greys (#8e8e93, #6e6e73, and #c7c7cc and #545458 for Increase
+ * Contrast) became the greys of the same luminance; the others already
+ * were that neutral.
  */
 
 /* 1. Tokens ------------------------------------------------------------ */
@@ -46,11 +53,11 @@
   --row-hover: #efeff1;
   --separator: #e6e6e8;
   /* Neutral circles behind a row's letter or icon: colour stays off rows. */
-  --icon-circle: #8e8e93;
+  --icon-circle: #8e8f90;
   --on-icon-circle: #ffffff;
 
   --text: #1d1d1f;
-  --text-secondary: #6e6e73;
+  --text-secondary: #6e6f70;
 
   --accent: #0273f3;
   --accent-hover: #0067da;
@@ -151,8 +158,8 @@
 /* Increase Contrast: separators and secondary text one step stronger. */
 @media (prefers-contrast: more) {
   :root {
-    --separator: #c7c7cc;
-    --text-secondary: #545458;
+    --separator: #c7c8c9;
+    --text-secondary: #535455;
   }
 }
 
