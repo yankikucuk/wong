@@ -1,0 +1,149 @@
+// Counts the matches of the find bar's text on the page and says which of
+// them WebKit has just selected (ADR 0042, "Find bar").
+//
+// WebKit's public find API (`findString:withConfiguration:`) highlights
+// and selects one match at a time and only says whether there was one; it
+// does not count them. This script runs right after it, in wong's own
+// content world (the page cannot see or change it), with two arguments:
+//
+//   query          the text in the find bar
+//   caseSensitive  whether the bar's "Aa" option is on
+//
+// It answers a JSON string `{"total": n, "current": i}`: `current` is the
+// 1-based position of the selected match in page order, or 0 when the
+// selection is not one of the counted matches (a match inside a frame, a
+// shadow tree or a form field, which this script does not read).
+//
+// The page's visible text is read once into a folded copy and kept until
+// the page changes (a MutationObserver marks it stale), so typing does not
+// walk the page again on every key.
+//
+// Folding follows WebKit's own matching closely enough for counting:
+// runs of white space are one space, curly quotes are straight ones,
+// letters are compared without case (unless asked) and without accents,
+// and text in different blocks never runs together into one match.
+
+const BLOCK_BREAK = "￿";
+const SKIPPED = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "INPUT", "SELECT", "OPTION"]);
+const INLINE_DISPLAYS = new Set(["inline", "inline-block", "inline-flex", "inline-grid", "contents", "ruby", "ruby-text"]);
+
+/// Folds one character the way the count compares text, or returns "" to
+/// drop it (a combining accent).
+function foldCharacter(character, caseSensitive) {
+  if (/\s/.test(character)) return " ";
+  if (character === "‘" || character === "’") return "'";
+  if (character === "“" || character === "”") return "\"";
+  let folded = character.normalize("NFD").replace(/\p{M}/gu, "");
+  if (!caseSensitive) folded = folded.toLowerCase().replace(/\p{M}/gu, "");
+  return folded;
+}
+
+/// Folds a whole string, collapsing runs of spaces, and keeps for every
+/// folded character the offset in `text` it came from.
+function fold(text, caseSensitive) {
+  let folded = "";
+  const origins = [];
+  for (let offset = 0; offset < text.length; ) {
+    const codePoint = text.codePointAt(offset);
+    const character = String.fromCodePoint(codePoint);
+    const piece = character === BLOCK_BREAK ? BLOCK_BREAK : foldCharacter(character, caseSensitive);
+    for (const part of piece) {
+      if (part === " " && folded.endsWith(" ")) continue;
+      folded += part;
+      for (let unit = 0; unit < part.length; unit++) origins.push(offset);
+    }
+    offset += character.length;
+  }
+  return { folded, origins };
+}
+
+/// The nearest ancestor of `element` that is laid out as a block.
+function blockOf(element, blocks) {
+  let current = element;
+  while (current && current !== document.body) {
+    if (blocks.has(current)) return blocks.get(current);
+    const display = getComputedStyle(current).display;
+    if (!INLINE_DISPLAYS.has(display)) {
+      blocks.set(element, current);
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return document.body;
+}
+
+/// Whether the text inside `element` is drawn.
+function isShown(element, shown) {
+  if (shown.has(element)) return shown.get(element);
+  let answer = true;
+  for (let current = element; current; current = current.parentElement) {
+    if (SKIPPED.has(current.tagName)) { answer = false; break; }
+  }
+  if (answer && element.checkVisibility) {
+    answer = element.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true });
+  }
+  shown.set(element, answer);
+  return answer;
+}
+
+/// Reads the page's visible text: one string, with a block break between
+/// text in different blocks, and where each text node starts in it.
+function readPage() {
+  const nodes = [];
+  const starts = new Map();
+  const blocks = new Map();
+  const shown = new Map();
+  let text = "";
+  let lastBlock = null;
+  const root = document.body || document.documentElement;
+  if (!root) return { text, starts };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || !node.data || !isShown(parent, shown)) continue;
+    const block = blockOf(parent, blocks);
+    if (lastBlock && block !== lastBlock) text += BLOCK_BREAK;
+    lastBlock = block;
+    starts.set(node, text.length);
+    nodes.push(node);
+    text += node.data;
+  }
+  return { text, starts };
+}
+
+/// The page's text, read again only when the page changed since.
+function pageIndex() {
+  const state = (globalThis.wongFindState ??= { page: null, folds: {} });
+  if (!state.observer) {
+    state.observer = new MutationObserver(() => { state.page = null; state.folds = {}; });
+    state.observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  }
+  if (!state.page) state.page = readPage();
+  return state;
+}
+
+const state = pageIndex();
+const foldKey = caseSensitive ? "cased" : "uncased";
+const page = (state.folds[foldKey] ??= fold(state.page.text, caseSensitive));
+const needle = fold(query, caseSensitive).folded;
+if (!needle.trim()) return JSON.stringify({ total: 0, current: 0 });
+
+// Where the selection WebKit just made starts, in the page's text.
+let selected = -1;
+const selection = getSelection();
+if (selection && selection.rangeCount > 0) {
+  const range = selection.getRangeAt(0);
+  if (state.page.starts.has(range.startContainer)) {
+    selected = state.page.starts.get(range.startContainer) + range.startOffset;
+  }
+}
+
+let total = 0;
+let current = 0;
+for (let at = page.folded.indexOf(needle); at !== -1; at = page.folded.indexOf(needle, at + needle.length)) {
+  total += 1;
+  const origin = page.origins[at];
+  const end = page.origins[at + needle.length - 1];
+  if (current === 0 && selected >= origin && selected <= end) current = total;
+}
+return JSON.stringify({ total, current });

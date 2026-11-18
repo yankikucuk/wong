@@ -287,18 +287,12 @@ impl BrowserWindowController {
 
         let find = find_bar::FindBar::new(self, mtm);
         unsafe { find.field.setDelegate(Some(ProtocolObject::from_ref(self))) };
-        page_container.addSubview(&find.root);
-        for constraint in [
-            find.root
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&card_top, design::space::MEDIUM),
-            find.root.trailingAnchor().constraintEqualToAnchor_constant(
-                &page_container.trailingAnchor(),
-                -design::space::MEDIUM,
-            ),
-        ] {
-            constraint.setActive(true);
-        }
+        find.place(
+            &page_container,
+            &card_top,
+            design::space::MEDIUM,
+            design::space::MEDIUM,
+        );
         let _ = ivars.find_bar.set(find);
         let _ = ivars.page_container.set(page_container);
         // Added last, so it floats above the card and the sidebar.

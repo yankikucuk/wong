@@ -30,6 +30,19 @@ impl BrowserWindowController {
         bar.search(&web_view, backwards, self.mtm());
     }
 
+    /// Turns the bar's case-sensitive option on or off and searches
+    /// again with it, keeping the keyboard in the field.
+    pub(super) fn toggle_find_case_sensitive(&self) {
+        let Some(bar) = self.ivars().find_bar.get() else {
+            return;
+        };
+        bar.toggle_case_sensitive();
+        if let Some(window) = self.ivars().window.get() {
+            window.makeFirstResponder(Some(&bar.field));
+        }
+        self.find(false);
+    }
+
     pub(super) fn close_find_bar(&self) {
         let Some(bar) = self.ivars().find_bar.get() else {
             return;

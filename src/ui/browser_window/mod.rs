@@ -2147,6 +2147,13 @@ define_class!(
             self.find(true);
         }
 
+        /// The find bar's "Aa" option: matches the case of the text or
+        /// not, and searches again.
+        #[unsafe(method(toggleFindMatchCase:))]
+        fn toggle_find_match_case(&self, _sender: Option<&AnyObject>) {
+            self.toggle_find_case_sensitive();
+        }
+
         /// The bar's Done button and Esc.
         #[unsafe(method(hideFindBar:))]
         fn hide_find_bar(&self, _sender: Option<&AnyObject>) {

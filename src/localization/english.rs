@@ -256,7 +256,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuFindPrevious => "Find Previous",
         Text::FindPlaceholder => "Find on page",
         Text::FindDone => "Done",
-        Text::FindNotFound => "Not found",
+        Text::FindNoMatches => "No matches",
+        Text::FindMatchFound => "Found",
+        Text::FindMatchOf => "Match {current} of {total}",
+        Text::FindOneMatch => "{count} match",
+        Text::FindMatches => "{count} matches",
+        Text::FindMatchCase => "Match Case",
 
         Text::MenuZoomIn => "Zoom In",
         Text::MenuZoomOut => "Zoom Out",

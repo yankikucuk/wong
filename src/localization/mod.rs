@@ -347,7 +347,18 @@ pub enum Text {
     MenuFindPrevious,
     FindPlaceholder,
     FindDone,
-    FindNotFound,
+    /// The counter when nothing matches.
+    FindNoMatches,
+    /// The counter when WebKit found a match the page script cannot count.
+    FindMatchFound,
+    /// What VoiceOver reads for "3 / 12" ({current}, {total}).
+    FindMatchOf,
+    /// "1 match" ({count}).
+    FindOneMatch,
+    /// "12 matches" ({count}).
+    FindMatches,
+    /// The find bar's case-sensitive option.
+    FindMatchCase,
     // Page zoom
     MenuZoomIn,
     MenuZoomOut,

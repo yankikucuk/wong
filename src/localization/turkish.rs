@@ -259,7 +259,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuFindPrevious => "Öncekini Bul",
         Text::FindPlaceholder => "Sayfada bul",
         Text::FindDone => "Bitti",
-        Text::FindNotFound => "Bulunamadı",
+        Text::FindNoMatches => "Eşleşme yok",
+        Text::FindMatchFound => "Bulundu",
+        Text::FindMatchOf => "{total} eşleşmeden {current}.",
+        Text::FindOneMatch => "{count} eşleşme",
+        Text::FindMatches => "{count} eşleşme",
+        Text::FindMatchCase => "Büyük/Küçük Harfe Duyarlı",
 
         Text::MenuZoomIn => "Yakınlaştır",
         Text::MenuZoomOut => "Uzaklaştır",
