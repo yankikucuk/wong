@@ -40,10 +40,17 @@
 //!   from Safari's Develop menu like tabs (ADR 0036); off, they are not.
 //! - **Native messaging.** wong has no helper apps: every native message
 //!   is refused, after a pause so polling extensions cannot spin.
+//! - **Service worker as page.** A Manifest V3 extension whose background
+//!   is only a service worker loads from a private copy whose manifest
+//!   runs that worker as a background page, because `new WebSocket()`
+//!   deadlocks WebKit's extension service workers (`page_background`,
+//!   ADR 0047). Its identifier and base URL stay the same; Settings can
+//!   turn this off per extension.
 
 pub mod actions;
 mod commands;
 mod data_removal;
+pub mod page_background;
 pub mod registry;
 
 use std::cell::{OnceCell, RefCell};
@@ -135,7 +142,7 @@ pub fn start(mtm: MainThreadMarker) {
 
     let registry = registry::load(&registry::registry_path());
     for entry in registry.entries.iter().filter(|entry| entry.enabled) {
-        let path = entry.resource_path(&registry::extensions_folder());
+        let path = page_background::resource_to_load(entry, &registry::extensions_folder());
         let id = entry.id.clone();
         open_extension(&path, mtm, move |result| match result {
             Ok(extension) => load_context(&id, &extension, mtm),
@@ -567,6 +574,7 @@ pub fn install_with_panel(mtm: MainThreadMarker) {
         Err(error) => return show_failure(&error.to_string(), mtm),
     };
     let copied = folder.join(&file_name);
+    let copied_for_comparison = copied.clone();
     open_extension(&copied, mtm, move |result| {
         let extension = match result {
             Ok(extension) => extension,
@@ -581,17 +589,38 @@ pub fn install_with_panel(mtm: MainThreadMarker) {
         }
         let path = registry::registry_path();
         let mut installed = registry::load(&path);
-        installed.add(registry::ExtensionEntry {
+        let entry = registry::ExtensionEntry {
             id: id.clone(),
             file_name,
             enabled: true,
             last_origin_host: None,
-        });
+            background_as_page: true,
+        };
+        installed.add(entry.clone());
         if let Err(error) = registry::save(&path, &installed) {
             eprintln!("wong: could not save the extension list: {error}");
         }
-        load_context(&id, &extension, mtm);
-        crate::ui::settings_window::refresh_if_created();
+        // The extension read for the consent dialog is the original; a
+        // service-worker-only one is loaded from its page copy instead
+        // (same permissions, same identifier).
+        let resource = page_background::resource_to_load(&entry, &registry::extensions_folder());
+        if resource == copied_for_comparison {
+            load_context(&id, &extension, mtm);
+            crate::ui::settings_window::refresh_if_created();
+            return;
+        }
+        open_extension(&resource, mtm, move |result| {
+            match result {
+                Ok(page_copy) => load_context(&id, &page_copy, mtm),
+                Err(message) => {
+                    eprintln!(
+                        "wong: the page copy of {id} did not load ({message}); loading the original"
+                    );
+                    load_context(&id, &extension, mtm);
+                }
+            }
+            crate::ui::settings_window::refresh_if_created();
+        });
     });
 }
 
@@ -610,13 +639,48 @@ pub fn set_enabled(id: &str, enabled: bool, mtm: MainThreadMarker) {
     }
     let _ = registry::save(&path, &installed);
     if let Some(entry) = installed.get(id).cloned() {
-        let resource = entry.resource_path(&registry::extensions_folder());
-        open_extension(&resource, mtm, move |result| {
-            if let Ok(extension) = result {
-                load_context(&entry.id, &extension, mtm);
-            }
-        });
+        load_entry(entry, mtm);
     }
+}
+
+/// Loads an installed, enabled extension from the folder it should run
+/// from (`page_background::resource_to_load`).
+fn load_entry(entry: registry::ExtensionEntry, mtm: MainThreadMarker) {
+    let resource = page_background::resource_to_load(&entry, &registry::extensions_folder());
+    open_extension(&resource, mtm, move |result| match result {
+        Ok(extension) => {
+            load_context(&entry.id, &extension, mtm);
+            crate::ui::settings_window::refresh_if_created();
+        }
+        Err(message) => eprintln!("wong: could not load extension {}: {message}", entry.id),
+    });
+}
+
+/// Settings > Extensions "Background as a page" switch (ADR 0047): stores
+/// it and reloads the extension, if it is on, from the folder that now
+/// applies. The context keeps its identifier and base URL, so the
+/// extension's storage and its pages' website data stay.
+pub fn set_background_as_page(id: &str, on: bool, mtm: MainThreadMarker) {
+    let path = registry::registry_path();
+    let mut installed = registry::load(&path);
+    installed.set_background_as_page(id, on);
+    let _ = registry::save(&path, &installed);
+    let Some(entry) = installed.get(id).cloned() else {
+        return;
+    };
+    if !entry.enabled {
+        return;
+    }
+    unload_context(id);
+    load_entry(entry, mtm);
+}
+
+/// How Settings describes `id`'s background (ADR 0047).
+pub fn background_status(id: &str) -> page_background::Status {
+    registry::load(&registry::registry_path())
+        .get(id)
+        .map(|entry| page_background::status(entry, &registry::extensions_folder()))
+        .unwrap_or(page_background::Status::NotApplicable)
 }
 
 /// Uninstalls an extension: deletes its files, its extension storage and
@@ -634,6 +698,7 @@ pub fn remove(id: &str) {
         return;
     };
     let _ = registry::save(&path, &installed);
+    data_removal::remove_page_copy(&registry::extensions_folder().join(id));
     let _ = std::fs::remove_dir_all(registry::extensions_folder().join(id));
     let Some(controller) = CONTROLLER.with(|cell| cell.get().cloned()) else {
         return;

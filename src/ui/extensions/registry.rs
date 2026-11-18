@@ -25,6 +25,17 @@ pub struct ExtensionEntry {
     /// website data (`data_removal`). Absent while the extension runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_origin_host: Option<String>,
+    /// Settings > Extensions switch for the service-worker-as-page
+    /// workaround (ADR 0047): on, a Manifest V3 extension whose background
+    /// is only a service worker loads from a copy that runs it as a page.
+    /// On by default, also for entries saved before the switch existed,
+    /// because the workaround only applies where WebKit would deadlock.
+    #[serde(default = "background_as_page_by_default")]
+    pub background_as_page: bool,
+}
+
+fn background_as_page_by_default() -> bool {
+    true
 }
 
 impl ExtensionEntry {
@@ -78,6 +89,13 @@ impl Registry {
     pub fn set_last_origin_host(&mut self, id: &str, host: Option<String>) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
             entry.last_origin_host = host;
+        }
+    }
+
+    /// Turns the service-worker-as-page workaround on or off for `id`.
+    pub fn set_background_as_page(&mut self, id: &str, on: bool) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.background_as_page = on;
         }
     }
 
@@ -140,6 +158,13 @@ pub fn copy_into(source: &Path, destination_folder: &Path) -> std::io::Result<St
     Ok(name)
 }
 
+/// Copies the folder `source` to `destination` (which it creates) the way
+/// installing does: files and folders only, links left out. The
+/// service-worker-as-page copy of a folder extension is made with it.
+pub fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
+    copy_recursively(source, destination)
+}
+
 fn copy_recursively(source: &Path, destination: &Path) -> std::io::Result<()> {
     let metadata = std::fs::symlink_metadata(source)?;
     if metadata.file_type().is_symlink() {
@@ -168,7 +193,21 @@ mod tests {
             file_name: "ublock.zip".into(),
             enabled,
             last_origin_host: None,
+            background_as_page: true,
         }
+    }
+
+    #[test]
+    fn the_background_switch_is_on_for_older_lists_and_can_be_turned_off() {
+        let json = r#"{"entries":[{"id":"extension-1","file_name":"a","enabled":true}]}"#;
+        let mut registry: Registry = serde_json::from_str(json).unwrap();
+        assert!(registry.entries[0].background_as_page);
+        registry.set_background_as_page("extension-1", false);
+        assert!(!registry.entries[0].background_as_page);
+        let saved = serde_json::to_string(&registry).unwrap();
+        assert!(saved.contains("\"background_as_page\":false"));
+        let reloaded: Registry = serde_json::from_str(&saved).unwrap();
+        assert!(!reloaded.entries[0].background_as_page);
     }
 
     #[test]

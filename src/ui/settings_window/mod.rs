@@ -559,6 +559,16 @@ define_class!(
             self.rebuild();
         }
 
+        /// "Background as a page" under an extension; its identifier is
+        /// the extension id. Reloads that extension (ADR 0047).
+        #[unsafe(method(extensionBackgroundToggled:))]
+        fn extension_background_toggled(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            crate::ui::extensions::set_background_as_page(&id, on, self.mtm());
+            self.rebuild();
+        }
+
         /// "Options…" next to an extension; its identifier is the extension id.
         #[unsafe(method(openExtensionOptions:))]
         fn open_extension_options(&self, sender: &NSButton) {

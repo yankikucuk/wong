@@ -425,6 +425,16 @@ pub enum Text {
     SettingsRemove,
     SettingsExtensionOptions,
     SettingsExtensionsNote,
+    /// The per-extension switch of the service-worker-as-page workaround
+    /// (ADR 0047).
+    SettingsExtensionBackgroundAsPage,
+    /// Under an extension whose background runs as a page.
+    SettingsExtensionBackgroundAsPageNote,
+    /// Under the switch while it is off.
+    SettingsExtensionBackgroundAsPageOff,
+    /// Under an extension the scan kept on its service worker;
+    /// `{features}` lists what it uses.
+    SettingsExtensionBackgroundKept,
     // Tabs
     NewTabTitle,
     CloseTab,

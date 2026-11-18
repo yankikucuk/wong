@@ -410,6 +410,16 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsExtensionsNote => {
             "manifest.json içeren bir klasör ya da .zip (Chrome veya Firefox eklentisi). Eklentiler gizli pencerelerde hiç çalışmaz."
         }
+        Text::SettingsExtensionBackgroundAsPage => "Arka plan sayfa olarak",
+        Text::SettingsExtensionBackgroundAsPageNote => {
+            "Arka plan sayfa olarak çalışıyor (WebKit geçici çözümü)"
+        }
+        Text::SettingsExtensionBackgroundAsPageOff => {
+            "Kapalı: arka plan service worker olarak çalışır; orada bir WebSocket eklentiyi durdurur."
+        }
+        Text::SettingsExtensionBackgroundKept => {
+            "Arka plan service worker olarak kalıyor: {features} kullanıyor"
+        }
 
         Text::NewTabTitle => "Yeni Sekme",
         Text::CloseTab => "Sekmeyi Kapat",

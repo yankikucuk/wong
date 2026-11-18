@@ -405,6 +405,16 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsExtensionsNote => {
             "A folder or .zip with a manifest.json (a Chrome or Firefox extension). Extensions never run in private windows."
         }
+        Text::SettingsExtensionBackgroundAsPage => "Background as a page",
+        Text::SettingsExtensionBackgroundAsPageNote => {
+            "Background runs as a page (WebKit workaround)"
+        }
+        Text::SettingsExtensionBackgroundAsPageOff => {
+            "Off: the background runs as a service worker, where a WebSocket stops the extension."
+        }
+        Text::SettingsExtensionBackgroundKept => {
+            "Background stays a service worker: it uses {features}"
+        }
 
         Text::NewTabTitle => "New Tab",
         Text::CloseTab => "Close Tab",
