@@ -64,7 +64,9 @@ use crate::ui::design::grouped::{self, Row};
 use crate::ui::design::{palette, space, type_size};
 use crate::ui::settings_window::panes::Pane;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
-use objc2_app_kit::{NSControlTextEditingDelegate, NSTableViewDataSource, NSTableViewDelegate};
+use objc2_app_kit::{
+    NSControlTextEditingDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate,
+};
 
 define_class!(
     /// Owns the settings window and receives its controls' actions.
@@ -79,6 +81,16 @@ define_class!(
 
     /// Required by `NSTableViewDelegate`; no method is used.
     unsafe impl NSControlTextEditingDelegate for SettingsWindowController {}
+
+    unsafe impl NSWindowDelegate for SettingsWindowController {
+        /// A password shown in Settings > Passwords does not outlive the
+        /// window being closed (security review L9); the window itself is
+        /// kept for the next time.
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &objc2_foundation::NSNotification) {
+            self.hide_revealed_password();
+        }
+    }
 
     /// The Shortcuts list (`shortcuts_pane::shortcut_rows`).
     unsafe impl NSTableViewDataSource for SettingsWindowController {
@@ -930,6 +942,7 @@ impl SettingsWindowController {
         window.setToolbar(Some(&toolbar));
         window.setToolbarStyle(objc2_app_kit::NSWindowToolbarStyle::Unified);
         window.setBackgroundColor(Some(&palette::WINDOW.color()));
+        window.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*this)));
         let _ = this.ivars().window.set(window);
         this
     }
