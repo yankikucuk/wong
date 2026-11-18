@@ -32,10 +32,10 @@ async function refresh() {
 
   content.replaceChildren();
   if (data.tree.length === 0) {
-    content.append(element("div", { className: "empty", textContent: strings.empty }));
+    content.append(element("div", { className: "empty-state", textContent: strings.empty }));
     return;
   }
-  const list = element("div", { className: "list" });
+  const list = element("div", { className: "card" });
   appendNodes(list, data.tree, null, 0);
   content.append(list);
 }
@@ -77,9 +77,10 @@ function bookmarkRow(node, parentId, position, depth) {
       isFolder ? "" : element("div", { className: "row-detail", textContent: displayHost(node.url) }),
     ),
     rowButton("✎", strings.rename, () => startRename(row, node)),
-    rowButton("✕", strings.delete, () => remove(node)),
+    rowButton("✕", strings.delete, () => remove(node), true),
   );
-  row.style.paddingLeft = `${14 + depth * 24}px`;
+  // Each level of folders indents its rows by one step past the row inset.
+  row.style.paddingLeft = `${12 + depth * 24}px`;
   if (isFolder) {
     row.onclick = () => toggleFolder(node.id);
   } else {
@@ -90,9 +91,18 @@ function bookmarkRow(node, parentId, position, depth) {
   return row;
 }
 
-function rowButton(symbol, title, action) {
+/**
+ * A button that fades in on a row (rename, delete).
+ * @param {string} symbol What the button shows.
+ * @param {string} title Its name, for the tooltip and VoiceOver.
+ * @param {() => void} action What a click does.
+ * @param {boolean} [destructive] Whether it removes something; it then
+ *   turns red under the pointer.
+ * @returns {HTMLElement}
+ */
+function rowButton(symbol, title, action, destructive = false) {
   return element("button", {
-    className: "row-action",
+    className: destructive ? "row-action destructive" : "row-action",
     textContent: symbol,
     title,
     "aria-label": title,
@@ -119,7 +129,7 @@ function toggleFolder(id) {
  */
 function startRename(row, node) {
   const titleNode = row.querySelector(".row-title");
-  const field = element("input", { type: "text", value: node.title });
+  const field = element("input", { className: "field", type: "text", value: node.title });
   field.style.width = "100%";
   const finish = async (save) => {
     field.onblur = null;
@@ -162,11 +172,11 @@ function enableDragAndDrop(row, node, parentId, position) {
   row.addEventListener("dragover", (event) => {
     if (draggedId && draggedId !== node.id) {
       event.preventDefault();
-      row.style.background = "var(--surface-hover)";
+      row.classList.add("drop-target");
     }
   });
   row.addEventListener("dragleave", () => {
-    row.style.background = "";
+    row.classList.remove("drop-target");
   });
   // The drag is over, dropped or given up. Without this a drag that was
   // given up left its bookmark "being dragged", and something else
@@ -176,7 +186,7 @@ function enableDragAndDrop(row, node, parentId, position) {
   });
   row.addEventListener("drop", async (event) => {
     event.preventDefault();
-    row.style.background = "";
+    row.classList.remove("drop-target");
     const target = node.kind === "folder"
       ? { parent: node.id, position: node.children.length }
       : { parent: parentId ?? 0, position };

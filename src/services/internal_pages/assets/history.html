@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>History</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="wong-pages.css">
   <script src="common.js" defer></script>
   <script src="page.js" defer></script>
 </head>
-<body>
-  <main>
-    <header>
-      <h1 id="title"></h1>
-      <input id="search" type="search" autocomplete="off" spellcheck="false">
+<body class="wong-page">
+  <main class="page-column">
+    <header class="page-header">
+      <span class="icon-tile" aria-hidden="true">
+        <svg class="glyph" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+      </span>
+      <h1 id="title" class="page-title"></h1>
+      <input id="search" class="field" type="search" autocomplete="off" spellcheck="false">
     </header>
     <div id="content"></div>
   </main>

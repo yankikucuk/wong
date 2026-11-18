@@ -55,13 +55,15 @@ pub fn can_view_source(scheme: Option<&str>, is_generated_page: bool) -> bool {
 /// wong was restarted, or `wong://source/` opened by hand). `is_private`
 /// gives the page a private window's colours.
 ///
-/// The page has no script and loads nothing but wong's style sheet; the
-/// source appears only as escaped text.
+/// The page has no script and loads nothing but wong's shared style
+/// sheet (`wong-pages.css`, ADR 0041); the source appears only as
+/// escaped text.
 pub fn render(source: Option<&PageSource>, is_private: bool) -> String {
-    let body_class = if is_private {
-        "source private"
+    // On the root element, so the overscroll area is private too.
+    let root_class = if is_private {
+        r#" class="private""#
     } else {
-        "source"
+        ""
     };
     let (title, content) = match source {
         Some(source) => (
@@ -71,26 +73,29 @@ pub fn render(source: Option<&PageSource>, is_private: bool) -> String {
         None => (
             text(Text::MenuViewPageSource).to_string(),
             format!(
-                r#"<main><p class="source-gone">{}</p></main>"#,
+                r#"<main class="page-column"><p class="source-gone">{}</p></main>"#,
                 escape_html(text(Text::SourcePageGone))
             ),
         ),
     };
     format!(
         r#"<!doctype html>
-<html>
+<html{root_class}>
 <head>
 <meta charset="utf-8">
 <title>{title}</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="wong-pages.css">
 </head>
-<body class="{body_class}">
+<body class="wong-page source">
 {content}
 </body>
 </html>"#,
         title = escape_html(&title),
     )
 }
+
+/// The page's icon tile: angle brackets, the mark of code.
+const SOURCE_TILE: &str = r#"<span class="icon-tile" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></span>"#;
 
 /// The bar above the source (what it is the source of, how many lines)
 /// and the source itself beside its line numbers.
@@ -111,8 +116,8 @@ fn source_content(source: &PageSource) -> String {
         String::new()
     };
     format!(
-        r#"<header class="source-bar"><span class="source-label">{label}</span><span class="source-address">{address}</span>{cut_note}<span class="source-count">{lines}</span></header>
-<div class="source-code"><pre class="source-numbers" aria-hidden="true">{numbers}</pre><pre class="source-text">{text}</pre></div>"#,
+        r#"<header class="source-bar">{SOURCE_TILE}<div class="source-heading"><span class="source-label">{label}</span><span class="source-address">{address}</span></div>{cut_note}<span class="source-count">{lines}</span></header>
+<div class="card source-card"><div class="source-code"><pre class="source-numbers" aria-hidden="true">{numbers}</pre><pre class="source-text">{text}</pre></div></div>"#,
         label = escape_html(text(Text::SourcePageLabel)),
         address = escape_html(&source.address),
         lines = escape_html(&lines_label),
@@ -185,11 +190,12 @@ mod tests {
         assert!(html.contains("onerror=&quot;y()&quot;"));
         // The page itself has no script and loads only the style sheet.
         assert_eq!(html.matches("<link ").count(), 1);
-        assert!(html.contains(r#"<link rel="stylesheet" href="style.css">"#));
+        assert!(html.contains(r#"<link rel="stylesheet" href="wong-pages.css">"#));
         // The address is escaped where it is shown and in the title.
         assert!(html.contains("https://example.com/a?b=1&amp;c=2"));
         assert!(!html.contains("b=1&c=2"));
-        assert!(html.contains(r#"<body class="source">"#));
+        assert!(html.contains(r#"<body class="wong-page source">"#));
+        assert!(html.contains("<html>"));
     }
 
     #[test]
@@ -205,7 +211,7 @@ mod tests {
     #[test]
     fn a_private_window_gets_its_colours_and_a_lost_source_is_explained() {
         let private = render(Some(&source("x")), true);
-        assert!(private.contains(r#"<body class="source private">"#));
+        assert!(private.contains(r#"<html class="private">"#));
         let gone = render(None, false);
         assert!(gone.contains(r#"<p class="source-gone">"#));
         assert!(!gone.contains("source-code"));

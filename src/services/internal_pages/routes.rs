@@ -5,7 +5,8 @@
 //!
 //! ```text
 //! wong://history/              page HTML
-//! wong://history/style.css     shared stylesheet
+//! wong://history/wong-pages.css  the shared style sheet (ADR 0041)
+//! wong://start/style.css       the new tab page's own style sheet
 //! wong://history/common.js     shared helpers
 //! wong://history/page.js       the page's script
 //! wong://history/api/data      GET  JSON for the page (q=search text)
@@ -27,7 +28,10 @@ use crate::services::library::{
     BookmarkNode, HistoryEntry, Library, LibraryResult, NodeKind, with_library,
 };
 
-const COMMON_CSS: &str = include_str!("assets/style.css");
+/// The new tab page's style sheet. The other pages use the shared
+/// `wong-pages.css` (ADR 0041); the new tab page moves to it in its own
+/// step of the redesign.
+const START_CSS: &str = include_str!("assets/style.css");
 const COMMON_JS: &str = include_str!("assets/common.js");
 const HISTORY_HTML: &str = include_str!("assets/history.html");
 const HISTORY_JS: &str = include_str!("assets/history.js");
@@ -160,7 +164,11 @@ pub fn respond(request: &Request) -> Response {
                 &page_source::render(request.page_source, is_private(request)),
             ),
         },
-        ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
+        ("GET", "/wong-pages.css") => Response::text(
+            "text/css; charset=utf-8",
+            crate::services::internal_pages::PAGE_STYLE_SHEET,
+        ),
+        ("GET", "/style.css") => Response::text("text/css; charset=utf-8", START_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
         ("GET", "/options.js") if page == Page::Start => {
             Response::text("text/javascript; charset=utf-8", START_OPTIONS_JS)
@@ -598,7 +606,7 @@ mod tests {
         );
         assert_eq!(content_security_policy("history"), CONTENT_SECURITY_POLICY);
         assert_eq!(
-            respond(&request("GET", "source", "/style.css", true)).status,
+            respond(&request("GET", "source", "/wong-pages.css", true)).status,
             200
         );
         // No script, no data, no actions.
@@ -624,7 +632,7 @@ mod tests {
         private.query.insert("private".to_string(), "1".to_string());
         private.page_source = Some(&source);
         let html = String::from_utf8(respond(&private).body).expect("text");
-        assert!(html.contains(r#"<body class="source private">"#));
+        assert!(html.contains(r#"<html class="private">"#));
     }
 
     #[test]
@@ -641,7 +649,12 @@ mod tests {
         assert_eq!(page.status, 200);
         assert!(page.content_type.starts_with("text/html"));
         assert_eq!(
-            respond(&request("GET", "bookmarks", "/style.css", true)).status,
+            respond(&request("GET", "bookmarks", "/wong-pages.css", true)).status,
+            200
+        );
+        // The new tab page keeps its own sheet for now.
+        assert_eq!(
+            respond(&request("GET", "start", "/style.css", true)).status,
             200
         );
         assert_eq!(

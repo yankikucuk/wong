@@ -26,6 +26,13 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewConfiguration};
 
+/// The one style sheet of every page wong draws in a tab (decision 65,
+/// ADR 0041): wong:// pages link it as `wong-pages.css`, and the pages
+/// wong builds for a site's address (error pages, the reader) and the
+/// JSON viewer carry it inline, since they run with the site's origin
+/// and cannot load a `wong://` file.
+pub const PAGE_STYLE_SHEET: &str = include_str!("assets/wong-pages.css");
+
 /// The URL scheme of internal pages.
 pub const SCHEME: &str = "wong";
 pub const HISTORY_URL: &str = "wong://history/";
@@ -312,6 +319,61 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The redesign's token table (decision 65, 2A): the shared style
+    /// sheet declares each value for its appearance. Light shades are in
+    /// `:root`, dark ones in the first dark block.
+    #[test]
+    fn the_shared_style_sheet_declares_the_redesign_tokens() {
+        let (light, rest) = PAGE_STYLE_SHEET
+            .split_once("@media (prefers-color-scheme: dark)")
+            .expect("the sheet has a dark block");
+        let dark = rest.split_once("\n}\n").map_or(rest, |(block, _)| block);
+        for declaration in [
+            "--page: #ffffff;",
+            "--card: #f7f7f7;",
+            "--control: #e4e4e4;",
+            "--separator: #e6e6e8;",
+            "--text: #1d1d1f;",
+            "--accent: #0273f3;",
+        ] {
+            assert!(light.contains(declaration), "light: {declaration}");
+        }
+        for declaration in [
+            "--page: #1f1f28;",
+            "--card: #26262e;",
+            "--control: #36363e;",
+            "--separator: #303038;",
+            "--text-secondary: #9a9aa2;",
+            "--accent: #387bf5;",
+        ] {
+            assert!(dark.contains(declaration), "dark: {declaration}");
+        }
+        // The ramp is LookAway's first, middle and last tile colour.
+        for step in ["#d771d1", "#e7697f", "#eaab37"] {
+            assert!(light.contains(step), "ramp: {step}");
+        }
+    }
+
+    /// Pages load nothing from outside wong (no web fonts, no CDN, no
+    /// `@import`), and cards stand out by their fill, not a shadow.
+    #[test]
+    fn the_shared_style_sheet_is_self_contained() {
+        for forbidden in ["@import", "url(", "http:", "https:", "@font-face"] {
+            assert!(
+                !PAGE_STYLE_SHEET.contains(forbidden),
+                "the sheet must not use {forbidden}"
+            );
+        }
+        let card_rule = PAGE_STYLE_SHEET
+            .split("\n.card {")
+            .nth(1)
+            .and_then(|rule| rule.split('}').next())
+            .expect("a card rule");
+        assert!(!card_rule.contains("shadow"));
+        assert!(card_rule.contains("var(--radius-card)"));
+        assert!(PAGE_STYLE_SHEET.contains("--radius-card: 12px;"));
+    }
 
     #[test]
     fn internal_addresses_are_recognised_whatever_their_case() {

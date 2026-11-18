@@ -103,8 +103,8 @@ function appendEntries(data) {
     const day = dayLabel(visited, dayFormat, shown.strings);
     if (day !== shown.day || !shown.list) {
       shown.day = day;
-      shown.list = element("div", { className: "list" });
-      content.append(element("h2", { textContent: day }), shown.list);
+      shown.list = element("div", { className: "card" });
+      content.append(element("h2", { className: "section-header", textContent: day }), shown.list);
     }
     shown.list.append(historyRow(entry, timeFormat.format(visited), shown.strings));
     shown.lastEntry = entry;
@@ -116,7 +116,7 @@ function appendEntries(data) {
 function showEmptyNoteIfEmpty() {
   if (content.childElementCount > 0) return;
   const message = searchField.value ? shown.strings.noResults : shown.strings.empty;
-  content.append(element("div", { className: "empty", textContent: message }));
+  content.append(element("div", { className: "empty-state", textContent: message }));
 }
 
 /**
@@ -185,7 +185,7 @@ function historyRow(entry, time, strings) {
     element("span", { className: "row-meta", textContent: time }),
   );
   const remove = element("button", {
-    className: "row-action",
+    className: "row-action destructive",
     textContent: "✕",
     title: strings.delete,
     "aria-label": strings.delete,

@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bookmarks</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="wong-pages.css">
   <script src="common.js" defer></script>
   <script src="page.js" defer></script>
 </head>
-<body>
-  <main>
-    <header>
-      <h1 id="title"></h1>
-      <button id="new-folder" type="button"></button>
+<body class="wong-page">
+  <main class="page-column">
+    <header class="page-header">
+      <span class="icon-tile" aria-hidden="true">
+        <svg class="glyph" viewBox="0 0 24 24"><path d="M7 4.5h10a1 1 0 0 1 1 1v14l-6-3.5-6 3.5v-14a1 1 0 0 1 1-1z"/></svg>
+      </span>
+      <h1 id="title" class="page-title"></h1>
+      <button id="new-folder" class="button" type="button"></button>
     </header>
     <div id="content"></div>
   </main>

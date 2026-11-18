@@ -1,0 +1,747 @@
+/*
+ * wong-pages.css: the one style sheet of every page wong draws in a tab
+ * (decision 65, ADR 0041). wong:// pages link it; the pages wong builds
+ * in Rust for a site's address (error pages, the reader) inline it from
+ * `internal_pages::PAGE_STYLE_SHEET`, and the JSON viewer adopts it into
+ * the JSON document. Change a page's look here, not in the page.
+ *
+ * The look follows LookAway (decision 64): blue-violet tinted dark
+ * surfaces, light mode white with very light cards, the system font,
+ * grouped cards with 12px corners and no shadows, rows with 1px
+ * separators, filled borderless buttons with one primary, keycap hints,
+ * and the orchid-to-gold ramp only on a page's small icon tile.
+ *
+ * Structure:
+ *   1. Tokens (custom properties) for light, dark, private windows and
+ *      Increase Contrast. Nothing below writes a colour of its own.
+ *   2. The page base, scoped to `.wong-page` so a page's own content (an
+ *      article in the reader, a JSON document) is not restyled by it.
+ *   3. Components, all class based: page header, section header, card,
+ *      row, badge, button, keycap, field, segmented picker, message
+ *      (error pages), empty state.
+ *
+ * The colour values are the redesign's token table (LookAway's measured
+ * colours, decision 65 2A), the same the app's own windows use; the test
+ * `the_shared_style_sheet_declares_the_redesign_tokens` in
+ * `internal_pages` pins them. One deliberate difference: the light
+ * secondary text is #6e6e73, not #86868b, because pages set long runs of
+ * 12-13px secondary text, which needs 4.5:1 on the light card.
+ */
+
+/* 1. Tokens ------------------------------------------------------------ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from back to front: page < card < control. */
+  --page: #ffffff;
+  --card: #f7f7f7;
+  --control: #e4e4e4;
+  --control-hover: #dadadc;
+  --row-hover: #efeff1;
+  --separator: #e6e6e8;
+  /* Neutral circles behind a row's letter or icon: colour stays off rows. */
+  --icon-circle: #8e8e93;
+  --on-icon-circle: #ffffff;
+
+  --text: #1d1d1f;
+  --text-secondary: #6e6e73;
+
+  --accent: #0273f3;
+  --accent-hover: #0067da;
+  --on-accent: #ffffff;
+  /* The keyboard focus ring, as macOS draws it round a control. */
+  --focus-ring: rgba(2, 115, 243, 0.45);
+  --danger: #ff3b30;
+
+  /* The orchid-to-gold ramp (LookAway's sidebar tiles, first, middle and
+     last step). Only a page's icon tile uses it. */
+  --ramp-orchid: #d771d1;
+  --ramp-coral: #e7697f;
+  --ramp-gold: #eaab37;
+  --ramp: linear-gradient(160deg, var(--ramp-orchid) 0%, var(--ramp-coral) 55%, var(--ramp-gold) 100%);
+
+  /* Type: SF Pro for text, SF Pro Rounded for numerals, SF Mono for code. */
+  --font-text: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-rounded: ui-rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  /* A page's title (the history or bookmarks heading, an error's title). */
+  --type-page-title: 26px;
+  --type-message-title: 22px;
+  /* Section headers outside cards, and row text. */
+  --type-headline: 13px;
+  --type-body: 13px;
+  /* Notes, secondary lines under a row title, monospaced code. */
+  --type-footnote: 12px;
+  --type-keycap: 11px;
+
+  /* Spacing on LookAway's 2-point half grid. */
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 10px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 20px;
+  --space-3xl: 28px;
+
+  --radius-key: 5px;
+  --radius-button: 8px;
+  --radius-tile: 8px;
+  --radius-card: 12px;
+  --radius-tile-large: 14px;
+  --radius-pill: 999px;
+
+  /* A row's inner side padding; separators are inset by the same amount
+     and section headers line up with the row text. */
+  --row-inset: 12px;
+  --row-height: 38px;
+  /* The width of the reading column of list pages. */
+  --page-width: 720px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1f1f28;
+    --card: #26262e;
+    --control: #36363e;
+    --control-hover: #3f3f48;
+    --row-hover: #2d2d34;
+    --separator: #303038;
+    --icon-circle: #3a3a42;
+    --on-icon-circle: rgba(255, 255, 255, 0.9);
+
+    --text: rgba(255, 255, 255, 0.92);
+    --text-secondary: #9a9aa2;
+
+    --accent: #387bf5;
+    --accent-hover: #4b88f7;
+    --on-accent: #ffffff;
+    --focus-ring: rgba(56, 123, 245, 0.55);
+    --danger: #ff453a;
+  }
+}
+
+/*
+ * A private window's pages (`<html class="private">`): the same steps,
+ * tinted towards indigo, LookAway's brand surface colour, with an
+ * indigo-violet accent. Set on the root element so the page and the
+ * overscroll area take it from the first paint.
+ */
+:root.private {
+  --page: #f6f5fd;
+  --card: #eeecf9;
+  --control: #e0ddf3;
+  --control-hover: #d6d2ee;
+  --row-hover: #e6e3f6;
+  --separator: #dfdcf1;
+  --icon-circle: #8a86a8;
+  --accent: #5a48c9;
+  --accent-hover: #4e3db8;
+  --focus-ring: rgba(90, 72, 201, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root.private {
+    --page: #191930;
+    --card: #21213c;
+    --control: #2f2f52;
+    --control-hover: #38385e;
+    --row-hover: #282847;
+    --separator: #2b2b4a;
+    --icon-circle: #34345a;
+    --accent: #6d5fe6;
+    --accent-hover: #7b6ef0;
+    --focus-ring: rgba(142, 152, 237, 0.55);
+  }
+}
+
+/* Increase Contrast: separators and secondary text one step stronger. */
+@media (prefers-contrast: more) {
+  :root {
+    --separator: #c7c7cc;
+    --text-secondary: #545458;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --separator: #4a4a55;
+    --text-secondary: #c2c2ca;
+  }
+}
+
+/* 2. Page base ---------------------------------------------------------- */
+
+html:has(> body.wong-page) {
+  background: var(--page);
+}
+
+.wong-page,
+.wong-page * {
+  box-sizing: border-box;
+}
+
+body.wong-page {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--text);
+  font: var(--type-body)/1.45 var(--font-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* `hidden` wins over any display a class sets. */
+.wong-page [hidden] {
+  display: none !important;
+}
+
+/* The column list pages (history, bookmarks) are laid out in. Not named
+   `.page`: Readability keeps that class on the article it hands the
+   reader, which also carries this sheet. */
+.page-column {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 44px var(--space-2xl) 64px;
+}
+
+/* 3. Components --------------------------------------------------------- */
+
+/* The heading row of a page: icon tile, title, then the page's controls. */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-sm);
+}
+
+/* A card right under the header (no section header between them) keeps
+   the same distance a section header would. */
+.page-header + * > .card:first-child {
+  margin-top: var(--space-2xl);
+}
+
+.page-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-page-title);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* A page's small icon tile, the one place the ramp appears. */
+.icon-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-tile);
+  background: var(--ramp);
+  color: #ffffff;
+}
+
+.icon-tile svg {
+  width: 18px;
+  height: 18px;
+}
+
+.icon-tile.large {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-tile-large);
+}
+
+.icon-tile.large svg {
+  width: 30px;
+  height: 30px;
+}
+
+/* Line glyphs inside tiles and buttons, drawn with the text colour. */
+.glyph {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A section's name, bold, outside its card and in line with row text. */
+.section-header {
+  margin: var(--space-3xl) var(--row-inset) var(--space-sm);
+  font-size: var(--type-headline);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* A grouped card of rows. No shadow: it stands out by its fill alone. */
+.card {
+  background: var(--card);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.card + .card {
+  margin-top: var(--space-md);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--row-height);
+  padding: 7px var(--row-inset);
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The 1px separator between rows, inset like LookAway's. It hides next to
+   a row under the pointer, so the highlight reads as one shape. */
+.row + .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--row-inset);
+  right: var(--row-inset);
+  height: 1px;
+  background: var(--separator);
+}
+
+a.row:hover,
+div.row[draggable]:hover,
+.row.drop-target {
+  background: var(--row-hover);
+}
+
+a.row:hover::before,
+a.row:hover + .row::before,
+div.row[draggable]:hover::before,
+div.row[draggable]:hover + .row::before {
+  opacity: 0;
+}
+
+.row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 3px var(--focus-ring);
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title,
+.row-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-detail {
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+}
+
+/* A value at the end of a row (a visit's time). */
+.row-meta {
+  flex: none;
+  color: var(--text-secondary);
+  font: var(--type-footnote) var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plain text in a row that wraps (an error's tips, a certificate's
+   problems). */
+.row-note {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Code-like text in a row: an address, a system message. */
+.row-mono {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-footnote)/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+/* What a row starts with: a neutral circle holding the site's letter,
+   or its cached icon. Colour on these pages is a site's own icon. */
+.badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--icon-circle);
+  color: var(--on-icon-circle);
+  font-size: var(--type-footnote);
+  font-weight: 600;
+}
+
+.icon-badge {
+  background: var(--control);
+}
+
+.icon-badge .site-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* An open or closed folder's chevron sits on no circle. */
+.folder-badge {
+  background: none;
+  color: var(--text-secondary);
+  font-size: 20px;
+}
+
+.site-icon {
+  border-radius: var(--space-xs);
+  object-fit: contain;
+}
+
+/* An icon too dark to be seen on a dark surface (GitHub's black mark)
+   stands on a light plate there; in light appearance it is untouched. */
+@media (prefers-color-scheme: dark) {
+  .site-icon.plated {
+    padding: 12.5%;
+    border-radius: 25%;
+    background: #ededef;
+  }
+}
+
+/* A bullet for a row of plain text: a small dot in the secondary colour,
+   like LookAway's list rows. */
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 var(--space-xs);
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+/*
+ * Row buttons fade in on hover. They are transparent rather than hidden so
+ * keyboard and VoiceOver users can still reach them; focus shows them too.
+ */
+.row-action {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  opacity: 0;
+}
+
+.row:hover .row-action,
+.row:focus-within .row-action,
+.row-action:focus-visible {
+  opacity: 1;
+}
+
+.row-action:hover {
+  background: var(--control);
+  color: var(--text);
+}
+
+.row-action.destructive:hover {
+  color: var(--danger);
+}
+
+.row-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* Buttons: filled, borderless, 8px corners. A page has one primary. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  padding: 4px var(--space-lg);
+  border: none;
+  border-radius: var(--radius-button);
+  background: var(--control);
+  color: var(--text);
+  font: 500 var(--type-body)/1.2 var(--font-text);
+  text-decoration: none;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.button:hover {
+  background: var(--control-hover);
+}
+
+.button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.primary:hover {
+  background: var(--accent-hover);
+}
+
+.button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.button:active {
+  filter: brightness(0.94);
+}
+
+/* A keyboard shortcut, as a keycap with a thin outline ("⌘R", "esc"). */
+.keycap {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-key);
+  font: 600 var(--type-keycap)/1.3 var(--font-text);
+  text-align: center;
+  opacity: 0.7;
+}
+
+/* A text or search field. */
+.field {
+  height: 28px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-button);
+  background: var(--card);
+  color: var(--text);
+  font: var(--type-body) var(--font-text);
+  caret-color: var(--accent);
+  outline: none;
+  -webkit-appearance: none;
+}
+
+.field::placeholder {
+  color: var(--text-secondary);
+}
+
+.field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.page-header .field {
+  width: 240px;
+}
+
+/* A capsule picker with one chosen segment (JSON: Formatted / Raw). */
+.segmented {
+  display: inline-flex;
+  padding: var(--space-2xs);
+  border-radius: var(--radius-pill);
+  background: var(--control);
+}
+
+.segmented button {
+  min-height: 24px;
+  padding: 2px var(--space-lg);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 var(--type-footnote) var(--font-text);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--page);
+  color: var(--text);
+}
+
+.segmented button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* A short line of secondary text under or beside something. */
+.footnote {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+}
+
+/* Nothing to list: one quiet card. */
+.empty-state {
+  margin-top: var(--space-xl);
+  padding: 40px var(--space-2xl);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+/*
+ * A message page (why a page could not open): a centred column with the
+ * icon tile, a short title, one sentence, the actions, then a card with
+ * the details.
+ */
+body.message-page {
+  display: grid;
+  place-items: center;
+}
+
+.message {
+  width: 100%;
+  max-width: 480px;
+  padding: 48px var(--space-2xl);
+  text-align: center;
+}
+
+.message .icon-tile {
+  margin: 0 auto var(--space-xl);
+}
+
+.message-title {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--type-message-title);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.message-lead {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-2xl);
+}
+
+.message .card {
+  margin-top: var(--space-2xl);
+  text-align: left;
+}
+
+.message .footnote {
+  margin-top: var(--space-lg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-action,
+  .button,
+  a.row {
+    transition: opacity 0.12s ease, background-color 0.12s ease;
+  }
+}
+
+/* 4. Page parts --------------------------------------------------------- */
+
+/*
+ * View Source (decision 57): a quiet bar saying what it is the source of,
+ * then the text on a card in the monospaced font beside its line numbers.
+ * Lines are not wrapped, so the numbers stay beside their lines; long
+ * ones scroll sideways inside the card. The page has no script.
+ */
+.source-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-xl) var(--space-2xl) var(--space-lg);
+  background: var(--page);
+}
+
+.source-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.source-label,
+.source-note {
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+}
+
+.source-note {
+  white-space: nowrap;
+}
+
+.source-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--type-body)/1.4 var(--font-mono);
+}
+
+/* The line count, as a small capsule with rounded numerals. */
+.source-count {
+  flex: none;
+  padding: 3px var(--space-md);
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  color: var(--text-secondary);
+  font: 500 var(--type-footnote)/1.3 var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.source-card {
+  margin: 0 var(--space-2xl) var(--space-3xl);
+}
+
+.source-code {
+  display: flex;
+  align-items: flex-start;
+  padding: var(--space-lg) 0;
+  font: var(--type-footnote)/1.6 var(--font-mono);
+}
+
+.source-code pre {
+  margin: 0;
+  font: inherit;
+  tab-size: 4;
+}
+
+.source-numbers {
+  flex: none;
+  padding: 0 var(--space-lg) 0 var(--space-xl);
+  border-right: 1px solid var(--separator);
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.source-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-xl) 0 var(--space-lg);
+  overflow-x: auto;
+}
+
+.source-gone {
+  margin: 0;
+  padding: 40px var(--space-2xl);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text-secondary);
+  text-align: center;
+}
