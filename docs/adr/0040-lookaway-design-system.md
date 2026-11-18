@@ -138,6 +138,9 @@ clock in SF Pro Rounded at 44 pt bold, updated at each new minute, placed
 above the search field without moving it; with favourites off, the card
 that explains how favourites fill the page is hidden too, so only the
 search field (and the clock) remain. R3 redesigns the rest of the page.
+R3 later moved the clock and the favourites option into the page's own
+script and `wong-pages.css`, and the Customise card gained the clock
+switch; `start-options.*` are gone (ADR 0041, "The new tab page").
 
 ## Not chosen
 

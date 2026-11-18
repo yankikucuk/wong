@@ -11,8 +11,8 @@ the pages wong draws inside a tab: `wong://history`, `wong://bookmarks`,
 unknown site, timeout, failed secure connection, the plain-http "Open
 Anyway" page, blocked by protection, a file wong cannot show, a page
 that stopped), the reader view and the JSON viewer. The new tab page
-(`wong://start`) moves to the same design in its own step; until then it
-keeps `style.css`. The app's own windows and panels follow ADR 0040.
+(`wong://start`) moved to the same design in its own step (see "The new
+tab page" below). The app's own windows and panels follow ADR 0040.
 
 ## One style sheet
 
@@ -139,6 +139,71 @@ filter field.
 - The JSON viewer no longer builds its colours from `ui::design::colors`
   (`theme_css` is gone); it sends the shared sheet and whether the
   window is private.
-- `style.css` is unchanged and still serves the new tab page; its list,
-  row and source rules are now unused and go when the new tab page moves
-  to `wong-pages.css`.
+- `style.css` was unchanged at first and still served the new tab page;
+  it went when the new tab page moved to `wong-pages.css` (see "The new
+  tab page").
+
+## The new tab page
+
+Decision 65/5: the page has a clock, a search field and favourites; the
+clock and favourites can each be switched off so only the search field
+remains.
+
+- **On the shared sheet.** `start.html` links `wong-pages.css` and one
+  script, `start.js`. The page's rules are the sheet's section 5, scoped
+  to `.start-page`, drawing only with the shared tokens. `style.css` and
+  `start-options.js` / `.css` are gone; their two `ui::design` tests,
+  which compared Quiet Graphite custom properties, went with them, and
+  the display-size test reads `--type-display` in section 5.
+- **One script.** The clock and the favourites option moved from
+  `start-options.js` into `start.js`, which draws everything from one
+  answer of `api/data`: simpler than two scripts asking separately and
+  watching each other's DOM.
+- **Clock.** SF Pro Rounded bold at the app's display size (44 px,
+  `type_size::DISPLAY`), tabular numerals, the Mac's 24-hour or 12-hour
+  format, redrawn at each new minute.
+- **Search field.** A 52 px card with 14 px corners that wakes the
+  address field (`wong://action/focus-address`, as before; the page has
+  no field of its own, so typing and submitting stay in the address
+  palette that opens in place). Its hints: the address field's shortcut
+  as a keycap, read from the shortcut settings
+  (`model::new_tab_page::address_field_keys`: ⌘L unless changed, none
+  when removed), and the first three switched-on search shortcuts that
+  apply in every window (`search_shortcut_hints`), as small capsules.
+  The page does not know its window's workspace, so it names only
+  shortcuts that work wherever it is.
+- **Placement.** The search field's centre stays at 38 % of the page's
+  height, where the address palette puts its input, with or without the
+  clock above it (`--above-search`).
+- **Favourites.** Six 64 px tiles on the card colour, 16 px apart, with
+  the site's cached icon at 30 px or its initial in rounded bold, and
+  the name under it. Recent sites stay capsules.
+- **Ramp, sparingly.** Only the empty page's card carries the
+  orchid-to-gold tile; the private note's tile takes the private accent.
+  Dark and private pages have a faint glow of their own tint at the top,
+  after LookAway's break screen.
+- **Private windows** are served with `class="private"` on the root
+  element, so the shared indigo tokens apply from the first paint and to
+  the overscroll area. They show the clock, the search field and
+  favourites as set, plus the private note, and no Customise.
+- **Customise** keeps its corner button and gains a clock switch beside
+  favourites and recent sites, drawn as macOS-style switches on a small
+  floating card (the page's only shadow; Esc or a click elsewhere closes
+  it). It writes the same settings as Settings > Tabs > New Tab Page;
+  the action already accepted `clock`.
+- **Live updates.** The page asks for its data again when it becomes
+  visible, when its window gets focus, when the pointer comes back to it
+  and at each new minute, and redraws only when the answer changed;
+  after a redraw, keyboard focus returns to the same control. A Settings
+  change therefore shows on an open new tab page as soon as it is looked
+  at, without the app having to reach into the page.
+- **Keyboard.** Every link has `tabIndex = 0`: WebKit leaves links out of
+  the Tab order unless "Press Tab to highlight each item" is on. Focus
+  shows the shared 3 px ring (on the tile for a favourite).
+- **Workspace colours** stay off the page (decision 65 2A: only the
+  sidebar and the address field take them).
+- **Fixed on the way.** The favourites and recent chips called a
+  `siteName` helper that an earlier sweep removed from the page, so a
+  page with bookmarks stopped drawing after the search field; it is back
+  in `start.js`. The Turkish empty-page and private texts now use the
+  informal "sen" like the rest of the app.

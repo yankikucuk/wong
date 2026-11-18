@@ -615,10 +615,8 @@ Performance:
 
 ### From the pages redesign (decisions 64 and 65, ADR 0041)
 
-- **The new tab page is not redesigned yet.** `wong://start` keeps
-  `style.css` (Quiet Graphite) until its own step; the list, row and
-  source rules left in `style.css` are unused and go then. Noted
-  2026-11-18.
+- **The new tab page is not redesigned yet.** Done 2026-11-18 (see
+  "From the new tab page redesign" below); `style.css` is gone.
 - **No reader settings exist yet.** The reader draws only with
   `--reader-…` properties, so a font, size or paper setting can override
   them without touching the page design; nothing sets them today.
@@ -637,3 +635,31 @@ Performance:
   timeout, blocked, unsupported-file and stopped pages (same template
   as the ones captured), renaming and dragging bookmarks, VoiceOver on
   the pages, and the packaged app. Noted 2026-11-18.
+
+### From the new tab page redesign (decision 65/5, ADR 0041)
+
+- **Settings does not follow the page's Customise card while it is
+  open.** Both write the same settings, and the page reads them again
+  whenever it is looked at, so a Settings change reaches an open page.
+  The other way, the Settings window shows its switches as they were
+  when the pane was built until it is shown again (the pane belongs to
+  the Settings window, outside this step). Noted 2026-11-18.
+- **Updates are pulled, not pushed.** An open new tab page asks for its
+  data again when it becomes visible, when its window gets focus, when
+  the pointer comes back to it and at each new minute; there is no
+  notice from the app to the page. A change made while the pointer stays
+  over the page shows at the next minute. Noted 2026-11-18.
+- **The search hints name shortcuts for every window only.** The page
+  does not know its window's workspace, so a search shortcut limited to
+  some containers is never shown as a hint, even in a workspace where it
+  works. Noted 2026-11-18.
+- **Six favourites.** The page shows the first six top-level bookmarks
+  (was eight), as in the approved mock-up; the rest stay in the sidebar
+  and the bookmarks page. Noted 2026-11-18.
+- **Not tried:** the 12-hour clock (this Mac uses 24 hours; the format
+  comes from the same rule as before), Increase Contrast, VoiceOver,
+  Return on a favourite reached with Tab (Tab focus itself was seen), a
+  removed or changed address field shortcut on screen (unit tested), a
+  site icon that fails to load, and dark Turkish / light English
+  combinations (dark English and light Turkish were captured). Noted
+  2026-11-18.

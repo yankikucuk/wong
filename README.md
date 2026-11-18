@@ -88,7 +88,8 @@ page design ([ADR 0041](docs/adr/0041-wong-pages-redesign.md)).
 ## wong's pages
 
 Every page wong draws in a tab (history, bookmarks, View Source, the
-error and "Open Anyway" pages, the reader and the JSON viewer) shares one
+error and "Open Anyway" pages, the reader, the JSON viewer and the new
+tab page) shares one
 style sheet, `src/services/internal_pages/assets/wong-pages.css`, in the
 look of the redesign (decisions 64 and 65): blue-violet tinted dark
 surfaces or white in light mode, grouped cards with rows, filled buttons
@@ -167,11 +168,21 @@ bookmarks as one row of favourite tiles. Settings > Tabs > New Tab Page
 switches the clock, the favourites and recent sites on or off; the search
 field always stays, so with everything off it is all the page holds. A tile shows the site's own icon when wong keeps one (see **Site
 icons** below; the page reads it from wong itself and contacts no site),
-else the site's initial. **Customise** in the corner turns the favourites
-off and **Recently visited** on (one small chip per site; off by
-default); both choices are kept. An empty page says how it fills up and
+else the site's initial. **Customise** in the corner has the same three
+switches (clock, favourites, **Recently visited**: one small chip per
+site, off by default); they are the Settings switches, so a change in
+either place shows in the other. An empty page says how it fills up and
 offers Import Bookmarks…. The search field sits where the address palette
 opens.
+
+The page is drawn on wong's shared page design (ADR 0041): the clock in
+SF Pro Rounded bold, the search field as a card with the address field's
+shortcut as a keycap (the one you set, `⌘L` by default; none when you
+removed it) and the first three search shortcuts that work in every
+window (`!w !yt !ddg` by default) as hints, and six favourite tiles. A
+change in Settings shows on an open new tab page as soon as you look at
+it again: when its tab or window comes to the front or the pointer comes
+back to it. Links and switches are reached with Tab.
 
 ## Private windows
 
@@ -180,7 +191,8 @@ history, no session, and cookies and site data only until it closes. It
 is drawn in its own ink-tinted colours (window, page card, address
 palette) and carries a small **Private** label in the middle of the
 sidebar's footer, or in the toolbar when tabs are on top. Its new tab page says what a
-private window keeps and shows favourites only. A private window never
+private window keeps, in the window's indigo tint, and shows the clock,
+search field and favourites as set, never recent sites. A private window never
 adds to the site icon cache. A tab dragged out of a private window gets
 a private window that shares its cookies (see **Tabs**); no other two
 private windows share anything. Private windows connect directly unless
@@ -946,6 +958,7 @@ src/
       routes.rs              request routing and api/ (tested)
       assets/                the pages' HTML, CSS and JavaScript
         wong-pages.css       the one style sheet of every page in a tab (ADR 0041)
+        start.html, start.js the new tab page: clock, search field, favourites, Customise
     downloads/               saving files, pause and resume, quarantine, the downloads list
       file_names.rs          safe, unique destination names (tested)
     reader/                  reader view
