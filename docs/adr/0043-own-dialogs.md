@@ -139,3 +139,47 @@ circles. Next is the primary filled button (Return), Skip a secondary one
   bordered ones: in a label-and-control form a value aligned to the
   right edge reads worse, and the system pop-up already follows light
   and dark.
+
+## Later: borderless pop-ups in forms (decision 67a)
+
+Date: 2026-11-18. Reverses "Borderless pop-ups in forms" under "Not
+chosen": the owner asked for the pop-ups inside dialog forms to be the
+redesign's borderless pop-up, the control Settings uses.
+
+- **Which.** Every `NSPopUpButton` in a dialog accessory: the workspace
+  dialog's container and colour, the container dialog's colour, the
+  proxy's type, the search shortcut's "Use in", the new live folder's
+  source, Add Bookmark's folder and Clear History's period.
+- **Component.** `popup::fitting_popup` makes the pop-up (a real
+  `NSPopUpButton` subclass, `WongFittingPopUpButton`, so menus, item
+  pictures, tags, targets and `indexOfSelectedItem` are unchanged at
+  every call site); `popup::leading_popup` lays the value and the 20-point
+  chevron disc out from the leading edge; `dialog::popup` does that in a
+  box as wide as the form's controls and as high as a field.
+- **Width follows the choice.** `NSPopUpButton` asks to be as wide as its
+  widest item, which would leave a gap between a short value and the
+  disc. The subclass reports the width of the item it shows (its picture
+  and title, plus the margins AppKit's own size has beyond the widest
+  item) and refreshes it when its menu closes or an item is chosen in
+  code. A value longer than the box ends in an ellipsis; the disc stays
+  inside the card.
+- **Alignment.** In a label-and-control form the value starts where a
+  field's text starts (`dialog::VALUE_INSET`, 5 points: the field text is
+  10 points into its well and the pop-up cell draws its value 5 points
+  in), so the label column reads the same for fields and pop-ups. A
+  container's mark or a colour dot leads the value, as it did. Clear
+  History's period stands alone above its switches and starts where they
+  start.
+- **Speech and keys.** `library_dialogs::form_with_widths` gives each
+  pop-up its row's label, without the colon, as its spoken label (Clear
+  History keeps its own). Tab order, Return and Escape are unchanged:
+  the window still reads both keys first, the disc refuses first
+  responder, and the pop-up joins the key view loop only with Full
+  Keyboard Access, as the bordered one did.
+- **Seen on screen** (2026-11-18): every dialog above in dark and light,
+  English and Turkish; a menu opened from the workspace colour, the
+  workspace container, the proxy type and the shortcut scope, with the
+  choice shown afterwards (the proxy's fields came back from dimmed, the
+  shortcut's container switches undimmed) and Return confirming the
+  chosen values. The dialogs were opened and driven by a temporary launch
+  hook inside wong (never committed); no system-wide events were sent.

@@ -691,9 +691,19 @@ Performance:
   same path as `prompt()`), the share import and export messages, the
   search shortcut import summary, Restore Defaults, Apply Preset, and the
   packaged app. Noted 2026-11-18.
-- **Pop-ups in dialog forms are the system's bordered pop-ups.** They
-  follow light and dark but not the redesign's borderless pop-up (ADR
-  0043, "Not chosen"). Noted 2026-11-18.
+- **Pop-ups in dialog forms are the redesign's borderless pop-up**
+  (decision 67a, ADR 0043 "Later"). Superseded the note that they were
+  the system's bordered ones. Seen in dark and light, English and
+  Turkish; menus opened and items chosen from inside wong by a temporary
+  hook. Not tried: choosing with the pointer or the keyboard (no
+  system-wide events while the owner may be at the Mac), Full Keyboard
+  Access Tab onto a pop-up, VoiceOver reading the new spoken labels, and
+  the focus ring on a borderless pop-up (wong was never the active app
+  during the captures). Noted 2026-11-18.
+- **A dialog pop-up's width follows its menu.** The pop-up is sized for
+  the item it shows and refreshed when its menu closes or an item is
+  chosen in code; a selection changed some other way (none exists today)
+  would keep the old width until the next layout. Noted 2026-11-18.
 - **A dialog cannot be moved while it is a sheet.** App-modal dialogs
   can be dragged by their card; a sheet stays where AppKit puts it, as an
   alert's did. Noted 2026-11-18.
