@@ -39,6 +39,8 @@ impl BrowserWindowController {
             || action == sel!(copyPageAddressAsMarkdown:)
         {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
+        } else if action == sel!(fillPassword:) {
+            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(viewPageSource:) {
             selected.is_some_and(|web_view| self.can_view_source(&web_view))
         } else if action == sel!(sharePage:) {

@@ -22,6 +22,8 @@ pub enum Pane {
     Websites,
     /// Protection, history, live folders, website data.
     Privacy,
+    /// Saved logins, the lock, "Never" sites, import (decision 80).
+    Passwords,
     /// Separate cookie jars for workspaces, and their proxies.
     Containers,
     /// Web extensions.
@@ -49,7 +51,7 @@ pub const SIDEBAR: [SidebarGroup; 4] = [
     },
     SidebarGroup {
         header: Some(Text::SettingsGroupPrivacy),
-        panes: &[Pane::Privacy, Pane::Containers],
+        panes: &[Pane::Privacy, Pane::Passwords, Pane::Containers],
     },
     SidebarGroup {
         header: Some(Text::SettingsGroupCustomisation),
@@ -59,13 +61,14 @@ pub const SIDEBAR: [SidebarGroup; 4] = [
 
 impl Pane {
     /// Every pane, sub-pages included.
-    pub const ALL: [Pane; 9] = [
+    pub const ALL: [Pane; 10] = [
         Pane::General,
         Pane::Search,
         Pane::Tabs,
         Pane::NewTabPage,
         Pane::Websites,
         Pane::Privacy,
+        Pane::Passwords,
         Pane::Containers,
         Pane::Extensions,
         Pane::Shortcuts,
@@ -89,6 +92,7 @@ impl Pane {
             Pane::NewTabPage => "wong.settings.tabs.newtab",
             Pane::Websites => "wong.settings.websites",
             Pane::Privacy => "wong.settings.privacy",
+            Pane::Passwords => "wong.settings.passwords",
             Pane::Containers => "wong.settings.containers",
             Pane::Extensions => "wong.settings.extensions",
             Pane::Shortcuts => "wong.settings.shortcuts",
@@ -111,6 +115,7 @@ impl Pane {
             Pane::NewTabPage => Text::SettingsNewTabPage,
             Pane::Websites => Text::SettingsPaneWebsites,
             Pane::Privacy => Text::SettingsPrivacy,
+            Pane::Passwords => Text::SettingsPanePasswords,
             Pane::Containers => Text::SettingsPaneContainers,
             Pane::Extensions => Text::SettingsPaneExtensions,
             Pane::Shortcuts => Text::SettingsPaneShortcuts,
@@ -126,6 +131,7 @@ impl Pane {
             Pane::NewTabPage => "macwindow",
             Pane::Websites => "globe",
             Pane::Privacy => "hand.raised.fill",
+            Pane::Passwords => "key.fill",
             Pane::Containers => "shippingbox.fill",
             Pane::Extensions => "puzzlepiece.extension.fill",
             Pane::Shortcuts => "command",

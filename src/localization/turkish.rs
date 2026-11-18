@@ -966,5 +966,124 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutFilter => "Göster",
         Text::SettingsShortcutRecord => "Kısayol Kaydet",
         Text::SettingsShortcutClear => "Kısayolu kaldır",
+        Text::MenuFillPassword => "Şifreyi Doldur",
+        Text::SettingsPanePasswords => "Şifreler",
+        Text::PasswordBarSaveTitle => "{host} için şifre kaydedilsin mi?",
+        Text::PasswordBarSaveDetail => "{username} · bu Mac'te, Anahtar Zinciri'nde",
+        Text::PasswordBarUpdateTitle => "Şifre güncellensin mi?",
+        Text::PasswordBarUpdateDetail => "{username} · {host} · kayıtlı şifre farklı",
+        Text::PasswordBarUpdate => "Güncelle",
+        Text::PasswordBarNever => "Asla",
+        Text::PasswordBarNotNow => "Şimdi Değil",
+        Text::PasswordNoUsername => "Kullanıcı adı yok",
+        Text::PasswordSaveFailed => "Şifre kaydedilemedi",
+        Text::PasswordSaveFailedNote => {
+            "Anahtar Zinciri değişikliği kabul etmedi. Anahtar Zinciri Erişimi'nde giriş anahtar zincirinin kilidinin açık olduğuna bak."
+        }
+        Text::PasswordDeleteFailed => "Şifre silinemedi",
+        Text::PasswordMenuManage => "Şifreleri Yönet…",
+        Text::PasswordMenuNone => "{host} için kayıtlı şifre yok",
+        Text::PasswordMenuNotHere => "Şifreler yalnızca güvenli (https) sayfalarda doldurulur",
+        Text::PasswordReasonFill => "{host} için şifreni doldurmak",
+        Text::PasswordReasonReveal => "kayıtlı bir şifreyi göstermek",
+        Text::PasswordReasonCopy => "kayıtlı bir şifreyi kopyalamak",
+        Text::PasswordReasonEdit => "kayıtlı bir şifreyi düzenlemek",
+        Text::PasswordReasonImport => "şifreleri içe aktarmak",
+        Text::PasswordAllContainers => "Tüm kapsayıcılar",
+        Text::PasswordNoContainer => "Kapsayıcı yok",
+        Text::PasswordContainerGone => "Silinmiş bir kapsayıcı",
+        Text::PasswordSubdomainsTag => "ve alt alan adları",
+        Text::PasswordLockEveryTime => "Her seferinde sor",
+        Text::PasswordLockOneMinute => "1 dakika",
+        Text::PasswordLockFiveMinutes => "5 dakika",
+        Text::PasswordLockFifteenMinutes => "15 dakika",
+        Text::PasswordLockOneHour => "1 saat",
+        Text::SettingsPasswordsTitle => "Kayıtlı şifreler",
+        Text::SettingsPasswordsImport => "Bitwarden'den İçe Aktar…",
+        Text::SettingsPasswordsSearch => "Site ve kullanıcı adı ara",
+        Text::SettingsPasswordsEmpty => "Henüz kayıtlı şifre yok",
+        Text::SettingsPasswordsNoMatch => "Eşleşen kayıtlı şifre yok",
+        Text::SettingsPasswordsUnreadable => {
+            "wong'un Anahtar Zinciri'ndeki {count} kaydı okunamadı; olduğu gibi bırakıldı."
+        }
+        Text::SettingsPasswordsKeychainError => "Anahtar Zinciri okunamadı",
+        Text::SettingsPasswordsNote => {
+            "Şifreler bu Mac'teki Anahtar Zinciri'nde kalır, hiçbir sunucuya gitmez. wong giriş yapınca kaydetmeyi önerir, şifreyi yalnızca sen seçince (alanın menüsünden ya da ⌘\\ ile) ve yalnızca kaydedildiği güvenli sitenin birebir adresinde doldurur."
+        }
+        Text::SettingsPasswordShow => "Göster",
+        Text::SettingsPasswordHide => "Gizle",
+        Text::SettingsPasswordDelete => "Sil…",
+        Text::SettingsPasswordsLockTitle => "Kilit",
+        Text::SettingsPasswordsLock => "Kilit açık kalsın",
+        Text::SettingsPasswordsLockSubtitle => "Touch ID ya da Mac şifrenden sonra",
+        Text::SettingsPasswordsLockNote => {
+            "Bir şifreyi göstermek, kopyalamak ya da doldurmak önce Touch ID veya Mac şifreni ister. Ekran kilitlenince, Mac uyuyunca, kullanıcı değiştirince ya da wong kapanınca kilit hemen geri gelir."
+        }
+        Text::SettingsPasswordsNeverTitle => "Hiç kaydedilmeyenler",
+        Text::PasswordEditTitle => "{host} şifresini düzenle",
+        Text::PasswordEditNote => "Değişiklikler Anahtar Zinciri'ne kaydedilir.",
+        Text::PasswordEditUsername => "Kullanıcı adı:",
+        Text::PasswordEditPassword => "Şifre:",
+        Text::PasswordEditAllContainers => "Kapsayıcılar:",
+        Text::PasswordEditAllContainersSwitch => "Her kapsayıcıda ve gizli pencerelerde öner",
+        Text::PasswordEditSubdomains => "Alt alan adları:",
+        Text::PasswordEditSubdomainsSwitch => "{host} altındaki sitelerde de öner",
+        Text::PasswordEditEmpty => "Şifre boş olamaz.",
+        Text::PasswordEditUsernameBad => {
+            "Bu kullanıcı adı çok uzun ya da kullanıcı adında olamayacak karakterler içeriyor."
+        }
+        Text::PasswordDeleteTitle => "{host} için {username} şifresi silinsin mi?",
+        Text::PasswordDeleteNote => "Anahtar Zinciri'nden silinir. Bu geri alınamaz.",
+        Text::PasswordImportTitle => "Bitwarden'den içe aktar",
+        Text::PasswordImportPanelMessage => {
+            "Bitwarden'in şifrelenmemiş dışa aktarma dosyasını seç (.json ya da .csv). wong onu bir kez okur, kopyalamaz."
+        }
+        Text::PasswordImportSummary => "{count} giriş içe aktarılabilir.",
+        Text::PasswordImportSkippedNotLogin => {
+            "{count} kayıt giriş değil (not, kart, kimlik) ve dışarıda bırakılır."
+        }
+        Text::PasswordImportSkippedNoHttps => {
+            "{count} girişin güvenli (https) adresi yok ve dışarıda bırakılır."
+        }
+        Text::PasswordImportSkippedNoPassword => {
+            "{count} girişin şifresi yok ve dışarıda bırakılır."
+        }
+        Text::PasswordImportSkippedRepeated => {
+            "{count} kayıt dosyada iki kez geçiyor ve bir kez aktarılır."
+        }
+        Text::PasswordImportUnlockNote => {
+            "wong onları kaydetmeden önce Touch ID veya Mac şifreni ister."
+        }
+        Text::PasswordImportInto => "Şuraya aktar:",
+        Text::PasswordImportDoneTitle => "Dışa aktarma dosyasını sil",
+        Text::PasswordImportDone => "{count} şifre içe aktarıldı.",
+        Text::PasswordImportAlreadySaved => {
+            "{count} tanesi zaten kayıtlıydı ve olduğu gibi bırakıldı."
+        }
+        Text::PasswordImportDifferent => {
+            "{count} tanesi başka bir şifreyle kayıtlı ve değiştirilmedi."
+        }
+        Text::PasswordImportDeleteWarning => {
+            "Dışa aktarma dosyası hâlâ bütün şifrelerini şifrelenmemiş olarak tutuyor. Şimdi sil ve Çöp Sepeti'ni boşalt."
+        }
+        Text::PasswordImportMoveToTrash => "Dosyayı Çöp Sepeti'ne Taşı",
+        Text::PasswordImportKeepFile => "Dosyayı Sakla",
+        Text::PasswordImportFailedTitle => "Dosya içe aktarılamıyor",
+        Text::PasswordImportNothingTitle => "Aktarılacak bir şey yok",
+        Text::PasswordImportNothing => {
+            "Dışa aktarma dosyasında şifresi ve güvenli (https) adresi olan bir giriş yok."
+        }
+        Text::PasswordImportTooLarge => "Dosya bir şifre dışa aktarması olamayacak kadar büyük.",
+        Text::PasswordImportUnreadable => "Dosya metin olarak okunamadı.",
+        Text::PasswordImportEncrypted => {
+            "Bu şifrelenmiş bir Bitwarden dışa aktarması; wong bunu okuyamaz. Bitwarden'de yeniden dışa aktar ve .json ya da .csv seç (şifrelenmiş olanı değil)."
+        }
+        Text::PasswordImportNotBitwarden => {
+            "Bu dosya wong'un okuyabildiği bir Bitwarden dışa aktarması değil."
+        }
+        Text::PasswordImportBrokenCsv => "Dosyanın tırnakları {line}. satır civarında bozuk.",
+        Text::SettingsPasswordsLockNow => "Şimdi Kilitle",
+        Text::SettingsPasswordsUnlocked => "Şu an kilit açık",
+        Text::SettingsPasswordsLocked => "Kilitli",
     }
 }

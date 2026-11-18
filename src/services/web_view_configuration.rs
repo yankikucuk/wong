@@ -149,6 +149,18 @@ pub fn container_data_store(
     Some(store)
 }
 
+/// The id (in lower case) of the container whose store `store` is, or
+/// `None` for the shared store, a private window's or any other: the
+/// password manager's "place" of a tab (decision 80, 5A).
+pub fn container_of_store(store: &WKWebsiteDataStore) -> Option<String> {
+    CONTAINER_STORES.with_borrow(|stores| {
+        stores
+            .iter()
+            .find(|(_, candidate)| std::ptr::eq(&***candidate, store))
+            .map(|(id, _)| id.clone())
+    })
+}
+
 /// Whether the store of `scope` has been in use in this run, so its
 /// network session may hold connections made under the previous proxy
 /// setting (WebKit keeps reusing them after a change).

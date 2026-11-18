@@ -121,6 +121,8 @@ impl BrowserWindowController {
             private_http_hosts: RefCell::new(crate::model::https_only::SessionHosts::default()),
             loading_bar: OnceCell::new(),
             find_bar: OnceCell::new(),
+            password_bar: OnceCell::new(),
+            passwords: RefCell::new(password_fill::PasswordState::default()),
             extension_buttons: RefCell::new(std::collections::HashMap::new()),
             address_container: OnceCell::new(),
             password_pages: RefCell::new(std::collections::HashSet::new()),
@@ -299,6 +301,10 @@ impl BrowserWindowController {
             design::space::MEDIUM,
         );
         let _ = ivars.find_bar.set(find);
+        // The password bar sits centred at the page's top (decision 80).
+        let password_bar = password_bar::PasswordBar::new(self, mtm);
+        password_bar.place(&page_container, &card_top, design::space::MEDIUM);
+        let _ = ivars.password_bar.set(password_bar);
         let _ = ivars.page_container.set(page_container);
         // Added last, so it floats above the card and the sidebar.
         let palette =

@@ -1,0 +1,386 @@
+// wong's password script (project decision 80, ADR 0048 "Detecting
+// logins"). It runs in every frame, in wong's own content world
+// "wong-passwords": the page shares the DOM with it but cannot see its
+// variables, call its functions or post to its message channel.
+//
+// It never says which site it runs on: wong reads that from WebKit's
+// frame info. It reports
+//   {kind: "capture", username, password, action}  after a login submit,
+//   {kind: "focus", field, rect}                   when a login field gets
+//                                                   focus or a click,
+// and offers wongPasswordsFill(...) for wong to call in this world and
+// this frame only. It fills nothing by itself.
+//
+// The capture switch (CAPTURE_ENABLED) is written in by wong before
+// injection: false in private windows, which never report captures
+// (decision 80, 6A).
+(() => {
+  "use strict";
+  const channel = window.webkit && window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.wongPasswords;
+  if (!channel) {
+    return;
+  }
+  const CAPTURE_ENABLED = __WONG_CAPTURE__;
+  // How long after a click on a login button a sign of success (the
+  // address changing, the password field emptied, hidden or removed) still
+  // counts as that login going through.
+  const CONFIRM_WINDOW_MS = 10000;
+  const WATCH_INTERVAL_MS = 250;
+  // The same login reported twice in this time (a submit event after the
+  // click that caused it) is sent once.
+  const REPEAT_WINDOW_MS = 3000;
+  const USERNAME_HINTS = /user|login|email|e-mail|account|identifier|kullanici/i;
+  const TEXT_TYPES = new Set(["text", "email", "tel", ""]);
+  const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+
+  // The login field that had focus last; ⌘\ and the field menu fill its
+  // form.
+  let lastFocused = null;
+  let pending = null;
+  let watchTimer = 0;
+  let lastSent = { key: "", at: 0 };
+  // Set while wong fills: the focus that moves into the filled field is
+  // the fill's own and must not ask for the menu again.
+  let filling = false;
+
+  function isInput(element) {
+    return element instanceof HTMLInputElement;
+  }
+
+  function isPasswordField(element) {
+    return isInput(element) && element.type === "password" &&
+      (element.autocomplete || "").toLowerCase() !== "one-time-code";
+  }
+
+  function isTextField(element) {
+    return isInput(element) && TEXT_TYPES.has(element.type);
+  }
+
+  function autocompleteOf(element) {
+    return (element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+  }
+
+  function looksLikeUsername(element) {
+    if (!isTextField(element)) {
+      return false;
+    }
+    const hints = autocompleteOf(element);
+    if (hints.includes("username") || hints.includes("email")) {
+      return true;
+    }
+    const words = `${element.name} ${element.id}`;
+    return USERNAME_HINTS.test(words) || element.type === "email";
+  }
+
+  // Whether a person can see and type into `element`. Hidden-field traps
+  // (display none, invisible, zero size, off screen, transparent, covered,
+  // aria-hidden) are not visible and are never filled.
+  function isVisible(element) {
+    if (!element.isConnected || element.disabled || element.type === "hidden") {
+      return false;
+    }
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) {
+      return false;
+    }
+    if (rect.right + window.scrollX < 0 || rect.bottom + window.scrollY < 0) {
+      return false;
+    }
+    for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
+      if (node.hidden || node.getAttribute("aria-hidden") === "true") {
+        return false;
+      }
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          style.visibility === "collapse" || parseFloat(style.opacity) < 0.1) {
+        return false;
+      }
+    }
+    return !isCovered(element, rect);
+  }
+
+  // Whether another element lies over the middle of `element` (a field
+  // tucked under an opaque box). Only checked while the middle is on
+  // screen; a label of the field itself does not count.
+  function isCovered(element, rect) {
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
+      return false;
+    }
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || hit === element || element.contains(hit) || hit.contains(element)) {
+      return false;
+    }
+    return !(hit instanceof HTMLLabelElement && hit.control === element);
+  }
+
+  // The inputs a login form is made of: its <form>, or for fields outside
+  // any form, the inputs of the document that are outside forms too.
+  function scopeInputs(field) {
+    if (field.form) {
+      return Array.from(field.form.elements).filter(isInput);
+    }
+    return Array.from(document.querySelectorAll("input")).filter((input) => !input.form);
+  }
+
+  // The username field that belongs with `passwordField`. With `visibleOnly`
+  // (filling) a hidden one never counts; for saving, a hidden field with a
+  // username hint still tells the name (multi-step logins keep it there).
+  function usernameFor(passwordField, visibleOnly) {
+    const inputs = scopeInputs(passwordField);
+    const usable = (input) => (visibleOnly ? isVisible(input) : true);
+    const hinted = inputs.find((input) => {
+      const hints = autocompleteOf(input);
+      return (hints.includes("username") || hints.includes("email")) && usable(input) &&
+        (isTextField(input) || (!visibleOnly && input.type === "hidden"));
+    });
+    if (hinted) {
+      return hinted;
+    }
+    const position = inputs.indexOf(passwordField);
+    for (let index = position - 1; index >= 0; index -= 1) {
+      const input = inputs[index];
+      if (isTextField(input) && isVisible(input)) {
+        return input;
+      }
+    }
+    return inputs.find((input) => looksLikeUsername(input) && usable(input)) || null;
+  }
+
+  function visiblePasswordFields(inputs) {
+    return inputs.filter((input) => isPasswordField(input) && isVisible(input));
+  }
+
+  // The password field a submit of `form` (or of the page, without one)
+  // carries: the first visible one with a value.
+  function filledPasswordField(form) {
+    const inputs = form ? Array.from(form.elements).filter(isInput)
+      : Array.from(document.querySelectorAll("input"));
+    return visiblePasswordFields(inputs).find((input) => input.value !== "") || null;
+  }
+
+  function snapshot(passwordField, form) {
+    const username = usernameFor(passwordField, false);
+    return {
+      username: username ? username.value : "",
+      password: passwordField.value,
+      action: form && form.getAttribute("action") ? form.action : "",
+      field: passwordField,
+      href: location.href,
+      at: Date.now(),
+    };
+  }
+
+  function send(capture) {
+    stopWatching();
+    pending = null;
+    if (!CAPTURE_ENABLED || !capture || capture.password === "") {
+      return;
+    }
+    const key = `${capture.username}\u0000${capture.password}`;
+    const now = Date.now();
+    if (key === lastSent.key && now - lastSent.at < REPEAT_WINDOW_MS) {
+      return;
+    }
+    lastSent = { key, at: now };
+    channel.postMessage(JSON.stringify({
+      kind: "capture",
+      username: capture.username,
+      password: capture.password,
+      action: capture.action,
+    }));
+  }
+
+  // A form's submit event: the plainest sign of a login.
+  function onSubmit(event) {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    const passwordField = filledPasswordField(form);
+    if (passwordField) {
+      send(snapshot(passwordField, form));
+    }
+  }
+
+  // A click on something that may log in by script: remembered, and sent
+  // once the page shows the login went through.
+  function onActivate(event) {
+    const target = event.target instanceof Element
+      ? event.target.closest("button, input[type=submit], input[type=button], input[type=image], [role=button], a")
+      : null;
+    if (target) {
+      arm(target.form || target.closest("form"));
+    }
+  }
+
+  function onKeyDown(event) {
+    if (event.key === "Enter" && isInput(event.target) &&
+        (isPasswordField(event.target) || isTextField(event.target))) {
+      arm(event.target.form);
+    }
+  }
+
+  function arm(form) {
+    if (!CAPTURE_ENABLED) {
+      return;
+    }
+    const passwordField = filledPasswordField(form);
+    if (!passwordField) {
+      return;
+    }
+    pending = snapshot(passwordField, form);
+    stopWatching();
+    watchTimer = setInterval(watch, WATCH_INTERVAL_MS);
+  }
+
+  function watch() {
+    if (!pending) {
+      stopWatching();
+      return;
+    }
+    if (Date.now() - pending.at > CONFIRM_WINDOW_MS) {
+      pending = null;
+      stopWatching();
+      return;
+    }
+    const field = pending.field;
+    const gone = !field.isConnected || field.value === "" || !isVisible(field);
+    if (gone || location.href !== pending.href) {
+      send(pending);
+    }
+  }
+
+  function stopWatching() {
+    if (watchTimer) {
+      clearInterval(watchTimer);
+      watchTimer = 0;
+    }
+  }
+
+  function onPageHide() {
+    if (pending && Date.now() - pending.at <= CONFIRM_WINDOW_MS) {
+      send(pending);
+    }
+  }
+
+  function isLoginField(element) {
+    return isPasswordField(element) || looksLikeUsername(element) ||
+      (isTextField(element) && element.form && visiblePasswordFields(scopeInputs(element)).length > 0);
+  }
+
+  // Where `element` is in the top page's viewport, through same-origin
+  // frames; null when a frame above cannot be seen through.
+  function topRect(element) {
+    const rect = element.getBoundingClientRect();
+    let x = rect.left;
+    let y = rect.top;
+    try {
+      for (let view = window; view !== view.top; view = view.parent) {
+        const frame = view.frameElement;
+        if (!frame) {
+          return null;
+        }
+        const frameRect = frame.getBoundingClientRect();
+        x += frameRect.left + frame.clientLeft;
+        y += frameRect.top + frame.clientTop;
+      }
+    } catch (_) {
+      return null;
+    }
+    return { x, y, width: rect.width, height: rect.height };
+  }
+
+  function reportFocus(element) {
+    if (filling) {
+      return;
+    }
+    if (!isLoginField(element) || !isVisible(element)) {
+      return;
+    }
+    lastFocused = element;
+    channel.postMessage(JSON.stringify({
+      kind: "focus",
+      field: isPasswordField(element) ? "password" : "username",
+      rect: topRect(element),
+    }));
+  }
+
+  let focusedBeforeClick = false;
+  function onPointerDown(event) {
+    focusedBeforeClick = event.target === document.activeElement;
+  }
+  function onClickField(event) {
+    // A field that had focus already gets no focus event: the click asks
+    // for the menu again.
+    if (focusedBeforeClick && isInput(event.target)) {
+      reportFocus(event.target);
+    }
+  }
+
+  document.addEventListener("submit", onSubmit, true);
+  document.addEventListener("click", onActivate, true);
+  document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("focusin", (event) => reportFocus(event.target), true);
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("click", onClickField, true);
+  window.addEventListener("pagehide", onPageHide, true);
+
+  // The form to fill: the one of the login field focused last, or the
+  // first visible password field's.
+  function fillTarget() {
+    if (lastFocused && lastFocused.isConnected && isVisible(lastFocused)) {
+      const inputs = scopeInputs(lastFocused);
+      const password = isPasswordField(lastFocused) ? lastFocused
+        : visiblePasswordFields(inputs)[0] || null;
+      const username = isPasswordField(lastFocused)
+        ? usernameFor(lastFocused, true) : lastFocused;
+      return { username, password };
+    }
+    const password = visiblePasswordFields(Array.from(document.querySelectorAll("input")))[0];
+    if (!password) {
+      return { username: null, password: null };
+    }
+    return { username: usernameFor(password, true), password };
+  }
+
+  function setValue(field, value) {
+    valueSetter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Called by wong (callAsyncJavaScript in this world and this frame only)
+  // with the login the user chose. Fills nothing unless this frame, and
+  // the top frame for a subframe, still have the origins wong checked.
+  window.wongPasswordsFill = (expectedOrigin, expectedTop, username, password) => {
+    if (location.origin !== expectedOrigin) {
+      return "origin changed";
+    }
+    if (window !== window.top) {
+      try {
+        if (window.top.location.origin !== expectedTop) {
+          return "top origin changed";
+        }
+      } catch (_) {
+        return "top origin unknown";
+      }
+    }
+    const target = fillTarget();
+    if (!target.password && !target.username) {
+      return "no field";
+    }
+    if (target.username && username !== "" && isVisible(target.username)) {
+      setValue(target.username, username);
+    }
+    if (target.password && isVisible(target.password)) {
+      setValue(target.password, password);
+      filling = true;
+      try {
+        target.password.focus();
+      } finally {
+        filling = false;
+      }
+    }
+    return "filled";
+  };
+})();

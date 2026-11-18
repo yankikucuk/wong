@@ -54,6 +54,13 @@ pub struct Entry {
     pub enabled: bool,
 }
 
+/// Commands whose built-in key AppKit must not move to another key on
+/// other keyboard layouts: on Turkish Q (PC) it would turn Fill Password's
+/// ⌘\ into ⌘,, the key of Settings (decision 80, ADR 0048).
+fn keeps_its_keys(item: &NSMenuItem) -> bool {
+    item.action() == Some(objc2::sel!(fillPassword:))
+}
+
 /// Remembers the built-in shortcuts of `menu_bar` and applies the user's.
 pub fn apply(menu_bar: &NSMenu) {
     let overrides = settings::shortcut_overrides();
@@ -77,6 +84,12 @@ pub fn apply(menu_bar: &NSMenu) {
             // Items the user never changed are left exactly as built, so
             // AppKit's keyboard adaptation is not applied twice. An item
             // changed earlier (adaptation turned off) goes back.
+            // Built-in keys AppKit must never adapt (`keeps_its_keys`) stay
+            // as `main_menu` set them.
+            None if keeps_its_keys(item) => {
+                item.setAllowsAutomaticKeyEquivalentLocalization(false);
+                set_item_shortcut(item, built_in.as_ref());
+            }
             None if !item.allowsAutomaticKeyEquivalentLocalization() => {
                 item.setAllowsAutomaticKeyEquivalentLocalization(true);
                 set_item_shortcut(item, built_in.as_ref());

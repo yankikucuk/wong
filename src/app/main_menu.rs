@@ -243,6 +243,15 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         "e",
         mtm,
     ));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    // The saved logins for the focused field (decision 80, 3A); the key
+    // is Safari's AutoFill one. macOS would move ⌘\ to another key on
+    // layouts without a backslash key, and on Turkish Q (PC) it picks ⌘,,
+    // which is Settings; so the key stays as it is (Settings > Shortcuts
+    // changes it, KNOWN-ISSUES).
+    let fill_password = item(Text::MenuFillPassword, sel!(fillPassword:), "\\", mtm);
+    fill_password.setAllowsAutomaticKeyEquivalentLocalization(false);
+    menu.addItem(&fill_password);
     menu
 }
 

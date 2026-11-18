@@ -1,0 +1,237 @@
+//! The password manager's dialogs (project decision 80; ADR 0048,
+//! "Settings > Passwords" and "Import from Bitwarden"): editing a login,
+//! deleting one, and the questions and answers of an import.
+//!
+//! Like every dialog of wong they are wong's own dialog window
+//! (`design::dialog_window`) with the redesign's fields and switches.
+//! They only ask; Settings > Passwords decides and stores.
+
+use objc2_app_kit::{NSControlStateValueOn, NSPopUpButton};
+use objc2_foundation::{MainThreadMarker, NSString};
+
+use crate::localization::{Text, text};
+use crate::model::passwords::import::{ImportPlan, ImportTarget, SkipCounts};
+use crate::model::passwords::login::LoginMetadata;
+use crate::model::passwords::matching::subdomains_allowed;
+use crate::model::passwords::secret::Secret;
+use crate::ui::design::dialog_window::{ButtonRole, Dialog, DialogIcon};
+use crate::ui::design::{dialog, popup};
+use crate::ui::dialogs::library_dialogs::form_with_label_width;
+
+/// How wide the fields are.
+const FIELD_WIDTH: f64 = 280.0;
+/// Room for the longest label, Turkish "Kullanıcı adı:".
+const LABEL_WIDTH: f64 = 110.0;
+
+/// What the edit dialog gives back.
+pub struct EditedLogin {
+    pub username: String,
+    pub password: Secret,
+    pub all_containers: bool,
+    pub subdomains: bool,
+}
+
+/// Asks for a login's new user name, password and switches, starting from
+/// `login` and its `password`. `problem` is said above the fields when an
+/// earlier attempt was refused. `None` when cancelled.
+pub fn edit(
+    login: &LoginMetadata,
+    password: &Secret,
+    problem: Option<Text>,
+    mtm: MainThreadMarker,
+) -> Option<EditedLogin> {
+    let username = dialog::text_field(&login.username, None, FIELD_WIDTH, mtm);
+    let secret = dialog::secure_field(None, FIELD_WIDTH, mtm);
+    secret
+        .input
+        .setStringValue(&NSString::from_str(password.expose()));
+    let (everywhere_row, everywhere) = dialog::switch_row(
+        text(Text::PasswordEditAllContainersSwitch),
+        login.all_containers,
+        mtm,
+    );
+    let host = login.origin.display_host();
+    let (subdomains_row, subdomains) = dialog::switch_row(
+        &text(Text::PasswordEditSubdomainsSwitch).replace("{host}", &host),
+        login.subdomains,
+        mtm,
+    );
+    // IP addresses and one-word hosts have no subdomains to cover.
+    subdomains.setEnabled(subdomains_allowed(&login.origin));
+    let accessory = form_with_label_width(
+        &[
+            (Text::PasswordEditUsername, username.surface),
+            (Text::PasswordEditPassword, secret.surface),
+            (Text::PasswordEditAllContainers, everywhere_row),
+            (Text::PasswordEditSubdomains, subdomains_row),
+        ],
+        LABEL_WIDTH,
+        mtm,
+    );
+    let message = problem.map_or(text(Text::PasswordEditNote), text);
+    let confirmed = Dialog::new(&text(Text::PasswordEditTitle).replace("{host}", &host))
+        .icon(DialogIcon::Symbol("key.fill"))
+        .message(message)
+        .accessory(&accessory)
+        .focus(&username.input)
+        .confirm(text(Text::DialogSave))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
+    let typed_password = secret.input.stringValue().to_string();
+    // The field keeps its text until AppKit frees it; nothing more can
+    // be done about that copy (ADR 0048, "What it does not protect
+    // against").
+    secret.input.setStringValue(&NSString::new());
+    if !confirmed {
+        return None;
+    }
+    Some(EditedLogin {
+        username: username.input.stringValue().to_string(),
+        password: Secret::new(typed_password),
+        all_containers: everywhere.state() == NSControlStateValueOn,
+        subdomains: subdomains.state() == NSControlStateValueOn
+            && subdomains_allowed(&login.origin),
+    })
+}
+
+/// Asks before a login is deleted. `true` to delete.
+pub fn confirm_delete(login: &LoginMetadata, mtm: MainThreadMarker) -> bool {
+    let name = if login.username.is_empty() {
+        text(Text::PasswordNoUsername).to_string()
+    } else {
+        login.username.clone()
+    };
+    Dialog::new(
+        &text(Text::PasswordDeleteTitle)
+            .replace("{username}", &name)
+            .replace("{host}", &login.origin.display_host()),
+    )
+    .icon(DialogIcon::Danger("trash"))
+    .message(text(Text::PasswordDeleteNote))
+    .destructive(text(Text::PageDelete))
+    .cancel()
+    .run_modal(mtm)
+    .is_confirmed()
+}
+
+/// A place logins can be imported to, with its name for the pop-up.
+pub struct TargetChoice {
+    pub target: ImportTarget,
+    pub name: String,
+}
+
+/// Says what an export holds and asks where to import it. `choices` are
+/// the places, the first chosen at first. `None` when cancelled.
+pub fn ask_import(
+    importable: usize,
+    skipped: &SkipCounts,
+    choices: &[TargetChoice],
+    mtm: MainThreadMarker,
+) -> Option<ImportTarget> {
+    let picker = popup::fitting_popup(mtm);
+    for choice in choices {
+        picker.addItemWithTitle(&NSString::from_str(&choice.name));
+    }
+    picker.selectItemAtIndex(0);
+    let picker_view = dialog::popup(&picker, FIELD_WIDTH, mtm);
+    let accessory =
+        form_with_label_width(&[(Text::PasswordImportInto, picker_view)], LABEL_WIDTH, mtm);
+    let mut message = text(Text::PasswordImportSummary).replace("{count}", &importable.to_string());
+    for line in skipped_lines(skipped) {
+        message.push('\n');
+        message.push_str(&line);
+    }
+    message.push_str("\n\n");
+    message.push_str(text(Text::PasswordImportUnlockNote));
+    let confirmed = Dialog::new(text(Text::PasswordImportTitle))
+        .icon(DialogIcon::Symbol("square.and.arrow.down"))
+        .message(&message)
+        .accessory(&accessory)
+        .focus(&picker)
+        .confirm(text(Text::ShareImport))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
+    if !confirmed {
+        return None;
+    }
+    chosen_target(&picker, choices)
+}
+
+fn chosen_target(picker: &NSPopUpButton, choices: &[TargetChoice]) -> Option<ImportTarget> {
+    usize::try_from(picker.indexOfSelectedItem())
+        .ok()
+        .and_then(|index| choices.get(index))
+        .map(|choice| choice.target.clone())
+}
+
+/// One sentence per kind of entry an export held that is not imported.
+fn skipped_lines(skipped: &SkipCounts) -> Vec<String> {
+    [
+        (skipped.not_login, Text::PasswordImportSkippedNotLogin),
+        (skipped.no_https_address, Text::PasswordImportSkippedNoHttps),
+        (skipped.no_password, Text::PasswordImportSkippedNoPassword),
+        (
+            skipped.repeated_in_file,
+            Text::PasswordImportSkippedRepeated,
+        ),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, sentence)| text(sentence).replace("{count}", &count.to_string()))
+    .collect()
+}
+
+/// What an import did, with the warning to delete the export. `true` when
+/// the user chose to move the file to the Trash.
+pub fn tell_imported(saved: usize, plan: &ImportPlan, failed: bool, mtm: MainThreadMarker) -> bool {
+    let mut message = text(Text::PasswordImportDone).replace("{count}", &saved.to_string());
+    for (count, sentence) in [
+        (plan.already_saved, Text::PasswordImportAlreadySaved),
+        (plan.different_password, Text::PasswordImportDifferent),
+    ] {
+        if count > 0 {
+            message.push('\n');
+            message.push_str(&text(sentence).replace("{count}", &count.to_string()));
+        }
+    }
+    if failed {
+        message.push('\n');
+        message.push_str(text(Text::PasswordSaveFailedNote));
+    }
+    message.push_str("\n\n");
+    message.push_str(text(Text::PasswordImportDeleteWarning));
+    Dialog::new(text(Text::PasswordImportDoneTitle))
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
+        .message(&message)
+        .button(text(Text::PasswordImportMoveToTrash), ButtonRole::Confirm)
+        .button(text(Text::PasswordImportKeepFile), ButtonRole::Cancel)
+        .run_modal(mtm)
+        .is_confirmed()
+}
+
+/// A plain sentence in a dialog with a warning icon.
+pub fn tell(title: Text, message: &str, mtm: MainThreadMarker) {
+    Dialog::titled(title)
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
+        .message(message)
+        .run_modal(mtm);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_kinds_that_occurred_are_listed() {
+        let lines = skipped_lines(&SkipCounts {
+            not_login: 2,
+            no_https_address: 0,
+            no_password: 1,
+            repeated_in_file: 0,
+        });
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| !line.contains("{count}")));
+    }
+}

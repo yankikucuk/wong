@@ -19,7 +19,7 @@
 //!
 //! Each pane's sections are built in its own file (`general_pane`,
 //! `search_pane`, `tabs_pane`, `new_tab_pane`, `websites_pane`,
-//! `privacy_pane`, `containers_pane`, `extensions_pane`,
+//! `privacy_pane`, `passwords_pane`, `containers_pane`, `extensions_pane`,
 //! `shortcuts_pane`); `form` holds the row helpers they share. This file
 //! keeps the window, its navigation and the Objective-C action methods.
 
@@ -30,6 +30,7 @@ mod general_pane;
 mod layout;
 mod new_tab_pane;
 pub mod panes;
+mod passwords_pane;
 mod privacy_pane;
 mod search_pane;
 mod shortcuts_pane;
@@ -137,6 +138,68 @@ define_class!(
         fn settings_forward(&self, _sender: Option<&AnyObject>) {
             let pane = self.ivars().history.borrow_mut().forward();
             self.show_pane(pane);
+        }
+
+        /// Settings > Passwords: the search field (decision 80).
+        #[unsafe(method(passwordSearchChanged:))]
+        fn password_search_changed(&self, sender: &objc2_app_kit::NSSearchField) {
+            self.search_passwords(sender.stringValue().to_string());
+        }
+
+        /// Show or Hide beside a saved login; its tag is the row.
+        #[unsafe(method(revealSavedPassword:))]
+        fn reveal_saved_password(&self, sender: &NSButton) {
+            self.toggle_reveal(sender.tag());
+        }
+
+        /// Copy beside a saved login.
+        #[unsafe(method(copySavedPassword:))]
+        fn copy_saved_password_action(&self, sender: &NSButton) {
+            self.copy_saved_password(sender.tag());
+        }
+
+        /// Edit… beside a saved login.
+        #[unsafe(method(editSavedPassword:))]
+        fn edit_saved_password_action(&self, sender: &NSButton) {
+            self.edit_saved_password(sender.tag());
+        }
+
+        /// Delete… beside a saved login.
+        #[unsafe(method(deleteSavedPassword:))]
+        fn delete_saved_password_action(&self, sender: &NSButton) {
+            self.delete_saved_password(sender.tag());
+        }
+
+        /// The lock timeout pop-up.
+        #[unsafe(method(passwordLockTimeoutChanged:))]
+        fn password_lock_timeout_changed(&self, sender: &NSPopUpButton) {
+            self.change_lock_timeout(sender.indexOfSelectedItem());
+        }
+
+        /// Remove beside a "Never" site.
+        #[unsafe(method(removeNeverSite:))]
+        fn remove_never_site_action(&self, sender: &NSButton) {
+            self.remove_never_site(sender.tag());
+        }
+
+        /// Lock Now: locks the password manager at once.
+        #[unsafe(method(lockPasswordsNow:))]
+        fn lock_passwords_now(&self, _sender: Option<&AnyObject>) {
+            crate::services::passwords::lock_now();
+            self.rebuild();
+        }
+
+        /// Import from Bitwarden….
+        #[unsafe(method(importBitwardenPasswords:))]
+        fn import_bitwarden_passwords(&self, _sender: Option<&AnyObject>) {
+            self.import_bitwarden();
+        }
+
+        /// The timer of a shown password; its object is the reveal's
+        /// generation.
+        #[unsafe(method(hideRevealedPasswordLater:))]
+        fn hide_revealed_password_later(&self, generation: &objc2_foundation::NSNumber) {
+            self.reveal_timed_out(generation.as_u64());
         }
 
         /// Settings > Tabs > New Tab Page: the sub-page of its options.
@@ -723,6 +786,15 @@ pub struct SettingsWindowState {
     /// The pane's scroll view and the pane it shows, so a rebuild of the
     /// same pane keeps how far it was scrolled.
     content_scroll: RefCell<Option<(Pane, Retained<objc2_app_kit::NSScrollView>)>>,
+    /// Passwords pane (decision 80): the search text and field, the
+    /// logins and "Never" sites its rows' tags point at, and the password
+    /// shown in its row, if one is.
+    password_query: RefCell<String>,
+    password_search: RefCell<Option<Retained<objc2_app_kit::NSSearchField>>>,
+    password_rows: RefCell<Vec<crate::model::passwords::login::LoginId>>,
+    never_rows: RefCell<Vec<crate::model::passwords::never_list::NeverEntry>>,
+    revealed: RefCell<Option<passwords_pane::Revealed>>,
+    reveal_generation: Cell<u64>,
 }
 
 thread_local! {
@@ -737,6 +809,17 @@ pub fn show_shortcuts(mtm: MainThreadMarker) {
             .clone()
     });
     controller.visit(Pane::Shortcuts);
+    show(mtm);
+}
+
+/// Shows the settings window on the Passwords pane (the field menu's
+/// Manage Passwords…; decision 80).
+pub fn show_passwords(mtm: MainThreadMarker) {
+    let controller = CONTROLLER.with(|cell| {
+        cell.get_or_init(|| SettingsWindowController::new(mtm))
+            .clone()
+    });
+    controller.visit(Pane::Passwords);
     show(mtm);
 }
 
@@ -809,6 +892,12 @@ impl SettingsWindowController {
             shortcut_search: RefCell::new(None),
             shortcut_list: RefCell::new(Vec::new()),
             content_scroll: RefCell::new(None),
+            password_query: RefCell::new(String::new()),
+            password_search: RefCell::new(None),
+            password_rows: RefCell::new(Vec::new()),
+            never_rows: RefCell::new(Vec::new()),
+            revealed: RefCell::new(None),
+            reveal_generation: Cell::new(0),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -856,8 +945,10 @@ impl SettingsWindowController {
     fn show_pane(&self, pane: Pane) {
         crate::services::crash_journal::note(format!("settings pane: {}", pane.identifier()));
         settings::set_last_settings_pane(pane.identifier());
-        // A shortcut being recorded belongs to the pane left behind.
+        // A shortcut being recorded belongs to the pane left behind, and
+        // so does a password shown in Settings > Passwords.
         self.ivars().recording.borrow_mut().take();
+        self.ivars().revealed.borrow_mut().take();
         self.rebuild();
     }
 
@@ -917,6 +1008,7 @@ impl SettingsWindowController {
             Pane::NewTabPage => self.new_tab_pane(content, mtm),
             Pane::Websites => self.websites_pane(content, mtm),
             Pane::Privacy => self.privacy_pane(content, mtm),
+            Pane::Passwords => self.passwords_pane(content, mtm),
             Pane::Containers => self.containers_pane(content, mtm),
             Pane::Extensions => self.extensions_pane(content, mtm),
             Pane::Shortcuts => self.shortcuts_pane(content, mtm),
@@ -943,5 +1035,9 @@ impl SettingsWindowController {
 /// The password manager locked: a password shown in Settings > Passwords
 /// is hidden at once (decision 80, 2A).
 pub fn passwords_locked() {
-    refresh_if_created();
+    CONTROLLER.with(|cell| {
+        if let Some(controller) = cell.get() {
+            controller.hide_revealed_password();
+        }
+    });
 }

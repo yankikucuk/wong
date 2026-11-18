@@ -38,7 +38,8 @@
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
 //!   `page_sharing` (the share picker), `developer_tools` (inspectable
-//!   pages, View Page Source),
+//!   pages, View Page Source), `password_fill` and `password_bar` (saving
+//!   and filling logins, ADR 0048),
 //!   `reader_view`, `find_bar`, `find_in_page`,
 //!   `printing`, `error_page`, `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
@@ -76,6 +77,8 @@ mod page_security;
 mod page_sharing;
 mod page_theme;
 mod page_zoom;
+mod password_bar;
+mod password_fill;
 mod reader_detection;
 mod reader_view;
 mod share_actions;
@@ -404,6 +407,11 @@ pub struct BrowserWindowState {
     extension_buttons: RefCell<std::collections::HashMap<String, Retained<NSButton>>>,
     /// Find in page (⌘F).
     find_bar: OnceCell<find_bar::FindBar>,
+    /// The "Save password?" bar over the page (decision 80).
+    password_bar: OnceCell<password_bar::PasswordBar>,
+    /// The bar's pending offer, the login field each tab focused last and
+    /// the field menu on its way (`password_fill`).
+    passwords: RefCell<password_fill::PasswordState>,
     /// The thin progress bar over the top of the page and its width.
     loading_bar: OnceCell<(
         Retained<objc2_app_kit::NSBox>,
@@ -2230,6 +2238,57 @@ define_class!(
         #[unsafe(method(hideFindBar:))]
         fn hide_find_bar(&self, _sender: Option<&AnyObject>) {
             self.close_find_bar();
+        }
+
+        /// Edit > Fill Password (⌘\): the saved logins for the focused
+        /// field or the page (decision 80, 3A).
+        #[unsafe(method(fillPassword:))]
+        fn fill_password(&self, _sender: Option<&AnyObject>) {
+            self.fill_password_command();
+        }
+
+        /// The password bar's Save (or Update) button.
+        #[unsafe(method(savePassword:))]
+        fn save_password(&self, _sender: Option<&AnyObject>) {
+            self.answer_password_bar(password_fill::BarAnswer::Save);
+        }
+
+        /// The password bar's Never button.
+        #[unsafe(method(neverSavePassword:))]
+        fn never_save_password(&self, _sender: Option<&AnyObject>) {
+            self.answer_password_bar(password_fill::BarAnswer::Never);
+        }
+
+        /// The password bar's close button: not now.
+        #[unsafe(method(dismissPasswordBar:))]
+        fn dismiss_password_bar(&self, _sender: Option<&AnyObject>) {
+            self.answer_password_bar(password_fill::BarAnswer::NotNow);
+        }
+
+        /// Drops the bar's offer when it waited too long.
+        #[unsafe(method(expirePasswordOffer:))]
+        fn expire_password_offer_action(&self, _sender: Option<&AnyObject>) {
+            self.expire_password_offer();
+        }
+
+        /// Shows the field menu kept by `password_fill`.
+        #[unsafe(method(showPasswordMenu:))]
+        fn show_password_menu(&self, _sender: Option<&AnyObject>) {
+            self.show_requested_password_menu();
+        }
+
+        /// A login in the field menu; its tag is its place in the menu.
+        #[unsafe(method(fillChosenLogin:))]
+        fn fill_chosen_login_action(&self, sender: &NSMenuItem) {
+            if let Ok(index) = usize::try_from(sender.tag()) {
+                self.fill_chosen_login(index);
+            }
+        }
+
+        /// The field menu's Manage Passwords…: Settings > Passwords.
+        #[unsafe(method(managePasswords:))]
+        fn manage_passwords(&self, _sender: Option<&AnyObject>) {
+            crate::ui::settings_window::show_passwords(self.mtm());
         }
 
         /// Enables menu items only when they can act.

@@ -1,0 +1,696 @@
+//! Settings > Passwords (project decision 80, phase 1; ADR 0048,
+//! "Settings > Passwords").
+//!
+//! Three sections (ADR 0040):
+//!
+//! - **Saved Passwords**, with Import from Bitwarden… in its header: a
+//!   search field, then one row per login (site, user name, container;
+//!   Show/Hide, Copy, Edit…, Delete…). Show, Copy and Edit ask the lock
+//!   gate first. A shown password stays in its row for
+//!   [`REVEAL_SECONDS`], until Hide, another pane, or the manager locks;
+//!   a copied one is cleared from the pasteboard after a minute.
+//! - **Lock**: how long the manager stays unlocked.
+//! - **Never Saved**: the sites answered "Never", per container, each
+//!   with Remove.
+//!
+//! The rules are in `model::passwords`; the store and the lock in
+//! `services::passwords`. This file shows, asks and calls them.
+
+use super::form::{empty_row, note_row};
+use super::*;
+use crate::model::passwords::import::{self, ImportError, ImportTarget, ParsedImport};
+use crate::model::passwords::lock::LockTimeout;
+use crate::model::passwords::login::{LoginId, LoginMetadata};
+use crate::model::passwords::never_list::NeverEntry;
+use crate::model::passwords::secret::Secret;
+use crate::services::passwords::{self, clipboard};
+use crate::ui::design::fields;
+use crate::ui::dialogs::password_dialogs::{self, TargetChoice};
+
+/// How long a shown password stays in its row.
+pub const REVEAL_SECONDS: f64 = 30.0;
+
+/// The largest export file read; a person's logins are far smaller.
+const IMPORT_SIZE_LIMIT: u64 = 20 * 1024 * 1024;
+
+/// The longest user name the edit dialog accepts.
+const USERNAME_LIMIT: usize = 512;
+
+/// A password shown in its row, and which reveal it is (a timer started
+/// for an older one must not hide a newer one).
+pub struct Revealed {
+    pub id: LoginId,
+    pub password: Secret,
+    pub generation: u64,
+}
+
+impl SettingsWindowController {
+    /// The whole pane.
+    pub(super) fn passwords_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
+        let listing = passwords::with(|manager| manager.listing());
+        let (import_fill, _) = self.row_button(
+            text(Text::SettingsPasswordsImport),
+            sel!(importBitwardenPasswords:),
+            mtm,
+        );
+        content.section_with(text(Text::SettingsPasswordsTitle), vec![import_fill]);
+        let mut rows = vec![self.password_search_row(mtm)];
+        match &listing {
+            Ok(listing) => {
+                rows.extend(self.login_rows(&listing.logins, mtm));
+                if listing.unreadable > 0 {
+                    rows.push(grouped::text_row(
+                        &text(Text::SettingsPasswordsUnreadable)
+                            .replace("{count}", &listing.unreadable.to_string()),
+                        CONTENT_WIDTH,
+                        mtm,
+                    ));
+                }
+            }
+            Err(_) => rows.push(empty_row(Text::SettingsPasswordsKeychainError, mtm)),
+        }
+        rows.push(note_row(Text::SettingsPasswordsNote, mtm));
+        content.card(rows);
+
+        content.section(text(Text::SettingsPasswordsLockTitle));
+        content.card(vec![
+            self.lock_timeout_row(mtm),
+            self.lock_now_row(mtm),
+            note_row(Text::SettingsPasswordsLockNote, mtm),
+        ]);
+
+        content.section(text(Text::SettingsPasswordsNeverTitle));
+        content.card(self.never_rows(mtm));
+    }
+
+    /// The search field over the list.
+    fn password_search_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let search = fields::search_field(&palette::ACCENT.color(), mtm);
+        search.setPlaceholderString(Some(&NSString::from_str(text(
+            Text::SettingsPasswordsSearch,
+        ))));
+        search.setStringValue(&NSString::from_str(&self.ivars().password_query.borrow()));
+        unsafe {
+            search.setTarget(Some(self));
+            search.setAction(Some(sel!(passwordSearchChanged:)));
+        }
+        search.setSendsSearchStringImmediately(true);
+        let surface = fields::surface(&search, fields::HEIGHT, mtm);
+        search.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+        if let Some(well) = surface.downcast_ref::<objc2_app_kit::NSBox>() {
+            well.setFillColor(&palette::RECORDER.color());
+        }
+        surface
+            .widthAnchor()
+            .constraintEqualToConstant(CONTENT_WIDTH - 2.0 * space::CARD_INSET)
+            .setActive(true);
+        *self.ivars().password_search.borrow_mut() = Some(search);
+        grouped::content_row(&surface, CONTENT_WIDTH, space::SMALL + 1.0, mtm)
+    }
+
+    /// One row per login the search lets through, sorted by site and
+    /// user name; the tags of their buttons index `password_rows`.
+    fn login_rows(&self, logins: &[LoginMetadata], mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+        let query = self.ivars().password_query.borrow().trim().to_lowercase();
+        let mut shown: Vec<&LoginMetadata> = logins
+            .iter()
+            .filter(|login| {
+                query.is_empty()
+                    || login.origin.display_host().contains(&query)
+                    || login.username.to_lowercase().contains(&query)
+            })
+            .collect();
+        shown.sort_by(|left, right| {
+            left.origin
+                .display_host()
+                .cmp(&right.origin.display_host())
+                .then_with(|| left.username.cmp(&right.username))
+        });
+        *self.ivars().password_rows.borrow_mut() =
+            shown.iter().map(|login| login.id.clone()).collect();
+        if logins.is_empty() {
+            return vec![empty_row(Text::SettingsPasswordsEmpty, mtm)];
+        }
+        if shown.is_empty() {
+            return vec![empty_row(Text::SettingsPasswordsNoMatch, mtm)];
+        }
+        shown
+            .iter()
+            .enumerate()
+            .map(|(position, login)| self.login_row(login, position, mtm))
+            .collect()
+    }
+
+    /// One login: the site, under it the user name and where it applies
+    /// (and the password while shown), then its buttons.
+    fn login_row(
+        &self,
+        login: &LoginMetadata,
+        position: usize,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSView> {
+        let revealed = self.ivars().revealed.borrow();
+        let shown_password = revealed
+            .as_ref()
+            .filter(|revealed| revealed.id == login.id)
+            .map(|revealed| revealed.password.expose().to_string());
+        let host = login.origin.display_host();
+        let mut row = Row::new(&host)
+            .with_title_weight(Weight::Medium)
+            .with_subtitle(&login_subtitle(login));
+        if let Some(password) = &shown_password {
+            let label = controls::label(password, type_size::BODY, Weight::Regular, mtm);
+            label.setFont(Some(&controls::monospaced_font(
+                type_size::BODY,
+                Weight::Regular,
+            )));
+            label.setSelectable(true);
+            row = row.with_detail_view(Retained::into_super(Retained::into_super(label)));
+        }
+        let reveal_title = if shown_password.is_some() {
+            Text::SettingsPasswordHide
+        } else {
+            Text::SettingsPasswordShow
+        };
+        let tag = isize::try_from(position).unwrap_or(isize::MAX);
+        for (title, action) in [
+            (reveal_title, sel!(revealSavedPassword:)),
+            (Text::MenuCopy, sel!(copySavedPassword:)),
+            (Text::SettingsEditContainer, sel!(editSavedPassword:)),
+        ] {
+            let (fill, button) = self.row_button(text(title), action, mtm);
+            button.setTag(tag);
+            name_row_button(&button, title, &host);
+            row = row.with_trailing(fill);
+        }
+        let (delete, button) = self.destructive_button(
+            text(Text::SettingsPasswordDelete),
+            sel!(deleteSavedPassword:),
+            mtm,
+        );
+        button.setTag(tag);
+        name_row_button(&button, Text::SettingsPasswordDelete, &host);
+        row.with_trailing(delete).build(CONTENT_WIDTH, mtm)
+    }
+
+    /// "Stay unlocked for" with its pop-up.
+    fn lock_timeout_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let current = passwords::with(|manager| manager.lock_timeout());
+        let titles: Vec<&str> = LockTimeout::CHOICES
+            .iter()
+            .map(|choice| text(lock_timeout_name(*choice)))
+            .collect();
+        let selected = LockTimeout::CHOICES
+            .iter()
+            .position(|choice| *choice == current)
+            .unwrap_or(0);
+        let popup = self.popup(&titles, selected, sel!(passwordLockTimeoutChanged:), mtm);
+        self.popup_row(
+            Text::SettingsPasswordsLock,
+            Some(Text::SettingsPasswordsLockSubtitle),
+            popup,
+            mtm,
+        )
+    }
+
+    /// Whether the manager is unlocked now, with Lock Now while it is.
+    fn lock_now_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
+        let unlocked = passwords::with(|manager| manager.is_unlocked());
+        let (fill, button) = self.row_button(
+            text(Text::SettingsPasswordsLockNow),
+            sel!(lockPasswordsNow:),
+            mtm,
+        );
+        button.setEnabled(unlocked);
+        let state = if unlocked {
+            Text::SettingsPasswordsUnlocked
+        } else {
+            Text::SettingsPasswordsLocked
+        };
+        Row::new(text(state))
+            .with_trailing(fill)
+            .build(CONTENT_WIDTH, mtm)
+    }
+
+    /// The "Never" sites, each with Remove.
+    fn never_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+        let never = settings::password_never_list();
+        if never.is_empty() {
+            self.ivars().never_rows.borrow_mut().clear();
+            return vec![empty_row(Text::SettingsNoSites, mtm)];
+        }
+        let entries: Vec<NeverEntry> = never.entries().cloned().collect();
+        let rows: Vec<Retained<NSView>> = entries
+            .iter()
+            .enumerate()
+            .map(|(position, entry)| {
+                let host = crate::model::passwords::origin::Origin::parse(&entry.origin)
+                    .map(|origin| origin.display_host())
+                    .unwrap_or_else(|| entry.origin.clone());
+                let (remove, button) =
+                    self.row_button(text(Text::SettingsRemove), sel!(removeNeverSite:), mtm);
+                button.setTag(isize::try_from(position).unwrap_or(isize::MAX));
+                name_row_button(&button, Text::SettingsRemove, &host);
+                self.item_row(
+                    &host,
+                    Some(&container_name(&entry.container)),
+                    vec![remove],
+                    mtm,
+                )
+            })
+            .collect();
+        *self.ivars().never_rows.borrow_mut() = entries;
+        rows
+    }
+
+    /// The login of the row whose button has `tag`.
+    fn login_for_tag(&self, tag: isize) -> Option<LoginMetadata> {
+        let id = usize::try_from(tag)
+            .ok()
+            .and_then(|position| self.ivars().password_rows.borrow().get(position).cloned())?;
+        passwords::with(|manager| manager.logins())
+            .into_iter()
+            .find(|login| login.id == id)
+    }
+
+    /// The search field changed: the list follows, typing goes on.
+    pub(super) fn search_passwords(&self, query: String) {
+        *self.ivars().password_query.borrow_mut() = query;
+        self.rebuild();
+        if let (Some(window), Some(search)) = (
+            self.ivars().window.get(),
+            self.ivars().password_search.borrow().clone(),
+        ) {
+            window.makeFirstResponder(Some(&search));
+            if let Some(editor) = search.currentEditor() {
+                let end = search.stringValue().length();
+                editor.setSelectedRange(objc2_foundation::NSRange::new(end, 0));
+            }
+        }
+    }
+
+    /// Show or Hide on the row with `tag`. Show asks the lock gate.
+    pub(super) fn toggle_reveal(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        let already = self
+            .ivars()
+            .revealed
+            .borrow()
+            .as_ref()
+            .is_some_and(|revealed| revealed.id == login.id);
+        if already {
+            self.hide_revealed_password();
+            return;
+        }
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.with_password(
+                &login.id.clone(),
+                text(Text::PasswordReasonReveal),
+                move |password| {
+                    if let Some(password) = password {
+                        controller.reveal(login.id, password);
+                    }
+                },
+            );
+        });
+    }
+
+    fn reveal(&self, id: LoginId, password: Secret) {
+        let generation = self.ivars().reveal_generation.get() + 1;
+        self.ivars().reveal_generation.set(generation);
+        *self.ivars().revealed.borrow_mut() = Some(Revealed {
+            id,
+            password,
+            generation,
+        });
+        self.rebuild();
+        let number = objc2_foundation::NSNumber::new_u64(generation);
+        unsafe {
+            let _: () = msg_send![
+                self,
+                performSelector: sel!(hideRevealedPasswordLater:),
+                withObject: &*number,
+                afterDelay: REVEAL_SECONDS
+            ];
+        }
+    }
+
+    /// The reveal timer of `generation` ran out.
+    pub(super) fn reveal_timed_out(&self, generation: u64) {
+        let current = self
+            .ivars()
+            .revealed
+            .borrow()
+            .as_ref()
+            .is_some_and(|revealed| revealed.generation == generation);
+        if current {
+            self.hide_revealed_password();
+        }
+    }
+
+    /// Hides a shown password; its `Secret` is wiped as it is dropped.
+    pub(super) fn hide_revealed_password(&self) {
+        let had = self.ivars().revealed.borrow_mut().take().is_some();
+        if had {
+            self.rebuild();
+        }
+    }
+
+    /// Copy on the row with `tag`: asks the lock gate, then puts the
+    /// password on the pasteboard, concealed, for a minute.
+    pub(super) fn copy_saved_password(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        passwords::with(|manager| {
+            manager.with_password(&login.id, text(Text::PasswordReasonCopy), |password| {
+                if let Some(password) = password {
+                    clipboard::copy_concealed(&password);
+                    crate::services::crash_journal::note("password copied");
+                }
+            });
+        });
+    }
+
+    /// Edit… on the row with `tag`: asks the lock gate (the dialog shows
+    /// the password), then the dialog until its answer passes or it is
+    /// cancelled.
+    pub(super) fn edit_saved_password(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.with_password(
+                &login.id.clone(),
+                text(Text::PasswordReasonEdit),
+                move |password| {
+                    if let Some(password) = password {
+                        controller.edit_login(&login, &password);
+                    }
+                },
+            );
+        });
+    }
+
+    fn edit_login(&self, login: &LoginMetadata, password: &Secret) {
+        let mtm = self.mtm();
+        let mut problem = None;
+        loop {
+            let Some(edited) = password_dialogs::edit(login, password, problem, mtm) else {
+                return;
+            };
+            problem = edit_problem(&edited);
+            if problem.is_some() {
+                continue;
+            }
+            let mut changed = login.clone();
+            changed.username = edited.username.trim().to_string();
+            changed.all_containers = edited.all_containers;
+            changed.subdomains = edited.subdomains;
+            let result = passwords::with(|manager| {
+                manager.update_metadata(&changed)?;
+                if !edited.password.same_as(password) {
+                    manager.update_password(&changed.id, &edited.password)?;
+                }
+                Ok::<(), crate::model::passwords::store::StoreError>(())
+            });
+            if result.is_err() {
+                password_dialogs::tell(
+                    Text::PasswordSaveFailed,
+                    text(Text::PasswordSaveFailedNote),
+                    mtm,
+                );
+            }
+            self.hide_revealed_password();
+            self.rebuild();
+            return;
+        }
+    }
+
+    /// Delete… on the row with `tag`, after asking.
+    pub(super) fn delete_saved_password(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        if !password_dialogs::confirm_delete(&login, self.mtm()) {
+            return;
+        }
+        if passwords::with(|manager| manager.delete(&login.id)).is_err() {
+            password_dialogs::tell(
+                Text::PasswordDeleteFailed,
+                text(Text::PasswordSaveFailedNote),
+                self.mtm(),
+            );
+        }
+        self.hide_revealed_password();
+        self.rebuild();
+    }
+
+    /// The lock pop-up chose the item at `index`.
+    pub(super) fn change_lock_timeout(&self, index: isize) {
+        if let Some(choice) = usize::try_from(index)
+            .ok()
+            .and_then(|index| LockTimeout::CHOICES.get(index))
+        {
+            passwords::with(|manager| manager.set_lock_timeout(*choice));
+        }
+    }
+
+    /// Remove beside the "Never" site with `tag`.
+    pub(super) fn remove_never_site(&self, tag: isize) {
+        let entry = usize::try_from(tag)
+            .ok()
+            .and_then(|position| self.ivars().never_rows.borrow().get(position).cloned());
+        if let Some(entry) = entry {
+            passwords::with(|manager| manager.forget_never(&entry));
+            self.rebuild();
+        }
+    }
+
+    /// Import from Bitwarden…: the file, what it holds, where it goes, the
+    /// lock gate, then the import and the warning to delete the file.
+    pub(super) fn import_bitwarden(&self) {
+        let mtm = self.mtm();
+        let Some(path) = choose_export_file(mtm) else {
+            return;
+        };
+        let parsed = match read_export(&path) {
+            Ok(parsed) => parsed,
+            Err(message) => {
+                password_dialogs::tell(Text::PasswordImportFailedTitle, &message, mtm);
+                return;
+            }
+        };
+        if parsed.logins.is_empty() {
+            password_dialogs::tell(
+                Text::PasswordImportNothingTitle,
+                text(Text::PasswordImportNothing),
+                mtm,
+            );
+            return;
+        }
+        let choices = import_targets();
+        let Some(target) =
+            password_dialogs::ask_import(parsed.logins.len(), &parsed.skipped, &choices, mtm)
+        else {
+            return;
+        };
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.unlock(text(Text::PasswordReasonImport), move |allowed| {
+                if allowed {
+                    controller.finish_import(&parsed, &target, &path);
+                }
+                // `parsed`, with every imported password, is wiped here.
+            });
+        });
+    }
+
+    fn finish_import(&self, parsed: &ParsedImport, target: &ImportTarget, path: &std::path::Path) {
+        let mtm = self.mtm();
+        let (plan, (saved, error)) = passwords::with(|manager| {
+            let plan = manager.import_plan(parsed, target);
+            let outcome = manager.import(parsed, &plan, target);
+            (plan, outcome)
+        });
+        self.rebuild();
+        if password_dialogs::tell_imported(saved, &plan, error.is_some(), mtm) {
+            move_to_trash(path);
+        }
+    }
+}
+
+/// The user name and where the login applies, for its row.
+fn login_subtitle(login: &LoginMetadata) -> String {
+    let name = if login.username.is_empty() {
+        text(Text::PasswordNoUsername).to_string()
+    } else {
+        login.username.clone()
+    };
+    let place = if login.all_containers {
+        text(Text::PasswordAllContainers).to_string()
+    } else {
+        container_name(&login.container)
+    };
+    let mut subtitle = format!("{name} · {place}");
+    if login.subdomains {
+        subtitle.push_str(" · ");
+        subtitle.push_str(text(Text::PasswordSubdomainsTag));
+    }
+    subtitle
+}
+
+/// A container's name for `id` ("" is the shared store).
+fn container_name(id: &str) -> String {
+    if id.is_empty() {
+        return text(Text::PasswordNoContainer).to_string();
+    }
+    settings::containers()
+        .list
+        .iter()
+        .find(|container| container.id.eq_ignore_ascii_case(id))
+        .map_or_else(
+            || text(Text::PasswordContainerGone).to_string(),
+            |container| container.name.clone(),
+        )
+}
+
+fn lock_timeout_name(choice: LockTimeout) -> Text {
+    match choice {
+        LockTimeout::EveryTime => Text::PasswordLockEveryTime,
+        LockTimeout::Minutes(1) => Text::PasswordLockOneMinute,
+        LockTimeout::Minutes(5) => Text::PasswordLockFiveMinutes,
+        LockTimeout::Minutes(15) => Text::PasswordLockFifteenMinutes,
+        LockTimeout::Minutes(_) => Text::PasswordLockOneHour,
+    }
+}
+
+/// Why an edit is refused, if it is.
+fn edit_problem(edited: &password_dialogs::EditedLogin) -> Option<Text> {
+    if edited.password.is_empty() {
+        return Some(Text::PasswordEditEmpty);
+    }
+    let username = edited.username.trim();
+    if username.len() > USERNAME_LIMIT || username.chars().any(char::is_control) {
+        return Some(Text::PasswordEditUsernameBad);
+    }
+    None
+}
+
+/// The places an import can go: the shared store first, then each
+/// container, then every container.
+fn import_targets() -> Vec<TargetChoice> {
+    let mut choices = vec![TargetChoice {
+        target: ImportTarget::Container(String::new()),
+        name: text(Text::PasswordNoContainer).to_string(),
+    }];
+    for container in settings::containers().list {
+        choices.push(TargetChoice {
+            target: ImportTarget::Container(container.id.to_ascii_lowercase()),
+            name: container.name,
+        });
+    }
+    choices.push(TargetChoice {
+        target: ImportTarget::AllContainers,
+        name: text(Text::PasswordAllContainers).to_string(),
+    });
+    choices
+}
+
+/// The export file the user picks.
+fn choose_export_file(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseDirectories(false);
+    panel.setAllowsMultipleSelection(false);
+    panel.setMessage(Some(&NSString::from_str(text(
+        Text::PasswordImportPanelMessage,
+    ))));
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return None;
+    }
+    panel
+        .URL()
+        .and_then(|url| url.path())
+        .map(|path| std::path::PathBuf::from(path.to_string()))
+}
+
+/// Reads and parses the export at `path`, by its kind: JSON when it says
+/// so or starts with `{`, CSV otherwise. The text is wiped once parsed;
+/// the file is never copied. The error is the sentence to show.
+fn read_export(path: &std::path::Path) -> Result<ParsedImport, String> {
+    let too_large =
+        std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > IMPORT_SIZE_LIMIT);
+    if too_large {
+        return Err(text(Text::PasswordImportTooLarge).to_string());
+    }
+    let contents = std::fs::read_to_string(path)
+        .map_err(|_| text(Text::PasswordImportUnreadable).to_string())?;
+    let is_json = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+        || contents
+            .trim_start_matches('\u{feff}')
+            .trim_start()
+            .starts_with('{');
+    let parsed = if is_json {
+        import::bitwarden::parse_json(contents)
+    } else {
+        import::bitwarden::parse_csv(contents)
+    };
+    parsed.map_err(|error| match error {
+        ImportError::Encrypted => text(Text::PasswordImportEncrypted).to_string(),
+        ImportError::NotBitwarden => text(Text::PasswordImportNotBitwarden).to_string(),
+        ImportError::Csv(problem) => {
+            let line = match problem {
+                import::csv::CsvError::UnterminatedQuote { line }
+                | import::csv::CsvError::StrayQuote { line } => line.to_string(),
+                import::csv::CsvError::TooManyRows => "–".to_string(),
+            };
+            text(Text::PasswordImportBrokenCsv).replace("{line}", &line)
+        }
+    })
+}
+
+/// Moves the export file to the Trash, as the user chose.
+fn move_to_trash(path: &std::path::Path) {
+    let url =
+        objc2_foundation::NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let _ = objc2_foundation::NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_lock_choice_has_its_own_name() {
+        let names: Vec<Text> = LockTimeout::CHOICES
+            .iter()
+            .map(|choice| lock_timeout_name(*choice))
+            .collect();
+        for (position, name) in names.iter().enumerate() {
+            assert!(!names[position + 1..].contains(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn edits_without_a_password_are_refused() {
+        let edited = password_dialogs::EditedLogin {
+            username: "alice".to_string(),
+            password: Secret::new(String::new()),
+            all_containers: false,
+            subdomains: false,
+        };
+        assert_eq!(edit_problem(&edited), Some(Text::PasswordEditEmpty));
+        let fine = password_dialogs::EditedLogin {
+            password: Secret::new("fake".to_string()),
+            ..edited
+        };
+        assert_eq!(edit_problem(&fine), None);
+    }
+}

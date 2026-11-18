@@ -957,5 +957,120 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutFilter => "Show",
         Text::SettingsShortcutRecord => "Record Shortcut",
         Text::SettingsShortcutClear => "Remove shortcut",
+        Text::MenuFillPassword => "Fill Password",
+        Text::SettingsPanePasswords => "Passwords",
+        Text::PasswordBarSaveTitle => "Save password for {host}?",
+        Text::PasswordBarSaveDetail => "{username} · kept in the Keychain on this Mac",
+        Text::PasswordBarUpdateTitle => "Update password?",
+        Text::PasswordBarUpdateDetail => "{username} · {host} · a different password is saved",
+        Text::PasswordBarUpdate => "Update",
+        Text::PasswordBarNever => "Never",
+        Text::PasswordBarNotNow => "Not Now",
+        Text::PasswordNoUsername => "No user name",
+        Text::PasswordSaveFailed => "The password could not be saved",
+        Text::PasswordSaveFailedNote => {
+            "The Keychain refused the change. Check that the login keychain is unlocked in Keychain Access."
+        }
+        Text::PasswordDeleteFailed => "The password could not be deleted",
+        Text::PasswordMenuManage => "Manage Passwords…",
+        Text::PasswordMenuNone => "No saved passwords for {host}",
+        Text::PasswordMenuNotHere => "Passwords are filled only on secure (https) pages",
+        Text::PasswordReasonFill => "fill your password for {host}",
+        Text::PasswordReasonReveal => "show a saved password",
+        Text::PasswordReasonCopy => "copy a saved password",
+        Text::PasswordReasonEdit => "edit a saved password",
+        Text::PasswordReasonImport => "import passwords",
+        Text::PasswordAllContainers => "All containers",
+        Text::PasswordNoContainer => "No container",
+        Text::PasswordContainerGone => "A removed container",
+        Text::PasswordSubdomainsTag => "and subdomains",
+        Text::PasswordLockEveryTime => "Ask every time",
+        Text::PasswordLockOneMinute => "1 minute",
+        Text::PasswordLockFiveMinutes => "5 minutes",
+        Text::PasswordLockFifteenMinutes => "15 minutes",
+        Text::PasswordLockOneHour => "1 hour",
+        Text::SettingsPasswordsTitle => "Saved passwords",
+        Text::SettingsPasswordsImport => "Import from Bitwarden…",
+        Text::SettingsPasswordsSearch => "Search sites and user names",
+        Text::SettingsPasswordsEmpty => "No saved passwords yet",
+        Text::SettingsPasswordsNoMatch => "No saved password matches",
+        Text::SettingsPasswordsUnreadable => {
+            "{count} of wong's Keychain items could not be read; they are left as they are."
+        }
+        Text::SettingsPasswordsKeychainError => "The Keychain could not be read",
+        Text::SettingsPasswordsNote => {
+            "Passwords stay in the Keychain on this Mac and go to no server. wong offers to save one when you log in, fills one only when you pick it (in the field's menu or with ⌘\\), and only on the exact secure site it was saved for."
+        }
+        Text::SettingsPasswordShow => "Show",
+        Text::SettingsPasswordHide => "Hide",
+        Text::SettingsPasswordDelete => "Delete…",
+        Text::SettingsPasswordsLockTitle => "Lock",
+        Text::SettingsPasswordsLock => "Stay unlocked for",
+        Text::SettingsPasswordsLockSubtitle => "After Touch ID or your Mac's password",
+        Text::SettingsPasswordsLockNote => {
+            "Showing, copying or filling a password asks for Touch ID or your Mac's password first. wong locks again at once when the screen locks, the Mac sleeps, you switch users or wong quits."
+        }
+        Text::SettingsPasswordsNeverTitle => "Never saved",
+        Text::PasswordEditTitle => "Edit password for {host}",
+        Text::PasswordEditNote => "Changes are saved in the Keychain.",
+        Text::PasswordEditUsername => "User name:",
+        Text::PasswordEditPassword => "Password:",
+        Text::PasswordEditAllContainers => "Containers:",
+        Text::PasswordEditAllContainersSwitch => "Offer in every container and private windows",
+        Text::PasswordEditSubdomains => "Subdomains:",
+        Text::PasswordEditSubdomainsSwitch => "Also offer on sites under {host}",
+        Text::PasswordEditEmpty => "The password cannot be empty.",
+        Text::PasswordEditUsernameBad => {
+            "That user name is too long or holds characters a user name cannot have."
+        }
+        Text::PasswordDeleteTitle => "Delete the password for {username} on {host}?",
+        Text::PasswordDeleteNote => "It is removed from the Keychain. This cannot be undone.",
+        Text::PasswordImportTitle => "Import from Bitwarden",
+        Text::PasswordImportPanelMessage => {
+            "Choose Bitwarden's unencrypted export (.json or .csv). wong reads it once and does not copy it."
+        }
+        Text::PasswordImportSummary => "{count} logins can be imported.",
+        Text::PasswordImportSkippedNotLogin => {
+            "{count} items are not logins (notes, cards, identities) and are left out."
+        }
+        Text::PasswordImportSkippedNoHttps => {
+            "{count} logins have no secure (https) address and are left out."
+        }
+        Text::PasswordImportSkippedNoPassword => {
+            "{count} logins have no password and are left out."
+        }
+        Text::PasswordImportSkippedRepeated => {
+            "{count} appear twice in the file and are imported once."
+        }
+        Text::PasswordImportUnlockNote => {
+            "wong asks for Touch ID or your Mac's password before it saves them."
+        }
+        Text::PasswordImportInto => "Import into:",
+        Text::PasswordImportDoneTitle => "Delete the export file",
+        Text::PasswordImportDone => "{count} passwords were imported.",
+        Text::PasswordImportAlreadySaved => "{count} were saved already and are left as they are.",
+        Text::PasswordImportDifferent => {
+            "{count} are saved with another password and were not changed."
+        }
+        Text::PasswordImportDeleteWarning => {
+            "The export file still holds all your passwords unencrypted. Delete it now, and empty the Trash."
+        }
+        Text::PasswordImportMoveToTrash => "Move File to Trash",
+        Text::PasswordImportKeepFile => "Keep File",
+        Text::PasswordImportFailedTitle => "The file cannot be imported",
+        Text::PasswordImportNothingTitle => "Nothing to import",
+        Text::PasswordImportNothing => {
+            "The export holds no login with a password and a secure (https) address."
+        }
+        Text::PasswordImportTooLarge => "The file is too large to be a password export.",
+        Text::PasswordImportUnreadable => "The file could not be read as text.",
+        Text::PasswordImportEncrypted => {
+            "This is an encrypted Bitwarden export, which wong cannot read. Export again in Bitwarden choosing .json or .csv (not the encrypted kind)."
+        }
+        Text::PasswordImportNotBitwarden => "This file is not a Bitwarden export wong can read.",
+        Text::PasswordImportBrokenCsv => "The file's quoting is broken near line {line}.",
+        Text::SettingsPasswordsLockNow => "Lock Now",
+        Text::SettingsPasswordsUnlocked => "Unlocked now",
+        Text::SettingsPasswordsLocked => "Locked",
     }
 }

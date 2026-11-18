@@ -23,6 +23,8 @@ impl BrowserWindowController {
         site_style_views::install(&configuration, self.ivars().mode, mtm);
         page_scroll::install(&configuration, mtm);
         page_menu::install(&configuration, mtm);
+        // Saving and filling logins (decision 80).
+        password_fill::install(&configuration, self.ivars().mode, mtm);
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
         }
@@ -56,6 +58,7 @@ impl BrowserWindowController {
                 // What was right-clicked, for the context menu.
                 page_menu::install(configuration, mtm);
                 json_viewer::install(configuration, mtm);
+                password_fill::install(configuration, self.ivars().mode, mtm);
                 configuration
             }
             None => {
@@ -79,6 +82,8 @@ impl BrowserWindowController {
                 page_menu::install(&own_configuration, mtm);
                 // Readable JSON pages and files (decision 48).
                 json_viewer::install(&own_configuration, mtm);
+                // Saving and filling logins (decision 80).
+                password_fill::install(&own_configuration, self.ivars().mode, mtm);
                 // Web extensions run in standard windows only.
                 if self.ivars().mode == BrowsingMode::Standard {
                     extensions::attach(&own_configuration);
@@ -256,6 +261,8 @@ impl BrowserWindowController {
     pub(super) fn show_selected_tab(&self) {
         // A preview belongs to the tab it was opened from.
         self.close_glance_if_tab_changed();
+        // So does the password bar's offer (decision 80).
+        self.show_password_bar_for_selected_tab();
         self.refresh_scroll_edge();
         let ivars = self.ivars();
         let (Some(container), Some(selected)) =
@@ -322,6 +329,7 @@ impl BrowserWindowController {
         crate::services::crash_journal::note("tab closed");
         page_menu::forget(web_view);
         internal_pages::forget_page_source(web_view);
+        self.forget_password_state(web_view);
         unsafe { web_view.stopLoading() };
         self.unwire_web_view(web_view);
     }
