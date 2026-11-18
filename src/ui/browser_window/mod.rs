@@ -452,6 +452,7 @@ define_class!(
         #[unsafe(method(windowDidResize:))]
         fn window_did_resize(&self, _notification: &NSNotification) {
             self.hide_suggestions();
+            self.remember_window_size();
         }
 
         #[unsafe(method(windowWillClose:))]
@@ -2441,6 +2442,25 @@ fn url_response_of(
     response: &WKNavigationResponse,
 ) -> Option<Retained<objc2_foundation::NSURLResponse>> {
     unsafe { msg_send![response, response] }
+}
+
+impl BrowserWindowController {
+    /// Stores the window's size for the next window to open at (see
+    /// `window_setup::opening_window_size`). A full-screen window is the
+    /// screen's size, not one the user chose, so it is not stored.
+    fn remember_window_size(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            return;
+        }
+        let size = window.frame().size;
+        crate::services::settings::set_window_size(crate::model::window_size::WindowSize::new(
+            size.width,
+            size.height,
+        ));
+    }
 }
 
 /// Identifies a tab's web view in per-tab sets; valid while the tab is open.

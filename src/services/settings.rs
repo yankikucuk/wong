@@ -43,6 +43,7 @@ const SETTINGS_PANE_KEY: &str = "SettingsPane";
 const LIBRARY_SECTION_KEY: &str = "LibrarySection";
 const CONTROL_TAB_ORDER_KEY: &str = "ControlTabOrder";
 const SIDEBAR_WIDTH_KEY: &str = "SidebarWidth";
+const WINDOW_SIZE_KEY: &str = "WindowSize";
 const WORKSPACES_KEY: &str = "Workspaces";
 const CONTAINERS_KEY: &str = "Containers";
 const SLEEP_TABS_AFTER_KEY: &str = "SleepTabsAfter";
@@ -298,6 +299,17 @@ pub fn sidebar_width() -> Option<f64> {
 
 pub fn set_sidebar_width(width: f64) {
     write_string(SIDEBAR_WIDTH_KEY, Some(&format!("{width:.0}")));
+}
+
+/// The browser window size last given by the user, if any
+/// (`model::window_size`). Callers fit it to the screen.
+pub fn window_size() -> Option<crate::model::window_size::WindowSize> {
+    read_string(WINDOW_SIZE_KEY)
+        .and_then(|text| crate::model::window_size::WindowSize::parse(&text))
+}
+
+pub fn set_window_size(size: crate::model::window_size::WindowSize) {
+    write_string(WINDOW_SIZE_KEY, Some(&size.to_text()));
 }
 
 /// The zoom level saved for `site`, if the user changed it there.

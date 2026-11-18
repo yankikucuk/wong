@@ -46,6 +46,7 @@ pub mod tab_moves;
 pub mod tab_preview;
 pub mod tab_sleep;
 pub mod text_folding;
+pub mod window_size;
 pub mod workspace_themes;
 pub mod workspaces;
 pub mod zoom;

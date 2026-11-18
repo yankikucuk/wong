@@ -195,6 +195,10 @@ impl BrowserWindowController {
         );
         window.setContentView(Some(&layout_views.root));
         window.setMinSize(MINIMUM_WINDOW_SIZE);
+        // The last size the user gave a window, centred (Yankı,
+        // 2026-11-18); the position is not kept.
+        let size = opening_window_size(&window);
+        window.setFrame_display(NSRect::new(NSPoint::new(0.0, 0.0), size), false);
         window.center();
 
         let address_field = self.make_address_field(mtm);
@@ -523,4 +527,23 @@ impl BrowserWindowController {
         downloads::close_list(self.download_list(), self.mtm());
         drop(keep_alive);
     }
+}
+
+/// The frame size a new browser window opens at: the remembered one (or
+/// [`INITIAL_WINDOW_SIZE`]), fitted between [`MINIMUM_WINDOW_SIZE`] and
+/// the visible area of the screen it opens on.
+fn opening_window_size(window: &NSWindow) -> NSSize {
+    use crate::model::window_size::{WindowSize, opening_size};
+    let visible = window
+        .screen()
+        .or_else(|| objc2_app_kit::NSScreen::mainScreen(window.mtm()))
+        .map(|screen| screen.visibleFrame().size)
+        .unwrap_or(INITIAL_WINDOW_SIZE);
+    let size = opening_size(
+        crate::services::settings::window_size(),
+        WindowSize::new(INITIAL_WINDOW_SIZE.width, INITIAL_WINDOW_SIZE.height),
+        WindowSize::new(MINIMUM_WINDOW_SIZE.width, MINIMUM_WINDOW_SIZE.height),
+        WindowSize::new(visible.width, visible.height),
+    );
+    NSSize::new(size.width, size.height)
 }
