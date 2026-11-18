@@ -526,6 +526,18 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
   that same site inside the page (see Window and layout), and live
   folders you add yourself (see Tabs), which wong fetches every 30 minutes
   without cookies; Settings > Privacy lists every such address.
+- **Temporary crash journal, local only.** When wong crashes it writes a
+  text file to `~/Library/Logs/wong/` (Help > Show Crash Logs): the
+  error and where in the code it happened, a backtrace, the version and
+  macOS version, and the last 50 steps before it (tabs and windows
+  opened, closed or selected, ⌘L, pages loading or failing, dialogs,
+  downloads, Settings panes, extension buttons), with sites by host name
+  only: never full addresses, never search words ("search" instead),
+  never page content, and "private window" instead of any host in
+  private windows. At most 20 files are kept. Nothing is sent anywhere,
+  so "no crash reporting" still holds. It is temporary: deleting
+  `src/services/crash_journal.rs` and the one-line calls to it removes it
+  ([ADR 0046](docs/adr/0046-temporary-crash-journal.md)).
 - Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
   lists, applied by WebKit before a request leaves the page. The shield inside
   the address field shows the state and turns protection off for one site when a
@@ -1029,6 +1041,7 @@ src/
       vendor/                Mozilla Readability 0.6.0 and its licence
     session_store.rs         reading and writing the session file (tested)
     change_notices.rs        tells the windows that a service's data changed
+    crash_journal.rs         TEMPORARY local crash journal: panic hook and breadcrumbs (ADR 0046, tested)
     settings.rs              preferences in NSUserDefaults
   ui/                        windows, views and dialogs
     browser_window/
@@ -1220,6 +1233,7 @@ docs/adr/                    architecture decisions
 - [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
 - [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
+- [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
