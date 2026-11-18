@@ -210,9 +210,14 @@ tests; `services::passwords::keychain::KeychainStore` is the real one.
   only, as a monotonic instant.
 - **Locks at once on:** the screen locking (`com.apple.screenIsLocked`),
   the screen saver starting, the displays sleeping, the Mac going to
-  sleep (`NSWorkspaceWillSleepNotification`; also because the monotonic
-  clock stops during sleep), the user session being switched away
-  (`NSWorkspaceSessionDidResignActiveNotification`), and quitting.
+  sleep (`NSWorkspaceWillSleepNotification`), the user session being
+  switched away (`NSWorkspaceSessionDidResignActiveNotification`), and
+  quitting. The sleep lock is what bounds an unlock across sleep: Rust's
+  `Instant`, which the timeout is measured with, reads an uptime clock on
+  macOS that does not count time asleep, so without it 15 minutes would
+  mean 15 *awake* minutes however long the Mac slept. The distributed
+  notifications are registered to be delivered immediately, also while
+  wong is in the background.
 - **Races:** a lock while an authentication is on screen wins: the
   request that started it is refused even when the user then passes
   (`model::passwords::lock::LockGate` counts lock generations). While one

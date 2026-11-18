@@ -4,9 +4,10 @@
 //! user session being switched away. Quitting locks too
 //! (`app_delegate`).
 //!
-//! Sleep matters twice: someone may wake the Mac in another room, and the
-//! monotonic clock the timeout is measured with stops while it sleeps, so
-//! without this an unlock would outlast the night.
+//! Sleep matters twice: someone may wake the Mac in another room, and
+//! Rust's `Instant`, which the timeout is measured with, reads an uptime
+//! clock on macOS that does not count time asleep, so without this an
+//! unlock would last its minutes of awake time however long the Mac slept.
 
 use std::cell::OnceCell;
 
