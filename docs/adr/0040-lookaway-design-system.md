@@ -165,3 +165,35 @@ R2 built the transient surfaces (ADR 0042). Its first version used the
 this record's window, card, control, selection and separator steps in
 LookAway's shapes. The choice tiles' wallpaper foot is kept as
 `palette::WALLPAPER_FOOT`.
+
+## Later: neutral dark greys (decision 67c)
+
+After the redesign the owner asked for dark mode to use neutral tones like
+the browser window itself, not LookAway's blue-violet lean. Every dark
+grey of `palette.rs` was replaced by the grey of the same relative
+luminance in the browser chrome's own faint cool lean (`colors::WINDOW`
+#1B1C1E and `colors::CARD` #232427: green one above red, blue three
+above). Matching luminance keeps the elevation steps (window < card <
+control) and every contrast where they were; the light shades and the
+accent blue are unchanged.
+
+| Token | Dark before | Dark now |
+|---|---|---|
+| `WINDOW`, `RECORDER` | #1F1F28 | #1F2022 |
+| `SIDEBAR_TINT` (72 %) | #1C1D25 | #1C1D1F |
+| `SIDEBAR_RIM` | #434860 | #48494B |
+| `CARD` | #26262E | #262729 |
+| `CONTROL` | #36363E | #363739 |
+| `SELECTION` | #2D2D34 | #2D2E30 |
+| `SEPARATOR` | #303038 | #303133 |
+| `NAVIGATION_CAPSULE` | #262732 | #27282A |
+| `ICON_CIRCLE` | #3A3A42 | #3A3B3D |
+| `TEXT_SECONDARY` | #9A9AA2 | #9A9B9D |
+| `SWITCH_OFF_TRACK` | #3B3B41 | #3B3C3E |
+
+Kept on purpose, as answered: the choice tiles' wallpaper
+(`WALLPAPER_FOOT` and its orchid-to-indigo gradient), the faint glow
+behind the new tab page's clock, and a private window's violet accent.
+The test `dark_surfaces_are_as_neutral_as_the_browser_window` replaces
+the one that asserted the blue-violet lean: no dark grey of the palette
+may stray further from pure grey than the chrome's own surfaces do.

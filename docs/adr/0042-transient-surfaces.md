@@ -96,3 +96,10 @@ done (ADR 0010).
   page and stays part of the window's own look.
 - **A filled primary capsule in the accent.** No transient surface has
   one primary action today; it can be added when a surface needs it.
+
+## Later: neutral dark greys (decision 67c)
+
+The colours named above are the palette's dark steps of the time. They
+are now neutral greys of the same luminance (`WINDOW` #1F2022, `CARD`
+#262729, `CONTROL` #363739, the rim #48494B); see ADR 0040, "Later:
+neutral dark greys". Shapes and sizes are unchanged.

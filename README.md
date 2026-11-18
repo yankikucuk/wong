@@ -91,7 +91,7 @@ Every page wong draws in a tab (history, bookmarks, View Source, the
 error and "Open Anyway" pages, the reader, the JSON viewer and the new
 tab page) shares one
 style sheet, `src/services/internal_pages/assets/wong-pages.css`, in the
-look of the redesign (decisions 64 and 65): blue-violet tinted dark
+look of the redesign (decisions 64, 65 and 67c): neutral grey dark
 surfaces or white in light mode, grouped cards with rows, filled buttons
 with one primary, keycap hints, and a small orchid-to-gold icon tile.
 They follow the system's light or dark appearance and Increase Contrast,

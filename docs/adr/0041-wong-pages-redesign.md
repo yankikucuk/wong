@@ -207,3 +207,29 @@ remains.
   page with bookmarks stopped drawing after the search field; it is back
   in `start.js`. The Turkish empty-page and private texts now use the
   informal "sen" like the rest of the app.
+
+## Later: neutral dark greys (decision 67c)
+
+The pages' dark tokens follow `palette.rs` (ADR 0040, "Later: neutral
+dark greys"): each blue-violet step became the grey of the same luminance
+in the browser window's own cool lean, so steps and contrasts are
+unchanged and light mode is untouched.
+
+| Token | Dark before | Dark now |
+|---|---|---|
+| `--page` | `#1f1f28` | `#1f2022` |
+| `--card` | `#26262e` | `#262729` |
+| `--control` | `#36363e` | `#363739` |
+| `--control-hover` | `#3f3f48` | `#3f4042` |
+| `--row-hover` | `#2d2d34` | `#2d2e30` |
+| `--separator` | `#303038` | `#303133` |
+| `--icon-circle` | `#3a3a42` | `#3a3b3d` |
+| `--text-secondary` | `#9a9aa2` | `#9a9b9d` |
+| `--separator` (Increase Contrast) | `#4a4a55` | `#4a4b4d` |
+| `--text-secondary` (Increase Contrast) | `#c2c2ca` | `#c2c3c5` |
+
+The new tab page's clock glow (`--start-glow`) and the private accent
+keep their violet, as the owner answered. A test,
+`the_dark_page_tokens_are_neutral_greys`, checks that every opaque colour
+of the dark token block other than the accents and danger is a grey whose
+channels are at most five apart, the browser chrome's own spread.
