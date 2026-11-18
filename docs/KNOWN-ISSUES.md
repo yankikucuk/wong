@@ -870,9 +870,27 @@ Performance:
   notifications), so its popup opens empty or not at all; signed out it
   works. Reproduced 2026-11-18 with a six-line extension in a fresh home
   (ADR 0044, "A WebSocket in an MV3 service worker hangs its process").
-  WebKit's to fix; Bitwarden's Firefox (MV2) build is not affected. A
-  wong workaround would mean changing the extension's code or manifest;
-  not decided.
+  WebKit's to fix; Bitwarden's Firefox (MV2) build is not affected.
+  Since decision 78 wong runs a service-worker-only MV3 background as a
+  page instead (ADR 0047), which removes the hang for extensions that
+  qualify; see the next entries for those that do not.
+- **Bitwarden's Chrome (MV3) build still hangs when signed in.** The
+  service-worker-as-page workaround (ADR 0047) refuses it: its
+  `background.js` loads its WASM SDK chunk with webpack's
+  `importScripts(...)` chunk loader at start-up, and a page has no
+  `importScripts`. A copy forced into a page anyway spun in its popup
+  (2026-11-19). Its Firefox (MV2) build runs its background as a page and
+  works. Nothing short of a WebKit fix (WebKit commit 60e7492cd3b7 on
+  main may be it) or a different Bitwarden build helps.
+- **An extension whose background runs as a page is not a service
+  worker.** Behaviour that differs: the page has `window` and `document`,
+  `self.registration` and `clients` are missing (the scan keeps
+  extensions that use them on their worker), and WebKit unloads a
+  non-persistent background page on its own idle rules rather than a
+  service worker's. The scan reads the worker's text and its static
+  module imports only; code fetched or evaluated later is not checked.
+  Settings > Extensions > Background as a page turns it off per
+  extension (ADR 0047).
 - **`chrome.scripting.ExecutionWorld` is missing in WebKit.** Bitwarden's
   MV3 build reads `chrome.scripting.ExecutionWorld.ISOLATED` when it
   injects its autofill scripts, which throws an unhandled rejection

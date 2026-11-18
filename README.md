@@ -762,6 +762,24 @@ read and change the window's position and state. Removing an extension
 also deletes what it stored. See ADR 0044 for what WebKit itself does not
 offer (`tabs.move`, `tabs.highlight`).
 
+**Manifest V3 service workers run as pages.** WebKit runs an MV3
+extension's background service worker on a thread where opening a
+WebSocket stops the extension for good (ADR 0044). For an extension whose
+background is only a `service_worker`, wong loads a private copy
+(`Extensions/<id>/page-background/`) whose `manifest.json` also lists the
+worker as a background script with `preferred_environment: ["document"]`,
+so the same code runs in a background page; nothing else in the copy
+changes, and the extension keeps its identity, storage and sign-in. wong
+leaves the extension on its service worker when the worker uses something
+only a service worker has (`importScripts`, `clients`, `skipWaiting`,
+install/activate/push/fetch events and the like). Settings > Extensions
+says "Background runs as a page (WebKit workaround)" under such an
+extension, or which feature kept it a service worker, and its
+**Background as a page** switch turns the workaround off (the extension
+reloads). Bitwarden's Chrome build is kept a service worker: its bundle
+loads its SDK with `importScripts`. See
+[ADR 0047](docs/adr/0047-service-worker-as-page.md).
+
 ## Welcome
 
 The first launch shows a short tour of three cards: what wong is and
@@ -1009,6 +1027,8 @@ src/
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
     zoom.rs                  page zoom steps (tested)
+    service_worker_as_page.rs which MV3 manifests run their worker as a page, the rewrite, the scan (ADR 0047, tested)
+    zip_listing.rs           a zip's entry names and links, checked before unpacking (tested)
     site_icon_cache.rs       which site icons may be on disk, file names, pruning (tested)
   services/                  storage, networking, blocking, WebKit setup
     live_folder_fetch.rs     fetching live folders' entries
@@ -1133,6 +1153,7 @@ src/
       actions.rs             toolbar button state, badge and button menu (tested)
       commands.rs            extension keyboard shortcuts and their precedence (tested)
       data_removal.rs        storage and page data deleted on removal (tested)
+      page_background.rs     the service-worker-as-page copy, its cache and switch (ADR 0047, tested)
     design/                  the design system (ADR 0030, ADR 0034, ADR 0040)
       tokens.rs              spacing, radii, type sizes (tested against the CSS)
       theme/                 every colour value, one file per appearance (ADR 0045)
@@ -1234,6 +1255,7 @@ docs/adr/                    architecture decisions
 - [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
 - [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
+- [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
