@@ -568,6 +568,52 @@ define_class!(
             self.ivars().mode == BrowsingMode::Private
         }
 
+        /// Every browser window is a normal one; wong has no pop-up
+        /// window type.
+        #[unsafe(method(windowTypeForWebExtensionContext:))]
+        fn extension_window_type(&self, _context: &WKWebExtensionContext) -> objc2_web_kit::WKWebExtensionWindowType {
+            objc2_web_kit::WKWebExtensionWindowType::Normal
+        }
+
+        #[unsafe(method(windowStateForWebExtensionContext:))]
+        fn extension_window_state(&self, _context: &WKWebExtensionContext) -> objc2_web_kit::WKWebExtensionWindowState {
+            self.current_extension_window_state()
+        }
+
+        #[unsafe(method(setWindowState:forWebExtensionContext:completionHandler:))]
+        fn extension_set_window_state(&self, state: objc2_web_kit::WKWebExtensionWindowState, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
+            self.set_extension_window_state(state);
+            completion.call((ptr::null_mut(),));
+        }
+
+        /// The frame of the screen the window is on, which WebKit needs to
+        /// turn AppKit's bottom-up coordinates into the top-down ones
+        /// extensions use.
+        #[unsafe(method(screenFrameForWebExtensionContext:))]
+        fn extension_screen_frame(&self, _context: &WKWebExtensionContext) -> NSRect {
+            self.ivars()
+                .window
+                .get()
+                .and_then(|window| window.screen())
+                .map_or(NSRect::ZERO, |screen| screen.frame())
+        }
+
+        /// The window's frame in screen coordinates (`windows.Window`'s
+        /// left, top, width and height).
+        #[unsafe(method(frameForWebExtensionContext:))]
+        fn extension_frame(&self, _context: &WKWebExtensionContext) -> NSRect {
+            self.ivars().window.get().map_or(NSRect::ZERO, |window| window.frame())
+        }
+
+        /// `windows.update({left, top, width, height})`.
+        #[unsafe(method(setFrame:forWebExtensionContext:completionHandler:))]
+        fn extension_set_frame(&self, frame: NSRect, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
+            if let Some(window) = self.ivars().window.get() {
+                window.setFrame_display(frame, true);
+            }
+            completion.call((ptr::null_mut(),));
+        }
+
         #[unsafe(method(focusForWebExtensionContext:completionHandler:))]
         fn extension_focus(&self, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
             if let Some(window) = self.ivars().window.get() {
@@ -1107,7 +1153,7 @@ define_class!(
         #[unsafe(method(moveTabFrom:to:))]
         fn move_tab_from_to(&self, from: isize, to: isize) {
             if let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) {
-                self.ivars().tabs.borrow_mut().move_tab(from, to);
+                self.move_tab_and_report(from, to);
                 self.schedule_refresh();
             }
         }

@@ -23,6 +23,19 @@ impl BrowserWindowController {
         }
     }
 
+    /// `tabs.setZoom`: the level is kept in wong's range and, in a
+    /// standard window, remembered for the site, as Chrome's default
+    /// ("automatic", per origin) zoom is.
+    pub fn set_zoom_for_extension(&self, web_view: &WKWebView, level: f64) {
+        let level = zoom::sanitize(level);
+        unsafe { web_view.setPageZoom(level) };
+        if self.ivars().mode == BrowsingMode::Standard
+            && let Some(site) = site_of(web_view)
+        {
+            settings::set_page_zoom(&site, level);
+        }
+    }
+
     /// Restores the saved zoom when a tab arrives on a site.
     pub(super) fn apply_saved_zoom(&self, web_view: &WKWebView) {
         let level = site_of(web_view)

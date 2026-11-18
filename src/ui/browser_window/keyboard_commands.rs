@@ -41,14 +41,14 @@ impl BrowserWindowController {
 
     /// Window > Move Tab Left / Right (⌃⇧⇞ / ⌃⇧⇟).
     pub(super) fn move_selected_tab(&self, step: isize) {
-        let mut tabs = self.ivars().tabs.borrow_mut();
+        let tabs = self.ivars().tabs.borrow();
         let Some(from) = tabs.selected_index() else {
             return;
         };
         let last = tabs.len().saturating_sub(1) as isize;
         let to = (from as isize + step).clamp(0, last) as usize;
-        tabs.move_tab(from, to);
         drop(tabs);
+        self.move_tab_and_report(from, to);
         self.schedule_refresh();
     }
 

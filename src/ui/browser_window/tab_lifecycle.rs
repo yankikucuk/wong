@@ -4,6 +4,7 @@
 //! Objective-C methods.
 
 use super::*;
+use objc2_web_kit::WKWebExtensionTabChangedProperties;
 
 impl BrowserWindowController {
     // MARK: Tabs
@@ -272,6 +273,9 @@ impl BrowserWindowController {
             self.dismiss_page_panel();
             if ivars.mode == BrowsingMode::Standard {
                 extensions::tab_activated(&selected, self);
+                // Per-tab actions (`pageAction.show`, a tab's badge)
+                // follow the selected tab.
+                self.refresh_extension_buttons();
             }
         }
         self.note_tab_shown(&selected);
@@ -386,7 +390,7 @@ impl BrowserWindowController {
         web_view.removeFromSuperview();
     }
 
-    pub(super) fn selected_web_view(&self) -> Option<Retained<WKWebView>> {
+    pub fn selected_web_view(&self) -> Option<Retained<WKWebView>> {
         self.ivars().tabs.borrow().selected().cloned()
     }
 
@@ -431,6 +435,11 @@ impl BrowserWindowController {
         if let Some(position) = moved_to {
             // Homes and Essentials follow the pin (decision 42).
             self.pin_changed(position);
+            // Extensions hear of the pin and of the move it made.
+            if let Some(web_view) = self.ivars().tabs.borrow().get(position).cloned() {
+                self.report_tab_state(&web_view, WKWebExtensionTabChangedProperties::Pinned);
+            }
+            self.report_tab_moved(index, position);
         }
         self.schedule_refresh();
     }
@@ -456,6 +465,7 @@ impl BrowserWindowController {
                 );
             }
         }
+        self.report_tab_state(&web_view, WKWebExtensionTabChangedProperties::Muted);
         self.schedule_refresh();
     }
 
@@ -489,9 +499,21 @@ impl BrowserWindowController {
             .borrow_mut()
             .report(key, report, frame);
         if controller.ivars().tab_audio.borrow().indicator(key) != before {
+            controller.report_tab_state(web_view, WKWebExtensionTabChangedProperties::PlayingAudio);
             controller.schedule_refresh();
         }
         muted
+    }
+
+    /// Moves the tab at `from` towards `to` (`TabList::move_tab` keeps it
+    /// in its pinned or unpinned group) and tells extensions where it
+    /// went: dragging a tab and Move Tab Left / Right.
+    pub(super) fn move_tab_and_report(&self, from: usize, to: usize) {
+        let moved = self.ivars().tabs.borrow().get(from).cloned();
+        self.ivars().tabs.borrow_mut().move_tab(from, to);
+        if let Some(landed) = moved.and_then(|web_view| self.index_of_web_view(&web_view)) {
+            self.report_tab_moved(from, landed);
+        }
     }
 
     /// Asks every frame that said it plays sound whether it still does,

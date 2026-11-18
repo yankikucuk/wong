@@ -19,6 +19,12 @@ pub struct ExtensionEntry {
     /// The copied folder or `.zip` inside the entry's folder.
     pub file_name: String,
     pub enabled: bool,
+    /// The host of the extension pages' origin (`webkit-extension://<host>/`)
+    /// when it was last turned off. WebKit picks a new host at every load,
+    /// so removing a turned-off extension needs this to find its pages'
+    /// website data (`data_removal`). Absent while the extension runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_origin_host: Option<String>,
 }
 
 impl ExtensionEntry {
@@ -66,6 +72,13 @@ impl Registry {
     pub fn remove(&mut self, id: &str) -> Option<ExtensionEntry> {
         let index = self.entries.iter().position(|entry| entry.id == id)?;
         Some(self.entries.remove(index))
+    }
+
+    /// Remembers the pages' origin host of a turned-off extension.
+    pub fn set_last_origin_host(&mut self, id: &str, host: Option<String>) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.last_origin_host = host;
+        }
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool) {
@@ -154,7 +167,25 @@ mod tests {
             id: id.into(),
             file_name: "ublock.zip".into(),
             enabled,
+            last_origin_host: None,
         }
+    }
+
+    #[test]
+    fn an_older_list_without_origin_hosts_still_loads() {
+        let json = r#"{"entries":[{"id":"extension-1","file_name":"a","enabled":false}]}"#;
+        let mut registry: Registry = serde_json::from_str(json).unwrap();
+        assert_eq!(registry.entries[0].last_origin_host, None);
+        registry.set_last_origin_host("extension-1", Some("abc".into()));
+        assert_eq!(registry.entries[0].last_origin_host.as_deref(), Some("abc"));
+        let saved = serde_json::to_string(&registry).unwrap();
+        assert!(saved.contains("\"last_origin_host\":\"abc\""));
+        registry.set_last_origin_host("extension-1", None);
+        assert!(
+            !serde_json::to_string(&registry)
+                .unwrap()
+                .contains("last_origin_host")
+        );
     }
 
     #[test]

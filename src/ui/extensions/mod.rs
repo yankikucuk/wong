@@ -18,15 +18,26 @@
 //!   themselves; every tab gets a small [`ExtensionTab`] object here. The
 //!   window controller reports opened, closed, activated and changed tabs.
 //! - **Toolbar.** Each loaded extension has a toolbar button; clicking it
-//!   performs the extension's action, which may open its popup.
-//! - **Options and windows.** Settings opens an extension's options page in
-//!   a tab; `windows.create` opens a standard window (never a private one).
+//!   performs the extension's action, which may open its popup. The button
+//!   shows the action's icon, badge, title and enabled state for the
+//!   window's selected tab, and its right click lists the extension's
+//!   `browser_action` menu items (`actions`, ADR 0044).
+//! - **Keyboard shortcuts.** Manifest `commands` run from keys nothing
+//!   else owns (`commands`, which documents the precedence).
+//! - **Options and windows.** Settings and `runtime.openOptionsPage()`
+//!   open an extension's options page in a tab; `windows.create` opens a
+//!   standard window (never a private one).
+//! - **Removing** an extension also deletes its storage and its pages'
+//!   website data (`data_removal`).
 //! - **Extension pages** (background, popup, options) send the same
 //!   Safari user agent as tabs; without it some extensions cannot tell
 //!   which browser they run in and fail to start.
 //! - **Native messaging.** wong has no helper apps: every native message
 //!   is refused, after a pause so polling extensions cannot spin.
 
+pub mod actions;
+mod commands;
+mod data_removal;
 pub mod registry;
 
 use std::cell::{OnceCell, RefCell};
@@ -36,12 +47,13 @@ use std::ptr::NonNull;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::NSImage;
 
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSCopying, NSDate, NSError, NSSet, NSString, NSURL, NSURLRequest,
+    MainThreadMarker, NSArray, NSCopying, NSDate, NSError, NSLocale, NSSet, NSString, NSURL,
+    NSURLRequest,
 };
 use objc2_web_kit::{
     WKWebExtension, WKWebExtensionAction, WKWebExtensionContext,
@@ -71,6 +83,9 @@ thread_local! {
     /// Native messages waiting for their refusal; see
     /// [`NATIVE_MESSAGE_REFUSAL_DELAY`].
     static NATIVE_REPLIES: RefCell<VecDeque<NativeReply>> = const { RefCell::new(VecDeque::new()) };
+    /// The selected tab (web view address) last reported per window
+    /// (controller address), for `previousTabId`.
+    static ACTIVE_TABS: RefCell<HashMap<usize, usize>> = RefCell::new(HashMap::new());
 }
 
 /// WebKit's reply handler for one `runtime.sendNativeMessage` call: the
@@ -109,6 +124,7 @@ pub fn start(mtm: MainThreadMarker) {
     HOST.with(|cell| {
         let _ = cell.set(host);
     });
+    commands::install(mtm);
 
     let registry = registry::load(&registry::registry_path());
     for entry in registry.entries.iter().filter(|entry| entry.enabled) {
@@ -225,10 +241,18 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
     BrowserWindowController::apply_settings_to_all_windows();
 }
 
-fn unload_context(id: &str) {
+/// Stops a loaded extension. Returns the host its pages' origin had, which
+/// removing it later needs (`data_removal`), or `None` when it was not
+/// loaded.
+fn unload_context(id: &str) -> Option<String> {
     let context = CONTEXTS.with_borrow_mut(|contexts| {
         let index = contexts.iter().position(|(existing, _)| existing == id)?;
         Some(contexts.remove(index).1)
+    });
+    let host = context.as_ref().and_then(|context| {
+        unsafe { context.baseURL() }
+            .absoluteString()
+            .and_then(|address| data_removal::origin_host(&address.to_string()))
     });
     if let (Some(context), Some(controller)) =
         (context, CONTROLLER.with(|cell| cell.get().cloned()))
@@ -236,6 +260,7 @@ fn unload_context(id: &str) {
         let _ = unsafe { controller.unloadExtensionContext_error(&context) };
     }
     BrowserWindowController::apply_settings_to_all_windows();
+    host
 }
 
 // MARK: What windows and Settings show
@@ -335,25 +360,52 @@ fn configuration_for_page(
     }
 }
 
-/// Opens the extension's options page in a new tab of the front standard
-/// window (Settings > Extensions > Options…). Extensions asking through
-/// `runtime.openOptionsPage()` reach the same place: WebKit opens the page
-/// through `openNewTab` when the host has no options handler.
-pub fn open_options(id: &str, mtm: MainThreadMarker) {
+/// Opens the extension's options page in a new, selected tab of the front
+/// standard window (Settings > Extensions > Options…, and
+/// `runtime.openOptionsPage()` through the controller delegate). Returns
+/// whether a tab opened.
+pub fn open_options(id: &str, mtm: MainThreadMarker) -> bool {
     let Some(context) = context_for(id) else {
-        return;
+        return false;
     };
     let address = unsafe { context.optionsPageURL() }
         .and_then(|url| url.absoluteString())
         .map(|address| address.to_string());
-    if let Some(address) = address {
-        let configuration = configuration_for_page(&context, &address);
-        BrowserWindowController::open_tab_for_extension(
-            Some(&address),
-            configuration.as_deref(),
-            mtm,
-        );
-    }
+    let Some(address) = address else {
+        return false;
+    };
+    let configuration = configuration_for_page(&context, &address);
+    let request = ExtensionTabRequest {
+        address: Some(&address),
+        extension_page: configuration.as_deref(),
+        window: None,
+        index: None,
+        active: true,
+        pinned: false,
+        muted: false,
+    };
+    BrowserWindowController::open_tab_for_extension(request, mtm).is_some()
+}
+
+/// A tab an extension (or wong on its behalf) opens; see
+/// `BrowserWindowController::open_tab_for_extension`.
+pub struct ExtensionTabRequest<'a> {
+    /// What to load; the new tab page when `None`. wong's own pages are
+    /// never opened for an extension (decision 53d).
+    pub address: Option<&'a str>,
+    /// The extension's own web view configuration when `address` is one
+    /// of its `webkit-extension://` pages: WebKit only loads those in web
+    /// views made from it.
+    pub extension_page: Option<&'a WKWebViewConfiguration>,
+    /// The standard window to open it in; the front one when `None`.
+    pub window: Option<Retained<BrowserWindowController>>,
+    /// Where in the window's tabs; the end when `None`. Kept after the
+    /// pinned tabs.
+    pub index: Option<usize>,
+    /// Whether the new tab is selected (`tabs.create({active})`).
+    pub active: bool,
+    pub pinned: bool,
+    pub muted: bool,
 }
 
 /// The extension's toolbar button was clicked in a tab.
@@ -367,6 +419,66 @@ pub fn perform_action(id: &str, web_view: &WKWebView, window: &BrowserWindowCont
     if let Some(context) = context {
         let tab = tab_for(web_view, window);
         unsafe { context.performActionForTab(Some(ProtocolObject::from_ref(&*tab))) };
+    }
+}
+
+/// The action of extension `id` for `web_view` (its per-tab action when
+/// the extension changed one for that tab, the default action
+/// otherwise), as the toolbar button shows it.
+pub fn action_state(
+    id: &str,
+    web_view: Option<&WKWebView>,
+    window: &BrowserWindowController,
+) -> Option<actions::ActionState> {
+    let context = context_for(id)?;
+    let tab = web_view.map(|web_view| tab_for(web_view, window));
+    let action = unsafe { context.actionForTab(tab.as_deref().map(ProtocolObject::from_ref)) }?;
+    Some(actions::ActionState {
+        icon: unsafe { action.iconForSize(objc2_foundation::NSSize::new(ICON_SIZE, ICON_SIZE)) },
+        label: unsafe { action.label() }.to_string(),
+        badge: unsafe { action.badgeText() }.to_string(),
+        enabled: unsafe { action.isEnabled() },
+    })
+}
+
+/// The items extension `id` added to its toolbar button's menu, for the
+/// selected tab of the window whose button owns `menu`.
+fn menu_items_for_button(
+    id: &str,
+    menu: &objc2_app_kit::NSMenu,
+) -> Vec<Retained<objc2_app_kit::NSMenuItem>> {
+    let Some(context) = context_for(id) else {
+        return Vec::new();
+    };
+    let Some(window) = BrowserWindowController::window_with_extension_menu(id, menu) else {
+        return Vec::new();
+    };
+    let Some(web_view) = window.selected_web_view() else {
+        return Vec::new();
+    };
+    let tab = tab_for(&web_view, &window);
+    unsafe { context.menuItemsForTab(ProtocolObject::from_ref(&*tab)) }.to_vec()
+}
+
+/// Offers a key to every loaded extension's commands, in install order.
+/// Returns whether one of them ran a command for it (`commands`).
+fn perform_command_for_event(event: &objc2_app_kit::NSEvent) -> bool {
+    let contexts: Vec<Retained<WKWebExtensionContext>> = CONTEXTS.with_borrow(|contexts| {
+        contexts
+            .iter()
+            .map(|(_, context)| context.clone())
+            .collect()
+    });
+    contexts
+        .iter()
+        .any(|context| unsafe { context.performCommandForEvent(event) })
+}
+
+/// Updates the extension buttons of every standard window: an action
+/// changed (`didUpdateAction`).
+fn refresh_action_buttons() {
+    for window in BrowserWindowController::standard_windows() {
+        window.refresh_extension_buttons();
     }
 }
 
@@ -415,6 +527,7 @@ pub fn install_with_panel(mtm: MainThreadMarker) {
             id: id.clone(),
             file_name,
             enabled: true,
+            last_origin_host: None,
         });
         if let Err(error) = registry::save(&path, &installed) {
             eprintln!("wong: could not save the extension list: {error}");
@@ -429,10 +542,15 @@ pub fn set_enabled(id: &str, enabled: bool, mtm: MainThreadMarker) {
     let path = registry::registry_path();
     let mut installed = registry::load(&path);
     installed.set_enabled(id, enabled);
-    let _ = registry::save(&path, &installed);
     if !enabled {
-        return unload_context(id);
+        // Kept so removing the turned-off extension finds its pages' data.
+        if let Some(host) = unload_context(id) {
+            installed.set_last_origin_host(id, Some(host));
+        }
+        let _ = registry::save(&path, &installed);
+        return;
     }
+    let _ = registry::save(&path, &installed);
     if let Some(entry) = installed.get(id).cloned() {
         let resource = entry.resource_path(&registry::extensions_folder());
         open_extension(&resource, mtm, move |result| {
@@ -443,19 +561,31 @@ pub fn set_enabled(id: &str, enabled: bool, mtm: MainThreadMarker) {
     }
 }
 
-/// Uninstalls an extension and deletes its files.
+/// Uninstalls an extension: deletes its files, its extension storage and
+/// the website data of its own pages (`data_removal`).
 pub fn remove(id: &str) {
     // The id becomes a folder that is deleted recursively; see
     // `registry::ExtensionEntry::is_safe`.
     if !registry::is_safe_id(id) {
         return;
     }
-    unload_context(id);
+    let loaded_host = unload_context(id);
     let path = registry::registry_path();
     let mut installed = registry::load(&path);
-    if installed.remove(id).is_some() {
-        let _ = registry::save(&path, &installed);
-        let _ = std::fs::remove_dir_all(registry::extensions_folder().join(id));
+    let Some(entry) = installed.remove(id) else {
+        return;
+    };
+    let _ = registry::save(&path, &installed);
+    let _ = std::fs::remove_dir_all(registry::extensions_folder().join(id));
+    let Some(controller) = CONTROLLER.with(|cell| cell.get().cloned()) else {
+        return;
+    };
+    let mtm = controller.mtm();
+    data_removal::remove_extension_storage(&controller, id, mtm);
+    if let Some(host) = loaded_host.or(entry.last_origin_host) {
+        let store = unsafe { controller.configuration().defaultWebsiteDataStore() }
+            .unwrap_or_else(|| unsafe { objc2_web_kit::WKWebsiteDataStore::defaultDataStore(mtm) });
+        data_removal::remove_page_data(&store, &host, mtm);
     }
 }
 
@@ -541,10 +671,48 @@ pub fn tab_closed(web_view: &WKWebView, window_is_closing: bool) {
     }
 }
 
+/// `web_view` became the selected tab of `window`. The tab selected in
+/// that window before is passed along (`tabs.onActivated`'s
+/// `previousTabId`), unless it has closed since.
 pub fn tab_activated(web_view: &WKWebView, window: &BrowserWindowController) {
     let tab = tab_for(web_view, window);
+    let window_key = window as *const BrowserWindowController as usize;
+    let tab_key = web_view as *const WKWebView as usize;
+    let previous_key = ACTIVE_TABS.with_borrow_mut(|active| active.insert(window_key, tab_key));
+    let previous = previous_key
+        .filter(|key| *key != tab_key)
+        .and_then(|key| TABS.with_borrow(|tabs| tabs.get(&key).cloned()));
     with_controller(|controller| unsafe {
-        controller.didActivateTab_previousActiveTab(ProtocolObject::from_ref(&*tab), None)
+        controller.didActivateTab_previousActiveTab(
+            ProtocolObject::from_ref(&*tab),
+            previous.as_deref().map(ProtocolObject::from_ref),
+        )
+    });
+}
+
+/// Pinned, muted or audible changed for `web_view` (by the user or an
+/// extension), so `tabs.onUpdated` reports it.
+pub fn tab_state_changed(
+    web_view: &WKWebView,
+    window: &BrowserWindowController,
+    changed: WKWebExtensionTabChangedProperties,
+) {
+    let tab = tab_for(web_view, window);
+    with_controller(|controller| unsafe {
+        controller.didChangeTabProperties_forTab(changed, ProtocolObject::from_ref(&*tab))
+    });
+}
+
+/// `web_view` moved inside `window` from position `from` (dragged, moved
+/// with the keyboard, pinned or unpinned): `tabs.onMoved`.
+pub fn tab_moved(web_view: &WKWebView, window: &BrowserWindowController, from: usize) {
+    let tab = tab_for(web_view, window);
+    with_controller(|controller| unsafe {
+        controller.didMoveTab_fromIndex_inWindow(
+            ProtocolObject::from_ref(&*tab),
+            from,
+            Some(ProtocolObject::from_ref(window)),
+        )
     });
 }
 
@@ -566,6 +734,8 @@ pub fn window_opened(window: &BrowserWindowController) {
 }
 
 pub fn window_closed(window: &BrowserWindowController) {
+    let window_key = window as *const BrowserWindowController as usize;
+    ACTIVE_TABS.with_borrow_mut(|active| active.remove(&window_key));
     with_controller(|controller| unsafe {
         controller.didCloseWindow(ProtocolObject::from_ref(window))
     });
@@ -744,8 +914,202 @@ define_class!(
             }
             completion.call((std::ptr::null_mut(),));
         }
+
+        /// wong's own pinned tabs (decision 35, 10c).
+        #[unsafe(method(isPinnedForWebExtensionContext:))]
+        fn is_pinned(&self, _context: &WKWebExtensionContext) -> bool {
+            self.with_tab(|window, web_view| window.is_web_view_pinned(web_view))
+                .unwrap_or(false)
+        }
+
+        #[unsafe(method(setPinned:forWebExtensionContext:completionHandler:))]
+        fn set_pinned(
+            &self,
+            pinned: bool,
+            _context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut NSError)>,
+        ) {
+            self.with_tab(|window, web_view| window.set_web_view_pinned(web_view, pinned));
+            completion.call((std::ptr::null_mut(),));
+        }
+
+        /// wong's per-tab mute (decision 35, 10c).
+        #[unsafe(method(isMutedForWebExtensionContext:))]
+        fn is_muted(&self, _context: &WKWebExtensionContext) -> bool {
+            self.with_tab(|window, web_view| window.is_web_view_muted(web_view))
+                .unwrap_or(false)
+        }
+
+        #[unsafe(method(setMuted:forWebExtensionContext:completionHandler:))]
+        fn set_muted(
+            &self,
+            muted: bool,
+            _context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut NSError)>,
+        ) {
+            self.with_tab(|window, web_view| window.set_web_view_muted(web_view, muted));
+            completion.call((std::ptr::null_mut(),));
+        }
+
+        /// What the tab's speaker shows (`tabs.Tab.audible`).
+        #[unsafe(method(isPlayingAudioForWebExtensionContext:))]
+        fn is_playing_audio(&self, _context: &WKWebExtensionContext) -> bool {
+            self.with_tab(|window, web_view| window.is_web_view_audible(web_view))
+                .unwrap_or(false)
+        }
+
+        #[unsafe(method(zoomFactorForWebExtensionContext:))]
+        fn zoom_factor(&self, _context: &WKWebExtensionContext) -> f64 {
+            self.ivars()
+                .web_view
+                .load()
+                .map_or(1.0, |web_view| unsafe { web_view.pageZoom() })
+        }
+
+        /// Through wong's zoom, so the level is kept in range and
+        /// remembered for the site as ⌘+ would (`page_zoom`).
+        #[unsafe(method(setZoomFactor:forWebExtensionContext:completionHandler:))]
+        fn set_zoom_factor(
+            &self,
+            zoom_factor: f64,
+            _context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut NSError)>,
+        ) {
+            self.with_tab(|window, web_view| window.set_zoom_for_extension(web_view, zoom_factor));
+            completion.call((std::ptr::null_mut(),));
+        }
+
+        /// `tabs.duplicate`: the same address in a new tab of the same
+        /// window, where WebKit's configuration puts it.
+        #[unsafe(method(duplicateUsingConfiguration:forWebExtensionContext:completionHandler:))]
+        fn duplicate(
+            &self,
+            configuration: &WKWebExtensionTabConfiguration,
+            context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut ProtocolObject<dyn WKWebExtensionTab>, *mut NSError)>,
+        ) {
+            let duplicated = self.with_tab(|window, web_view| {
+                let address = unsafe { web_view.URL() }
+                    .and_then(|url| url.absoluteString())
+                    .map(|address| address.to_string());
+                let extension_page = address
+                    .as_deref()
+                    .and_then(|address| configuration_for_page(context, address));
+                let mut request =
+                    tab_request(configuration, address.as_deref(), extension_page.as_deref());
+                request.window = unsafe { configuration.window() }
+                    .as_deref()
+                    .and_then(standard_window_for)
+                    .or_else(|| Some(window.retain()));
+                BrowserWindowController::open_tab_for_extension(request, window.mtm())
+            });
+            call_with_tab(completion, duplicated.flatten());
+        }
+
+        /// `tabs.detectLanguage`: the page's declared language (`<html
+        /// lang>`), which is what wong can know without reading the text.
+        #[unsafe(method(detectWebpageLocaleForWebExtensionContext:completionHandler:))]
+        fn detect_webpage_locale(
+            &self,
+            _context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut NSLocale, *mut NSError)>,
+        ) {
+            let Some(web_view) = self.ivars().web_view.load() else {
+                completion.call((std::ptr::null_mut(), std::ptr::null_mut()));
+                return;
+            };
+            let completion = completion.copy();
+            let answered = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+                // SAFETY: WebKit passes the script's value or null.
+                let lang = unsafe { result.as_ref() }
+                    .and_then(|value| value.downcast_ref::<NSString>())
+                    .map(|lang| lang.to_string());
+                let locale = lang
+                    .as_deref()
+                    .and_then(locale_identifier)
+                    .map(|identifier| {
+                        NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&identifier))
+                    });
+                let pointer = locale.as_ref().map_or(std::ptr::null_mut(), |locale| {
+                    Retained::as_ptr(locale).cast_mut()
+                });
+                completion.call((pointer, std::ptr::null_mut()));
+            });
+            unsafe {
+                web_view.evaluateJavaScript_completionHandler(
+                    &NSString::from_str(PAGE_LANGUAGE_SCRIPT),
+                    Some(&answered),
+                );
+            }
+        }
     }
 );
+
+/// Reads the page's declared language for `tabs.detectLanguage`.
+const PAGE_LANGUAGE_SCRIPT: &str = "document.documentElement.lang";
+
+/// The locale identifier for an `<html lang>` value ("en-US", "tr"), or
+/// `None` when the page declares none or something that is no language
+/// tag. Underscores become dashes, as BCP 47 writes them.
+pub fn locale_identifier(lang: &str) -> Option<String> {
+    let tag = lang.trim().replace('_', "-");
+    let primary = tag.split('-').next()?;
+    let valid_primary =
+        (2..=8).contains(&primary.len()) && primary.chars().all(|c| c.is_ascii_alphabetic());
+    let valid_rest = tag.split('-').all(|part| {
+        !part.is_empty() && part.len() <= 8 && part.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    (valid_primary && valid_rest && tag.len() <= 35).then_some(tag)
+}
+
+/// Calls a tab completion handler with `tab`, or with no tab and an error
+/// when wong did not open one.
+fn call_with_tab(
+    completion: &DynBlock<dyn Fn(*mut ProtocolObject<dyn WKWebExtensionTab>, *mut NSError)>,
+    tab: Option<Retained<ExtensionTab>>,
+) {
+    match tab {
+        Some(tab) => completion.call((
+            Retained::as_ptr(&ProtocolObject::from_retained(tab)).cast_mut(),
+            std::ptr::null_mut(),
+        )),
+        None => {
+            let error = declined_error();
+            completion.call((std::ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
+        }
+    }
+}
+
+/// What a `WKWebExtensionTabConfiguration` asks for, as wong's window
+/// takes it. The window is left for the caller to choose.
+fn tab_request<'a>(
+    configuration: &WKWebExtensionTabConfiguration,
+    address: Option<&'a str>,
+    extension_page: Option<&'a WKWebViewConfiguration>,
+) -> ExtensionTabRequest<'a> {
+    let index = unsafe { configuration.index() };
+    ExtensionTabRequest {
+        address,
+        extension_page,
+        window: None,
+        // WebKit passes `NSNotFound` (or any large value) when the
+        // extension named no index: the tab goes to the end.
+        index: (index < NOT_IN_A_WINDOW).then_some(index),
+        active: unsafe { configuration.shouldBeActive() },
+        pinned: unsafe { configuration.shouldBePinned() },
+        muted: unsafe { configuration.shouldBeMuted() },
+    }
+}
+
+/// The standard window behind a window object WebKit hands back.
+fn standard_window_for(
+    window: &ProtocolObject<dyn WKWebExtensionWindow>,
+) -> Option<Retained<BrowserWindowController>> {
+    let wanted = window as *const ProtocolObject<dyn WKWebExtensionWindow> as *const ();
+    BrowserWindowController::standard_windows()
+        .into_iter()
+        .find(|controller| std::ptr::eq(Retained::as_ptr(controller) as *const (), wanted))
+}
 
 impl ExtensionTab {
     fn new(
@@ -758,6 +1122,16 @@ impl ExtensionTab {
             window: Weak::from(window),
         });
         unsafe { msg_send![super(this), init] }
+    }
+
+    /// Runs `action` with the tab's window and web view, while both exist.
+    fn with_tab<R>(
+        &self,
+        action: impl FnOnce(&BrowserWindowController, &WKWebView) -> R,
+    ) -> Option<R> {
+        let window = self.ivars().window.load()?;
+        let web_view = self.ivars().web_view.load()?;
+        Some(action(&window, &web_view))
     }
 }
 
@@ -831,6 +1205,10 @@ define_class!(
             BrowserWindowController::front_standard_window().map(ProtocolObject::from_retained)
         }
 
+        /// `tabs.create` and links an extension opens: in the window it
+        /// names (a standard one) or the front one, at the index it asks
+        /// for, selected only when it asks to be active (`active: false`
+        /// keeps the current tab), pinned and muted as asked.
         #[unsafe(method(webExtensionController:openNewTabUsingConfiguration:forExtensionContext:completionHandler:))]
         fn open_new_tab(
             &self,
@@ -845,18 +1223,42 @@ define_class!(
             let extension_page = address
                 .as_deref()
                 .and_then(|address| configuration_for_page(context, address));
-            let opened = BrowserWindowController::open_tab_for_extension(
-                address.as_deref(),
-                extension_page.as_deref(),
-                self.mtm(),
-            );
-            match opened {
-                Some(tab) => completion.call((
-                    Retained::as_ptr(&ProtocolObject::from_retained(tab)).cast_mut(),
-                    std::ptr::null_mut(),
-                )),
-                None => completion.call((std::ptr::null_mut(), std::ptr::null_mut())),
+            let mut request = tab_request(configuration, address.as_deref(), extension_page.as_deref());
+            request.window = unsafe { configuration.window() }
+                .as_deref()
+                .and_then(standard_window_for);
+            let opened = BrowserWindowController::open_tab_for_extension(request, self.mtm());
+            call_with_tab(completion, opened);
+        }
+
+        /// `runtime.openOptionsPage()`: the same tab Settings > Options…
+        /// opens, instead of WebKit's fallback through `openNewTab`.
+        #[unsafe(method(webExtensionController:openOptionsPageForExtensionContext:completionHandler:))]
+        fn open_options_page(
+            &self,
+            _controller: &WKWebExtensionController,
+            context: &WKWebExtensionContext,
+            completion: &DynBlock<dyn Fn(*mut NSError)>,
+        ) {
+            let id = unsafe { context.uniqueIdentifier() }.to_string();
+            if open_options(&id, self.mtm()) {
+                completion.call((std::ptr::null_mut(),));
+            } else {
+                let error = declined_error();
+                completion.call((Retained::as_ptr(&error).cast_mut(),));
             }
+        }
+
+        /// An action's icon, badge, title, enabled state or popup changed
+        /// (for every tab or for one): the toolbar buttons follow.
+        #[unsafe(method(webExtensionController:didUpdateAction:forExtensionContext:))]
+        fn did_update_action(
+            &self,
+            _controller: &WKWebExtensionController,
+            _action: &WKWebExtensionAction,
+            _context: &WKWebExtensionContext,
+        ) {
+            refresh_action_buttons();
         }
 
         /// `windows.create`: a new standard window with the requested tabs.
@@ -996,4 +1398,29 @@ fn ask_for_more_access(
     .dismiss(text(Text::PermissionDeny))
     .run_modal(mtm)
     .is_confirmed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_language_becomes_a_locale_identifier() {
+        assert_eq!(locale_identifier("en").as_deref(), Some("en"));
+        assert_eq!(locale_identifier(" tr-TR ").as_deref(), Some("tr-TR"));
+        assert_eq!(locale_identifier("pt_BR").as_deref(), Some("pt-BR"));
+        assert_eq!(
+            locale_identifier("zh-Hant-TW").as_deref(),
+            Some("zh-Hant-TW")
+        );
+    }
+
+    #[test]
+    fn no_or_odd_page_language_gives_no_locale() {
+        assert_eq!(locale_identifier(""), None);
+        assert_eq!(locale_identifier("e"), None);
+        assert_eq!(locale_identifier("en--US"), None);
+        assert_eq!(locale_identifier("<script>"), None);
+        assert_eq!(locale_identifier("12-US"), None);
+    }
 }
