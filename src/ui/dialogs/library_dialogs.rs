@@ -1,13 +1,13 @@
-//! Native dialogs for the library: "Add Bookmark…" (a sheet on the window)
-//! and "Clear History…" (an app-wide alert that also clears cookies, cache
-//! and the downloads list when asked; see `browsing_data`).
+//! Dialogs for the library (`design::dialog_window`): "Add Bookmark…" (a
+//! sheet on the window) and "Clear History…" (an app-modal dialog that also
+//! clears cookies, cache and the downloads list when asked; see
+//! `browsing_data`).
 
-use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSModalResponse,
-    NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSAccessibility, NSButton, NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation,
+    NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
 
@@ -15,7 +15,8 @@ use crate::localization::{Text, text};
 use crate::services::browsing_data::{self, ClearChoices};
 use crate::services::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{dialog, space, type_size};
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
+use crate::ui::design::{dialog, palette, space, type_size};
 
 const DIALOG_CONTROL_WIDTH: f64 = 260.0;
 const DIALOG_LABEL_WIDTH: f64 = 70.0;
@@ -28,12 +29,6 @@ pub fn show_add_bookmark_sheet(
     url: &str,
     mtm: MainThreadMarker,
 ) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::AddBookmarkTitle)));
-    alert.setInformativeText(&NSString::from_str(url));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-
     let name = dialog::text_field(page_title, None, DIALOG_CONTROL_WIDTH, mtm);
     let name_field = name.input;
     let folder_popup = folder_picker(mtm);
@@ -49,13 +44,18 @@ pub fn show_add_bookmark_sheet(
         ],
         mtm,
     );
-    alert.setAccessoryView(Some(&form));
-    alert.window().setInitialFirstResponder(Some(&name_field));
+    let dialog = Dialog::new(text(Text::AddBookmarkTitle))
+        .icon(DialogIcon::Symbol("bookmark.fill"))
+        .message(url)
+        .accessory(&form)
+        .focus(&name_field)
+        .confirm(text(Text::DialogAdd))
+        .cancel();
 
     let url = url.to_string();
     let fallback_title = page_title.to_string();
-    let completion = RcBlock::new(move |response: NSModalResponse| {
-        if response != NSAlertFirstButtonReturn {
+    let completion = move |answer: crate::ui::design::dialog_window::Answer| {
+        if !answer.is_confirmed() {
             return;
         }
         let typed = name_field.stringValue().to_string();
@@ -71,21 +71,14 @@ pub fn show_add_bookmark_sheet(
         let parent: Option<NodeId> = (tag > 0).then_some(tag as NodeId);
         with_library(|library| library.add_bookmark(parent, &title, &url));
         crate::ui::browser_window::BrowserWindowController::library_did_change();
-    });
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+    };
+    dialog.begin_sheet(window, completion, mtm);
 }
 
 /// History > Clear History…: asks for a period and what to remove
 /// (history, cookies and site data, cache, the downloads list), then
 /// removes it (project decision 35, 10d).
 pub fn run_clear_history_alert(mtm: MainThreadMarker) {
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(text(Text::ClearHistoryTitle)));
-    alert.setInformativeText(&NSString::from_str(text(Text::ClearHistoryMessage)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogClear)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-
     let ranges = [
         (Text::ClearHistoryLastHour, ClearRange::LastHour),
         (Text::ClearHistoryToday, ClearRange::Today),
@@ -121,9 +114,15 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
         stack.addArrangedSubview(row);
     }
     stack.setFrameSize(stack.fittingSize());
-    alert.setAccessoryView(Some(&stack));
 
-    if alert.runModal() != NSAlertFirstButtonReturn {
+    let answer = Dialog::new(text(Text::ClearHistoryTitle))
+        .icon(DialogIcon::Warning("clock.arrow.circlepath"))
+        .message(text(Text::ClearHistoryMessage))
+        .accessory(&stack)
+        .destructive(text(Text::DialogClear))
+        .cancel()
+        .run_modal(mtm);
+    if !answer.is_confirmed() {
         return;
     }
     let is_on = |button: &NSButton| button.state() == objc2_app_kit::NSControlStateValueOn;
@@ -213,7 +212,11 @@ pub(crate) fn form_with_widths(
 ) -> Retained<NSView> {
     let labels: Vec<_> = rows
         .iter()
-        .map(|(label, _)| controls::label(text(*label), type_size::BODY, Weight::Regular, mtm))
+        .map(|(label, _)| {
+            let label = controls::label(text(*label), type_size::BODY, Weight::Regular, mtm);
+            label.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+            label
+        })
         .collect();
     let label_width = labels
         .iter()
@@ -310,21 +313,17 @@ pub fn run_import_bookmarks(mtm: MainThreadMarker) {
         0
     };
 
-    let alert = NSAlert::new(mtm);
-    if added > 0 {
-        alert.setMessageText(&NSString::from_str(
-            &text(Text::ImportDoneTitle).replace("{count}", &added.to_string()),
-        ));
-        alert.setInformativeText(&NSString::from_str(
-            &text(Text::ImportDoneDetail).replace("{folder}", folder),
-        ));
+    let dialog = if added > 0 {
         crate::ui::browser_window::BrowserWindowController::library_did_change();
+        Dialog::new(&text(Text::ImportDoneTitle).replace("{count}", &added.to_string()))
+            .icon(DialogIcon::Symbol("square.and.arrow.down.fill"))
+            .message(&text(Text::ImportDoneDetail).replace("{folder}", folder))
     } else {
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(text(Text::ImportNothingTitle)));
-        alert.setInformativeText(&NSString::from_str(text(Text::ImportNothingDetail)));
-    }
-    alert.runModal();
+        Dialog::new(text(Text::ImportNothingTitle))
+            .icon(DialogIcon::Warning("exclamationmark.triangle"))
+            .message(text(Text::ImportNothingDetail))
+    };
+    dialog.run_modal(mtm);
 }
 
 /// Bookmarks > Export Bookmarks…: saves every bookmark as an HTML file that

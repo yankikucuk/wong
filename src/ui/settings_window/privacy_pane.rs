@@ -167,15 +167,16 @@ impl SettingsWindowController {
 
     pub(super) fn confirm_and_clear_website_data(&self) {
         let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(text(Text::ClearWebsiteDataTitle)));
-        alert.setInformativeText(&NSString::from_str(text(
-            Text::SettingsClearWebsiteDataNote,
-        )));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogRemove)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        if alert.runModal() != NSAlertFirstButtonReturn {
+        let answer =
+            crate::ui::design::dialog_window::Dialog::new(text(Text::ClearWebsiteDataTitle))
+                .icon(crate::ui::design::dialog_window::DialogIcon::Danger(
+                    "trash.fill",
+                ))
+                .message(text(Text::SettingsClearWebsiteDataNote))
+                .destructive(text(Text::DialogRemove))
+                .cancel()
+                .run_modal(mtm);
+        if !answer.is_confirmed() {
             return;
         }
         // The site icons kept on disk are website data too (decision 55).

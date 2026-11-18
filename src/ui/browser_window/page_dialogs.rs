@@ -1,4 +1,5 @@
-//! JavaScript `alert()`, `confirm()` and `prompt()` as native sheets.
+//! JavaScript `alert()`, `confirm()` and `prompt()` as sheets of wong's own
+//! dialog window (`design::dialog_window`).
 //!
 //! WebKit asks the UI delegate to show these; without an answer `confirm()`
 //! returns false and `prompt()` null at once, which silently breaks pages
@@ -8,14 +9,12 @@
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSSecureTextField, NSStackView,
-    NSUserInterfaceLayoutOrientation, NSWindow,
-};
+use objc2_app_kit::{NSSecureTextField, NSStackView, NSUserInterfaceLayoutOrientation, NSWindow};
 use objc2_foundation::{MainThreadMarker, NSSize, NSString};
 use objc2_web_kit::WKFrameInfo;
 
 use crate::localization::{Text, text};
+use crate::ui::design::dialog_window::{Answer, Dialog, DialogIcon};
 use crate::ui::design::{dialog, space};
 
 const PROMPT_FIELD_WIDTH: f64 = 300.0;
@@ -28,10 +27,9 @@ pub fn show_alert(
     done: RcBlock<dyn Fn()>,
     mtm: MainThreadMarker,
 ) {
-    let alert = page_alert(frame, message, mtm);
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-    let completion = RcBlock::new(move |_response: NSModalResponse| done.call(()));
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+    page_dialog(frame, message)
+        .confirm(text(Text::DialogOK))
+        .begin_sheet(window, move |_answer| done.call(()), mtm);
 }
 
 /// `confirm(message)`: OK answers true, Cancel false.
@@ -42,13 +40,14 @@ pub fn show_confirm(
     done: RcBlock<dyn Fn(Bool)>,
     mtm: MainThreadMarker,
 ) {
-    let alert = page_alert(frame, message, mtm);
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    let completion = RcBlock::new(move |response: NSModalResponse| {
-        done.call((Bool::new(response == NSAlertFirstButtonReturn),))
-    });
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+    page_dialog(frame, message)
+        .confirm(text(Text::DialogOK))
+        .cancel()
+        .begin_sheet(
+            window,
+            move |answer| done.call((Bool::new(answer.is_confirmed()),)),
+            mtm,
+        );
 }
 
 /// `prompt(message, default)`: OK answers the typed text, Cancel null.
@@ -60,9 +59,6 @@ pub fn show_prompt(
     done: RcBlock<dyn Fn(*mut NSString)>,
     mtm: MainThreadMarker,
 ) {
-    let alert = page_alert(frame, message, mtm);
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
     let answer = dialog::text_field(
         &default_text
             .map(|text| text.to_string())
@@ -72,25 +68,27 @@ pub fn show_prompt(
         mtm,
     );
     let field = answer.input;
-    alert.setAccessoryView(Some(&answer.surface));
-    alert.window().setInitialFirstResponder(Some(&field));
-
-    let completion = RcBlock::new(move |response: NSModalResponse| {
-        if response == NSAlertFirstButtonReturn {
-            let answer: Retained<NSString> = field.stringValue();
-            done.call((Retained::as_ptr(&answer).cast_mut(),));
+    let reply = field.clone();
+    let completion = move |answer: Answer| {
+        if answer.is_confirmed() {
+            let typed: Retained<NSString> = reply.stringValue();
+            done.call((Retained::as_ptr(&typed).cast_mut(),));
         } else {
             done.call((std::ptr::null_mut(),));
         }
-    });
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+    };
+    page_dialog(frame, message)
+        .accessory(&answer.surface)
+        .focus(&field)
+        .confirm(text(Text::DialogOK))
+        .cancel()
+        .begin_sheet(window, completion, mtm);
 }
 
-/// An alert whose title is the page's message and whose detail names the
-/// site, e.g. "From example.com".
-fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) -> Retained<NSAlert> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(message);
+/// A dialog whose title is the page's message and whose message names the
+/// site, e.g. "From example.com", under a globe rather than wong's own
+/// icon, so a page cannot pass its words off as wong's.
+fn page_dialog(frame: &WKFrameInfo, message: &NSString) -> Dialog {
     let origin = unsafe { frame.request() }
         .URL()
         .map(|url| {
@@ -106,10 +104,9 @@ fn page_alert(frame: &WKFrameInfo, message: &NSString, mtm: MainThreadMarker) ->
             }
         })
         .unwrap_or_default();
-    alert.setInformativeText(&NSString::from_str(
-        &text(Text::PageDialogFrom).replace("{site}", &origin),
-    ));
-    alert
+    Dialog::new(&message.to_string())
+        .icon(DialogIcon::Symbol("globe"))
+        .message(&text(Text::PageDialogFrom).replace("{site}", &origin))
 }
 
 /// The "Remember my decision for this site" switch of a permission
@@ -129,9 +126,8 @@ pub enum RememberChoice {
 /// downloads). `done` receives the answer and whether to remember it,
 /// which is never true when `remember` is `Unavailable`.
 ///
-/// "Remember" is the round's switch in the alert's accessory view, like
-/// the choices of the other dialogs, not the alert's own suppression
-/// checkbox, which fills with the system accent (ADR 0034, the sweep).
+/// "Remember" is the redesign's switch in the dialog's accessory view,
+/// like the choices of the other dialogs.
 pub fn show_permission_request(
     window: &NSWindow,
     question: &str,
@@ -139,27 +135,29 @@ pub fn show_permission_request(
     done: impl Fn(bool, bool) + 'static,
     mtm: MainThreadMarker,
 ) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(question));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
-    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::PermissionDeny));
-    let remember_switch = (remember != RememberChoice::Unavailable).then(|| {
+    let mut dialog = Dialog::new(question)
+        .icon(DialogIcon::Symbol("hand.raised.fill"))
+        .confirm(text(Text::PermissionAllow))
+        .dismiss(text(Text::PermissionDeny));
+    let remember_switch = if remember == RememberChoice::Unavailable {
+        None
+    } else {
         let (row, switch) = dialog::switch_row(
             text(Text::PermissionRemember),
             remember == RememberChoice::Ticked,
             mtm,
         );
         row.setFrameSize(row.fittingSize());
-        alert.setAccessoryView(Some(&row));
-        switch
-    });
-    let completion = RcBlock::new(move |response: NSModalResponse| {
+        dialog = dialog.accessory(&row);
+        Some(switch)
+    };
+    let completion = move |answer: Answer| {
         let remember = remember_switch
             .as_ref()
             .is_some_and(|switch| switch.state() == objc2_app_kit::NSControlStateValueOn);
-        done(response == NSAlertFirstButtonReturn, remember);
-    });
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+        done(answer.is_confirmed(), remember);
+    };
+    dialog.begin_sheet(window, completion, mtm);
 }
 
 /// What the login sheet shows.
@@ -179,10 +177,6 @@ pub fn show_login(
     done: impl Fn(Option<(String, String)>) + 'static,
     mtm: MainThreadMarker,
 ) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(
-        &text(Text::AuthTitle).replace("{site}", &request.site),
-    ));
     let mut details = Vec::new();
     if let Some(realm) = request
         .realm
@@ -197,9 +191,6 @@ pub fn show_login(
     if request.insecure {
         details.push(text(Text::AuthInsecure).to_string());
     }
-    alert.setInformativeText(&NSString::from_str(&details.join("\n")));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::AuthLogIn)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let user_field = dialog::text_field("", Some(text(Text::AuthUser)), PROMPT_FIELD_WIDTH, mtm);
     let user = user_field.input;
@@ -215,11 +206,16 @@ pub fn show_login(
         PROMPT_FIELD_WIDTH,
         2.0 * dialog::FIELD_HEIGHT + space::SMALL,
     ));
-    alert.setAccessoryView(Some(&fields));
-    alert.window().setInitialFirstResponder(Some(&user));
+    let dialog = Dialog::new(&text(Text::AuthTitle).replace("{site}", &request.site))
+        .icon(DialogIcon::Symbol("person.badge.key.fill"))
+        .message(&details.join("\n"))
+        .accessory(&fields)
+        .focus(&user)
+        .confirm(text(Text::AuthLogIn))
+        .cancel();
 
-    let completion = RcBlock::new(move |response: NSModalResponse| {
-        if response == NSAlertFirstButtonReturn {
+    let completion = move |answer: Answer| {
+        if answer.is_confirmed() {
             done(Some((
                 user.stringValue().to_string(),
                 password.stringValue().to_string(),
@@ -227,6 +223,6 @@ pub fn show_login(
         } else {
             done(None);
         }
-    });
-    alert.beginSheetModalForWindow_completionHandler(window, Some(&completion));
+    };
+    dialog.begin_sheet(window, completion, mtm);
 }

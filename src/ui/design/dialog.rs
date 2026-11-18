@@ -1,48 +1,24 @@
-//! What wong puts into its dialogs (decision 55, ADR 0034, the sweep).
+//! What wong puts into its dialogs (decision 55, ADR 0034; decision 65/4A,
+//! ADR 0043).
 //!
-//! The dialogs themselves are the system's alerts and sheets, as the
-//! menus are the system's menus: their window, their title and their
-//! buttons are drawn by AppKit and are not restyled. What wong adds to
-//! them (a name field, a password field, a list of choices) is built
-//! here from the round's own controls, so a dialog's fields and switches
-//! look like every other field and switch of wong: the field colour with
-//! an accent outline and caret while edited, the capsule switch instead
-//! of the system's checkbox.
+//! The dialogs themselves are wong's own card windows
+//! (`design::dialog_window`). What goes into them (a name field, a
+//! password field, a list of choices) is built here from the redesign's
+//! controls (ADR 0040), so a dialog's fields and switches look like the
+//! Settings window's: a field is a well a step below the card with a
+//! one-point rim, outlined in the accent while edited; a choice is the
+//! redesign's capsule switch.
 
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAccessibility, NSButton, NSSecureTextField, NSStackView, NSTextField,
+    NSAccessibility, NSBox, NSButton, NSColor, NSSecureTextField, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSObject, NSSize};
 
 use super::controls::{self, Weight};
-use super::{colors, fields, panel, space, type_size};
-
-/// Adds the "Cancel" button to `alert` and gives it the Escape key.
-/// AppKit gives Escape only to a button titled exactly "Cancel", so in
-/// Turkish ("Vazgeç") Escape did nothing without this. Every alert of
-/// wong with a Cancel button adds it here.
-pub fn add_cancel_button(alert: &objc2_app_kit::NSAlert) {
-    let button = alert.addButtonWithTitle(&NSString::from_str(crate::localization::text(
-        crate::localization::Text::DialogCancel,
-    )));
-    give_escape_key(&button);
-}
-
-/// Adds a button titled `title` that dismisses `alert` the way Cancel
-/// would ("Later", "Don't Allow"), and gives it the Escape key, which
-/// AppKit gives only to a button titled "Cancel". Escape then picks the
-/// answer that changes nothing (or the safer one, for a permission).
-pub fn add_dismiss_button(alert: &objc2_app_kit::NSAlert, title: &str) {
-    let button = alert.addButtonWithTitle(&NSString::from_str(title));
-    give_escape_key(&button);
-}
-
-/// Makes Escape press `button`.
-fn give_escape_key(button: &NSButton) {
-    button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-}
+use super::shape::{Corners, Fill, ShapeView};
+use super::{colors, fields, palette, radius, space, switch as capsule_switch, type_size};
 
 /// How high a dialog's field is.
 pub const FIELD_HEIGHT: f64 = fields::HEIGHT;
@@ -62,7 +38,7 @@ pub fn text_field(
     width: f64,
     mtm: MainThreadMarker,
 ) -> DialogField<NSTextField> {
-    let input = fields::text_field(value, &colors::ACCENT.color(), mtm);
+    let input = fields::text_field(value, &palette::ACCENT.color(), mtm);
     let surface = sized_surface(&input, placeholder, width, mtm);
     DialogField { input, surface }
 }
@@ -73,13 +49,16 @@ pub fn secure_field(
     width: f64,
     mtm: MainThreadMarker,
 ) -> DialogField<NSSecureTextField> {
-    let input = fields::secure_field(&colors::ACCENT.color(), mtm);
+    let input = fields::secure_field(&palette::ACCENT.color(), mtm);
     let surface = sized_surface(&input, placeholder, width, mtm);
     DialogField { input, surface }
 }
 
-/// The surface of `field`, `width` wide. An alert lays its accessory view
-/// out by its frame, so the surface has a frame as well as constraints.
+/// The surface of `field`, `width` wide: a well in the redesign's
+/// recorder colour with a one-point rim (`fields::surface` gives the
+/// outline in the accent while it is edited, drawn over the rim). A
+/// dialog may lay its accessory out by its frame, so the surface has a
+/// frame as well as constraints.
 fn sized_surface(
     field: &NSTextField,
     placeholder: Option<&str>,
@@ -87,16 +66,58 @@ fn sized_surface(
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     if let Some(placeholder) = placeholder {
-        field.setPlaceholderString(Some(&NSString::from_str(placeholder)));
+        field.setPlaceholderString(Some(&objc2_foundation::NSString::from_str(placeholder)));
     }
-    let surface = fields::surface(field, fields::HEIGHT, mtm);
-    surface.setTranslatesAutoresizingMaskIntoConstraints(true);
-    surface.setFrameSize(NSSize::new(width, fields::HEIGHT));
-    surface
-        .widthAnchor()
-        .constraintEqualToConstant(width)
-        .setActive(true);
-    surface
+    let outline = fields::surface(field, fields::HEIGHT, mtm);
+    field.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+    if let Some(outline) = outline.downcast_ref::<NSBox>() {
+        // The well below draws the fill and the rim; the box keeps only
+        // the accent outline it shows while the field is edited.
+        outline.setFillColor(&NSColor::clearColor());
+    }
+    let well = ShapeView::new(
+        Fill::Solid(palette::RECORDER),
+        Corners::Radius(radius::CONTROL.min(radius::capsule(fields::HEIGHT))),
+        mtm,
+    );
+    well.set_rim(Some((palette::RECORDER_RIM, colors::HAIRLINE_WIDTH)));
+    well.addSubview(&outline);
+    for constraint in [
+        outline
+            .topAnchor()
+            .constraintEqualToAnchor(&well.topAnchor()),
+        outline
+            .bottomAnchor()
+            .constraintEqualToAnchor(&well.bottomAnchor()),
+        outline
+            .leadingAnchor()
+            .constraintEqualToAnchor(&well.leadingAnchor()),
+        outline
+            .trailingAnchor()
+            .constraintEqualToAnchor(&well.trailingAnchor()),
+        well.widthAnchor().constraintEqualToConstant(width),
+        well.heightAnchor()
+            .constraintEqualToConstant(fields::HEIGHT),
+    ] {
+        constraint.setActive(true);
+    }
+    well.setTranslatesAutoresizingMaskIntoConstraints(true);
+    well.setFrameSize(NSSize::new(width, fields::HEIGHT));
+    Retained::into_super(well)
+}
+
+/// The redesign's switch for a dialog, on or off, with `label` as what
+/// VoiceOver says. It sends nothing: the dialog reads its `state()` when
+/// it is confirmed.
+pub fn switch(on: bool, label: &str, mtm: MainThreadMarker) -> Retained<NSButton> {
+    // `switch` wants a target and an action; the dialog needs neither.
+    let placeholder = NSObject::new();
+    let switch = capsule_switch::switch(on, label, objc2::sel!(self), &placeholder, mtm);
+    unsafe {
+        switch.setTarget(None);
+        switch.setAction(None);
+    }
+    switch
 }
 
 /// A choice that is on or off: the round's switch with `title` beside
@@ -107,10 +128,9 @@ pub fn switch_row(
     on: bool,
     mtm: MainThreadMarker,
 ) -> (Retained<NSView>, Retained<NSButton>) {
-    let switch = panel::quiet_switch(on, &colors::ACCENT.color(), title, mtm);
-    // The words are beside the switch; a tooltip would repeat them.
-    switch.setToolTip(None);
+    let switch = switch(on, title, mtm);
     let label = controls::label(title, type_size::BODY, Weight::Regular, mtm);
+    label.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
     // VoiceOver reads the switch, which carries the same words.
     label.setAccessibilityElement(false);
     let row = NSStackView::new(mtm);

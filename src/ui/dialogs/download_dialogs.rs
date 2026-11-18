@@ -7,14 +7,12 @@ use std::path::{Path, PathBuf};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSApplication, NSModalResponse, NSModalResponseOK,
-    NSOpenPanel, NSSavePanel,
-};
+use objc2_app_kit::{NSApplication, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel};
 use objc2_foundation::{MainThreadMarker, NSString, NSURL, NSUserDefaults};
 
 use crate::localization::{Text, text};
 use crate::services::downloads::SaveQuestion;
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 
 /// Where AppKit keeps the folder a save panel was last confirmed in.
 const LAST_PANEL_FOLDER_KEY: &str = "NSNavLastRootDirectory";
@@ -80,17 +78,18 @@ pub fn choose_download_folder(current: &Path, mtm: MainThreadMarker) -> Option<P
 /// running or paused; they cannot go on in the next run. True means
 /// quit and stop them.
 pub fn confirm_quit_with_downloads(unfinished: usize, mtm: MainThreadMarker) -> bool {
-    let alert = NSAlert::new(mtm);
     let question = if unfinished == 1 {
         text(Text::QuitDownloadsOne).to_string()
     } else {
         text(Text::QuitDownloadsMany).replace("{count}", &unfinished.to_string())
     };
-    alert.setMessageText(&NSString::from_str(&question));
-    alert.setInformativeText(&NSString::from_str(text(Text::QuitDownloadsDetail)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::QuitDownloadsQuit)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    alert.runModal() == NSAlertFirstButtonReturn
+    Dialog::new(&question)
+        .icon(DialogIcon::Warning("arrow.down.circle"))
+        .message(text(Text::QuitDownloadsDetail))
+        .confirm(text(Text::QuitDownloadsQuit))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
 }
 
 fn file_url(path: &Path) -> Retained<NSURL> {

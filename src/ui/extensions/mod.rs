@@ -37,7 +37,9 @@ use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage};
+use objc2_app_kit::NSImage;
+
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSDate, NSError, NSSet, NSString, NSURL, NSURLRequest,
 };
@@ -484,26 +486,24 @@ fn confirm_install(extension: &WKWebExtension, mtm: MainThreadMarker) -> bool {
     if details.is_empty() {
         details.push(text(Text::ExtensionInstallNone).to_string());
     }
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(
-        &text(Text::ExtensionInstallTitle).replace("{name}", &name),
-    ));
-    alert.setInformativeText(&NSString::from_str(&details.join("\n\n")));
-    if let Some(icon) = unsafe { extension.iconForSize(objc2_foundation::NSSize::new(64.0, 64.0)) }
-    {
-        unsafe { alert.setIcon(Some(&icon)) };
-    }
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::ExtensionAdd)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    alert.runModal() == NSAlertFirstButtonReturn
+    let icon = match unsafe { extension.iconForSize(objc2_foundation::NSSize::new(64.0, 64.0)) } {
+        Some(icon) => DialogIcon::Image(icon),
+        None => DialogIcon::Symbol("puzzlepiece.extension.fill"),
+    };
+    Dialog::new(&text(Text::ExtensionInstallTitle).replace("{name}", &name))
+        .icon(icon)
+        .message(&details.join("\n\n"))
+        .confirm(text(Text::ExtensionAdd))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
 }
 
 fn show_failure(message: &str, mtm: MainThreadMarker) {
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(text(Text::ExtensionLoadFailed)));
-    alert.setInformativeText(&NSString::from_str(message));
-    alert.runModal();
+    Dialog::new(text(Text::ExtensionLoadFailed))
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
+        .message(message)
+        .run_modal(mtm);
 }
 
 // MARK: Tabs reported by the window controller
@@ -986,13 +986,14 @@ fn ask_for_more_access(
     let name = unsafe { context.webExtension().displayName() }
         .map(|name| name.to_string())
         .unwrap_or_default();
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(
+    Dialog::new(
         &text(Text::ExtensionPermissionRequest)
             .replace("{name}", &name)
             .replace("{items}", &items.join(", ")),
-    ));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
-    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::PermissionDeny));
-    alert.runModal() == NSAlertFirstButtonReturn
+    )
+    .icon(DialogIcon::Symbol("puzzlepiece.extension.fill"))
+    .confirm(text(Text::PermissionAllow))
+    .dismiss(text(Text::PermissionDeny))
+    .run_modal(mtm)
+    .is_confirmed()
 }

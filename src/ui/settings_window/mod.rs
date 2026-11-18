@@ -43,9 +43,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSButton,
-    NSColor, NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-    NSWindowStyleMask,
+    NSAccessibility, NSBackingStoreType, NSButton, NSColor, NSPopUpButton, NSStackView,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSDate, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebsiteDataStore;

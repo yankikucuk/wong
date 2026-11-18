@@ -6,14 +6,12 @@
 
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSColor, NSImage, NSImageSymbolConfiguration,
-    NSMenuItem, NSPopUpButton,
-};
+use objc2_app_kit::{NSColor, NSImage, NSImageSymbolConfiguration, NSMenuItem, NSPopUpButton};
 use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::containers::{COLORS, Container};
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::symbol_size;
 use crate::ui::dialogs::icon_choices;
 use crate::ui::dialogs::library_dialogs::form_with_widths;
@@ -227,10 +225,6 @@ pub fn ask_details(
         Some(_) => (Text::ContainerEditTitle, Text::WorkspaceSave),
         None => (Text::ContainerNewTitle, Text::WorkspaceCreate),
     };
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(title)));
-    alert.addButtonWithTitle(&NSString::from_str(text(confirm)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
     let width = icon_choices::CONTROL_WIDTH;
     let current_name = existing.map_or("", |container| container.name.as_str());
     let name = crate::ui::design::dialog::text_field(current_name, None, width, mtm);
@@ -260,9 +254,14 @@ pub fn ask_details(
         width,
         mtm,
     );
-    alert.setAccessoryView(Some(&accessory));
-    alert.window().setInitialFirstResponder(Some(&name_field));
-    if alert.runModal() != NSAlertFirstButtonReturn {
+    let answer = Dialog::new(text(title))
+        .icon(DialogIcon::Symbol("shippingbox"))
+        .accessory(&accessory)
+        .focus(&name_field)
+        .confirm(text(confirm))
+        .cancel()
+        .run_modal(mtm);
+    if !answer.is_confirmed() {
         return None;
     }
     let name = name_field.stringValue().to_string();
@@ -278,15 +277,13 @@ pub fn ask_details(
 
 /// Asks before deleting `container`.
 pub fn confirm_delete(container: &Container, mtm: MainThreadMarker) -> bool {
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(
-        &text(Text::WorkspaceDeleteTitle).replace("{name}", &container.name),
-    ));
-    alert.setInformativeText(&NSString::from_str(text(Text::ContainerDeleteMessage)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceDelete)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    alert.runModal() == NSAlertFirstButtonReturn
+    Dialog::new(&text(Text::WorkspaceDeleteTitle).replace("{name}", &container.name))
+        .icon(DialogIcon::Danger("trash"))
+        .message(text(Text::ContainerDeleteMessage))
+        .destructive(text(Text::WorkspaceDelete))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
 }
 
 /// A new random UUID for a container's data store.

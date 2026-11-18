@@ -634,11 +634,11 @@ impl SettingsWindowController {
         };
         let content = std::fs::read_to_string(path.to_string()).unwrap_or_default();
         if !crate::app::menu_shortcuts::import_text(&content, mtm) {
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str(text(
-                Text::SettingsShortcutImportFailed,
-            )));
-            alert.runModal();
+            crate::ui::design::dialog_window::Dialog::new(text(Text::SettingsShortcutImportFailed))
+                .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
+                    "exclamationmark.triangle",
+                ))
+                .run_modal(mtm);
         }
         self.rebuild();
     }
@@ -650,13 +650,16 @@ impl SettingsWindowController {
             .get(self.ivars().shortcut_preset.get())
             .copied()
             .unwrap_or(Preset::Wong);
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(
+        let answer = crate::ui::design::dialog_window::Dialog::new(
             &text(Text::SettingsShortcutPresetConfirm).replace("{preset}", preset_name(preset)),
-        ));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::SettingsShortcutApplyPreset)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        if alert.runModal() == NSAlertFirstButtonReturn {
+        )
+        .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
+            "command",
+        ))
+        .confirm(text(Text::SettingsShortcutApplyPreset))
+        .cancel()
+        .run_modal(mtm);
+        if answer.is_confirmed() {
             crate::app::menu_shortcuts::apply_preset(preset, mtm);
             self.rebuild();
         }

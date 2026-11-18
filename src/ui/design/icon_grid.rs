@@ -3,9 +3,9 @@
 //!
 //! A pop-up of sixty symbols with blank titles was hard to read and slow
 //! to scan, so the dialogs show every icon at once, ten to a row. The
-//! chosen icon stands on the selected row's neutral fill with a hairline
-//! round it, as a chosen segment or a selected sidebar row does (ADR
-//! 0034): the system accent is kept out. While the grid has the keyboard,
+//! chosen icon stands on the redesign's control fill, a step above the
+//! dialog's card, with a one-point rim round it (ADR 0040, ADR 0043): the
+//! accent is kept out. While the grid has the keyboard,
 //! that outline takes the accent instead, as a field's does while it is
 //! edited.
 //!
@@ -32,8 +32,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSNumber, NSPoint, NSRect, NSSize, NSString};
 
-use super::colors;
 use super::tokens::{radius, space, symbol_size};
+use super::{colors, palette};
 
 /// Width and height of one icon's cell: the height of a dialog's field,
 /// so a row of the grid is as high as a row of the form beside it.
@@ -166,12 +166,12 @@ define_class!(
                 radius::CONTROL,
                 radius::CONTROL,
             );
-            colors::SELECTED_ROW.color().setFill();
+            palette::CONTROL.color().setFill();
             path.fill();
             let outline = if ivars.focused.get() {
-                colors::ACCENT
+                palette::ACCENT
             } else {
-                colors::HAIRLINE
+                palette::RECORDER_RIM
             };
             outline.color().setStroke();
             path.setLineWidth(outline_width);
@@ -291,9 +291,9 @@ impl IconGrid {
         for (position, button) in self.ivars().buttons.borrow().iter().enumerate() {
             let chosen = position == selected;
             let tint = if chosen {
-                colors::TEXT_PRIMARY
+                palette::TEXT_PRIMARY
             } else {
-                colors::TEXT_SECONDARY
+                palette::TEXT_SECONDARY
             };
             button.setContentTintColor(Some(&tint.color()));
             let value = NSNumber::new_bool(chosen);

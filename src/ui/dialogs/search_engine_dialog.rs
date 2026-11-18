@@ -4,12 +4,12 @@
 //! Engines had a keyword here once; search shortcuts replaced it
 //! (decision 60d, `search_shortcut_dialog`).
 
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn};
-use objc2_foundation::{MainThreadMarker, NSString};
+use objc2_foundation::MainThreadMarker;
 
 use crate::localization::{Text, text};
 use crate::model::search_engine::EngineProblem;
 use crate::ui::design::dialog;
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::dialogs::library_dialogs::form;
 
 /// How wide the fields are (`library_dialogs::form` gives every control
@@ -31,14 +31,6 @@ pub fn ask(
     problem: Option<EngineProblem>,
     mtm: MainThreadMarker,
 ) -> Option<TypedEngine> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::SearchEngineNewTitle)));
-    alert.setInformativeText(&NSString::from_str(text(match problem {
-        Some(problem) => problem_text(problem),
-        None => Text::SearchEngineNewNote,
-    })));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
-    dialog::add_cancel_button(&alert);
     let name = dialog::text_field(&typed.name, None, FIELD_WIDTH, mtm);
     let address = dialog::text_field(
         &typed.address,
@@ -53,9 +45,18 @@ pub fn ask(
         ],
         mtm,
     );
-    alert.setAccessoryView(Some(&accessory));
-    alert.window().setInitialFirstResponder(Some(&name.input));
-    if alert.runModal() != NSAlertFirstButtonReturn {
+    let answer = Dialog::new(text(Text::SearchEngineNewTitle))
+        .icon(DialogIcon::Symbol("magnifyingglass"))
+        .message(text(match problem {
+            Some(problem) => problem_text(problem),
+            None => Text::SearchEngineNewNote,
+        }))
+        .accessory(&accessory)
+        .focus(&name.input)
+        .confirm(text(Text::DialogAdd))
+        .cancel()
+        .run_modal(mtm);
+    if !answer.is_confirmed() {
         return None;
     }
     Some(TypedEngine {

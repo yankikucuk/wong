@@ -1,16 +1,18 @@
 //! Dialogs for tab folders and live folders (project decision 39): naming a
 //! folder, and adding a live folder (its source and name).
 //!
-//! They are app-modal alerts, like the workspace dialogs.
+//! They are app-modal dialogs (`design::dialog_window`), like the
+//! workspace dialogs.
 
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSPopUpButton};
+use objc2_app_kit::NSPopUpButton;
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::live_folders::{Source, feed_address, github_repository};
 use crate::ui::design::dialog;
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::dialogs::library_dialogs::form;
 
 /// How wide the name field of the folder dialog is.
@@ -22,15 +24,16 @@ const FORM_FIELD_WIDTH: f64 = 260.0;
 /// Asks for a folder's name, starting from `current`. `None` when
 /// cancelled or left empty.
 pub fn ask_folder_name(current: &str, mtm: MainThreadMarker) -> Option<String> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::FolderNameTitle)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceSave)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
     let name = dialog::text_field(current, None, NAME_FIELD_WIDTH, mtm);
     let field = name.input;
-    alert.setAccessoryView(Some(&name.surface));
-    alert.window().setInitialFirstResponder(Some(&field));
-    if alert.runModal() != NSAlertFirstButtonReturn {
+    let answer = Dialog::new(text(Text::FolderNameTitle))
+        .icon(DialogIcon::Symbol("folder.fill"))
+        .accessory(&name.surface)
+        .focus(&field)
+        .confirm(text(Text::WorkspaceSave))
+        .cancel()
+        .run_modal(mtm);
+    if !answer.is_confirmed() {
         return None;
     }
     let name = field.stringValue().to_string();
@@ -72,11 +75,6 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
     let name_field = name.input;
     let mut message = text(Text::LiveFolderNewMessage).to_string();
     loop {
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(text(Text::LiveFolderNewTitle)));
-        alert.setInformativeText(&NSString::from_str(&message));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceCreate)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
         let accessory = form(
             &[
                 (
@@ -90,11 +88,15 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
             ],
             mtm,
         );
-        alert.setAccessoryView(Some(&accessory));
-        alert
-            .window()
-            .setInitialFirstResponder(Some(&address_field));
-        if alert.runModal() != NSAlertFirstButtonReturn {
+        let answer = Dialog::new(text(Text::LiveFolderNewTitle))
+            .icon(DialogIcon::Symbol("dot.radiowaves.up.forward"))
+            .message(&message)
+            .accessory(&accessory)
+            .focus(&address_field)
+            .confirm(text(Text::WorkspaceCreate))
+            .cancel()
+            .run_modal(mtm);
+        if !answer.is_confirmed() {
             return None;
         }
         let input = address_field.stringValue().to_string();

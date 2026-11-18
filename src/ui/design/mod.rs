@@ -45,6 +45,7 @@ pub mod controls;
 pub mod corners;
 pub mod density;
 pub mod dialog;
+pub mod dialog_window;
 pub mod fields;
 pub mod flipped_view;
 pub mod grouped;

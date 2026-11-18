@@ -3,18 +3,20 @@
 //! domains. Settings > Containers opens it for a container or for the
 //! shared store; the rules a proxy must pass are in `model::proxies`.
 //!
-//! Like the other dialogs (`design::dialog`), it is a system alert with
-//! wong's own fields in it. While the type is "None", the other fields
-//! are dimmed: they are not read.
+//! Like the other dialogs, it is wong's own dialog window
+//! (`design::dialog_window`) with wong's own fields in it
+//! (`design::dialog`). While the type is "None", the other fields are
+//! dimmed: they are not read.
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSPopUpButton, NSTextField, NSView};
+use objc2_app_kit::{NSPopUpButton, NSTextField, NSView};
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSRect, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::proxies::{ProxyDraft, ProxyKind, ProxyProblem};
 use crate::ui::design::dialog;
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::dialogs::library_dialogs::form_with_label_width;
 
 /// How wide the fields are (`library_dialogs::form` gives every control
@@ -82,14 +84,6 @@ pub fn ask(
     message: DialogMessage,
     mtm: MainThreadMarker,
 ) -> Option<ProxyDraft> {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(
-        &text(Text::ProxyDialogTitle).replace("{name}", store_name),
-    ));
-    alert.setInformativeText(&NSString::from_str(&message_text(&message)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogSave)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-
     let kind = kind_picker(typed.kind, mtm);
     let host = dialog::text_field(
         &typed.host,
@@ -150,14 +144,20 @@ pub fn ask(
         LABEL_WIDTH,
         mtm,
     );
-    alert.setAccessoryView(Some(&accessory));
     let first: &NSView = if typed.kind.is_some() {
         &host.input
     } else {
         &kind
     };
-    alert.window().setInitialFirstResponder(Some(first));
-    let confirmed = alert.runModal() == NSAlertFirstButtonReturn;
+    let confirmed = Dialog::new(&text(Text::ProxyDialogTitle).replace("{name}", store_name))
+        .icon(DialogIcon::Symbol("network"))
+        .message(&message_text(&message))
+        .accessory(&accessory)
+        .focus(first)
+        .confirm(text(Text::DialogSave))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
     // The pop-up holds its target weakly; keep the watcher until here.
     drop(watcher);
     if !confirmed {

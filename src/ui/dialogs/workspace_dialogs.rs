@@ -3,15 +3,15 @@
 //! a delete. The icon is picked from a grid of every icon
 //! (`icon_choices`), below the fields.
 //!
-//! They are app-modal alerts: workspaces belong to every window, not to the
-//! window that asked.
+//! They are app-modal dialogs (`design::dialog_window`): workspaces belong
+//! to every window, not to the window that asked.
 
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle};
-use objc2_foundation::{MainThreadMarker, NSString};
+use objc2_foundation::MainThreadMarker;
 
 use crate::localization::{Text, text};
 use crate::model::workspaces::{SYMBOLS, Workspace};
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::dialogs::icon_choices;
 use crate::ui::dialogs::library_dialogs::form_with_widths;
 
@@ -35,11 +35,6 @@ pub fn ask_details(
         Some(_) => (Text::WorkspaceEditTitle, Text::WorkspaceSave),
         None => (Text::WorkspaceNewTitle, Text::WorkspaceCreate),
     };
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(title)));
-    alert.addButtonWithTitle(&NSString::from_str(text(confirm)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-
     let name = existing
         .map(|workspace| workspace.name.as_str())
         .unwrap_or("");
@@ -81,10 +76,14 @@ pub fn ask_details(
         width,
         mtm,
     );
-    alert.setAccessoryView(Some(&accessory));
-    alert.window().setInitialFirstResponder(Some(&name_field));
-
-    if alert.runModal() != NSAlertFirstButtonReturn {
+    let answer = Dialog::new(text(title))
+        .icon(DialogIcon::Symbol("square.stack.3d.up"))
+        .accessory(&accessory)
+        .focus(&name_field)
+        .confirm(text(confirm))
+        .cancel()
+        .run_modal(mtm);
+    if !answer.is_confirmed() {
         return None;
     }
     let name = name_field.stringValue().to_string();
@@ -104,13 +103,11 @@ pub fn ask_details(
 
 /// Asks before deleting `workspace`, whose tabs close in every window.
 pub fn confirm_delete(workspace: &Workspace, mtm: MainThreadMarker) -> bool {
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(
-        &text(Text::WorkspaceDeleteTitle).replace("{name}", &workspace.name),
-    ));
-    alert.setInformativeText(&NSString::from_str(text(Text::WorkspaceDeleteMessage)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceDelete)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    alert.runModal() == NSAlertFirstButtonReturn
+    Dialog::new(&text(Text::WorkspaceDeleteTitle).replace("{name}", &workspace.name))
+        .icon(DialogIcon::Danger("trash"))
+        .message(text(Text::WorkspaceDeleteMessage))
+        .destructive(text(Text::WorkspaceDelete))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
 }

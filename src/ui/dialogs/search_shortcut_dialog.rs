@@ -3,8 +3,8 @@
 //! Search opens it; the rules a shortcut must pass are in
 //! `model::search_shortcuts`.
 //!
-//! Like the other dialogs (`design::dialog`), it is a system alert with
-//! wong's own fields in it. "Use in" is a pop-up: every container, or
+//! Like the other dialogs, it is wong's own dialog window
+//! (`design::dialog_window`) with wong's own fields in it. "Use in" is a pop-up: every container, or
 //! only the ones switched on below it. Each container is listed with its
 //! mark (its icon in its colour, `container_ui::mark`), and "No container
 //! (shared)" is a choice of its own. While "every container" is chosen,
@@ -13,8 +13,8 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSButton, NSControlStateValueOn,
-    NSImageView, NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSControlStateValueOn, NSImageView, NSPopUpButton, NSStackView,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSRect, NSString};
 
@@ -22,7 +22,8 @@ use crate::localization::{Text, text};
 use crate::model::containers::Container;
 use crate::model::search_shortcuts::{SHARED_SCOPE, ShortcutDraft, ShortcutProblem};
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::{colors, dialog, panel, space, type_size};
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
+use crate::ui::design::{dialog, palette, space, type_size};
 use crate::ui::dialogs::container_ui;
 use crate::ui::dialogs::library_dialogs::form_with_label_width;
 use crate::ui::dialogs::search_engine_dialog;
@@ -109,19 +110,10 @@ pub fn ask(
     containers: &[Container],
     mtm: MainThreadMarker,
 ) -> Option<ShortcutDraft> {
-    let alert = NSAlert::new(mtm);
     let (title, confirm) = match purpose {
         Purpose::Add => (Text::SearchShortcutNewTitle, Text::DialogAdd),
         Purpose::Edit => (Text::SearchShortcutEditTitle, Text::DialogSave),
     };
-    alert.setMessageText(&NSString::from_str(text(title)));
-    alert.setInformativeText(&NSString::from_str(&match problem {
-        Some(problem) => problem_text(problem, typed),
-        None => text(Text::SearchShortcutDialogNote).to_string(),
-    }));
-    alert.addButtonWithTitle(&NSString::from_str(text(confirm)));
-    dialog::add_cancel_button(&alert);
-
     let name = dialog::text_field(&typed.name, None, FIELD_WIDTH, mtm);
     let trigger = dialog::text_field(
         &typed.trigger,
@@ -162,9 +154,18 @@ pub fn ask(
         LABEL_WIDTH,
         mtm,
     );
-    alert.setAccessoryView(Some(&accessory));
-    alert.window().setInitialFirstResponder(Some(&name.input));
-    let confirmed = alert.runModal() == NSAlertFirstButtonReturn;
+    let confirmed = Dialog::new(text(title))
+        .icon(DialogIcon::Symbol("bolt.fill"))
+        .message(&match problem {
+            Some(problem) => problem_text(problem, typed),
+            None => text(Text::SearchShortcutDialogNote).to_string(),
+        })
+        .accessory(&accessory)
+        .focus(&name.input)
+        .confirm(text(confirm))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
     // The pop-up holds its target weakly; keep the watcher until here.
     drop(watcher);
     if !confirmed {
@@ -228,8 +229,7 @@ fn scope_choices(
         )));
     for (id, name, container) in entries {
         let on = chosen.iter().any(|chosen| chosen.eq_ignore_ascii_case(&id));
-        let switch = panel::quiet_switch(on, &colors::ACCENT.color(), &name, mtm);
-        switch.setToolTip(None);
+        let switch = dialog::switch(on, &name, mtm);
         let mark: Retained<NSView> = match container {
             Some(container) => Retained::into_super(Retained::into_super(
                 NSImageView::imageViewWithImage(&container_ui::mark(container), mtm),
@@ -245,6 +245,7 @@ fn scope_choices(
             .constraintEqualToConstant(container_ui::MARK_SIZE)
             .setActive(true);
         let label = controls::label(&name, type_size::BODY, Weight::Regular, mtm);
+        label.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
         // VoiceOver reads the switch, which carries the same words.
         label.setAccessibilityElement(false);
         label.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);

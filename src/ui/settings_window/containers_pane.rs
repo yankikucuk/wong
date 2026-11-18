@@ -212,14 +212,15 @@ impl SettingsWindowController {
 /// loaded before the change (ADR 0037). Public API cannot close them, so
 /// when the changed store is in use, wong says so and offers to restart.
 fn offer_restart(store_name: &str, mtm: MainThreadMarker) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::ProxyRestartTitle)));
-    alert.setInformativeText(&NSString::from_str(
-        &text(Text::ProxyRestartMessage).replace("{name}", store_name),
-    ));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::ProxyRestartNow)));
-    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::ProxyRestartLater));
-    if alert.runModal() == NSAlertFirstButtonReturn {
+    let answer = crate::ui::design::dialog_window::Dialog::new(text(Text::ProxyRestartTitle))
+        .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
+            "arrow.clockwise",
+        ))
+        .message(&text(Text::ProxyRestartMessage).replace("{name}", store_name))
+        .confirm(text(Text::ProxyRestartNow))
+        .dismiss(text(Text::ProxyRestartLater))
+        .run_modal(mtm);
+    if answer.is_confirmed() {
         crate::app::relaunch::relaunch(mtm);
     }
 }

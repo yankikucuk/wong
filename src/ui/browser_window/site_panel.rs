@@ -20,10 +20,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
-use objc2_app_kit::{
-    NSAccessibility, NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage,
-    NSUserInterfaceItemIdentification, NSView,
-};
+use objc2_app_kit::{NSAccessibility, NSImage, NSUserInterfaceItemIdentification, NSView};
 use objc2_foundation::{MainThreadMarker, NSArray, NSString};
 use objc2_web_kit::{WKWebView, WKWebsiteDataRecord, WKWebsiteDataStore};
 
@@ -272,15 +269,17 @@ impl BrowserWindowController {
         };
         self.dismiss_panel();
         let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(
+        let answer = crate::ui::design::dialog_window::Dialog::new(
             &text(Text::SiteRemoveDataTitle).replace("{site}", &site),
-        ));
-        alert.setInformativeText(&NSString::from_str(text(Text::SiteRemoveDataNote)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogRemove)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        if alert.runModal() != NSAlertFirstButtonReturn {
+        )
+        .icon(crate::ui::design::dialog_window::DialogIcon::Danger(
+            "trash.fill",
+        ))
+        .message(text(Text::SiteRemoveDataNote))
+        .destructive(text(Text::DialogRemove))
+        .cancel()
+        .run_modal(mtm);
+        if !answer.is_confirmed() {
             return;
         }
         // The site's icons on disk go with its data (decision 55).

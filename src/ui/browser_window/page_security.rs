@@ -153,11 +153,6 @@ impl BrowserWindowController {
             .and_then(|url| url.host())
             .map(|host| host.to_string())
             .unwrap_or_default();
-        let alert = objc2_app_kit::NSAlert::new(self.mtm());
-        alert.setAlertStyle(objc2_app_kit::NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(
-            &text(Text::SecurityTitle).replace("{site}", &site),
-        ));
         let mut detail = text(Text::SecurityDetail).to_string();
         if self
             .ivars()
@@ -167,9 +162,15 @@ impl BrowserWindowController {
         {
             detail = format!("{detail}\n\n{}", text(Text::SecurityPasswordDetail));
         }
-        alert.setInformativeText(&NSString::from_str(&detail));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-        alert.beginSheetModalForWindow_completionHandler(window, None);
+        crate::ui::design::dialog_window::Dialog::new(
+            &text(Text::SecurityTitle).replace("{site}", &site),
+        )
+        .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
+            "exclamationmark.triangle",
+        ))
+        .message(&detail)
+        .confirm(text(Text::DialogOK))
+        .begin_sheet(window, |_answer| {}, self.mtm());
     }
 
     /// The protection state for the selected tab's site.

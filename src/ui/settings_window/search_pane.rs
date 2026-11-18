@@ -189,14 +189,14 @@ impl SettingsWindowController {
                     .get(id)
                     .map(ShortcutDraft::from_shortcut)
                     .unwrap_or_default();
-                let alert = NSAlert::new(self.mtm());
-                alert.setMessageText(&NSString::from_str(text(
+                crate::ui::design::dialog_window::Dialog::new(text(
                     Text::SettingsSearchShortcutCannotTurnOn,
-                )));
-                alert.setInformativeText(&NSString::from_str(
-                    &search_shortcut_dialog::problem_text(&problem, &typed),
-                ));
-                alert.runModal();
+                ))
+                .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
+                    "exclamationmark.triangle",
+                ))
+                .message(&search_shortcut_dialog::problem_text(&problem, &typed))
+                .run_modal(self.mtm());
             }
         }
         self.rebuild();
@@ -209,18 +209,21 @@ impl SettingsWindowController {
         let Some(shortcut) = settings::search_shortcuts().get(id).cloned() else {
             return;
         };
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(
+        let answer = crate::ui::design::dialog_window::Dialog::new(
             &text(Text::SearchShortcutDeleteTitle).replace("{name}", &shortcut.name),
-        ));
-        alert.setInformativeText(&NSString::from_str(text(if shortcut.is_built_in() {
+        )
+        .icon(crate::ui::design::dialog_window::DialogIcon::Danger(
+            "trash.fill",
+        ))
+        .message(text(if shortcut.is_built_in() {
             Text::SearchShortcutDeleteBuiltInNote
         } else {
             Text::SearchShortcutDeleteOwnNote
-        })));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceDelete)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        if alert.runModal() != NSAlertFirstButtonReturn {
+        }))
+        .destructive(text(Text::WorkspaceDelete))
+        .cancel()
+        .run_modal(mtm);
+        if !answer.is_confirmed() {
             return;
         }
         let mut shortcuts = settings::search_shortcuts();
@@ -232,12 +235,16 @@ impl SettingsWindowController {
     /// "Restore Defaults…": after asking, every built-in comes back as it
     /// ships; the user's own shortcuts stay.
     pub(super) fn restore_search_shortcuts(&self) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(text(Text::SearchShortcutRestoreTitle)));
-        alert.setInformativeText(&NSString::from_str(text(Text::SearchShortcutRestoreNote)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::SearchShortcutRestore)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        if alert.runModal() != NSAlertFirstButtonReturn {
+        let answer =
+            crate::ui::design::dialog_window::Dialog::new(text(Text::SearchShortcutRestoreTitle))
+                .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
+                    "arrow.counterclockwise",
+                ))
+                .message(text(Text::SearchShortcutRestoreNote))
+                .confirm(text(Text::SearchShortcutRestore))
+                .cancel()
+                .run_modal(self.mtm());
+        if !answer.is_confirmed() {
             return;
         }
         let mut shortcuts = settings::search_shortcuts();
@@ -427,12 +434,15 @@ fn confirm_import(outcome: &ImportOutcome, file_name: &str, mtm: MainThreadMarke
                 .replace("{names}", &outcome.switched_off.join(", ")),
         );
     }
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(Text::SearchShortcutImportTitle)));
-    alert.setInformativeText(&NSString::from_str(&paragraphs.join("\n\n")));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::SearchShortcutImportConfirm)));
-    crate::ui::design::dialog::add_cancel_button(&alert);
-    alert.runModal() == NSAlertFirstButtonReturn
+    crate::ui::design::dialog_window::Dialog::new(text(Text::SearchShortcutImportTitle))
+        .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
+            "square.and.arrow.down.fill",
+        ))
+        .message(&paragraphs.join("\n\n"))
+        .confirm(text(Text::SearchShortcutImportConfirm))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
 }
 
 /// Why an imported entry was skipped, in a few words.
@@ -449,9 +459,11 @@ fn entry_problem_text(problem: &EntryProblem) -> String {
 
 /// A plain alert saying `message`.
 fn tell(message: Text, mtm: MainThreadMarker) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(text(message)));
-    alert.runModal();
+    crate::ui::design::dialog_window::Dialog::new(text(message))
+        .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
+            "exclamationmark.triangle",
+        ))
+        .run_modal(mtm);
 }
 
 /// A fresh UUID for a new shortcut's id.

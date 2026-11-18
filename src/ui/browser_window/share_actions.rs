@@ -19,10 +19,10 @@ use std::collections::HashMap;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSModalResponseOK, NSOpenPanel, NSSavePanel,
-};
+use objc2_app_kit::{NSModalResponseOK, NSOpenPanel, NSSavePanel};
 use objc2_foundation::NSString;
+
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use objc2_web_kit::WKWebView;
 
 use super::workspace_tabs::{WaitingTabs, WaitingWorkspace};
@@ -238,16 +238,17 @@ impl BrowserWindowController {
                 (Text::ShareImportBoost, site.clone(), style.zaps.len())
             }
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(
+        Dialog::new(
             &text(template)
                 .replace("{name}", &name)
                 .replace("{count}", &count.to_string()),
-        ));
-        alert.setInformativeText(&NSString::from_str(text(Text::ShareImportNote)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::ShareImport)));
-        crate::ui::design::dialog::add_cancel_button(&alert);
-        alert.runModal() == NSAlertFirstButtonReturn
+        )
+        .icon(DialogIcon::Symbol("square.and.arrow.down.fill"))
+        .message(text(Text::ShareImportNote))
+        .confirm(text(Text::ShareImport))
+        .cancel()
+        .run_modal(self.mtm())
+        .is_confirmed()
     }
 
     /// Opens `tabs` as new tabs of the shown workspace; returns their page
@@ -320,12 +321,10 @@ impl BrowserWindowController {
 
     /// A short message with an OK button.
     fn tell(&self, message: Text, detail: &str) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(text(message)));
-        if !detail.is_empty() {
-            alert.setInformativeText(&NSString::from_str(detail));
-        }
-        alert.runModal();
+        Dialog::new(text(message))
+            .icon(DialogIcon::Warning("exclamationmark.triangle"))
+            .message(detail)
+            .run_modal(self.mtm());
     }
 }
 
