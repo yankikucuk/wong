@@ -11,7 +11,7 @@
 
 use serde::Deserialize;
 
-use super::csv;
+use super::csv::{self, CsvError};
 use super::{ImportError, ImportedLogin, ParsedImport};
 use crate::model::passwords::origin::Origin;
 use crate::model::passwords::page_messages::USERNAME_LIMIT;
@@ -74,6 +74,9 @@ pub fn parse_json(mut text: String) -> Result<ParsedImport, ImportError> {
         return Err(ImportError::Encrypted);
     }
     let items = export.items.ok_or(ImportError::NotBitwarden)?;
+    if items.len() > super::ENTRY_LIMIT {
+        return Err(ImportError::TooManyEntries);
+    }
     let mut result = ParsedImport::default();
     for item in items {
         add_json_item(item, &mut result);
@@ -117,7 +120,10 @@ const REQUIRED_COLUMNS: [&str; 5] = [
 pub fn parse_csv(mut text: String) -> Result<ParsedImport, ImportError> {
     let parsed = csv::parse(&text);
     wipe_string(&mut text);
-    let mut rows = parsed.map_err(ImportError::Csv)?;
+    let mut rows = parsed.map_err(|problem| match problem {
+        CsvError::TooManyRows => ImportError::TooManyEntries,
+        other => ImportError::Csv(other),
+    })?;
     let result = read_csv_rows(&rows);
     for row in &mut rows {
         for field in row {
@@ -210,11 +216,7 @@ impl ParsedImport {
             return;
         }
         for origin in origins {
-            let repeated = self
-                .logins
-                .iter()
-                .any(|login| login.origin == origin && login.username == username);
-            if repeated {
+            if !self.seen.insert((origin.clone(), username.to_string())) {
                 self.skipped.repeated_in_file += 1;
                 continue;
             }
@@ -231,7 +233,6 @@ impl ParsedImport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::passwords::import::csv::CsvError;
 
     fn origin(address: &str) -> Origin {
         Origin::parse(address).unwrap()
@@ -416,6 +417,18 @@ mod tests {
         assert_eq!(parsed.skipped.bad_username, 2);
         let csv = "type,name,login_uri,login_username,login_password\nlogin,x,https://d.example,\"tab\there\",fake\n";
         assert_eq!(parse_csv(csv.to_string()).unwrap().skipped.bad_username, 1);
+    }
+
+    #[test]
+    fn exports_with_too_many_entries_are_refused() {
+        let items = vec![r#"{"type": 2}"#; super::super::ENTRY_LIMIT + 1].join(",");
+        let text = format!(r#"{{"encrypted": false, "items": [{items}]}}"#);
+        assert_eq!(parse_json(text).err(), Some(ImportError::TooManyEntries));
+        let mut csv = String::from("type,name,login_uri,login_username,login_password\n");
+        for _ in 0..=super::super::ENTRY_LIMIT {
+            csv.push_str("note,x,,,\n");
+        }
+        assert_eq!(parse_csv(csv).err(), Some(ImportError::TooManyEntries));
     }
 
     #[test]

@@ -20,8 +20,8 @@ pub enum CsvError {
     TooManyRows,
 }
 
-/// The most rows read.
-pub const ROW_LIMIT: usize = 100_000;
+/// The most rows read: the import's entry limit and the header.
+pub const ROW_LIMIT: usize = super::ENTRY_LIMIT + 1;
 
 /// Where the reader is inside the current field.
 #[derive(Clone, Copy, PartialEq, Eq)]

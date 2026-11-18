@@ -648,6 +648,9 @@ fn read_export(path: &std::path::Path) -> Result<ParsedImport, String> {
     parsed.map_err(|error| match error {
         ImportError::Encrypted => text(Text::PasswordImportEncrypted).to_string(),
         ImportError::NotBitwarden => text(Text::PasswordImportNotBitwarden).to_string(),
+        ImportError::TooManyEntries => {
+            text(Text::PasswordImportTooMany).replace("{limit}", &import::ENTRY_LIMIT.to_string())
+        }
         ImportError::Csv(problem) => {
             let line = match problem {
                 import::csv::CsvError::UnterminatedQuote { line }

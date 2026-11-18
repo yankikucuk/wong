@@ -38,11 +38,19 @@ pub struct SkipCounts {
     pub bad_username: usize,
 }
 
+/// The most entries (JSON items or CSV rows) an export may have; a
+/// person's vault is far smaller, and a larger file is refused with a
+/// message rather than read (security review L8).
+pub const ENTRY_LIMIT: usize = 100_000;
+
 /// An export, read.
 #[derive(Debug, Default)]
 pub struct ParsedImport {
     pub logins: Vec<ImportedLogin>,
     pub skipped: SkipCounts,
+    /// The sites and user names already taken from the file, so a repeat
+    /// is found in constant time (security review L8).
+    pub(super) seen: std::collections::HashSet<(Origin, String)>,
 }
 
 /// Why an export could not be read.
@@ -54,6 +62,8 @@ pub enum ImportError {
     NotBitwarden,
     /// A CSV file with broken quoting.
     Csv(csv::CsvError),
+    /// More entries than [`ENTRY_LIMIT`].
+    TooManyEntries,
 }
 
 /// Where imported logins go.
@@ -165,6 +175,7 @@ mod tests {
                 imported("https://changed.example", "alice", "fake-3"),
             ],
             skipped: SkipCounts::default(),
+            seen: Default::default(),
         }
     }
 

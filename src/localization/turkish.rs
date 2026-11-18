@@ -1085,6 +1085,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Şimdi Kilitle",
         Text::SettingsPasswordsUnlocked => "Şu an kilit açık",
         Text::SettingsPasswordsLocked => "Kilitli",
+        Text::PasswordImportTooMany => {
+            "Dışa aktarmada {limit} kayıttan fazlası var; wong bir seferde bu kadarını aktarmaz."
+        }
         Text::PasswordImportSkippedBadUsername => {
             "{count} girişin kullanıcı adı çok uzun ya da kontrol karakteri içeriyor ve dışarıda bırakılır."
         }
