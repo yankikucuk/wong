@@ -1072,5 +1072,8 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Lock Now",
         Text::SettingsPasswordsUnlocked => "Unlocked now",
         Text::SettingsPasswordsLocked => "Locked",
+        Text::PasswordMenuUnknownPlace => {
+            "Passwords are off in this tab: wong cannot tell which container it belongs to"
+        }
     }
 }

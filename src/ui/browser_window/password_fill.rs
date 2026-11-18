@@ -219,9 +219,10 @@ impl BrowserWindowController {
                         rect,
                     },
                 );
-                let logins = passwords::with(|manager| {
-                    manager.matching(&origin, &self.password_place(web_view))
-                });
+                let Some(place) = self.password_place(web_view) else {
+                    return;
+                };
+                let logins = passwords::with(|manager| manager.matching(&origin, &place));
                 if !logins.is_empty() {
                     self.request_password_menu(MenuRequest {
                         web_view: web_view.retain(),
@@ -252,16 +253,23 @@ impl BrowserWindowController {
         }
     }
 
-    /// Where `web_view` browses for the password manager: a private
-    /// window, the container its data store belongs to, or the shared
-    /// store.
-    fn password_place(&self, web_view: &WKWebView) -> Place {
-        if self.is_private() {
-            return Place::Private;
-        }
-        let store = unsafe { web_view.configuration().websiteDataStore() };
-        let container = web_view_configuration::container_of_store(&store).unwrap_or_default();
-        Place::of(false, &container)
+    /// Where `web_view` browses for the password manager, taken from the
+    /// workspace model: the shown workspace's container (none in private
+    /// windows), confirmed by the tab's data store being the store that
+    /// container has. `None` when the store is any other (a tab still on
+    /// another container's store, a store that could not be made): such a
+    /// tab is neither filled nor saved from (security review L4).
+    fn password_place(&self, web_view: &WKWebView) -> Option<Place> {
+        let tab_store = unsafe { web_view.configuration().websiteDataStore() };
+        let container = self.workspace_container(None);
+        let expected_store = if container.is_empty() {
+            Some(self.ivars().data_store.clone())
+        } else {
+            web_view_configuration::container_data_store(&container, self.mtm())
+        };
+        let store_is_expected =
+            expected_store.is_some_and(|expected| ptr::eq(&*expected, &*tab_store));
+        Place::of_tab(self.is_private(), &container, store_is_expected)
     }
 
     // MARK: The bar
@@ -269,7 +277,10 @@ impl BrowserWindowController {
     /// Shows the save or update bar for `submission`, if the rules offer
     /// anything (`save_offer::decide`).
     fn offer_to_save(&self, web_view: &WKWebView, submission: Submission) {
-        let place = self.password_place(web_view);
+        // A tab of an unknown place saves nothing (L4).
+        let Some(place) = self.password_place(web_view) else {
+            return;
+        };
         if place == Place::Private {
             // Never in a private window (6A); the script there does not
             // even report, this is the second line.
@@ -447,8 +458,11 @@ impl BrowserWindowController {
                 }
             },
         };
-        let logins =
-            passwords::with(|manager| manager.matching(&origin, &self.password_place(&web_view)));
+        let Some(place) = self.password_place(&web_view) else {
+            self.show_password_menu_note(&web_view, text(Text::PasswordMenuUnknownPlace));
+            return;
+        };
+        let logins = passwords::with(|manager| manager.matching(&origin, &place));
         self.request_password_menu(MenuRequest {
             web_view,
             frame,
@@ -558,7 +572,9 @@ impl BrowserWindowController {
             }
             None => top == request.origin,
         };
-        let place = self.password_place(web_view);
+        let Some(place) = self.password_place(web_view) else {
+            return;
+        };
         let login_still_matches =
             crate::model::passwords::matching::login_matches(login, &request.origin, &place);
         if !frame_still_matches || !login_still_matches || !self.holds_web_view(web_view) {

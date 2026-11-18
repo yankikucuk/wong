@@ -62,6 +62,20 @@ impl Place {
         }
     }
 
+    /// The place of a tab, or `None` when it cannot be told for sure:
+    /// `store_is_expected` says whether the tab's data store is the one
+    /// its window gives `workspace_container` (empty for the shared
+    /// store). A tab whose store is anything else gets no place, so it is
+    /// neither filled nor saved from; there is no fallback to the shared
+    /// store (security review L4).
+    pub fn of_tab(
+        private: bool,
+        workspace_container: &str,
+        store_is_expected: bool,
+    ) -> Option<Place> {
+        store_is_expected.then(|| Place::of(private, workspace_container))
+    }
+
     /// Whether a fill here may note the login's last use. Writing that
     /// rewrites the Keychain item, and a private window writes nothing
     /// to disk (decision 80, 6A; security review M4).
@@ -214,6 +228,19 @@ mod tests {
         assert_eq!(Place::of(false, "").container_key(), Some(""));
         assert_eq!(Place::of(false, "Work").container_key(), Some("work"));
         assert!(!login("", false).saved_in(&Place::Private));
+    }
+
+    #[test]
+    fn a_tab_with_an_unexpected_store_has_no_place() {
+        assert_eq!(Place::of_tab(false, "work", false), None);
+        assert_eq!(Place::of_tab(false, "", false), None);
+        assert_eq!(Place::of_tab(true, "", false), None);
+        assert_eq!(
+            Place::of_tab(false, "Work", true),
+            Some(Place::Container("work".to_string()))
+        );
+        assert_eq!(Place::of_tab(false, "", true), Some(Place::Shared));
+        assert_eq!(Place::of_tab(true, "", true), Some(Place::Private));
     }
 
     #[test]
