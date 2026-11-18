@@ -484,3 +484,14 @@ High findings) asked for these changes, each its own commit:
 | L9 reveal outlived the window | hidden when the Settings window closes |
 | L10 weakening without unlock | deleting and a longer timeout need the gate |
 | L11 sleep and the clock | the lock section says how the uptime clock and the sleep lock relate |
+
+Found while checking the fixes in the app: NSMenu delivers an item's
+action only after its selection flash (about 0.4 s after an
+accessibility press 130 ms into the menu's life), so the time of the
+action could not tell a hasty choice. The login items are therefore
+disabled until the grace has passed (a timer in the common run loop
+modes enables them), and the generation-and-time check stays as the
+second line. Also, a menu popped up "in" the tab's web view went through
+its context-menu hook, which crashed on the nil event of a menu opened
+by code; the menu now opens through the web view's superview, and the
+hook leaves menus without an event alone.
