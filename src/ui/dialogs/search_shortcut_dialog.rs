@@ -16,14 +16,14 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOn, NSImageView, NSPopUpButton, NSStackView,
     NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::containers::Container;
 use crate::model::search_shortcuts::{SHARED_SCOPE, ShortcutDraft, ShortcutProblem};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
-use crate::ui::design::{dialog, palette, space, type_size};
+use crate::ui::design::{dialog, palette, popup, space, type_size};
 use crate::ui::dialogs::container_ui;
 use crate::ui::dialogs::library_dialogs::form_with_label_width;
 use crate::ui::dialogs::search_engine_dialog;
@@ -140,9 +140,7 @@ pub fn ask(
         scope_popup.setTarget(Some(&watcher));
         scope_popup.setAction(Some(sel!(scopeChanged:)));
     }
-    let scope_view: Retained<NSView> = Retained::into_super(Retained::into_super(
-        Retained::into_super(scope_popup.clone()),
-    ));
+    let scope_view = dialog::popup(&scope_popup, FIELD_WIDTH, mtm);
     let accessory = form_with_label_width(
         &[
             (Text::SearchEngineName, name.surface),
@@ -188,8 +186,7 @@ pub fn ask(
 
 /// "Every container" or "Only these", the second chosen when `limited`.
 fn scope_picker(limited: bool, mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
-    let popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::SearchShortcutScopeAll)));
     popup.addItemWithTitle(&NSString::from_str(text(Text::SearchShortcutScopeChosen)));
     popup.selectItemAtIndex(if limited {

@@ -60,15 +60,11 @@ pub fn ask_details(
             (Text::WorkspaceName, name_surface.surface),
             (
                 Text::WorkspaceContainer,
-                Retained::into_super(Retained::into_super(Retained::into_super(
-                    container_popup.clone(),
-                ))),
+                crate::ui::design::dialog::popup(&container_popup, width, mtm),
             ),
             (
                 Text::ContainerColor,
-                Retained::into_super(Retained::into_super(Retained::into_super(
-                    color_popup.clone(),
-                ))),
+                crate::ui::design::dialog::popup(&color_popup, width, mtm),
             ),
             (Text::WorkspaceIcon, Retained::into_super(grid.clone())),
         ],

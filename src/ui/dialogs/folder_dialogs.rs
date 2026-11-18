@@ -4,15 +4,12 @@
 //! They are app-modal dialogs (`design::dialog_window`), like the
 //! workspace dialogs.
 
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
-use objc2_app_kit::NSPopUpButton;
-use objc2_foundation::{MainThreadMarker, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::live_folders::{Source, feed_address, github_repository};
-use crate::ui::design::dialog;
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
+use crate::ui::design::{dialog, popup};
 use crate::ui::dialogs::library_dialogs::form;
 
 /// How wide the name field of the folder dialog is.
@@ -54,8 +51,7 @@ const SOURCE_KINDS: [Text; 3] = [
 /// cancelled. An address that does not check out is reported and asked
 /// again.
 pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
-    let kind_popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    let kind_popup = popup::fitting_popup(mtm);
     for kind in SOURCE_KINDS {
         kind_popup.addItemWithTitle(&NSString::from_str(text(kind)));
     }
@@ -79,9 +75,7 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
             &[
                 (
                     Text::LiveFolderKind,
-                    Retained::into_super(Retained::into_super(Retained::into_super(
-                        kind_popup.clone(),
-                    ))),
+                    dialog::popup(&kind_popup, FORM_FIELD_WIDTH, mtm),
                 ),
                 (Text::LiveFolderAddress, address.surface.clone()),
                 (Text::WorkspaceName, name.surface.clone()),

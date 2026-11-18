@@ -4,15 +4,15 @@
 //! the dialogs for adding, editing and deleting one. The rules are in
 //! `containers`.
 
+use objc2::Message;
 use objc2::rc::Retained;
-use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{NSColor, NSImage, NSImageSymbolConfiguration, NSMenuItem, NSPopUpButton};
 use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::containers::{COLORS, Container};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
-use crate::ui::design::symbol_size;
+use crate::ui::design::{popup, symbol_size};
 use crate::ui::dialogs::icon_choices;
 use crate::ui::dialogs::library_dialogs::form_with_widths;
 
@@ -129,8 +129,7 @@ pub fn container_picker(
     selected: &str,
     mtm: MainThreadMarker,
 ) -> Retained<NSPopUpButton> {
-    let popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::ContainerNone)));
     if let Some(menu) = popup.menu() {
         for container in containers {
@@ -165,8 +164,7 @@ pub fn color_picker(
     with_none: bool,
     mtm: MainThreadMarker,
 ) -> Retained<NSPopUpButton> {
-    let popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    let popup = popup::fitting_popup(mtm);
     if with_none {
         popup.addItemWithTitle(&NSString::from_str(text(Text::ColorNone)));
     }
@@ -244,9 +242,7 @@ pub fn ask_details(
             (Text::WorkspaceName, name.surface),
             (
                 Text::ContainerColor,
-                Retained::into_super(Retained::into_super(Retained::into_super(
-                    color_popup.clone(),
-                ))),
+                crate::ui::design::dialog::popup(&color_popup, width, mtm),
             ),
             (Text::WorkspaceIcon, Retained::into_super(grid.clone())),
         ],

@@ -11,12 +11,12 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSPopUpButton, NSTextField, NSView};
-use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSRect, NSString};
+use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::proxies::{ProxyDraft, ProxyKind, ProxyProblem};
-use crate::ui::design::dialog;
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
+use crate::ui::design::{dialog, popup};
 use crate::ui::dialogs::library_dialogs::form_with_label_width;
 
 /// How wide the fields are (`library_dialogs::form` gives every control
@@ -130,8 +130,7 @@ pub fn ask(
         kind.setAction(Some(sel!(kindChanged:)));
     }
 
-    let kind_view: Retained<NSView> =
-        Retained::into_super(Retained::into_super(Retained::into_super(kind.clone())));
+    let kind_view = dialog::popup(&kind, FIELD_WIDTH, mtm);
     let accessory = form_with_label_width(
         &[
             (Text::ProxyType, kind_view),
@@ -175,8 +174,7 @@ pub fn ask(
 
 /// A pop-up of "None" and the [`ProxyKind`]s, `selected` chosen.
 fn kind_picker(selected: Option<ProxyKind>, mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
-    let popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::ProxyTypeNone)));
     for kind in ProxyKind::ALL {
         popup.addItemWithTitle(&NSString::from_str(text(kind_label(kind))));

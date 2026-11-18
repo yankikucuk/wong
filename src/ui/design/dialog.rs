@@ -7,12 +7,13 @@
 //! controls (ADR 0040), so a dialog's fields and switches look like the
 //! Settings window's: a field is a well a step below the card with a
 //! one-point rim, outlined in the accent while edited; a choice is the
-//! redesign's capsule switch.
+//! redesign's capsule switch; a choice among several is the borderless
+//! pop-up, its value aligned with the fields' text (decision 67a).
 
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSButton, NSColor, NSSecureTextField, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSButton, NSColor, NSPopUpButton, NSSecureTextField, NSStackView,
+    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSSize};
 
@@ -104,6 +105,21 @@ fn sized_surface(
     well.setTranslatesAutoresizingMaskIntoConstraints(true);
     well.setFrameSize(NSSize::new(width, fields::HEIGHT));
     Retained::into_super(well)
+}
+
+/// How far in from the control column a dialog pop-up starts, so its value
+/// lines up with a field's text: the text starts 10 points into its well
+/// (`fields::surface` insets the field by `space::SMALL`, the text cell
+/// pads it by 2), and a borderless pop-up cell draws its value 5 points
+/// into its own frame (measured on macOS 27).
+pub const VALUE_INSET: f64 = 5.0;
+
+/// A pop-up for a dialog (decision 67a): the redesign's borderless pop-up
+/// (`popup::fitting_popup`, made by the caller with its items) laid out
+/// in a box `width` wide and as high as a field, its value starting where
+/// a field's text starts and the chevron disc right after it.
+pub fn popup(popup: &NSPopUpButton, width: f64, mtm: MainThreadMarker) -> Retained<NSView> {
+    super::popup::leading_popup(popup, width, FIELD_HEIGHT, VALUE_INSET, mtm)
 }
 
 /// The redesign's switch for a dialog, on or off, with `label` as what

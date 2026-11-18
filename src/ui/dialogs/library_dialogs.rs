@@ -4,19 +4,18 @@
 //! `browsing_data`).
 
 use objc2::rc::Retained;
-use objc2::{MainThreadOnly, msg_send};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation,
     NSView, NSWindow,
 };
-use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSCalendar, NSDate, NSSize, NSString};
 
 use crate::localization::{Text, text};
 use crate::services::browsing_data::{self, ClearChoices};
 use crate::services::library::{ClearRange, Library, NodeId, bookmarks_html, now, with_library};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
-use crate::ui::design::{dialog, palette, space, type_size};
+use crate::ui::design::{dialog, palette, popup, space, type_size};
 
 const DIALOG_CONTROL_WIDTH: f64 = 260.0;
 const DIALOG_LABEL_WIDTH: f64 = 70.0;
@@ -37,9 +36,7 @@ pub fn show_add_bookmark_sheet(
             (Text::AddBookmarkName, name.surface),
             (
                 Text::AddBookmarkFolder,
-                Retained::into_super(Retained::into_super(Retained::into_super(
-                    folder_popup.clone(),
-                ))),
+                dialog::popup(&folder_popup, DIALOG_CONTROL_WIDTH, mtm),
             ),
         ],
         mtm,
@@ -89,7 +86,7 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
         (Text::ClearHistoryLastWeek, ClearRange::LastWeek),
         (Text::ClearHistoryAll, ClearRange::All),
     ];
-    let popup = popup_button(mtm);
+    let popup = popup::fitting_popup(mtm);
     for (label, _) in ranges {
         popup.addItemWithTitle(&NSString::from_str(text(label)));
     }
@@ -108,8 +105,11 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
     stack.setSpacing(space::SMALL);
-    stack.addArrangedSubview(&popup);
-    stack.setCustomSpacing_afterView(space::MEDIUM, &popup);
+    // The period stands alone above the switches, its value where their
+    // switches start rather than where a form field's text would.
+    let period = popup::leading_popup(&popup, DIALOG_CONTROL_WIDTH, dialog::FIELD_HEIGHT, 0.0, mtm);
+    stack.addArrangedSubview(&period);
+    stack.setCustomSpacing_afterView(space::MEDIUM, &period);
     for row in [&history_row, &cookies_row, &cache_row, &downloads_row] {
         stack.addArrangedSubview(row);
     }
@@ -154,7 +154,7 @@ fn start_of_today() -> i64 {
 /// A pop-up of "Bookmarks" (top level) followed by every folder, indented
 /// by depth. Each item's tag is the folder id (0 for the top level).
 fn folder_picker(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
-    let popup = popup_button(mtm);
+    let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::AddBookmarkTopLevel)));
     for (id, depth, title) in with_library(Library::folders).unwrap_or_default() {
         popup.addItemWithTitle(&NSString::from_str(&format!(
@@ -166,14 +166,6 @@ fn folder_picker(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
         }
     }
     popup
-}
-
-fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
-    let frame = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(DIALOG_CONTROL_WIDTH, 26.0),
-    );
-    unsafe { msg_send![NSPopUpButton::alloc(mtm), initWithFrame: frame, pullsDown: false] }
 }
 
 /// Label/control rows stacked vertically, sized for an alert accessory.
@@ -225,8 +217,13 @@ pub(crate) fn form_with_widths(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setSpacing(space::SMALL);
-    for ((_, control), label) in rows.iter().zip(labels) {
+    for ((name, control), label) in rows.iter().zip(labels) {
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+        // A borderless pop-up shows only its value; VoiceOver says the
+        // row's name with it, as a field's placeholder and label do.
+        if let Some(choice) = popup::find_popup(control) {
+            popup::set_spoken_label(&choice, text(*name).trim_end_matches(':'));
+        }
         control
             .widthAnchor()
             .constraintEqualToConstant(control_width)
