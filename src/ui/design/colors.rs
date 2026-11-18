@@ -8,8 +8,9 @@
 //! follow the window's appearance on their own. Layers do not: a view that
 //! hands a colour to its layer resolves it again in `updateLayer`.
 //!
-//! The internal pages' style sheet declares the same shades as CSS custom
-//! properties (`--color-…`), and a test keeps the two in step.
+//! wong's pages in a tab no longer read these shades: they draw with the
+//! redesign's tokens in `wong-pages.css` (ADR 0041), pinned by the tests
+//! in `services::internal_pages`.
 
 use std::ptr::NonNull;
 
@@ -334,49 +335,5 @@ mod tests {
         assert_ne!(surfaces.card.dark, CARD.dark);
         assert_ne!(surfaces.floating.dark, FLOATING.dark);
         assert_ne!(surfaces.accent.dark, ACCENT.dark);
-    }
-
-    /// The internal pages' style sheet declares every colour token for both
-    /// appearances: the light shades in `:root`, the dark ones in the first
-    /// `prefers-color-scheme: dark` block.
-    #[test]
-    fn the_internal_pages_use_the_same_colours() {
-        let style_sheet = include_str!("../../services/internal_pages/assets/style.css");
-        let (light_part, dark_part) = style_sheet
-            .split_once("@media (prefers-color-scheme: dark)")
-            .expect("style.css has a dark block");
-        let dark_part = dark_part
-            .split_once("\n}\n")
-            .map_or(dark_part, |(block, _)| block);
-        let expected = [
-            ("--color-window", WINDOW),
-            ("--color-card", CARD),
-            ("--color-floating", FLOATING),
-            ("--color-text-primary", TEXT_PRIMARY),
-            ("--color-text-secondary", TEXT_SECONDARY),
-            ("--color-hairline", HAIRLINE),
-            ("--color-selected-row", SELECTED_ROW),
-            ("--color-field", FIELD),
-            ("--color-accent", ACCENT),
-            ("--color-scrim", SCRIM),
-            ("--color-icon-plate", ICON_PLATE),
-            ("--color-floating-shadow", FLOATING_SHADOW),
-            ("--color-private-window", private::WINDOW),
-            ("--color-private-card", private::CARD),
-            ("--color-private-floating", private::FLOATING),
-            ("--color-private-accent", private::ACCENT),
-        ];
-        for (property, token) in expected {
-            for (part, shade, mode) in [
-                (light_part, token.light, "light"),
-                (dark_part, token.dark, "dark"),
-            ] {
-                let declaration = format!("{property}: {};", shade.css());
-                assert!(
-                    part.contains(&declaration),
-                    "style.css should declare `{declaration}` for {mode} appearance"
-                );
-            }
-        }
     }
 }

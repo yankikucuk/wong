@@ -181,8 +181,9 @@ mod tests {
 
     #[test]
     fn the_new_tab_clock_uses_the_display_size() {
-        let style_sheet = include_str!("../../services/internal_pages/assets/start-options.css");
-        assert!(style_sheet.contains(&format!("font-size: {}px;", type_size::DISPLAY)));
+        // The new tab page draws with the shared page sheet (ADR 0041).
+        let style_sheet = include_str!("../../services/internal_pages/assets/wong-pages.css");
+        assert!(style_sheet.contains(&format!("--type-display: {}px;", type_size::DISPLAY)));
     }
 
     #[test]
@@ -205,37 +206,5 @@ mod tests {
     #[test]
     fn a_capsule_is_half_as_round_as_it_is_high() {
         assert_eq!(radius::capsule(32.0), 16.0);
-    }
-
-    /// The internal pages' style sheet declares the tokens again as CSS
-    /// custom properties; this keeps both in step.
-    #[test]
-    fn the_internal_pages_use_the_same_tokens() {
-        let style_sheet = include_str!("../../services/internal_pages/assets/style.css");
-        let expected = [
-            ("--space-hairline", space::HAIRLINE),
-            ("--space-extra-small", space::EXTRA_SMALL),
-            ("--space-small", space::SMALL),
-            ("--space-medium", space::MEDIUM),
-            ("--space-large", space::LARGE),
-            ("--space-extra-large", space::EXTRA_LARGE),
-            ("--space-huge", space::HUGE),
-            ("--radius-overlay", radius::OVERLAY),
-            ("--radius-panel", radius::PANEL),
-            ("--radius-card", radius::CARD),
-            ("--radius-control", radius::CONTROL),
-            ("--type-large-title", type_size::LARGE_TITLE),
-            ("--type-title-2", type_size::TITLE_2),
-            ("--type-body", type_size::BODY),
-            ("--type-callout", type_size::CALLOUT),
-            ("--type-caption", type_size::CAPTION),
-        ];
-        for (property, value) in expected {
-            let declaration = format!("{property}: {value}px;");
-            assert!(
-                style_sheet.contains(&declaration),
-                "style.css should declare `{declaration}`"
-            );
-        }
     }
 }
