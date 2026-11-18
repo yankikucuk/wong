@@ -10,13 +10,11 @@
 //!   0034), mirrored in the internal pages' style sheet the same way.
 //! - `density`: Airy (default) or Compact sizes, chosen in Settings.
 //! - `corners`: views whose corners follow the window's (macOS 27).
-//! - `surface`: the opaque, hairlined, shadowed surface of everything that
-//!   floats over the window.
+//! - `surface`: the opaque, hairlined, shadowed surface of the Glance
+//!   card, which holds a page; transient surfaces use `glass` instead.
 //! - `panel`: the one component small floating panels are built from: a
-//!   header, groups of rows, an optional hint, and the switch, chip
-//!   button and slider their rows carry.
-//! - `segments`: a segmented picker whose chosen segment is a neutral
-//!   fill, not the system accent.
+//!   glass surface with a header, groups of rows, an optional hint, and
+//!   the switch, chip button and slider their rows carry.
 //! - `option_cards`: the drawn miniature of wong a choice tile shows
 //!   (tab layout, density).
 //! - `dialog`: what wong puts into its dialogs: fields and switches in
@@ -36,7 +34,7 @@
 //!   light plate under it in dark appearance.
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
-//!   scale, key labels, tags, hairlines, quiet push buttons.
+//!   scale, keycaps, tags, hairlines, quiet push buttons.
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only
@@ -62,7 +60,6 @@ pub mod option_cards;
 pub mod palette;
 pub mod panel;
 pub mod popup;
-pub mod segments;
 pub mod shape;
 pub mod surface;
 pub mod switch;

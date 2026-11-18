@@ -2,9 +2,8 @@
 //! Ctrl+Tab panel.
 //!
 //! Each window remembers the order its tabs were last shown in. ⌃Tab opens
-//! a small list of up to seven tabs on one of the round's floating
-//! surfaces (decision 55, ADR 0034), most recent first, with the
-//! previous tab highlighted; more Tab presses (⇧ to go back) move the
+//! a small list of up to seven tabs on indigo glass (decision 65/3A,
+//! ADR 0042), most recent first, with the previous tab highlighted; more Tab presses (⇧ to go back) move the
 //! highlight while ⌃ is held, and letting go of ⌃ shows the highlighted
 //! tab. Esc closes the list without switching.
 //!
@@ -18,26 +17,25 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
-    NSImageView, NSLayoutConstraint, NSLineBreakMode, NSStackView, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImageView, NSLayoutConstraint,
+    NSLineBreakMode, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize};
+use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
-use crate::ui::design::colors;
-use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::surface::FloatingSurface;
-use crate::ui::design::{radius, space, type_size};
+use crate::ui::design::controls::Weight;
+use crate::ui::design::glass::{self, GlassSurface, Tone};
+use crate::ui::design::shape::ShapeView;
+use crate::ui::design::{space, type_size};
 
 /// Most tabs the list shows.
 const MAXIMUM_ROWS: usize = 7;
 const ROW_WIDTH: f64 = 380.0;
 /// As high as a row of the address palette, the same family of list.
 const ROW_HEIGHT: f64 = 38.0;
-/// A row's distance from the surface's edge, as in the address palette.
-const ROW_MARGIN: f64 = space::TIGHT;
+/// A row's distance from the glass's edge, as in the address palette.
+const ROW_MARGIN: f64 = glass::ROW_MARGIN;
 const TAB_KEY_CODE: u16 = 48;
 const ESCAPE_KEY_CODE: u16 = 53;
 
@@ -49,7 +47,7 @@ thread_local! {
 /// highlighted.
 pub struct TabSwitcher {
     overlay: Retained<NSView>,
-    rows: Vec<Retained<NSBox>>,
+    rows: Vec<Retained<ShapeView>>,
     tabs: Vec<Retained<WKWebView>>,
     highlighted: usize,
 }
@@ -169,7 +167,7 @@ impl BrowserWindowController {
         &self,
         tabs: &[Retained<WKWebView>],
         root: &NSView,
-    ) -> (Retained<NSView>, Vec<Retained<NSBox>>) {
+    ) -> (Retained<NSView>, Vec<Retained<ShapeView>>) {
         let mtm = self.mtm();
         let list = NSStackView::new(mtm);
         list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -192,7 +190,7 @@ impl BrowserWindowController {
             list.addArrangedSubview(&row);
             rows.push(row);
         }
-        let surface = FloatingSurface::new(self.surfaces().floating, true, mtm);
+        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
         surface.addSubview(&list);
         for constraint in super::page_card::fill(&list, &surface) {
@@ -215,12 +213,12 @@ impl BrowserWindowController {
 }
 
 /// One row: the site's icon (or the neutral placeholder, so titles line
-/// up) and the tab's name.
+/// up) and the tab's name in white, on a glass list row.
 fn switcher_row(
     title: &str,
     icon: Option<&Retained<objc2_app_kit::NSImage>>,
     mtm: MainThreadMarker,
-) -> Retained<NSBox> {
+) -> Retained<ShapeView> {
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     content.setSpacing(space::SMALL);
@@ -242,7 +240,7 @@ fn switcher_row(
         constraint.setActive(true);
     }
     content.addArrangedSubview(&image);
-    let label = controls::label(title, type_size::BODY, Weight::Regular, mtm);
+    let label = glass::label(title, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     label.setContentCompressionResistancePriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityDefaultLow,
@@ -250,37 +248,22 @@ fn switcher_row(
     );
     content.addArrangedSubview(&label);
 
-    // A box, not a layer: its colours are tokens that follow the
-    // appearance by themselves.
-    let row = NSBox::new(mtm);
-    row.setBoxType(NSBoxType::Custom);
-    row.setTitlePosition(NSTitlePosition::NoTitle);
-    row.setContentViewMargins(NSSize::new(0.0, 0.0));
-    row.setCornerRadius(radius::ROW);
-    row.setBorderColor(&colors::HAIRLINE.color());
-    row.setContentView(Some(&content));
-    row.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for constraint in [
-        row.widthAnchor().constraintEqualToConstant(ROW_WIDTH),
-        row.heightAnchor().constraintEqualToConstant(ROW_HEIGHT),
-    ] {
+    let row = glass::list_row(ROW_HEIGHT, mtm);
+    content.setTranslatesAutoresizingMaskIntoConstraints(false);
+    row.addSubview(&content);
+    let mut constraints = glass::fill(&content, &row);
+    constraints.push(row.widthAnchor().constraintEqualToConstant(ROW_WIDTH));
+    for constraint in constraints {
         constraint.setActive(true);
     }
     row
 }
 
-/// Shows the row at `index` as the highlighted one: the selected-row fill
-/// with a hairline, as in the address palette (decision 55: a selection
-/// is a neutral fill, not the system's blue).
-fn highlight_row(rows: &[Retained<NSBox>], index: usize) {
+/// Shows the row at `index` as the highlighted one: the glass highlight,
+/// as in the address palette, never the system's blue.
+fn highlight_row(rows: &[Retained<ShapeView>], index: usize) {
     for (position, row) in rows.iter().enumerate() {
-        if position == index {
-            row.setFillColor(&colors::SELECTED_ROW.color());
-            row.setBorderWidth(colors::HAIRLINE_WIDTH);
-        } else {
-            row.setFillColor(&NSColor::clearColor());
-            row.setBorderWidth(0.0);
-        }
+        glass::set_row_highlighted(row, position == index);
     }
 }
 

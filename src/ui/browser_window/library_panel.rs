@@ -5,9 +5,11 @@
 //! The library is not a panel over the sidebar any more. While it is
 //! open the sidebar keeps its header row (the window buttons, back,
 //! forward, reload) and its footer, and between them the library stands
-//! where the address field and the tabs were: a picker of three segments
-//! in the address field's place, then the chosen section's list, its
-//! rows like tab rows. Nothing of the tab list is on screen meanwhile.
+//! where the address field and the tabs were. Being a transient surface,
+//! it stands on a card of indigo glass (decision 65/3A, ADR 0042): a
+//! capsule segmented control of three segments at its top, then the
+//! chosen section's list, its rows like tab rows (light on the glass).
+//! Nothing of the tab list is on screen meanwhile.
 //!
 //! - **Downloads:** newest first, with progress; a finished picture
 //!   leads with a small preview. Clicking a finished one shows it in
@@ -45,8 +47,8 @@ use crate::model::library_list::{self, HistoryLine, Section};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
-use crate::ui::design::segments::Segments;
-use crate::ui::design::{control_size, fields};
+use crate::ui::design::glass::{self, CapsuleSegments, GlassSurface};
+use crate::ui::design::{control_size, fields, space};
 
 /// Most history entries listed.
 const HISTORY_LIMIT: usize = 60;
@@ -55,7 +57,7 @@ const HISTORY_LIMIT: usize = 60;
 pub struct LibraryPanel {
     root: Retained<NSView>,
     section: Cell<Section>,
-    picker: Segments,
+    picker: CapsuleSegments,
     search: Retained<NSSearchField>,
     /// The surface the search field stands on: what is shown and hidden
     /// with the section.
@@ -294,7 +296,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
     // Reopens on the section last shown (decision 50).
     let section = Section::at(settings::last_library_section());
     let titles = Section::ALL.map(|section| text(section_title(section)));
-    let picker = Segments::new(
+    let picker = CapsuleSegments::new(
         &titles,
         section.position(),
         sel!(librarySectionChanged:),
@@ -302,7 +304,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
         mtm,
     );
 
-    // The round's search field (`design::fields`): the field colour, as
+    // The round's search field (`design::fields`) in a glass well, as
     // high as the picker above it, outlined in the window's accent while
     // it is typed in.
     let search = fields::search_field(accent, mtm);
@@ -312,6 +314,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
         search.setAction(Some(sel!(librarySearchChanged:)));
     }
     let search_surface = fields::surface(&search, control_size::field(), mtm);
+    glass::restyle_field(&search_surface, control_size::field());
     search_surface.setHidden(!section.is_searchable());
 
     let list = NSStackView::new(mtm);
@@ -335,8 +338,14 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
     column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     column.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
     column.setSpacing(SECTION_GAP);
+    column.setEdgeInsets(objc2_foundation::NSEdgeInsets {
+        top: glass::ROW_MARGIN,
+        left: 0.0,
+        bottom: glass::ROW_MARGIN,
+        right: 0.0,
+    });
     column.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let padding = sidebar_metrics::side_padding();
+    let padding = glass::ROW_MARGIN;
     let clip = scroll.contentView();
     let parts: [(&NSView, f64); 3] = [
         (picker.view(), 2.0 * padding),
@@ -351,9 +360,23 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
                 .constraintEqualToAnchor_constant(&column.widthAnchor(), -inset),
         );
     }
+    // The glass stands a little in from the sidebar's edges, so it reads
+    // as a card over the sidebar rather than a new sidebar.
+    let card = GlassSurface::new(glass::SURFACE_RADIUS, false, mtm);
+    card.addSubview(&column);
+    constraints.extend(super::page_card::fill(&column, &card));
     let root = NSView::new(mtm);
-    root.addSubview(&column);
-    constraints.extend(super::page_card::fill(&column, &root));
+    root.addSubview(&card);
+    let side = sidebar_metrics::side_padding().min(space::TIGHT);
+    constraints.extend([
+        card.topAnchor().constraintEqualToAnchor(&root.topAnchor()),
+        card.bottomAnchor()
+            .constraintEqualToAnchor(&root.bottomAnchor()),
+        card.leadingAnchor()
+            .constraintEqualToAnchor_constant(&root.leadingAnchor(), side),
+        card.trailingAnchor()
+            .constraintEqualToAnchor_constant(&root.trailingAnchor(), -side),
+    ]);
     constraints.extend([
         document
             .topAnchor()

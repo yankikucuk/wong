@@ -2,9 +2,10 @@
 //! over the current page without opening a tab, like Zen's.
 //!
 //! ⌥-click on a link opens the page on a large card over a dimmed page.
-//! The card and the column of buttons beside it are floating surfaces of
-//! the round (decision 55, ADR 0034): opaque, hairlined, with the
-//! family's shadow, over the scrim colour.
+//! The card holds the page, so it stays a plain floating surface of the
+//! browser window (ADR 0034); the column of buttons beside it is Glance's
+//! chrome and is a capsule of indigo glass (decision 65/3A, ADR 0042)
+//! with periwinkle symbols.
 //! Three buttons beside it: Close, Open as Tab (the preview becomes a real
 //! tab next to the current one, page and history kept) and Open in Split
 //! View. A click on the dimmed area, Esc, or selecting another tab closes
@@ -31,6 +32,7 @@ use super::{BrowserWindowController, OPEN_WINDOWS};
 use crate::localization::{Text, text};
 use crate::ui::design::colors::{self, Token};
 use crate::ui::design::controls::{self};
+use crate::ui::design::glass::{GlassSurface, Tone};
 use crate::ui::design::surface::FloatingSurface;
 use crate::ui::design::{control_size, radius, space, symbol_size};
 
@@ -237,7 +239,9 @@ fn build_overlay(
         buttons.addArrangedSubview(&glance_button(symbol, label, action, target, mtm));
     }
     buttons.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let column = FloatingSurface::new(floating, true, mtm);
+    // A capsule: its corners are half its width.
+    let column_radius = control_size::icon_button() / 2.0 + BUTTONS_PADDING;
+    let column = GlassSurface::new(column_radius, true, mtm);
     column.addSubview(&buttons);
 
     overlay.addSubview(&scrim);
@@ -281,7 +285,7 @@ fn glance_button(
 ) -> Retained<NSButton> {
     let button =
         controls::symbol_button(symbol, symbol_size::LARGE, text(label), action, target, mtm);
-    button.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
+    button.setContentTintColor(Some(&Tone::Accent.token().color()));
     for constraint in [
         button
             .widthAnchor()
