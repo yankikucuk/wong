@@ -252,3 +252,68 @@ are app-bound, managed and private "persisted" domains).
   launch.
 - Clearing website data from Settings does not touch the extension pages'
   store; removing an extension does, for that extension's origin.
+
+## A WebSocket in an MV3 service worker hangs its process (2026-11-18)
+
+### Context
+
+Decision 76: with Yankı's signed-in Bitwarden data, the official Chrome
+build's toolbar button opened nothing, or an empty popover. With a fresh
+state the popup worked. Bisection had pointed at Bitwarden's own
+`LocalStorage.db`, which is where a signed-in account lives.
+
+### What was found
+
+Safari's Web Inspector, attached through the Develop menu (extension
+contexts follow the Developer switch since this investigation), could
+show the background's host page and the popup page, but the service
+worker never answered a console evaluation. A `sample` of the extension's
+WebContent process showed why. WebKit runs an extension's service worker
+on that process's **main thread** (`WorkerMainRunLoop`), and the main
+thread was parked for good in:
+
+```
+constructJSWebSocket1
+  WebSocket::create / WebSocket::connect
+    WorkerThreadableWebSocketChannel::WorkerThreadableWebSocketChannel
+      waitWithSTWParticipation(BinarySemaphore&)
+```
+
+The worker-side WebSocket channel waits for a task on the main thread
+while it is itself running on the main thread, so it waits forever (no
+CPU use). Nothing else in that process runs again: no timers, no
+messages from the popup, no inspector.
+
+Bitwarden opens that WebSocket only for a signed-in account:
+`MainBackground.bootstrap()` ends with a 500 ms `setTimeout` that calls
+`serverNotificationsService.startListening()`, which connects SignalR
+(`SignalRConnectionService.connect$`, `skipNegotiation: true`,
+`transport: WebSockets`) and so `WebSocketTransport.connect` runs
+`new WebSocket(...)`. That is why the background's logs stopped right
+after start-up and why removing the signed-in state "fixed" it.
+
+A six-line Manifest V3 extension whose service worker only calls
+`new WebSocket("wss://example.invalid/hub")` from a `setTimeout` hangs
+the same way in a fresh home (main thread: `DOMTimer::fired` ->
+`ScheduledAction::execute(WorkerGlobalScope&)` -> the stack above), and
+its popup never appears. The same extension with `fetch` instead answers
+its popup at once. WebKit build 22625.1.29.11.28 on macOS 27.0.1.
+
+### Decision
+
+wong is not at fault and changes nothing in its glue for this: the
+service worker's thread, and the WebSocket channel, are WebKit's. No
+public API chooses where an extension's service worker runs or keeps
+`new WebSocket` from creating its channel. A workaround would have to
+change the extension's own code or manifest (for example a
+`connect-src` that refuses `wss:`, which makes the constructor fail
+before the channel is made), which is a product decision, not glue.
+
+### Consequences
+
+- Any Manifest V3 extension whose service worker opens a WebSocket
+  hangs its pages in wong (and, by the same code path, presumably in any
+  app using WebKit's extension API; Safari was not tried). Bitwarden's
+  Chrome build is unusable while signed in. Its Firefox (MV2) build runs
+  its background as a page, where WebSocket works.
+- Listed in `docs/KNOWN-ISSUES.md`; worth reporting to WebKit.

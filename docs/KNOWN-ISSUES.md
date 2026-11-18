@@ -861,6 +861,18 @@ Performance:
   is not. Reproduced 2026-11-18 by seeding the store with old
   interaction (ADR 0044). Public API has no way to turn tracking
   prevention off for a store or exempt an origin.
+- **A WebSocket in an MV3 service worker hangs the extension.** WebKit
+  runs an extension's service worker on its WebContent process's main
+  thread, and `new WebSocket(...)` there waits for a main-thread task
+  that can never run (`WorkerThreadableWebSocketChannel`). The process
+  stops for good: no background, no popup, no inspector. Bitwarden's
+  Chrome build does this as soon as an account is signed in (its SignalR
+  notifications), so its popup opens empty or not at all; signed out it
+  works. Reproduced 2026-11-18 with a six-line extension in a fresh home
+  (ADR 0044, "A WebSocket in an MV3 service worker hangs its process").
+  WebKit's to fix; Bitwarden's Firefox (MV2) build is not affected. A
+  wong workaround would mean changing the extension's code or manifest;
+  not decided.
 - **`chrome.scripting.ExecutionWorld` is missing in WebKit.** Bitwarden's
   MV3 build reads `chrome.scripting.ExecutionWorld.ISOLATED` when it
   injects its autofill scripts, which throws an unhandled rejection
