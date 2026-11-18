@@ -48,16 +48,36 @@ impl BrowserWindowController {
         }
     }
 
-    /// The warning for the page `web_view` shows, if it gets one.
+    /// The warning for the page `web_view` shows, if it gets one. A page
+    /// of an overlay network that came through the tab's proxy gets none
+    /// (decision 60c, `https_only::is_proxied_overlay_host`).
     fn warning_for(&self, web_view: &WKWebView) -> Option<ConnectionWarning> {
         let has_password_field = self
             .ivars()
             .password_pages
             .borrow()
             .contains(&page_key(web_view));
-        let scheme = unsafe { web_view.URL() }
+        let url = unsafe { web_view.URL() };
+        let scheme = url
+            .as_ref()
             .and_then(|url| url.scheme())
             .map(|scheme| scheme.to_string());
+        let host = url
+            .as_ref()
+            .and_then(|url| url.host())
+            .map(|host| host.to_string());
+        if scheme
+            .as_deref()
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http"))
+            && host.as_deref().is_some_and(|host| {
+                crate::model::https_only::is_proxied_overlay_host(
+                    host,
+                    super::navigation::store_proxy(web_view).as_ref(),
+                )
+            })
+        {
+            return None;
+        }
         connection_warning(
             scheme.as_deref(),
             self.page_origin(web_view),

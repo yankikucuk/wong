@@ -398,7 +398,7 @@ impl BrowserWindowController {
         else {
             return;
         };
-        if self.http_verdict(&url) == HttpVerdict::Refuse {
+        if self.http_verdict(web_view, &url) == HttpVerdict::Refuse {
             self.open_from_page_menu(address, true);
             return;
         }

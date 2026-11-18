@@ -10,7 +10,11 @@
 //!   addresses in the loopback, private-network and link-local ranges
 //!   listed at [`is_local_host`];
 //! - **for the running session**, after the user chose "Open Anyway" on
-//!   the page that explains the refusal ([`SessionHosts`]).
+//!   the page that explains the refusal ([`SessionHosts`]);
+//! - **always**, without asking, for hosts of the overlay networks I2P
+//!   and Yggdrasil, but only in a store whose proxy carries them
+//!   (decision 60c, [`is_proxied_overlay_host`]). Those networks encrypt
+//!   end to end themselves and their sites rarely offer https.
 //!
 //! Everything else is refused before a request is sent. Requests inside a
 //! page (pictures, scripts, frames) are not decided here: WebKit's
@@ -23,6 +27,8 @@
 
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
+
+use crate::model::proxies::Proxy;
 
 /// What to do with a navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,18 +67,26 @@ impl SessionHosts {
 /// Decides a navigation to `scheme://host` in a tab. `is_main_frame` says
 /// whether it replaces the tab's page (frames inside a page are left to
 /// WebKit's mixed-content rules); `allowed` is the list of the window's
-/// browsing mode.
+/// browsing mode; `proxy` is the proxy of the tab's data store, if it
+/// has one.
 pub fn decide(
     scheme: &str,
     host: Option<&str>,
     is_main_frame: bool,
     allowed: &SessionHosts,
+    proxy: Option<&Proxy>,
 ) -> HttpVerdict {
     if !is_main_frame || !scheme.eq_ignore_ascii_case("http") {
         return HttpVerdict::Proceed;
     }
     match host {
-        Some(host) if is_local_host(host) || allowed.allows(host) => HttpVerdict::Proceed,
+        Some(host)
+            if is_local_host(host)
+                || allowed.allows(host)
+                || is_proxied_overlay_host(host, proxy) =>
+        {
+            HttpVerdict::Proceed
+        }
         // An http address without a host goes nowhere; refusing it is the
         // answer that cannot be wrong.
         _ => HttpVerdict::Refuse,
@@ -111,6 +125,46 @@ pub fn is_local_host(host: &str) -> bool {
         Ok(address) => is_local_ipv6(address),
         Err(_) => false,
     }
+}
+
+/// Whether a plain http page of `host` opens without the warning and
+/// without the refusal page (decision 60c): `host` belongs to an overlay
+/// network ([`is_overlay_network_host`]) and the tab's store sends it
+/// through `proxy`. Without a proxy such a name would go to the ordinary
+/// DNS, which cannot answer it and learns the name; a domain the proxy
+/// excludes would do the same, so it is not exempt either.
+pub fn is_proxied_overlay_host(host: &str, proxy: Option<&Proxy>) -> bool {
+    let Some(proxy) = proxy else {
+        return false;
+    };
+    is_overlay_network_host(host) && !proxy.excludes(host)
+}
+
+/// Whether `host` names a site on an overlay network that encrypts its
+/// traffic end to end by itself, so plain http there is not readable on
+/// the way:
+///
+/// | Network | Hosts |
+/// |---------|-------|
+/// | I2P | names under `.i2p` (including `.b32.i2p`) |
+/// | Yggdrasil | names under `.ygg` (Alfis), addresses in `200::/7` |
+///
+/// The top-level names alone (`i2p`, `ygg`) are not sites.
+pub fn is_overlay_network_host(host: &str) -> bool {
+    let host = normalized(host);
+    if host.ends_with(".i2p") || host.ends_with(".ygg") {
+        return true;
+    }
+    match host.parse::<Ipv6Addr>() {
+        Ok(address) => is_yggdrasil_address(address),
+        Err(_) => false,
+    }
+}
+
+/// Yggdrasil's addresses (`200::/8`) and subnets (`300::/8`): together
+/// `200::/7`.
+fn is_yggdrasil_address(address: Ipv6Addr) -> bool {
+    address.segments()[0] & 0xfe00 == 0x0200
 }
 
 /// A host as it is compared: lower case, without the brackets around an
@@ -157,16 +211,19 @@ mod tests {
     #[test]
     fn plain_http_to_a_public_host_is_refused() {
         assert_eq!(
-            decide("http", Some("old.example"), true, &nobody()),
+            decide("http", Some("old.example"), true, &nobody(), None),
             HttpVerdict::Refuse
         );
         assert_eq!(
-            decide("HTTP", Some("8.8.8.8"), true, &nobody()),
+            decide("HTTP", Some("8.8.8.8"), true, &nobody(), None),
             HttpVerdict::Refuse
         );
-        assert_eq!(decide("http", None, true, &nobody()), HttpVerdict::Refuse);
         assert_eq!(
-            decide("http", Some(""), true, &nobody()),
+            decide("http", None, true, &nobody(), None),
+            HttpVerdict::Refuse
+        );
+        assert_eq!(
+            decide("http", Some(""), true, &nobody(), None),
             HttpVerdict::Refuse
         );
     }
@@ -175,13 +232,13 @@ mod tests {
     fn other_schemes_and_frames_are_not_this_rules_business() {
         for scheme in ["https", "file", "wong", "about", "data"] {
             assert_eq!(
-                decide(scheme, Some("old.example"), true, &nobody()),
+                decide(scheme, Some("old.example"), true, &nobody(), None),
                 HttpVerdict::Proceed,
                 "{scheme}"
             );
         }
         assert_eq!(
-            decide("http", Some("old.example"), false, &nobody()),
+            decide("http", Some("old.example"), false, &nobody(), None),
             HttpVerdict::Proceed
         );
     }
@@ -191,12 +248,12 @@ mod tests {
         let mut allowed = nobody();
         allowed.allow("Old.Example.");
         assert_eq!(
-            decide("http", Some("old.example"), true, &allowed),
+            decide("http", Some("old.example"), true, &allowed, None),
             HttpVerdict::Proceed
         );
         for other in ["www.old.example", "example", "notold.example"] {
             assert_eq!(
-                decide("http", Some(other), true, &allowed),
+                decide("http", Some(other), true, &allowed, None),
                 HttpVerdict::Refuse,
                 "{other}"
             );
@@ -218,9 +275,114 @@ mod tests {
         allowed.allow(" . ");
         assert!(!allowed.allows(""));
         assert_eq!(
-            decide("http", Some(""), true, &allowed),
+            decide("http", Some(""), true, &allowed, None),
             HttpVerdict::Refuse
         );
+    }
+
+    fn some_proxy() -> Proxy {
+        Proxy {
+            kind: crate::model::proxies::ProxyKind::Socks5,
+            host: "127.0.0.1".to_string(),
+            port: 4447,
+            username: String::new(),
+            has_password: false,
+            excluded_domains: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn overlay_hosts_open_over_http_only_through_a_proxy() {
+        let proxy = some_proxy();
+        for host in [
+            "site.i2p",
+            "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrst.b32.i2p",
+            "Forum.I2P.",
+            "alfis.ygg",
+            "200:1234::1",
+            "[201:abcd::5]",
+            "300:1::1",
+            "3ff:ffff::1",
+        ] {
+            assert_eq!(
+                decide("http", Some(host), true, &nobody(), Some(&proxy)),
+                HttpVerdict::Proceed,
+                "{host}"
+            );
+            assert!(is_proxied_overlay_host(host, Some(&proxy)), "{host}");
+            // The same host in a store without a proxy keeps today's rule.
+            assert_eq!(
+                decide("http", Some(host), true, &nobody(), None),
+                HttpVerdict::Refuse,
+                "{host}"
+            );
+            assert!(!is_proxied_overlay_host(host, None), "{host}");
+        }
+    }
+
+    #[test]
+    fn every_other_http_site_keeps_its_rule_behind_a_proxy() {
+        let proxy = some_proxy();
+        for host in [
+            "old.example",
+            "i2p",
+            "ygg",
+            "i2p.example",
+            "ygg.example.com",
+            "notreally.i2p.example",
+            "8.8.8.8",
+            "100::1",
+            "1ff:ffff::1",
+            "400::1",
+            "2001:db8::1",
+        ] {
+            assert_eq!(
+                decide("http", Some(host), true, &nobody(), Some(&proxy)),
+                HttpVerdict::Refuse,
+                "{host}"
+            );
+        }
+        // Local hosts still open without asking, as before.
+        assert_eq!(
+            decide("http", Some("localhost"), true, &nobody(), Some(&proxy)),
+            HttpVerdict::Proceed
+        );
+    }
+
+    #[test]
+    fn an_overlay_host_the_proxy_excludes_is_not_exempt() {
+        let mut proxy = some_proxy();
+        proxy.excluded_domains = vec!["forum.i2p".to_string()];
+        assert!(!is_proxied_overlay_host("forum.i2p", Some(&proxy)));
+        assert!(!is_proxied_overlay_host("www.forum.i2p", Some(&proxy)));
+        assert!(is_proxied_overlay_host("other.i2p", Some(&proxy)));
+        assert_eq!(
+            decide("http", Some("forum.i2p"), true, &nobody(), Some(&proxy)),
+            HttpVerdict::Refuse
+        );
+    }
+
+    #[test]
+    fn yggdrasil_addresses_end_where_200_slash_7_ends() {
+        for host in [
+            "200::",
+            "201::1",
+            "2ff:ffff::1",
+            "300::",
+            "3ff:ffff:ffff::1",
+        ] {
+            assert!(is_overlay_network_host(host), "{host}");
+        }
+        for host in [
+            "1ff:ffff::1",
+            "400::",
+            "::200",
+            "fc00::1",
+            "2001:db8::1",
+            "::ffff:2.0.0.1",
+        ] {
+            assert!(!is_overlay_network_host(host), "{host}");
+        }
     }
 
     #[test]

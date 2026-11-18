@@ -77,6 +77,25 @@ pub fn apply(store: &WKWebsiteDataStore, scope: &ProxyScope) {
     }
 }
 
+/// The store a stored proxy belongs to: a container's store by its
+/// identifier, the shared store by having none. Private windows'
+/// stores (not persistent) belong to no scope and never get a proxy.
+pub fn scope_of(store: &WKWebsiteDataStore) -> Option<ProxyScope> {
+    if let Some(identifier) = unsafe { store.identifier() } {
+        let id = identifier.UUIDString().to_string().to_ascii_lowercase();
+        return Some(ProxyScope::Container(id));
+    }
+    unsafe { store.isPersistent() }.then_some(ProxyScope::Shared)
+}
+
+/// The proxy `store`'s traffic goes through, as the settings say.
+pub fn proxy_of(store: &WKWebsiteDataStore) -> Option<Proxy> {
+    let scope = scope_of(store)?;
+    crate::services::settings::containers()
+        .proxy(&scope)
+        .cloned()
+}
+
 /// The saved password of the proxy of `scope`, or an empty string.
 pub fn saved_password(scope: &ProxyScope) -> String {
     security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, scope.keychain_account())

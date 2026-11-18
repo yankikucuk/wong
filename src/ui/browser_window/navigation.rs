@@ -429,15 +429,26 @@ impl BrowserWindowController {
         }
     }
 
-    /// wong's https-only rule for a navigation of the tab's own page
-    /// (`model::https_only`).
-    pub(super) fn http_verdict(&self, destination: &NSURL) -> HttpVerdict {
+    /// wong's https-only rule for a navigation of `web_view`'s own page
+    /// (`model::https_only`). The tab's data store matters: overlay
+    /// network hosts open over http in a store with a proxy (decision
+    /// 60c).
+    pub(super) fn http_verdict(&self, web_view: &WKWebView, destination: &NSURL) -> HttpVerdict {
         let scheme = destination
             .scheme()
             .map(|scheme| scheme.to_string())
             .unwrap_or_default();
         let host = destination.host().map(|host| host.to_string());
-        self.with_http_hosts(|allowed| https_only::decide(&scheme, host.as_deref(), true, allowed))
+        // Only plain http is this rule's business; the store is looked
+        // up for it alone, not for every https page.
+        let proxy = if scheme.eq_ignore_ascii_case("http") {
+            store_proxy(web_view)
+        } else {
+            None
+        };
+        self.with_http_hosts(|allowed| {
+            https_only::decide(&scheme, host.as_deref(), true, allowed, proxy.as_ref())
+        })
     }
 
     /// Explains in `web_view` that `refused` was not opened because it is
@@ -494,7 +505,7 @@ impl BrowserWindowController {
             // Only the explanation page stands for an address the rule
             // refuses; every other error page is about a load that was
             // let through.
-            .filter(|refused| self.http_verdict(refused) == HttpVerdict::Refuse);
+            .filter(|refused| self.http_verdict(web_view, refused) == HttpVerdict::Refuse);
         let (true, Some(refused)) = (clicked_here, refused) else {
             return;
         };
@@ -582,7 +593,7 @@ impl BrowserWindowController {
         if let Some(destination) = destination.as_deref()
             && is_main_frame_navigation(action)
             && !self.is_generated_page_load(web_view, destination)
-            && self.http_verdict(destination) == HttpVerdict::Refuse
+            && self.http_verdict(web_view, destination) == HttpVerdict::Refuse
         {
             self.show_http_refusal(web_view, destination);
             return WKNavigationActionPolicy::Cancel;
@@ -744,4 +755,11 @@ impl BrowserWindowController {
         waiting.update_texts();
         waiting.set_visible(waiting_for_protection);
     }
+}
+
+/// The proxy of the data store `web_view` uses (decision 60a), if it has
+/// one. Private windows' stores never do.
+pub(super) fn store_proxy(web_view: &WKWebView) -> Option<crate::model::proxies::Proxy> {
+    let store = unsafe { web_view.configuration().websiteDataStore() };
+    crate::services::proxy_configuration::proxy_of(&store)
 }

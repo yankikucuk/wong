@@ -105,6 +105,20 @@ impl Proxy {
         }
     }
 
+    /// Whether `host` is left out of the proxy by an excluded domain.
+    ///
+    /// Network.framework matches an excluded domain as a suffix of the
+    /// host name. This check matches any suffix too, not only whole
+    /// labels, so it never calls a host proxied that Network.framework
+    /// may connect to directly: wong relaxes its plain http rule only for
+    /// hosts that surely go through the proxy (`https_only`).
+    pub fn excludes(&self, host: &str) -> bool {
+        let host = normalized_host(host);
+        self.excluded_domains
+            .iter()
+            .any(|domain| host.ends_with(domain.as_str()))
+    }
+
     /// Drops a stored proxy that would not pass [`validate`] (a settings
     /// file edited by hand, or written by a later version), so nothing
     /// unchecked reaches Network.framework.
@@ -481,6 +495,24 @@ mod tests {
                 "bad_domain".to_string()
             ))
         );
+    }
+
+    #[test]
+    fn excluded_domains_cover_every_suffix() {
+        let mut typed = socks("127.0.0.1", "9050");
+        typed.excluded_domains = "example.com".to_string();
+        let proxy = validate(&typed).unwrap().proxy.unwrap();
+        for host in [
+            "example.com",
+            "www.example.com",
+            "EXAMPLE.COM.",
+            "notexample.com",
+        ] {
+            assert!(proxy.excludes(host), "{host}");
+        }
+        for host in ["example.org", "example.com.evil", "com"] {
+            assert!(!proxy.excludes(host), "{host}");
+        }
     }
 
     #[test]
