@@ -39,10 +39,15 @@ pub enum PageMessage {
         password: Secret,
         action: Option<String>,
     },
-    /// A username or password field got focus or a click; `rect` is
-    /// `None` when the script could not place it (a frame it cannot see
-    /// out of).
-    Focus { rect: Option<FieldRect> },
+    /// A username or password field got the focus; `rect` is `None` when
+    /// the script could not place it (a frame it cannot see out of).
+    /// `open_menu` is set only for the user's own click or arrow key on
+    /// the field (trusted events, security review M1); a plain focus
+    /// only records the field for ⌘\.
+    Focus {
+        rect: Option<FieldRect>,
+        open_menu: bool,
+    },
 }
 
 #[derive(Deserialize)]
@@ -59,6 +64,8 @@ struct RawMessage {
     field: Option<String>,
     #[serde(default)]
     rect: Option<RawRect>,
+    #[serde(default)]
+    open_menu: bool,
 }
 
 #[derive(Deserialize)]
@@ -136,7 +143,10 @@ fn focus(raw: &RawMessage) -> Option<PageMessage> {
             height: rect.height,
         })
     });
-    Some(PageMessage::Focus { rect })
+    Some(PageMessage::Focus {
+        rect,
+        open_menu: raw.open_menu,
+    })
 }
 
 #[cfg(test)]
@@ -168,9 +178,10 @@ mod tests {
             r#"{"kind":"focus","field":"password","rect":{"x":10,"y":20.5,"width":200,"height":30}}"#
                 .to_string(),
         );
-        let Some(PageMessage::Focus { rect }) = message else {
+        let Some(PageMessage::Focus { rect, open_menu }) = message else {
             panic!("a focus report");
         };
+        assert!(!open_menu, "a focus alone opens no menu");
         assert_eq!(
             rect,
             Some(FieldRect {
@@ -180,6 +191,18 @@ mod tests {
                 height: 30.0
             })
         );
+    }
+
+    #[test]
+    fn only_a_gesture_report_asks_for_the_menu() {
+        let message = parse(r#"{"kind":"focus","field":"username","open_menu":true}"#.to_string());
+        assert!(matches!(
+            message,
+            Some(PageMessage::Focus {
+                open_menu: true,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -227,6 +250,12 @@ mod tests {
             r#"{"kind":"focus","field":"username","rect":{"x":1e300,"y":0,"width":-5,"height":1}}"#
                 .to_string(),
         );
-        assert!(matches!(message, Some(PageMessage::Focus { rect: None })));
+        assert!(matches!(
+            message,
+            Some(PageMessage::Focus {
+                rect: None,
+                open_menu: false
+            })
+        ));
     }
 }

@@ -217,7 +217,7 @@ impl BrowserWindowController {
                 };
                 self.offer_to_save(web_view, submission);
             }
-            PageMessage::Focus { rect, .. } => {
+            PageMessage::Focus { rect, open_menu } => {
                 // A tab that is not on screen cannot have the user's
                 // click in it (M2).
                 if !self.web_view_is_shown(web_view) {
@@ -234,6 +234,17 @@ impl BrowserWindowController {
                 let Some(place) = self.password_place(web_view) else {
                     return;
                 };
+                // Only the user's own click or ↓ on the field opens the
+                // menu, and not again right after they dismissed it (M1).
+                let may_open = self
+                    .ivars()
+                    .passwords
+                    .borrow()
+                    .menu_state
+                    .may_open(page_key(web_view), Instant::now());
+                if !open_menu || !may_open {
+                    return;
+                }
                 let logins = passwords::with(|manager| manager.matching(&origin, &place));
                 if !logins.is_empty() {
                     self.request_password_menu(MenuRequest {
@@ -538,7 +549,15 @@ impl BrowserWindowController {
             .borrow_mut()
             .menu_state
             .shown(Instant::now());
-        menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&web_view));
+        let chosen = menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&web_view));
+        if !chosen {
+            // Dismissed: the page cannot push it back at once (M1).
+            self.ivars()
+                .passwords
+                .borrow_mut()
+                .menu_state
+                .dismissed(Instant::now());
+        }
     }
 
     /// Whether `web_view` is on screen in this window: the selected tab

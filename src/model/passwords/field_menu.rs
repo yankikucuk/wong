@@ -82,14 +82,6 @@ impl FieldMenuState {
         self.generation
     }
 
-    /// The generation of the request waiting for tab `page`, if it is the
-    /// current one.
-    pub fn current_for(&self, page: usize) -> Option<u64> {
-        self.current
-            .filter(|(current_page, _)| *current_page == page)
-            .map(|(_, generation)| generation)
-    }
-
     /// The menu of the current request appeared at `now`.
     pub fn shown(&mut self, now: Instant) {
         self.shown_at = Some(now);
@@ -193,7 +185,6 @@ mod tests {
         };
         assert!(!state.accept(&stale, 7, true, at(start, 900)));
         assert!(!state.accept(&stale, 8, true, at(start, 900)));
-        assert_eq!(state.current_for(7), None);
     }
 
     #[test]

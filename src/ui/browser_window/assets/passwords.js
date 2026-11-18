@@ -290,7 +290,10 @@
     return { x, y, width: rect.width, height: rect.height };
   }
 
-  function reportFocus(element) {
+  // Tells wong which login field has the focus (where ⌘\ fills). With
+  // `openMenu` it also asks for the field menu; that is only ever done for
+  // the user's own click or arrow key on the field (security review M1).
+  function reportFocus(element, openMenu) {
     if (filling) {
       return;
     }
@@ -301,26 +304,52 @@
     channel.postMessage(JSON.stringify({
       kind: "focus",
       field: isPasswordField(element) ? "password" : "username",
+      open_menu: openMenu,
       rect: topRect(element),
     }));
   }
 
-  let focusedBeforeClick = false;
-  function onPointerDown(event) {
-    focusedBeforeClick = event.target === document.activeElement;
+  // The user's last real press on a login field: a trusted pointerdown
+  // (never one a page script dispatched), and when.
+  const GESTURE_WINDOW_MS = 1000;
+  let gesture = { field: null, at: 0 };
+
+  function userIsActing() {
+    // Absent in old engines: then the trusted event alone decides.
+    return !navigator.userActivation || navigator.userActivation.isActive;
   }
+
+  function onPointerDown(event) {
+    gesture = event.isTrusted && isInput(event.target)
+      ? { field: event.target, at: Date.now() } : { field: null, at: 0 };
+  }
+
+  // The click that follows the user's own pointerdown on the same field
+  // opens the menu. A focus that a page moves by script never does.
   function onClickField(event) {
-    // A field that had focus already gets no focus event: the click asks
-    // for the menu again.
-    if (focusedBeforeClick && isInput(event.target)) {
-      reportFocus(event.target);
+    const field = event.target;
+    const fresh = gesture.field === field && Date.now() - gesture.at <= GESTURE_WINDOW_MS;
+    if (event.isTrusted && fresh && userIsActing()) {
+      reportFocus(field, true);
+    }
+    gesture = { field: null, at: 0 };
+  }
+
+  // ↓ (or ⌥↓) in a login field opens the menu from the keyboard.
+  function onArrowDown(event) {
+    const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey;
+    if (event.isTrusted && event.key === "ArrowDown" && plain && isInput(event.target) &&
+        userIsActing()) {
+      reportFocus(event.target, true);
     }
   }
 
   document.addEventListener("submit", onSubmit, true);
   document.addEventListener("click", onActivate, true);
   document.addEventListener("keydown", onKeyDown, true);
-  document.addEventListener("focusin", (event) => reportFocus(event.target), true);
+  document.addEventListener("keydown", onArrowDown, true);
+  // A focus only records the field for ⌘\; it opens nothing.
+  document.addEventListener("focusin", (event) => reportFocus(event.target, false), true);
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("click", onClickField, true);
   window.addEventListener("pagehide", onPageHide, true);
