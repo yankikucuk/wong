@@ -275,6 +275,17 @@ are never remembered.
   once no bookmark and no open tab is on its site, and all of them when
   you clear website data. The cache makes no request of its own.
 
+Everything that appears for a moment over the window (the ⌘L address
+palette and its suggestions, the site, Boost, theme, downloads and
+certificate panels, the find bar, the ⌃Tab switcher, the tab preview,
+Glance's buttons and the library) is drawn in the Settings window's
+colours in LookAway's shapes: a surface 24 points round with a thin
+rim, inner cards 14 points round, capsule buttons and segments, and key
+hints in keycaps (the palette's footer: ↑↓ select, ↩ open, ⌘↩ new tab,
+esc close). The downloads panel shows the running download's progress
+as a big rounded number. The blue accent marks only what is switched on
+and the field being typed in ([ADR 0042](docs/adr/0042-glass-panels.md)).
+
 ## Workspaces
 
 Workspaces keep tabs apart by purpose. The marks in the middle of the
@@ -1081,9 +1092,9 @@ src/
       icon_tiles.rs          gradient navigation tiles and grey row circles
       density.rs             Airy or Compact sizes
       corners.rs             surfaces whose corners follow the window's
-      surface.rs             the opaque surface of everything that floats
+      surface.rs             the opaque surface of the Glance card
+      transient.rs           transient surfaces: rounded surface, inner cards, rows, capsules, keycaps (ADR 0042)
       panel.rs               the panel: header, groups of rows, hint, switch, chip button
-      segments.rs            a segmented picker with a neutral chosen segment
       flipped_view.rs        a view with its origin at the top, for lists in scroll views
       option_cards.rs        the drawn miniature of wong in a choice tile
       fields.rs              text, password and search fields with an accent outline
@@ -1091,7 +1102,7 @@ src/
       dialog_window.rs       wong's own dialog window: card, icon tile, keycap buttons (ADR 0043)
       icon_grid.rs           a grid of icons to pick one from, keyboard and VoiceOver
       icon_plate.rs          site icons as shown: a light plate under dark marks
-      controls.rs            shared buttons, labels, key labels, hairlines
+      controls.rs            shared buttons, labels, keycaps, hairlines
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs
@@ -1159,6 +1170,7 @@ docs/adr/                    architecture decisions
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
 - [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
+- [0042: Transient surfaces](docs/adr/0042-glass-panels.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

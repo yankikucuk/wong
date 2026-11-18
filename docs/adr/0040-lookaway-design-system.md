@@ -156,3 +156,12 @@ switch; `start-options.*` are gone (ADR 0041, "The new tab page").
 - **One component for both looks**: Quiet Graphite's `option_cards`,
   `panel` and `segments` stay for the surfaces R2 and R3 have not reached,
   so nothing is half old, half new in between.
+
+## Later: R2 and decision 66
+
+R2 built the transient surfaces (ADR 0042). Its first version used the
+**Glass** tokens above; the owner rejected the blue surfaces (decision
+66), so `palette::glass` was removed and the transient surfaces take
+this record's window, card, control, selection and separator steps in
+LookAway's shapes. The choice tiles' wallpaper foot is kept as
+`palette::WALLPAPER_FOOT`.

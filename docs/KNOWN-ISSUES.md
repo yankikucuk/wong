@@ -697,3 +697,29 @@ Performance:
 - **A dialog cannot be moved while it is a sheet.** App-modal dialogs
   can be dragged by their card; a sheet stays where AppKit puts it, as an
   alert's did. Noted 2026-11-18.
+### From the transient surfaces (decisions 65/3A and 66, ADR 0042)
+
+- **Extension popups keep the system popover.** `NSPopover` has no
+  public API for its fill or corner radius, so the frame around an
+  extension's popup is the system's, following the window's appearance.
+  Seen with the official Bitwarden extension. Noted 2026-11-18.
+- **Seen on screen, in dark and light, English and Turkish:** the ⌘L
+  palette with typing, the selection moved down, a search shortcut
+  (`!w rust`), Search Tabs, the find bar, the site panel, the
+  certificate panel, Boost, the theme panel, the library and the
+  downloads panel (empty). Captures in the redesign's scratch folder
+  (`r2/shots`). They were opened by a temporary launch hook, never
+  committed, so the owner's keyboard was not used. Noted 2026-11-18.
+- **Seen only in the first (indigo) version, dark and English:** a real
+  download with its progress numeral, ⌘↩ opening a new tab, the ⌃Tab
+  switcher, the tab preview and Glance's buttons. The code paths did not
+  change with decision 66, only colours; they were not captured again
+  because they need keyboard or pointer input while the owner was using
+  the Mac. Noted 2026-11-18.
+- **Not tried:** a private window's surfaces (they share the standard
+  look by design), VoiceOver over the capsule segments and keycaps,
+  Increase Contrast, the suggestion list under a field edited in place
+  (it shares the palette's rows) and the packaged app. Noted 2026-11-18.
+- **Light captures were forced.** The light screenshots set wong's own
+  appearance through the temporary hook while the system was dark.
+  Noted 2026-11-18.
