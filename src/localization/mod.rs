@@ -977,6 +977,8 @@ pub enum Text {
     SettingsPasswordsLockNow,
     SettingsPasswordsUnlocked,
     SettingsPasswordsLocked,
+    PasswordReasonDelete,
+    PasswordReasonLockTimeout,
     PasswordImportTooMany,
     PasswordImportSkippedBadUsername,
     SettingsPasswordDamaged,

@@ -443,6 +443,18 @@ impl SettingsWindowController {
         if !password_dialogs::confirm_delete(&login, self.mtm()) {
             return;
         }
+        // Deleting cannot be undone: it needs the lock open (L10).
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.unlock(text(Text::PasswordReasonDelete), move |allowed| {
+                if allowed {
+                    controller.delete_login(&login);
+                }
+            });
+        });
+    }
+
+    fn delete_login(&self, login: &LoginMetadata) {
         if passwords::with(|manager| manager.delete(&login.id)).is_err() {
             password_dialogs::tell(
                 Text::PasswordDeleteFailed,
@@ -460,7 +472,23 @@ impl SettingsWindowController {
             .ok()
             .and_then(|index| LockTimeout::CHOICES.get(index))
         {
-            passwords::with(|manager| manager.set_lock_timeout(*choice));
+            let choice = *choice;
+            let current = passwords::with(|manager| manager.lock_timeout());
+            if !choice.is_longer_than(current) {
+                passwords::with(|manager| manager.set_lock_timeout(choice));
+                return;
+            }
+            // A longer unlock weakens the lock: only after an unlock (L10).
+            // Refused, the pop-up goes back to what is set.
+            let controller = self.retain();
+            passwords::with(|manager| {
+                manager.unlock(text(Text::PasswordReasonLockTimeout), move |allowed| {
+                    if allowed {
+                        passwords::with(|manager| manager.set_lock_timeout(choice));
+                    }
+                    controller.rebuild();
+                });
+            });
         }
     }
 

@@ -1085,6 +1085,8 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Şimdi Kilitle",
         Text::SettingsPasswordsUnlocked => "Şu an kilit açık",
         Text::SettingsPasswordsLocked => "Kilitli",
+        Text::PasswordReasonDelete => "kayıtlı bir şifreyi silmek",
+        Text::PasswordReasonLockTimeout => "kayıtlı şifrelerin kilidini daha uzun süre açık tutmak",
         Text::PasswordImportTooMany => {
             "Dışa aktarmada {limit} kayıttan fazlası var; wong bir seferde bu kadarını aktarmaz."
         }

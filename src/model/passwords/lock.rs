@@ -52,6 +52,14 @@ impl LockTimeout {
         }
     }
 
+    /// Whether this timeout keeps the manager unlocked longer than
+    /// `other` ("every time" is the shortest). Making it longer weakens
+    /// the lock, so it needs an unlock first (security review L10).
+    pub fn is_longer_than(self, other: LockTimeout) -> bool {
+        let span = |timeout: LockTimeout| timeout.duration().unwrap_or_default();
+        span(self) > span(other)
+    }
+
     /// The setting's stored text.
     pub fn code(self) -> String {
         match self {
@@ -401,6 +409,15 @@ mod tests {
         let harness = Harness::new(LockTimeout::DEFAULT);
         harness.gate.with_access("copy the password", |_| {});
         assert_eq!(harness.pending.borrow()[0].0, "copy the password");
+    }
+
+    #[test]
+    fn only_a_longer_timeout_counts_as_longer() {
+        assert!(LockTimeout::Minutes(60).is_longer_than(LockTimeout::Minutes(15)));
+        assert!(LockTimeout::Minutes(1).is_longer_than(LockTimeout::EveryTime));
+        assert!(!LockTimeout::EveryTime.is_longer_than(LockTimeout::Minutes(1)));
+        assert!(!LockTimeout::Minutes(5).is_longer_than(LockTimeout::Minutes(15)));
+        assert!(!LockTimeout::DEFAULT.is_longer_than(LockTimeout::DEFAULT));
     }
 
     #[test]

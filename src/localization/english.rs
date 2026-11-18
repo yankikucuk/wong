@@ -1072,6 +1072,8 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Lock Now",
         Text::SettingsPasswordsUnlocked => "Unlocked now",
         Text::SettingsPasswordsLocked => "Locked",
+        Text::PasswordReasonDelete => "delete a saved password",
+        Text::PasswordReasonLockTimeout => "keep saved passwords unlocked for longer",
         Text::PasswordImportTooMany => {
             "The export has more than {limit} entries, more than wong imports at once."
         }
