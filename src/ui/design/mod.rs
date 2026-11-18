@@ -23,6 +23,9 @@
 //!   the redesign's look.
 //! - `dialog_window`: wong's own dialog window, the card that replaces
 //!   `NSAlert` (ADR 0043): a builder that runs app-modal or as a sheet.
+//! - `glass`: the indigo glass of transient surfaces (decision 65/3A,
+//!   ADR 0042): the surface, inner cards, list rows, capsule buttons,
+//!   capsule segments, keycaps and key hints.
 //! - `fields`: text, password and search fields on a surface in the field
 //!   colour, outlined in the accent while they are edited.
 //! - `flipped_view`: a view whose origin is at the top left, so a list in
@@ -50,6 +53,7 @@ pub mod dialog;
 pub mod dialog_window;
 pub mod fields;
 pub mod flipped_view;
+pub mod glass;
 pub mod grouped;
 pub mod icon_grid;
 pub mod icon_plate;

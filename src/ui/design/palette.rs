@@ -215,66 +215,91 @@ pub fn ramp_step(position: usize, count: usize) -> RampStep {
     RAMP[index.min(last)]
 }
 
-/// The indigo glass of transient surfaces (decision 65/3A): the address
-/// palette, panels, popovers and the floating address bar. Defined now
-/// so the second round (R2) builds on the same values; nothing in R1
-/// draws with it yet, hence the allowance for unused values.
-#[allow(dead_code)]
+/// The indigo glass of transient surfaces (decision 65/3A, ADR 0042):
+/// the address palette, panels, popovers and the floating address bar,
+/// drawn by `design::glass`.
+///
+/// Glass is the same deep indigo in light and dark appearance, as
+/// LookAway's menu bar panel is, so the content on it is always light:
+/// a glass surface shows its content in the dark appearance, and the
+/// tokens below give the same shade for both appearances where a view
+/// might still be drawn in the light one.
 pub mod glass {
     use super::{Shade, Token};
 
-    /// The deepest indigo: the bottom of a glass surface's gradient.
+    /// The deepest indigo of LookAway's brand surfaces (its break
+    /// screen); kept with the research values for R3's full-window
+    /// moments.
+    #[allow(dead_code)]
     pub const INDIGO_900: Shade = Shade::opaque(0x02_0A_44);
-    /// The top of a glass surface's gradient.
+    /// The violet indigo of LookAway's brand surfaces; see `INDIGO_900`.
+    #[allow(dead_code)]
     pub const INDIGO_800: Shade = Shade::opaque(0x0E_08_5F);
-    /// The lighter middle of the gradient.
+    /// The lighter indigo of LookAway's brand surfaces (choice tiles'
+    /// thumbnails use it).
     pub const INDIGO_600: Shade = Shade::opaque(0x18_31_7A);
-    /// Small text and glyphs on glass (labels, countdown digits).
+    /// Small text and glyphs on glass that carry the brand (a group's
+    /// name, a header's symbol, a countdown's label).
     pub const PERIWINKLE: Shade = Shade::opaque(0x8E_98_ED);
-    /// The warm accent of brand surfaces.
+    /// The warm accent of brand surfaces; see `INDIGO_900`.
+    #[allow(dead_code)]
     pub const PINK: Shade = Shade::opaque(0xEE_5D_AC);
 
-    /// The tint laid over the material of a glass surface.
-    pub const FILL: Token = Token {
-        dark: Shade {
-            opacity: 0.82,
-            ..Shade::opaque(0x1C_24_6D)
-        },
-        light: Shade {
-            opacity: 0.78,
-            ..Shade::opaque(0x2A_33_86)
-        },
+    /// The top of a glass surface: violet indigo, a little translucent
+    /// so the blurred page behind tints it faintly.
+    pub const GRADIENT_TOP: Shade = Shade {
+        opacity: 0.93,
+        ..Shade::opaque(0x1C_1B_6B)
+    };
+    /// The bottom of a glass surface: a bluer, lighter indigo, the way
+    /// LookAway's panel brightens towards its foot.
+    pub const GRADIENT_BOTTOM: Shade = Shade {
+        opacity: 0.91,
+        ..Shade::opaque(0x23_34_86)
     };
 
-    /// A row card on glass: a little lighter than the glass.
-    pub const ROW: Token = Token {
-        dark: Shade::white(0.06),
-        light: Shade::white(0.08),
-    };
+    /// A token that is `shade` in both appearances.
+    const fn both(shade: Shade) -> Token {
+        Token {
+            dark: shade,
+            light: shade,
+        }
+    }
+
+    /// Text meant to be read first: white.
+    pub const TEXT_PRIMARY: Token = both(Shade::white(1.0));
+    /// Subtitles, details and hints: white at 66 %.
+    pub const TEXT_SECONDARY: Token = both(Shade::white(0.66));
+    /// Periwinkle as a token, for labels and symbols that name things.
+    pub const ACCENT: Token = both(PERIWINKLE);
+
+    /// An inner card on glass: translucent white over the indigo.
+    pub const ROW: Token = both(Shade::white(0.07));
+    /// The highlighted row of a list (the selected suggestion).
+    pub const SELECTION: Token = both(Shade::white(0.14));
+    /// The faint outline of the highlighted row.
+    pub const SELECTION_RIM: Token = both(Shade::white(0.12));
+    /// The one-point line between rows of a card.
+    pub const SEPARATOR: Token = both(Shade::white(0.09));
+    /// A text field's well on glass.
+    pub const FIELD: Token = both(Shade::white(0.09));
 
     /// The bright one-point rim of a glass surface.
-    pub const RIM: Token = Token {
-        dark: Shade::white(0.16),
-        light: Shade::white(0.24),
-    };
+    pub const RIM: Token = both(Shade::white(0.18));
 
-    /// A filled capsule on glass (the primary pill).
-    pub const PILL: Token = Token {
-        dark: Shade::white(0.25),
-        light: Shade::white(0.28),
-    };
+    /// The outline of a capsule button and of a keycap.
+    pub const PILL_RIM: Token = both(Shade::white(0.26));
 
     /// A segmented control's track on glass.
-    pub const SEGMENT_TRACK: Token = Token {
-        dark: Shade::opaque(0x0E_15_65),
-        light: Shade::opaque(0x0E_15_65),
-    };
-
+    pub const SEGMENT_TRACK: Token = both(Shade {
+        opacity: 0.85,
+        ..Shade::opaque(0x0E_15_65)
+    });
     /// A segmented control's chosen segment on glass.
-    pub const SEGMENT_CHOSEN: Token = Token {
-        dark: Shade::opaque(0x3C_48_94),
-        light: Shade::opaque(0x3C_48_94),
-    };
+    pub const SEGMENT_CHOSEN: Token = both(Shade::opaque(0x3C_48_94));
+
+    /// How dark the shadow under a glass surface is.
+    pub const SHADOW_OPACITY: f32 = 0.38;
 }
 
 #[cfg(test)]

@@ -90,6 +90,13 @@ impl ShapeView {
         view
     }
 
+    /// Fills the shape with `fill` from now on (a glass row that becomes
+    /// the highlighted one).
+    pub fn set_fill(&self, fill: Fill) {
+        self.ivars().fill.set(fill);
+        self.setNeedsDisplay(true);
+    }
+
     /// Draws a rim of `width` points in `token` inside the shape's edge,
     /// or none.
     pub fn set_rim(&self, rim: Option<(Token, f64)>) {
