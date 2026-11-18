@@ -41,11 +41,6 @@ impl Secret {
         std::str::from_utf8(&self.bytes).unwrap_or_default()
     }
 
-    /// The raw bytes, for the Keychain.
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
     /// A second, independent copy (also wiped when dropped), for the test
     /// store, which hands out what it keeps.
     #[cfg(test)]

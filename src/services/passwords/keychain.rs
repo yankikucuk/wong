@@ -2,10 +2,14 @@
 //! "Storage").
 //!
 //! One generic-password item per login in the user's login keychain: the
-//! password is the item's secret, the login's id its account, and the
-//! metadata `model::passwords::keychain_record` writes is its generic
-//! attribute. Every query names wong's service ([`service_name`]), so wong
-//! never reads, lists or deletes another program's items.
+//! login's id is its account; its secret is the password bound to its
+//! origin, container, switches and user name; its generic attribute
+//! repeats that metadata for listing without reading any secret
+//! (`model::passwords::keychain_record`). The secret is the authority:
+//! reading a password checks the attributes against it, and an item whose
+//! attributes were changed outside wong is [`StoreError::Damaged`]. Every
+//! query names wong's service ([`service_name`]), so wong never reads,
+//! lists or deletes another program's items.
 //!
 //! Why no access-control flag: an item that asks for Touch ID itself
 //! needs the data protection keychain, which needs a keychain access group
@@ -32,9 +36,9 @@ use objc2_security::{
     kSecReturnAttributes, kSecReturnData, kSecValueData,
 };
 
-use crate::model::passwords::keychain_record::{self, ITEM_DESCRIPTION};
+use crate::model::passwords::keychain_record::{self, ITEM_DESCRIPTION, SecretFormat, StoredLogin};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
-use crate::model::passwords::secret::Secret;
+use crate::model::passwords::secret::{Secret, wipe};
 use crate::model::passwords::store::{Listing, LoginStore, StoreError};
 
 /// The service of a release build's items.
@@ -143,7 +147,7 @@ impl LoginStore for KeychainStore {
         let mut listing = Listing::default();
         for item in items.iter() {
             match read_item(&item) {
-                Some(login) => listing.logins.push(login),
+                Some(stored) => listing.logins.push(stored.metadata),
                 None => listing.unreadable += 1,
             }
         }
@@ -155,7 +159,9 @@ impl LoginStore for KeychainStore {
         let label = CFString::from_str(&keychain_record::label(login));
         let description = CFString::from_str(ITEM_DESCRIPTION);
         let generic = CFData::from_bytes(&keychain_record::encode(login));
-        let secret = CFData::from_bytes(password.as_bytes());
+        let mut bound = keychain_record::encode_secret(login, password);
+        let secret = CFData::from_bytes(&bound);
+        wipe(&mut bound);
         // SAFETY: Security.framework's constants live for the process.
         let attributes = self.query(&[
             (unsafe { kSecAttrAccount }, account.as_ref()),
@@ -169,45 +175,31 @@ impl LoginStore for KeychainStore {
         status_result(status)
     }
 
+    /// Rewrites the item for the new metadata: the attributes and the
+    /// secret's binding, keeping the password (which must still match the
+    /// attributes it was listed with).
     fn update_metadata(&self, login: &LoginMetadata) -> Result<(), StoreError> {
-        let label = CFString::from_str(&keychain_record::label(login));
-        let generic = CFData::from_bytes(&keychain_record::encode(login));
-        // SAFETY: Security.framework's constants live for the process.
-        let changes = dictionary(&[
-            (unsafe { kSecAttrLabel }, label.as_ref()),
-            (unsafe { kSecAttrGeneric }, generic.as_ref()),
-        ]);
-        self.update(&login.id, &changes)
+        let (stored, password) = self.read_checked(&login.id)?;
+        if stored.metadata.id != login.id {
+            return Err(StoreError::Damaged);
+        }
+        self.write_bound(login, &password)
     }
 
     fn update_password(&self, id: &LoginId, password: &Secret) -> Result<(), StoreError> {
-        let secret = CFData::from_bytes(password.as_bytes());
-        // SAFETY: Security.framework's constants live for the process.
-        let changes = dictionary(&[(unsafe { kSecValueData }, secret.as_ref())]);
-        self.update(id, &changes)
+        let (stored, _old) = self.read_checked(id)?;
+        self.write_bound(&stored.metadata, password)
     }
 
+    /// The password, after checking that the item's attributes say what
+    /// its secret is bound to. A format-1 item (bare password) is
+    /// rewritten in format 2 on the way.
     fn password(&self, id: &LoginId) -> Result<Secret, StoreError> {
-        let account = CFString::from_str(id.as_str());
-        let yes = CFBoolean::new(true);
-        // SAFETY: Security.framework's constants live for the process.
-        let query = self.query(&[
-            (unsafe { kSecAttrAccount }, account.as_ref()),
-            (unsafe { kSecReturnData }, yes.as_ref()),
-            (
-                unsafe { kSecMatchLimit },
-                unsafe { kSecMatchLimitOne }.as_ref(),
-            ),
-        ]);
-        let mut result: *const CFType = ptr::null();
-        // SAFETY: a well-formed query; `result` receives a +1 object.
-        let status = unsafe { SecItemCopyMatching(query.as_opaque(), &mut result) };
-        status_result(status)?;
-        // SAFETY: with kSecReturnData and kSecMatchLimitOne the result is
-        // a CFData (bridged to NSData); we own the +1 reference.
-        let data: Retained<NSData> = unsafe { Retained::from_raw(result.cast_mut().cast()) }
-            .ok_or(StoreError::Unavailable(status))?;
-        Secret::from_bytes(data.to_vec()).ok_or(StoreError::Unavailable(status))
+        let (stored, password) = self.read_checked(id)?;
+        if stored.format == SecretFormat::Legacy {
+            self.write_bound(&stored.metadata, &password)?;
+        }
+        Ok(password)
     }
 
     fn delete(&self, id: &LoginId) -> Result<(), StoreError> {
@@ -221,6 +213,78 @@ impl LoginStore for KeychainStore {
 }
 
 impl KeychainStore {
+    /// The item of `id`, attributes and secret in one read, with its
+    /// password once the binding is checked: a format-2 secret must say
+    /// exactly what the attributes say; a format-1 secret is the bare
+    /// password (there is nothing to check it against).
+    fn read_checked(&self, id: &LoginId) -> Result<(StoredLogin, Secret), StoreError> {
+        let (stored, data) = self.read_full(id)?;
+        match stored.format {
+            SecretFormat::Legacy => {
+                let password = Secret::from_bytes(data).ok_or(StoreError::Damaged)?;
+                Ok((stored, password))
+            }
+            SecretFormat::Bound => {
+                let record =
+                    keychain_record::decode_secret(data).map_err(|_| StoreError::Damaged)?;
+                if keychain_record::binding_matches(&stored.metadata, &record) {
+                    Ok((stored, record.password))
+                } else {
+                    Err(StoreError::Damaged)
+                }
+            }
+        }
+    }
+
+    /// The attributes and the secret bytes of the item of `id`.
+    fn read_full(&self, id: &LoginId) -> Result<(StoredLogin, Vec<u8>), StoreError> {
+        let account = CFString::from_str(id.as_str());
+        let yes = CFBoolean::new(true);
+        // SAFETY: Security.framework's constants live for the process.
+        let query = self.query(&[
+            (unsafe { kSecAttrAccount }, account.as_ref()),
+            (unsafe { kSecReturnData }, yes.as_ref()),
+            (unsafe { kSecReturnAttributes }, yes.as_ref()),
+            (
+                unsafe { kSecMatchLimit },
+                unsafe { kSecMatchLimitOne }.as_ref(),
+            ),
+        ]);
+        let mut result: *const CFType = ptr::null();
+        // SAFETY: a well-formed query; `result` receives a +1 object.
+        let status = unsafe { SecItemCopyMatching(query.as_opaque(), &mut result) };
+        status_result(status)?;
+        // SAFETY: with kSecReturnData, kSecReturnAttributes and
+        // kSecMatchLimitOne the result is one CFDictionary (bridged to
+        // NSDictionary) holding the attributes and the data; we own it.
+        let item: Retained<NSDictionary<NSString, AnyObject>> =
+            unsafe { Retained::from_raw(result.cast_mut().cast()) }
+                .ok_or(StoreError::Unavailable(status))?;
+        let stored = read_item(&item).ok_or(StoreError::Damaged)?;
+        let data = item
+            .objectForKey(bridged(unsafe { kSecValueData }))
+            .and_then(|value| value.downcast::<NSData>().ok())
+            .map(|data| data.to_vec())
+            .ok_or(StoreError::Damaged)?;
+        Ok((stored, data))
+    }
+
+    /// Writes `login`'s attributes and its password bound to it.
+    fn write_bound(&self, login: &LoginMetadata, password: &Secret) -> Result<(), StoreError> {
+        let label = CFString::from_str(&keychain_record::label(login));
+        let generic = CFData::from_bytes(&keychain_record::encode(login));
+        let mut bound = keychain_record::encode_secret(login, password);
+        let secret = CFData::from_bytes(&bound);
+        wipe(&mut bound);
+        // SAFETY: Security.framework's constants live for the process.
+        let changes = dictionary(&[
+            (unsafe { kSecAttrLabel }, label.as_ref()),
+            (unsafe { kSecAttrGeneric }, generic.as_ref()),
+            (unsafe { kSecValueData }, secret.as_ref()),
+        ]);
+        self.update(&login.id, &changes)
+    }
+
     /// Applies `changes` to the item of the login with `id`.
     fn update(
         &self,
@@ -238,7 +302,7 @@ impl KeychainStore {
 
 /// The login an item's attributes describe, or `None` for one wong cannot
 /// read (left alone).
-fn read_item(item: &NSDictionary<NSString, AnyObject>) -> Option<LoginMetadata> {
+fn read_item(item: &NSDictionary<NSString, AnyObject>) -> Option<StoredLogin> {
     // SAFETY: Security.framework's constants live for the process; a
     // CFString key is toll-free bridged to NSString.
     let account = item
@@ -343,7 +407,55 @@ mod tests {
         login.subdomains = true;
         store.update_metadata(&login).unwrap();
         assert!(store.list().unwrap().logins[0].subdomains);
+        assert_eq!(
+            store.password(&login.id).unwrap().expose(),
+            "fake-password-2",
+            "the binding follows an edit made through wong"
+        );
+
+        // Another program changes the listed origin: the item is damaged.
+        let mut tampered = login.clone();
+        tampered.origin = Origin::parse("https://evil.example").unwrap();
+        let generic = CFData::from_bytes(&keychain_record::encode(&tampered));
+        let changes = dictionary(&[(unsafe { kSecAttrGeneric }, generic.as_ref())]);
+        store.update(&login.id, &changes).unwrap();
+        assert_eq!(store.password(&login.id).err(), Some(StoreError::Damaged));
         store.delete(&login.id).unwrap();
+
+        // A format-1 item (bare password) is read and rewritten bound.
+        let legacy = LoginMetadata::new(
+            LoginId::from_random_bytes([0x43; 16]),
+            Origin::parse("https://legacy.example").unwrap(),
+            "fake-legacy",
+            "",
+            1,
+        );
+        let account = CFString::from_str(legacy.id.as_str());
+        let old_generic = String::from_utf8(keychain_record::encode(&legacy))
+            .unwrap()
+            .replace("\"v\":2", "\"v\":1");
+        let old_generic = CFData::from_bytes(old_generic.as_bytes());
+        let bare = CFData::from_bytes(b"fake-legacy-password");
+        let attributes = store.query(&[
+            (unsafe { kSecAttrAccount }, account.as_ref()),
+            (unsafe { kSecAttrGeneric }, old_generic.as_ref()),
+            (unsafe { kSecValueData }, bare.as_ref()),
+        ]);
+        assert_eq!(
+            unsafe { SecItemAdd(attributes.as_opaque(), ptr::null_mut()) },
+            0
+        );
+        assert_eq!(
+            store.password(&legacy.id).unwrap().expose(),
+            "fake-legacy-password"
+        );
+        let (migrated, _) = store.read_full(&legacy.id).unwrap();
+        assert_eq!(migrated.format, SecretFormat::Bound);
+        assert_eq!(
+            store.password(&legacy.id).unwrap().expose(),
+            "fake-legacy-password"
+        );
+        store.delete(&legacy.id).unwrap();
         assert_eq!(store.list().unwrap(), Listing::default());
     }
 }

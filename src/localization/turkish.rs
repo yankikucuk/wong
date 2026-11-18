@@ -1085,6 +1085,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Şimdi Kilitle",
         Text::SettingsPasswordsUnlocked => "Şu an kilit açık",
         Text::SettingsPasswordsLocked => "Kilitli",
+        Text::SettingsPasswordDamaged => "bozuk: wong dışında değiştirilmiş, doldurulmaz",
         Text::PasswordMenuUnknownPlace => {
             "Bu sekmede şifreler kapalı: wong sekmenin hangi kapsayıcıya ait olduğunu bilemiyor"
         }

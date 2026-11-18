@@ -37,6 +37,10 @@ pub struct PasswordManager {
     /// Only wong writes its service, so the cache cannot go stale by
     /// itself.
     listing: RefCell<Option<Listing>>,
+    /// Logins whose item turned out damaged when their password was read
+    /// (attributes changed outside wong, security review M5): never filled
+    /// or shown, marked in Settings. In memory only.
+    damaged: RefCell<std::collections::HashSet<LoginId>>,
 }
 
 thread_local! {
@@ -77,6 +81,7 @@ impl PasswordManager {
             store,
             gate: LockGate::new(MonotonicClock, authenticator, timeout),
             listing: RefCell::new(None),
+            damaged: RefCell::new(std::collections::HashSet::new()),
         }
     }
 
@@ -201,12 +206,35 @@ impl PasswordManager {
         let id = id.clone();
         self.gate.with_access(reason, move |allowed| {
             let password = if allowed {
-                with(|manager| manager.store.password(&id).ok())
+                with(|manager| manager.read_password(&id))
             } else {
                 None
             };
             then(password);
         });
+    }
+
+    /// The password of `id` for a fill, copy or reveal the gate let
+    /// through; `None` when it cannot be read or the item is damaged
+    /// (its listed details do not match its secret). A damaged item is
+    /// noted with a fixed sentence, no site or name, and marked.
+    fn read_password(&self, id: &LoginId) -> Option<Secret> {
+        match self.store.password(id) {
+            Ok(password) => Some(password),
+            Err(StoreError::Damaged) => {
+                crate::services::crash_journal::note("password item damaged, not used");
+                eprintln!("wong: a password item is damaged and was not used");
+                self.damaged.borrow_mut().insert(id.clone());
+                change_notices::post(Change::Passwords);
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Whether the item of `id` was found damaged in this run.
+    pub fn is_damaged(&self, id: &LoginId) -> bool {
+        self.damaged.borrow().contains(id)
     }
 
     /// Asks the lock gate for an operation that needs no single password
@@ -340,6 +368,7 @@ mod tests {
                 LockTimeout::DEFAULT,
             ),
             listing: RefCell::new(None),
+            damaged: RefCell::new(std::collections::HashSet::new()),
         };
         let place = Place::Shared;
         let first = submission("fake-one");

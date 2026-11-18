@@ -155,9 +155,13 @@ impl SettingsWindowController {
             .filter(|revealed| revealed.id == login.id)
             .map(|revealed| revealed.password.expose().to_string());
         let host = login.origin.display_host();
+        let mut subtitle = login_subtitle(login);
+        if passwords::with(|manager| manager.is_damaged(&login.id)) {
+            subtitle = format!("{subtitle} · {}", text(Text::SettingsPasswordDamaged));
+        }
         let mut row = Row::new(&host)
             .with_title_weight(Weight::Medium)
-            .with_subtitle(&login_subtitle(login));
+            .with_subtitle(&subtitle);
         if let Some(password) = &shown_password {
             let label = controls::label(password, type_size::BODY, Weight::Regular, mtm);
             label.setFont(Some(&controls::monospaced_font(

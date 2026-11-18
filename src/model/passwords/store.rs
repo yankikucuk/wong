@@ -23,6 +23,10 @@ pub enum StoreError {
     NotFound,
     /// A login with that id exists already.
     Duplicate,
+    /// The item's listed details do not match what its secret is bound to
+    /// (changed outside wong), or its secret is not what wong writes. It
+    /// is never filled or shown (security review M5).
+    Damaged,
     /// The store said no, or is not reachable (the Keychain is locked or
     /// refused access); carries the system's status code when there is
     /// one.
