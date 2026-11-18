@@ -87,6 +87,7 @@ impl KeychainStore {
     }
 
     /// The service this store reads and writes.
+    #[cfg(test)]
     pub fn service(&self) -> &str {
         &self.service
     }

@@ -10,6 +10,7 @@
 //! returns metadata, and [`LoginStore::password`] reads one password, for
 //! one operation the lock gate has let through.
 
+#[cfg(test)]
 use std::cell::RefCell;
 
 use super::login::{LoginId, LoginMetadata};
@@ -53,6 +54,7 @@ pub trait LoginStore {
 }
 
 /// Logins in memory, for tests.
+#[cfg(test)]
 #[derive(Default)]
 pub struct MemoryStore {
     entries: RefCell<Vec<(LoginMetadata, Secret)>>,
@@ -60,14 +62,10 @@ pub struct MemoryStore {
     pub unreadable: usize,
 }
 
+#[cfg(test)]
 impl MemoryStore {
     pub fn new() -> MemoryStore {
         MemoryStore::default()
-    }
-
-    /// How many logins it holds.
-    pub fn len(&self) -> usize {
-        self.entries.borrow().len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -75,6 +73,7 @@ impl MemoryStore {
     }
 }
 
+#[cfg(test)]
 impl LoginStore for MemoryStore {
     fn list(&self) -> Result<Listing, StoreError> {
         Ok(Listing {

@@ -33,11 +33,13 @@ unsafe extern "C" {}
 /// account's password.
 const DEVICE_OWNER_AUTHENTICATION: isize = 2;
 
+/// A prompt on screen: its `LAContext`, kept alive until the answer, and
+/// what to do with the answer.
+type PendingPrompt = (Retained<AnyObject>, Box<dyn FnOnce(bool)>);
+
 thread_local! {
-    /// Prompts on screen: their context (kept alive until the answer) and
-    /// what to do with the answer, by request number. Main thread only.
-    static PENDING: RefCell<HashMap<u64, (Retained<AnyObject>, Box<dyn FnOnce(bool)>)>> =
-        RefCell::new(HashMap::new());
+    /// Prompts on screen by request number. Main thread only.
+    static PENDING: RefCell<HashMap<u64, PendingPrompt>> = RefCell::new(HashMap::new());
     static NEXT_REQUEST: Cell<u64> = const { Cell::new(1) };
 }
 

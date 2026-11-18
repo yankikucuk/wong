@@ -46,8 +46,9 @@ impl Secret {
         &self.bytes
     }
 
-    /// A second, independent copy (also wiped when dropped), for a store
-    /// that hands out what it keeps.
+    /// A second, independent copy (also wiped when dropped), for the test
+    /// store, which hands out what it keeps.
+    #[cfg(test)]
     pub fn duplicate(&self) -> Secret {
         Secret {
             bytes: self.bytes.clone(),

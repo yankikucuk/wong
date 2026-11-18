@@ -35,12 +35,6 @@ pub struct SkipCounts {
     pub repeated_in_file: usize,
 }
 
-impl SkipCounts {
-    pub fn total(&self) -> usize {
-        self.not_login + self.no_https_address + self.no_password + self.repeated_in_file
-    }
-}
-
 /// An export, read.
 #[derive(Debug, Default)]
 pub struct ParsedImport {
@@ -226,16 +220,5 @@ mod tests {
         assert_eq!(everywhere.container, "");
         assert!(everywhere.all_containers);
         assert_eq!(everywhere.created, 5);
-    }
-
-    #[test]
-    fn skip_counts_add_up() {
-        let counts = SkipCounts {
-            not_login: 1,
-            no_https_address: 2,
-            no_password: 3,
-            repeated_in_file: 4,
-        };
-        assert_eq!(counts.total(), 10);
     }
 }

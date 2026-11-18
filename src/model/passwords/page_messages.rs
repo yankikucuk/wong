@@ -21,13 +21,6 @@ pub const ACTION_LIMIT: usize = 2048;
 /// The largest coordinate a field's rectangle may have, in points.
 const COORDINATE_LIMIT: f64 = 100_000.0;
 
-/// Which kind of field got focus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FieldKind {
-    Username,
-    Password,
-}
-
 /// Where a field is, in the top-level page's viewport, in CSS points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldRect {
@@ -49,10 +42,7 @@ pub enum PageMessage {
     /// A username or password field got focus or a click; `rect` is
     /// `None` when the script could not place it (a frame it cannot see
     /// out of).
-    Focus {
-        field: FieldKind,
-        rect: Option<FieldRect>,
-    },
+    Focus { rect: Option<FieldRect> },
 }
 
 #[derive(Deserialize)]
@@ -124,11 +114,11 @@ fn capture(raw: &mut RawMessage) -> Option<PageMessage> {
 }
 
 fn focus(raw: &RawMessage) -> Option<PageMessage> {
-    let field = match raw.field.as_deref()? {
-        "username" => FieldKind::Username,
-        "password" => FieldKind::Password,
-        _ => return None,
-    };
+    // The script says which kind of field it was; anything else is not
+    // a message of wong's script.
+    if !matches!(raw.field.as_deref(), Some("username" | "password")) {
+        return None;
+    }
     if raw.password.is_some() || raw.username.is_some() {
         return None;
     }
@@ -146,7 +136,7 @@ fn focus(raw: &RawMessage) -> Option<PageMessage> {
             height: rect.height,
         })
     });
-    Some(PageMessage::Focus { field, rect })
+    Some(PageMessage::Focus { rect })
 }
 
 #[cfg(test)]
@@ -178,10 +168,9 @@ mod tests {
             r#"{"kind":"focus","field":"password","rect":{"x":10,"y":20.5,"width":200,"height":30}}"#
                 .to_string(),
         );
-        let Some(PageMessage::Focus { field, rect }) = message else {
+        let Some(PageMessage::Focus { rect }) = message else {
             panic!("a focus report");
         };
-        assert_eq!(field, FieldKind::Password);
         assert_eq!(
             rect,
             Some(FieldRect {
@@ -238,12 +227,6 @@ mod tests {
             r#"{"kind":"focus","field":"username","rect":{"x":1e300,"y":0,"width":-5,"height":1}}"#
                 .to_string(),
         );
-        assert!(matches!(
-            message,
-            Some(PageMessage::Focus {
-                field: FieldKind::Username,
-                rect: None
-            })
-        ));
+        assert!(matches!(message, Some(PageMessage::Focus { rect: None })));
     }
 }

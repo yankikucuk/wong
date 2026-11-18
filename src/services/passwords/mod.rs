@@ -5,8 +5,8 @@
 //! Settings pane are in `ui`.
 //!
 //! The interface reaches all of it through [`with`], which hands out the
-//! one [`PasswordManager`] of the app (main thread only). The manager
-//! never returns passwords in bulk: [`PasswordManager::with_password`]
+//! one `PasswordManager` of the app (main thread only). The manager
+//! never returns passwords in bulk: `PasswordManager::with_password`
 //! reads one, through the lock gate, for one operation.
 
 pub mod authenticator;
@@ -15,4 +15,4 @@ pub mod keychain;
 pub mod lock_events;
 mod manager;
 
-pub use manager::{PasswordManager, lock_now, with};
+pub use manager::{lock_now, with};
