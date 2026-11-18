@@ -406,14 +406,15 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuRenameTab => "Sekmeyi Yeniden Adlandır",
         Text::MenuSleepTab => "Sekmeyi Uyut",
         Text::StartFavourites => "Favoriler",
-        Text::StartEmptyTitle => "Bu sayfayı kendinize göre yapın",
+        Text::StartEmptyTitle => "Bu sayfayı kendine göre yap",
         Text::StartEmptyBody => {
-            "En sık girdiğiniz siteleri yer işaretlerine ekleyin (⌘D); burada favori olarak görünürler. Özelleştir ile son ziyaret ettiğiniz siteleri de ekleyebilirsiniz."
+            "En sık girdiğin siteleri yer işaretlerine ekle (⌘D); burada favori olarak görünürler. Özelleştir ile son ziyaret ettiğin siteleri de ekleyebilirsin."
         }
         Text::StartRecentlyVisited => "Son ziyaret edilenler",
         Text::StartCustomise => "Özelleştir",
+        Text::StartSearchShortcuts => "Arama kısayolları",
         Text::StartPrivateBody => {
-            "Burada açtığınız sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."
+            "Burada açtığın sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."
         }
         Text::MenuFocusMode => "Odak Modu",
         Text::MenuWelcome => "wong'a Hoş Geldiniz…",

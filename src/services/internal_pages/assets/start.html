@@ -4,16 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title></title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="wong-pages.css">
   <script src="common.js" defer></script>
   <script src="page.js" defer></script>
-  <script src="options.js" defer></script>
 </head>
-<body class="start">
-  <!-- The clock (decision 65/5) lives outside `main`, which the page
-       script redraws; options.js fills it and hides it when switched off. -->
-  <time id="clock" class="clock" hidden></time>
-  <main id="content"></main>
+<!-- The new tab page (decision 65/5, ADR 0041 "The new tab page"). The
+     page script draws everything inside `main`; a private window's page
+     gets the `private` class on its root element from the app. -->
+<body class="wong-page start-page">
+  <main id="content" class="start-column"></main>
 </body>
 </html>

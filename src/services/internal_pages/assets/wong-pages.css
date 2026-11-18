@@ -745,3 +745,393 @@ body.message-page {
   color: var(--text-secondary);
   text-align: center;
 }
+
+/* 5. The new tab page (wong://start) ------------------------------------ */
+
+/*
+ * Decision 65/5, ADR 0041 "The new tab page": a clock, the search field
+ * and favourites in one centred column, then the private note, recent
+ * sites or the empty card, and Customise in the corner. Everything here
+ * is scoped to `.start-page` and draws only with the tokens above.
+ *
+ * The search field's centre stays at 38% of the page's height, where the
+ * address palette puts its input row (`address_palette::CENTRE_FROM_TOP`),
+ * so a click seems to wake the field in place, whether the clock shows or
+ * not. The page only moves down when it is too short for both.
+ */
+.start-page {
+  /* The clock, SF Pro Rounded bold at the app's display size
+     (`type_size::DISPLAY`). */
+  --type-display: 44px;
+  --clock-line: 52px;
+  --clock-gap: 24px;
+  --search-height: 52px;
+  /* What stands above the search field: the clock and its gap, or
+     nothing. */
+  --above-search: 0px;
+  /* Six favourites of 88px, 16px apart. */
+  --start-width: 608px;
+  --favourite-width: 88px;
+  --favourite-tile: 64px;
+  /* A faint glow of the page's own tint behind the clock (LookAway's
+     break screen), only in dark appearance and private windows. */
+  --start-glow: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  .start-page {
+    --start-glow: rgba(109, 95, 230, 0.10);
+  }
+}
+
+:root.private .start-page {
+  --start-glow: rgba(90, 72, 201, 0.10);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root.private .start-page {
+    --start-glow: rgba(109, 95, 230, 0.22);
+  }
+}
+
+body.start-page {
+  background:
+    radial-gradient(ellipse 70% 45% at 50% 0%, var(--start-glow), transparent 75%) no-repeat,
+    var(--page);
+}
+
+body.start-page.has-clock {
+  --above-search: calc(var(--clock-line) + var(--clock-gap));
+}
+
+.start-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: calc(var(--start-width) + 2 * var(--space-2xl));
+  margin: 0 auto;
+  padding: max(48px, calc(38vh - var(--search-height) / 2 - var(--above-search))) var(--space-2xl) 96px;
+}
+
+/* The clock: large rounded numerals, decoration over the page. */
+.clock {
+  display: block;
+  margin-bottom: var(--clock-gap);
+  font: 700 var(--type-display)/var(--clock-line) var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The search field: a card that wakes the address field. */
+.search-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  max-width: 560px;
+  height: var(--search-height);
+  padding: 0 var(--space-lg) 0 var(--space-xl);
+  border-radius: var(--radius-tile-large);
+  background: var(--card);
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-decoration: none;
+}
+
+.search-card:hover {
+  background: var(--row-hover);
+}
+
+.search-card .glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.search-placeholder {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-hints {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.bangs {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+/* A search shortcut's trigger, as a small capsule. */
+.bang {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  color: var(--text-secondary);
+  font: 600 var(--type-keycap)/1.5 var(--font-rounded);
+}
+
+.search-card .keycap {
+  color: var(--text-secondary);
+}
+
+/* Favourites: one centred row of tiles, each with its site's icon. */
+.favourites {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-xl);
+  margin-top: var(--space-3xl);
+}
+
+.favourite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  width: var(--favourite-width);
+  color: inherit;
+  text-decoration: none;
+}
+
+.favourite-tile {
+  display: grid;
+  place-items: center;
+  width: var(--favourite-tile);
+  height: var(--favourite-tile);
+  border-radius: var(--radius-tile-large);
+  background: var(--card);
+}
+
+.favourite:hover .favourite-tile {
+  background: var(--row-hover);
+}
+
+.favourite-tile .site-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+/* A site's initial where no icon is kept: rounded, neutral. */
+.favourite-tile .site-letter {
+  color: var(--text-secondary);
+  font: 700 24px var(--font-rounded);
+}
+
+.favourite-title {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+}
+
+.favourite:hover .favourite-title {
+  color: var(--text);
+}
+
+/* Recently visited (off until switched on): small capsules. */
+.start-heading {
+  margin: var(--space-3xl) 0 var(--space-md);
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+  font-weight: 600;
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-sm);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  height: 30px;
+  padding: 0 var(--space-lg) 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--text-secondary);
+  font-size: var(--type-footnote);
+  text-decoration: none;
+}
+
+.chip:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.chip .site-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.chip .site-letter {
+  width: 16px;
+  font: 700 var(--type-keycap) var(--font-rounded);
+  text-align: center;
+}
+
+/* The empty page's card and the private window's note: an icon tile
+   beside a short text. The empty card's tile carries the ramp; the
+   private one takes the private accent. */
+.start-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-lg);
+  width: 100%;
+  max-width: 460px;
+  margin-top: var(--space-3xl);
+  padding: var(--space-xl);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.start-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.start-card-title {
+  margin: 0 0 var(--space-2xs);
+  font-size: var(--type-headline);
+  font-weight: 700;
+}
+
+.start-card p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.start-card .button {
+  margin-top: var(--space-lg);
+}
+
+.private-card {
+  align-items: center;
+}
+
+.private-card .icon-tile {
+  background: var(--accent);
+}
+
+/* Customise: a quiet button in the corner and a small floating card of
+   switches. The card floats over the page, so it has the page's only
+   shadow. */
+.customise {
+  position: fixed;
+  right: var(--space-xl);
+  bottom: var(--space-xl);
+  display: grid;
+  justify-items: end;
+  gap: var(--space-sm);
+}
+
+.customise-button {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.customise-button:hover,
+.customise-button[aria-expanded="true"] {
+  background: var(--control);
+  color: var(--text);
+}
+
+.customise-card {
+  min-width: 232px;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+
+.switch-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  min-height: var(--row-height);
+  padding: 0 var(--row-inset);
+}
+
+.switch-row + .switch-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--row-inset);
+  right: var(--row-inset);
+  height: 1px;
+  background: var(--separator);
+}
+
+/* A switch as macOS draws one: a capsule, the accent when on. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--control);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  transform: translateX(14px);
+}
+
+/* Keyboard focus: the shared ring, on the tile for a favourite. */
+.search-card:focus-visible,
+.chip:focus-visible,
+.switch:focus-visible,
+.favourite:focus-visible .favourite-tile {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.favourite:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .search-card,
+  .favourite-tile,
+  .chip,
+  .switch,
+  .switch::before {
+    transition: background-color 0.12s ease, transform 0.12s ease;
+  }
+}

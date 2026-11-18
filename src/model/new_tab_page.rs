@@ -5,10 +5,14 @@
 //! shown, so with the others off it is all the page holds.
 //!
 //! Also the clock's format: the 24-hour or 12-hour clock the Mac uses,
-//! read from the system's hour pattern.
+//! read from the system's hour pattern; and the search field's hints:
+//! the address field's shortcut and the first search shortcuts.
 //!
 //! Pure and tested; `services::settings` stores the choices and
 //! `services::internal_pages` hands them to the page.
+
+use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
+use crate::model::shortcuts::{Overrides, Shortcut};
 
 /// The parts of the new tab page that can be switched off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,9 +144,95 @@ impl ClockFormat {
     }
 }
 
+/// The menu command that focuses the address field (File > Open
+/// Location, `app::main_menu`), as the shortcut overrides name it.
+pub const ADDRESS_FIELD_COMMAND: &str = "focusAddressField:";
+
+/// The address field's built-in shortcut, ⌘L (`app::main_menu`).
+pub fn default_address_field_shortcut() -> Shortcut {
+    Shortcut {
+        key: "l".to_string(),
+        command: true,
+        ..Shortcut::default()
+    }
+}
+
+/// The keycap the search field shows: the address field's shortcut as
+/// the user has it. The built-in ⌘L unless they changed it, nothing when
+/// they removed it, so the page never names keys that do nothing.
+pub fn address_field_keys(overrides: &Overrides) -> Option<String> {
+    match overrides.get(ADDRESS_FIELD_COMMAND) {
+        Some(changed) => changed.as_ref().map(Shortcut::display),
+        None => Some(default_address_field_shortcut().display()),
+    }
+}
+
+/// How many search shortcuts the search field shows as hints.
+pub const SEARCH_SHORTCUT_HINTS: usize = 3;
+
+/// The search shortcuts the search field shows as hints (`!w !yt !ddg`):
+/// the first switched-on ones that apply in every window. The page does
+/// not know its window's workspace, so it names only shortcuts that work
+/// wherever it is shown, private windows included.
+pub fn search_shortcut_hints(shortcuts: &SearchShortcuts) -> Vec<String> {
+    shortcuts
+        .active_for(&WindowScope::Private)
+        .iter()
+        .take(SEARCH_SHORTCUT_HINTS)
+        .map(|shortcut| shortcut.typed_trigger())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_search_field_shows_the_address_fields_shortcut_as_the_user_has_it() {
+        let mut overrides = Overrides::default();
+        assert_eq!(address_field_keys(&overrides).as_deref(), Some("⌘L"));
+        let changed = Shortcut {
+            key: "k".to_string(),
+            command: true,
+            shift: true,
+            ..Shortcut::default()
+        };
+        overrides.set(
+            ADDRESS_FIELD_COMMAND,
+            Some(changed),
+            Some(&default_address_field_shortcut()),
+        );
+        assert_eq!(address_field_keys(&overrides).as_deref(), Some("⇧⌘K"));
+        overrides.set(
+            ADDRESS_FIELD_COMMAND,
+            None,
+            Some(&default_address_field_shortcut()),
+        );
+        assert_eq!(address_field_keys(&overrides), None);
+    }
+
+    #[test]
+    fn the_search_field_hints_at_the_first_shortcuts_that_work_everywhere() {
+        let mut shortcuts = SearchShortcuts::stock(crate::localization::Language::English);
+        let everywhere = shortcuts.active_for(&WindowScope::Private);
+        let expected: Vec<String> = everywhere
+            .iter()
+            .take(SEARCH_SHORTCUT_HINTS)
+            .map(|shortcut| shortcut.typed_trigger())
+            .collect();
+        assert_eq!(search_shortcut_hints(&shortcuts), expected);
+        assert_eq!(expected[0], "!w");
+        // A shortcut tied to a container is not named, nor one switched off.
+        shortcuts.list[0].containers = Some(vec!["work".to_string()]);
+        let first_id = shortcuts.list[1].id.clone();
+        shortcuts
+            .set_enabled(&first_id, false)
+            .expect("a built-in can be switched off");
+        let hints = search_shortcut_hints(&shortcuts);
+        assert!(!hints.contains(&"!w".to_string()));
+        assert!(!hints.contains(&shortcuts.list[1].typed_trigger()));
+        assert_eq!(hints.len(), SEARCH_SHORTCUT_HINTS);
+    }
 
     #[test]
     fn by_default_the_page_shows_a_clock_search_and_favourites() {

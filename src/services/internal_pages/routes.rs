@@ -6,7 +6,6 @@
 //! ```text
 //! wong://history/              page HTML
 //! wong://history/wong-pages.css  the shared style sheet (ADR 0041)
-//! wong://start/style.css       the new tab page's own style sheet
 //! wong://history/common.js     shared helpers
 //! wong://history/page.js       the page's script
 //! wong://history/api/data      GET  JSON for the page (q=search text)
@@ -23,31 +22,25 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use crate::localization::{Text, active_language, text};
+use crate::model::new_tab_page;
 use crate::model::page_source::{self, PageSource};
 use crate::services::library::{
     BookmarkNode, HistoryEntry, Library, LibraryResult, NodeKind, with_library,
 };
 
-/// The new tab page's style sheet. The other pages use the shared
-/// `wong-pages.css` (ADR 0041); the new tab page moves to it in its own
-/// step of the redesign.
-const START_CSS: &str = include_str!("assets/style.css");
 const COMMON_JS: &str = include_str!("assets/common.js");
 const HISTORY_HTML: &str = include_str!("assets/history.html");
 const HISTORY_JS: &str = include_str!("assets/history.js");
 const BOOKMARKS_HTML: &str = include_str!("assets/bookmarks.html");
 const BOOKMARKS_JS: &str = include_str!("assets/bookmarks.js");
 const START_HTML: &str = include_str!("assets/start.html");
+/// The new tab page's script: the clock, the search field, favourites,
+/// recent sites and the Customise card (ADR 0041 "The new tab page").
 const START_JS: &str = include_str!("assets/start.js");
-/// The new tab page's options from Settings (decision 65/5): the clock,
-/// and hiding what belongs to switched-off favourites. A script and a
-/// style sheet of their own, apart from the page's other parts.
-const START_OPTIONS_JS: &str = include_str!("assets/start-options.js");
-const START_OPTIONS_CSS: &str = include_str!("assets/start-options.css");
 
-/// Bookmarks and recent pages shown on the new tab page.
-/// One row of each on the new tab page (decision 50).
-const START_PAGE_BOOKMARKS: usize = 8;
+/// Bookmarks and recent pages shown on the new tab page: one row of each
+/// (decision 50), six favourites as in the approved mock-up (decision 65/5).
+const START_PAGE_BOOKMARKS: usize = 6;
 const START_PAGE_RECENT: usize = 5;
 
 /// How many visits the history page gets per request. It asks for the
@@ -168,14 +161,7 @@ pub fn respond(request: &Request) -> Response {
             "text/css; charset=utf-8",
             crate::services::internal_pages::PAGE_STYLE_SHEET,
         ),
-        ("GET", "/style.css") => Response::text("text/css; charset=utf-8", START_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
-        ("GET", "/options.js") if page == Page::Start => {
-            Response::text("text/javascript; charset=utf-8", START_OPTIONS_JS)
-        }
-        ("GET", "/options.css") if page == Page::Start => {
-            Response::text("text/css; charset=utf-8", START_OPTIONS_CSS)
-        }
         ("GET", "/page.js") => Response::text(
             "text/javascript; charset=utf-8",
             match page {
@@ -251,10 +237,11 @@ fn is_private(request: &Request) -> bool {
 }
 
 /// The new tab page for a private window: the same page with the
-/// `private` class on its body, which gives it the private colours from
-/// its first paint (a class set by the script would come a moment late).
+/// `private` class on its root element, which gives it the shared sheet's
+/// private tokens from its first paint (a class set by the script would
+/// come a moment late), the overscroll area included.
 fn private_start_html() -> String {
-    START_HTML.replace(r#"<body class="start">"#, r#"<body class="start private">"#)
+    START_HTML.replacen("<html>", r#"<html class="private">"#, 1)
 }
 
 /// JSON the page script renders: its strings in the active language plus
@@ -330,6 +317,8 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("importBookmarks", Text::WelcomeImportBookmarks),
                     ("privateBody", Text::StartPrivateBody),
                     ("customise", Text::StartCustomise),
+                    ("clock", Text::SettingsNewTabClock),
+                    ("searchShortcuts", Text::StartSearchShortcuts),
                 ]),
                 "clock": {
                     // The Mac's own 24-hour or 12-hour clock.
@@ -340,6 +329,14 @@ fn page_data(page: Page, request: &Request) -> Value {
                     "favourites": sections.favourites,
                     "recent": shows_recent,
                 },
+                // The search field's hints: the address field's shortcut
+                // as the user has it, and the first search shortcuts.
+                "addressKeys": new_tab_page::address_field_keys(
+                    &crate::services::settings::shortcut_overrides(),
+                ),
+                "searchShortcuts": new_tab_page::search_shortcut_hints(
+                    &crate::services::settings::search_shortcuts(),
+                ),
                 "focusAddress": crate::services::internal_pages::FOCUS_ADDRESS_URL,
                 "importBookmarks": crate::services::internal_pages::IMPORT_BOOKMARKS_URL,
                 "bookmarks": bookmarks,
@@ -652,10 +649,15 @@ mod tests {
             respond(&request("GET", "bookmarks", "/wong-pages.css", true)).status,
             200
         );
-        // The new tab page keeps its own sheet for now.
+        // Every page, the new tab page included, uses the shared sheet;
+        // the old Quiet Graphite sheet is gone.
+        assert_eq!(
+            respond(&request("GET", "start", "/wong-pages.css", true)).status,
+            200
+        );
         assert_eq!(
             respond(&request("GET", "start", "/style.css", true)).status,
-            200
+            404
         );
         assert_eq!(
             respond(&request("GET", "bookmarks", "/page.js", true)).body,
@@ -676,16 +678,55 @@ mod tests {
     }
 
     #[test]
-    fn only_the_start_page_serves_its_options() {
+    fn the_start_page_is_one_page_script_on_the_shared_sheet() {
+        assert!(START_HTML.contains(r#"href="wong-pages.css""#));
+        assert!(START_HTML.contains(r#"src="page.js""#));
+        assert!(START_HTML.contains(r#"<body class="wong-page start-page">"#));
+        assert_eq!(
+            respond(&request("GET", "start", "/page.js", true)).body,
+            START_JS.as_bytes()
+        );
+        // The clock and favourites options live in the page script now.
         for path in ["/options.js", "/options.css"] {
-            let response = respond(&request("GET", "start", path, true));
-            assert_eq!(response.status, 200, "{path}");
-            assert!(!response.body.is_empty(), "{path}");
-            assert_eq!(respond(&request("GET", "history", path, true)).status, 404);
+            assert_eq!(respond(&request("GET", "start", path, true)).status, 404);
         }
-        // The page loads both.
-        assert!(START_HTML.contains(r#"src="options.js""#));
-        assert!(START_HTML.contains(r#"href="options.css""#));
+        // The script reads every option it is sent, and the shared sheet
+        // has the page's rules.
+        for key in [
+            "sections.clock",
+            "sections.favourites",
+            "sections.recent",
+            "addressKeys",
+            "searchShortcuts",
+        ] {
+            assert!(START_JS.contains(key), "start.js should read {key}");
+        }
+        let sheet = crate::services::internal_pages::PAGE_STYLE_SHEET;
+        for selector in [
+            ".start-page",
+            ".clock",
+            ".search-card",
+            ".favourite-tile",
+            ".customise-card",
+        ] {
+            assert!(
+                sheet.contains(selector),
+                "wong-pages.css should style {selector}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_start_page_clock_is_rounded_bold_at_the_display_size() {
+        let sheet = crate::services::internal_pages::PAGE_STYLE_SHEET;
+        let start = sheet
+            .split_once("/* 5. The new tab page")
+            .map(|(_, rest)| rest)
+            .expect("the sheet has a new tab page section");
+        assert!(start.contains("--type-display: 44px;"));
+        assert!(
+            start.contains("font: 700 var(--type-display)/var(--clock-line) var(--font-rounded);")
+        );
     }
 
     #[test]
@@ -693,8 +734,8 @@ mod tests {
         let mut private = request("GET", "start", "/", true);
         private.query.insert("private".into(), "1".into());
         let page = String::from_utf8(respond(&private).body).unwrap();
-        assert!(page.contains(r#"<body class="start private">"#));
-        assert!(!START_HTML.contains("private"));
+        assert!(page.contains(r#"<html class="private">"#));
+        assert!(!START_HTML.contains(r#"class="private""#));
         // Only the new tab page has a private form.
         let mut history = request("GET", "history", "/", true);
         history.query.insert("private".into(), "1".into());

@@ -435,6 +435,9 @@ pub enum Text {
     StartRecentlyVisited,
     StartPrivateBody,
     StartCustomise,
+    /// The tooltip over the new tab page's search shortcut hints
+    /// (`!w !yt …`), before the list.
+    StartSearchShortcuts,
     MenuFocusMode,
     MenuWelcome,
     WelcomeWindowTitle,

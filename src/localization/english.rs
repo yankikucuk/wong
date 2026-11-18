@@ -407,6 +407,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::StartRecentlyVisited => "Recently visited",
         Text::StartCustomise => "Customise",
+        Text::StartSearchShortcuts => "Search shortcuts",
         Text::StartPrivateBody => {
             "Pages you open here are not added to history, and their cookies and site data are forgotten when the window closes."
         }
