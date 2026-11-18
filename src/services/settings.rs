@@ -213,8 +213,13 @@ pub fn containers() -> crate::model::containers::Containers {
     )
 }
 
+/// Stores the containers and their proxies. When the change took away
+/// the proxy chosen for private windows (its proxy set to None, or its
+/// container deleted), that choice is cleared and stored as None too
+/// (decision 63/2, `Containers::private_proxy_source_kept`).
 pub fn set_containers(containers: &crate::model::containers::Containers) {
     write_string(CONTAINERS_KEY, Some(&containers.to_json()));
+    forget_lost_private_window_proxy(containers);
 }
 
 /// How long a tab may stay unseen before it sleeps (decision 39).
@@ -573,14 +578,27 @@ pub fn migrate_search_shortcuts() {
 /// Which proxy private windows open with (decision 61a): the shared
 /// store's or a container's, by scope; `None` (the default) for none.
 /// The choice names the source rather than copying it, so a later change
-/// to that proxy is followed; when the source has no proxy any more,
-/// [`private_window_proxy`] gives none.
+/// to that proxy is followed; when the source loses its proxy, the choice
+/// is cleared ([`forget_lost_private_window_proxy`]).
 pub fn private_window_proxy_source() -> Option<ProxyScope> {
     read_string(PRIVATE_WINDOW_PROXY_KEY).map(|code| ProxyScope::from_code(&code))
 }
 
 pub fn set_private_window_proxy_source(source: Option<&ProxyScope>) {
     write_string(PRIVATE_WINDOW_PROXY_KEY, source.map(ProxyScope::code));
+}
+
+/// Clears the private-window proxy choice when its source has no proxy
+/// in `containers` (decision 63/2). Called by [`set_containers`], and at
+/// launch with the stored containers, so a choice whose source went away
+/// in an earlier version is cleared as well.
+pub fn forget_lost_private_window_proxy(containers: &crate::model::containers::Containers) {
+    let Some(source) = private_window_proxy_source() else {
+        return;
+    };
+    if containers.private_proxy_source_kept(Some(source)).is_none() {
+        set_private_window_proxy_source(None);
+    }
 }
 
 /// The proxy private windows open with, and the scope whose Keychain

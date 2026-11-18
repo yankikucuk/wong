@@ -254,6 +254,16 @@ impl Containers {
         }
     }
 
+    /// The private-window proxy choice (decision 61a) that survives a
+    /// change to the stores: `source` while the store it names still has
+    /// a proxy, `None` once that proxy was set to None or its container
+    /// was deleted (decision 63/2). Cleared rather than remembered, so a
+    /// proxy added back later is never picked up for private windows
+    /// without the user choosing it again.
+    pub fn private_proxy_source_kept(&self, source: Option<ProxyScope>) -> Option<ProxyScope> {
+        source.filter(|scope| self.proxy(scope).is_some())
+    }
+
     /// Sets (or with `None` removes) the proxy of the store `scope`
     /// names. Returns whether the store exists.
     pub fn set_proxy(&mut self, scope: &ProxyScope, proxy: Option<Proxy>) -> bool {
@@ -450,6 +460,57 @@ mod tests {
         assert_eq!(containers.proxy(&work), None);
         let missing = ProxyScope::Container("9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55".to_string());
         assert!(!containers.set_proxy(&missing, Some(socks_proxy(1))));
+    }
+
+    #[test]
+    fn the_private_window_proxy_choice_is_cleared_with_its_source() {
+        let mut containers = Containers::initial(NAMES);
+        let banking = ProxyScope::Container(containers.list[2].id.clone());
+        containers.set_proxy(&banking, Some(socks_proxy(4447)));
+        containers.set_proxy(&ProxyScope::Shared, Some(socks_proxy(9050)));
+        // Nothing chosen stays nothing; a source with a proxy is kept.
+        assert_eq!(containers.private_proxy_source_kept(None), None);
+        assert_eq!(
+            containers.private_proxy_source_kept(Some(banking.clone())),
+            Some(banking.clone())
+        );
+        // The id is matched without regard to case, as stores are.
+        let upper = ProxyScope::Container(containers.list[2].id.to_ascii_uppercase());
+        assert_eq!(
+            containers.private_proxy_source_kept(Some(upper.clone())),
+            Some(upper)
+        );
+        // Its proxy set to None: cleared, and adding one back later does
+        // not bring the choice back (the caller stored None).
+        let mut set_to_none = containers.clone();
+        set_to_none.set_proxy(&banking, None);
+        assert_eq!(
+            set_to_none.private_proxy_source_kept(Some(banking.clone())),
+            None
+        );
+        // Its container deleted: cleared.
+        let mut deleted = containers.clone();
+        assert!(deleted.remove(&containers.list[2].id));
+        assert_eq!(
+            deleted.private_proxy_source_kept(Some(banking.clone())),
+            None
+        );
+        // Another store losing its proxy leaves the choice alone.
+        let mut other = containers.clone();
+        other.set_proxy(&ProxyScope::Shared, None);
+        assert_eq!(
+            other.private_proxy_source_kept(Some(banking.clone())),
+            Some(banking)
+        );
+        // The shared store as source follows the same rule.
+        assert_eq!(
+            containers.private_proxy_source_kept(Some(ProxyScope::Shared)),
+            Some(ProxyScope::Shared)
+        );
+        assert_eq!(
+            other.private_proxy_source_kept(Some(ProxyScope::Shared)),
+            None
+        );
     }
 
     #[test]

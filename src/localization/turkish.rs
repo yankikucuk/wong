@@ -902,9 +902,6 @@ pub fn text(key: Text) -> &'static str {
         Text::SearchShortcutScopeNowhere => "Kapsayıcısı kalmadı: kullanılmıyor",
         Text::SettingsPrivateWindowProxy => "Gizli pencereler:",
         Text::SettingsPrivateWindowProxyNone => "Proxy yok",
-        Text::SettingsPrivateWindowProxyLost => {
-            "Gizli pencereler için seçilen proxy kaldırıldı; bu yüzden proxy olmadan açılıyorlar."
-        }
         Text::SettingsPrivateWindowProxyNote => {
             "Gizli pencereler burada seçtiğin proxy'nin bir kopyasıyla, parolası dahil açılır ve o değişince onu izler. Proxy yoksa eskisi gibi doğrudan bağlanırlar. Açık gizli pencereler bir değişiklikten önce kurdukları bağlantıları sürdürebilir."
         }

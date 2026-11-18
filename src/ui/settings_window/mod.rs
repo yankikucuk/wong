@@ -574,8 +574,14 @@ define_class!(
             if !crate::ui::dialogs::container_ui::confirm_delete(&container, self.mtm()) {
                 return;
             }
+            let private_source_before = settings::private_window_proxy_source();
             containers.remove(&id);
             settings::set_containers(&containers);
+            // Its proxy was the one private windows used: the choice was
+            // cleared (decision 63/2), and open private windows follow.
+            if private_source_before.is_some() && settings::private_window_proxy_source().is_none() {
+                crate::services::web_view_configuration::apply_proxy_settings(self.mtm());
+            }
             // Its proxy password has nothing left to serve.
             crate::services::proxy_configuration::save_password(
                 &crate::model::containers::ProxyScope::Container(id.clone()),

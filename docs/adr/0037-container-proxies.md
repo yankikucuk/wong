@@ -198,15 +198,23 @@ Both questions this section held were answered by decision 61 (below).
   private stores are held weakly, so a closed window's in-memory data is
   not kept alive). Choosing another entry applies to open private
   windows too.
-- **A removed source means no proxy, said in Settings.** When the
-  source's proxy is set to None, or its container is deleted, private
-  windows open without a proxy and the pop-up shows "No proxy" with an
-  orange line saying the chosen proxy was removed. The choice itself is
-  kept: if the same source gets a proxy again, private windows use it
-  again, and the line goes. Picking an entry (or No proxy) replaces it.
-  Failing closed (refusing to load) was considered and rejected: the
-  owner's rule is "none by default = private windows work as today", and
-  the note makes the change visible.
+- **A removed source clears the choice** (decision 63/2, 2026-11-18;
+  it replaced "the choice is kept"). When the source's proxy is set to
+  None, or its container is deleted, the private-window setting is set
+  to No proxy and stored (`settings::set_containers` calls
+  `forget_lost_private_window_proxy`, whose rule is
+  `Containers::private_proxy_source_kept`, unit tested). If the same
+  source gets a proxy again, private windows do **not** use it until it
+  is picked again: a proxy is never put back in front of private windows
+  without the user choosing it. Deleting the source container also
+  re-applies the proxies, so open private windows follow at once. A
+  choice left over from the earlier build is cleared at launch. The
+  orange "chosen proxy was removed" line under the pop-up is gone: the
+  pop-up now always shows what is stored and used, and the change happens
+  in the same pane, just above it, so a lasting warning would describe
+  something the user just did. Failing closed (refusing to load) was
+  considered and rejected: the owner's rule is "none by default = private
+  windows work as today".
 - **The http exception holds there.** `proxy_configuration::proxy_of`
   answers for a private store with the private-window proxy, so plain
   http on `.i2p`, `.ygg` and `200::/7` opens in a private window that has
@@ -246,7 +254,8 @@ default were never changed; checked before and after).
   window's next site (`www.iana.org`) went to 4448.
 - Banking's proxy set to None: Settings showed "No proxy" and the orange
   line, the Keychain item was gone, and the private window's next site
-  reached neither proxy.
+  reached neither proxy. (Before decision 63/2; the clearing that
+  replaced the orange line is checked by unit tests only.)
 
 Not checked: a private window with the shared store's proxy as source,
 an HTTP CONNECT proxy as source, deleting the source container (the

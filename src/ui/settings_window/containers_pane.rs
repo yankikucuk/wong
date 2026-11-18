@@ -156,9 +156,9 @@ impl SettingsWindowController {
     /// "Open private windows with a proxy" (decision 61a): a pop-up of
     /// None and every proxy set in the list above it, each named by its
     /// container's mark and name (or the shared store's name) and a
-    /// summary such as `SOCKS5 127.0.0.1:4447`. When the chosen proxy was
-    /// removed since, None is shown and a note says private windows now
-    /// open without one.
+    /// summary such as `SOCKS5 127.0.0.1:4447`. A choice whose proxy was
+    /// removed has been cleared already (`settings::set_containers`), so
+    /// None is shown then.
     pub(super) fn private_window_proxy_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let defined = settings::containers().defined_proxies();
         let source = settings::private_window_proxy_source();
@@ -193,18 +193,13 @@ impl SettingsWindowController {
             }
         }
         popup.selectItemAtIndex(selected as isize);
-        let mut rows = vec![into_view(popup)];
-        if source.is_some() && selected == 0 {
-            let lost = NSTextField::wrappingLabelWithString(
-                &NSString::from_str(text(Text::SettingsPrivateWindowProxyLost)),
-                mtm,
-            );
-            lost.setFont(Some(&controls::font(type_size::CAPTION, Weight::Medium)));
-            lost.setTextColor(Some(&NSColor::systemOrangeColor()));
-            lost.setPreferredMaxLayoutWidth(ROW_WIDTH);
-            rows.push(into_view(lost));
-        }
-        rows.push(note(Text::SettingsPrivateWindowProxyNote, mtm));
+        // No "source removed" warning: a choice whose source loses its
+        // proxy is cleared when that happens (decision 63/2), so the
+        // pop-up always shows what private windows use.
+        let rows = vec![
+            into_view(popup),
+            note(Text::SettingsPrivateWindowProxyNote, mtm),
+        ];
         stacked(rows, mtm)
     }
 

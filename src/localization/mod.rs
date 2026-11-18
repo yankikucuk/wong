@@ -824,7 +824,6 @@ pub enum Text {
     SearchShortcutScopeNowhere,
     SettingsPrivateWindowProxy,
     SettingsPrivateWindowProxyNone,
-    SettingsPrivateWindowProxyLost,
     SettingsPrivateWindowProxyNote,
 }
 

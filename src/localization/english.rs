@@ -893,9 +893,6 @@ pub fn text(key: Text) -> &'static str {
         Text::SearchShortcutScopeNowhere => "No container left: not in use",
         Text::SettingsPrivateWindowProxy => "Private windows:",
         Text::SettingsPrivateWindowProxyNone => "No proxy",
-        Text::SettingsPrivateWindowProxyLost => {
-            "The proxy chosen for private windows was removed, so they open without a proxy."
-        }
         Text::SettingsPrivateWindowProxyNote => {
             "Private windows open with a copy of the proxy you pick here, password included, and follow it when it changes. Without a proxy they connect directly, as before. Private windows already open may keep connections they made before a change."
         }

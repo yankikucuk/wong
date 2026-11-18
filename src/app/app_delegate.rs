@@ -60,6 +60,11 @@ define_class!(
             // Custom engines' keywords become search shortcuts once,
             // before anything can write the engines (decision 60d).
             crate::services::settings::migrate_search_shortcuts();
+            // A private-window proxy choice whose source went away in an
+            // earlier version is cleared (decision 63/2).
+            crate::services::settings::forget_lost_private_window_proxy(
+                &crate::services::settings::containers(),
+            );
             // Windows open at once. Until the blocking rules are ready,
             // page loads are held back (see `decide_navigation`), so no page
             // loads unprotected. Cached rules are ready within milliseconds;
