@@ -739,6 +739,17 @@ popup. Extensions can be switched off or removed in the same list, and
 those with settings get an **Options…** button. Extensions may open new
 windows but never private ones, and never run in private windows.
 
+The toolbar button follows the extension: its icon, title, badge (a small
+capsule in the accent colour) and whether it is enabled, for the tab you
+are on. Right-clicking it shows the items the extension added there.
+Extension keyboard shortcuts (`commands`) work in standard windows, but
+only for keys that neither macOS nor wong uses; wong's own shortcuts,
+including the ones you set in Settings > Shortcuts, always win.
+Extensions can pin, mute, zoom, duplicate and open background tabs, and
+read and change the window's position and state. Removing an extension
+also deletes what it stored. See ADR 0044 for what WebKit itself does not
+offer (`tabs.move`, `tabs.highlight`).
+
 ## Welcome
 
 The first launch shows a short tour of three cards: what wong is and
@@ -1106,6 +1117,9 @@ src/
     welcome_window.rs        the first-launch tour
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)
+      actions.rs             toolbar button state, badge and button menu (tested)
+      commands.rs            extension keyboard shortcuts and their precedence (tested)
+      data_removal.rs        storage and page data deleted on removal (tested)
     design/                  the design system (ADR 0030, ADR 0034, ADR 0040)
       tokens.rs              spacing, radii, type sizes (tested against the CSS)
       theme/                 every colour value, one file per appearance (ADR 0045)
@@ -1202,6 +1216,7 @@ docs/adr/                    architecture decisions
 - [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
+- [0044: Extension glue for MV2 (and MV3) extensions](docs/adr/0044-extension-glue.md)
 - [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
 - [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)

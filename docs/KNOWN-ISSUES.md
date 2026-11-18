@@ -817,3 +817,41 @@ Performance:
 - **Not tried:** Increase Contrast (its two light values changed), a
   private window, the reader, JSON and source pages (same sheet as the
   pages captured), Turkish, and the packaged app. Noted 2026-11-18.
+- **Some extension tab calls are WebKit's to add.** `tabs.move` needs a
+  private WebKit delegate method, `tabs.highlight` does not exist in
+  WebKit's API, and WebKit's `pageAction` has `enable`/`disable` but not
+  Chrome's `show`/`hide`/`show_matches` (ADR 0044). Found 2026-11-18 by
+  the MV2 glue run; left to WebKit.
+- **A tab's own action state ends when it navigates.** WebKit drops the
+  badge, title and enabled state an extension set for one tab when that
+  tab loads a new page, so the toolbar button falls back to the
+  extension's default there. Seen 2026-11-18 in the MV2 glue run.
+- **A sleeping or rebuilt tab looks new to extensions.** Putting a tab to
+  sleep, or rebuilding it for a site's autoplay rule, gives it a new web
+  view; extensions see the old tab close and a new one open (new id)
+  instead of `didReplaceTab:withTab:`. Found 2026-11-18; not fixed in the
+  glue round.
+- **Extension shortcuts on adapted keyboard layouts.** wong never offers
+  a key a menu item uses to an extension command, but macOS adapts some
+  built-in shortcuts to the layout (⌘, reads ⌘Ö on a Turkish keyboard),
+  and the adapted key is not what the menu item stores. An extension
+  command bound to exactly that adapted key would run instead of the
+  menu command. Noted 2026-11-18 (ADR 0044).
+- **Extension badges use wong's accent.** WebKit does not expose the
+  colour an extension sets with `setBadgeBackgroundColor`, so every
+  badge is the accent capsule. Noted 2026-11-18.
+- **Bitwarden's Chrome (MV3) popup keeps spinning in a throwaway home.**
+  With the official 2026.10.2 Chrome build, the popup still showed its
+  spinner 40 seconds after the click, in the build before the glue round
+  and after it alike (so not caused by it); the Firefox (MV2) build's
+  popup was ready within 15 seconds. Seen 2026-11-18; not investigated.
+- **The extension button's right click was only tried through
+  accessibility.** Opening the button's menu with accessibility's "show
+  menu" and choosing its item reached the extension
+  (`contextMenus.onClicked`); a right click synthesised with a mouse
+  event at the button's centre did not open the menu in that run, and
+  the reason was not found. Noted 2026-11-18; worth a real right click.
+- **Removing an extension: page website data not exercised.** The test
+  extension stores nothing in its pages' own website data, so only the
+  removal of its extension storage (`storage.local`, `storage.sync`)
+  and of its files was seen working. Noted 2026-11-18.

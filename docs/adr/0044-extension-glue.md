@@ -1,0 +1,177 @@
+# 0044: Extension glue for MV2 (and MV3) extensions
+
+Date: 2026-11-18
+Status: built (project decisions 68 and 69/1). Extends ADR 0009 (web
+extensions) and ADR 0010 (pinned tabs, per-tab mute).
+
+## Context
+
+Decision 68 checked how well wong runs Manifest V2 extensions on WebKit's
+`WKWebExtension` API. Most of the API is WebKit's own and worked. Seven
+gaps were wong's: WebKit asks the browser for them through delegate
+methods and protocols, and wong had not answered.
+
+1. The toolbar button never changed: no icon, badge, title or enabled
+   state from `browserAction` / `pageAction` / `action`
+   (`webExtensionController:didUpdateAction:forExtensionContext:`).
+2. Manifest `commands` (keyboard shortcuts) never ran
+   (`WKWebExtensionContext performCommandForEvent:`).
+3. `tabs.create({active: false})` selected the new tab, and
+   `tabs.onActivated` always said `previousTabId: -1`.
+4. `tabs.update({pinned})`, `tabs.update({muted})`, `tabs.duplicate`,
+   `tabs.detectLanguage`, `tabs.onMoved` and the window's frame, type and
+   state were missing, although wong has pinned tabs, per-tab mute and
+   zoom.
+5. The toolbar button had no menu (`contextMenus` with
+   `contexts: ["browser_action"]`).
+6. Options pages went through WebKit's fallback (`openNewTab`), and the
+   ⌘L address palette opened over them like over an empty new tab.
+7. Removing an extension left its storage and its pages' website data
+   behind.
+
+Only public API may be used (no private WebKit SPI), no new crates, and
+colours only from `ui::design::palette`.
+
+## Decision
+
+### 1. Toolbar action state (`ui/extensions/actions.rs`)
+
+The controller delegate implements `didUpdateAction`. Any action change
+refreshes the extension buttons of every standard window; a window also
+refreshes them when its selected tab changes. Each button reads
+`context.actionForTab(selectedTab)`, so per-tab state (a tab's badge,
+`pageAction` enabled for one tab) follows the selection, and shows:
+
+- the action's icon (`iconForSize:` at the toolbar size), falling back to
+  the extension's own icon, then the puzzle-piece symbol;
+- the badge (`badgeText`) as a small capsule at the button's top trailing
+  corner: `palette::ACCENT` fill, `palette::ON_ACCENT` text, at most four
+  characters, control characters dropped (`badge_display`, tested). The
+  colour an extension asks for (`setBadgeBackgroundColor`) is not exposed
+  by WebKit, and wong keeps to its own palette anyway;
+- the title (`label`) as tooltip and accessibility label, the extension's
+  name when the title is empty; the badge is the accessibility value;
+- the enabled state (`isEnabled`): a disabled action's button is disabled.
+  This is what `pageAction` and `action.disable()` turn into.
+
+### 2. Keyboard shortcuts (`ui/extensions/commands.rs`)
+
+A local key-down monitor offers keys to every loaded extension's
+`performCommandForEvent:`, in install order, before AppKit dispatches
+them. Precedence, highest first:
+
+1. **System shortcuts** (⌘Q, ⌘H, ⌘⌥H, ⌘M, ⌘Tab, ⌘`, ⌘Space, ⌘⇧3/4/5,
+   ⌘⌥Esc, ⌘⌥D, ⌃⌘Q, ⌃⌘F, ⌃ with an arrow or Space) are never offered.
+2. **wong's shortcuts**: every key equivalent on the menu bar at that
+   moment, built-in or set in Settings > Shortcuts, hidden alias items
+   included, is never offered. An extension cannot take a wong shortcut,
+   whatever its manifest says.
+3. **Typing**: keys without ⌘, ⌥ or ⌃ are never offered.
+4. **Extension commands** get everything else; the first extension whose
+   command matches runs it and the key stops there.
+5. **The page** gets the rest, as before.
+
+Keys are only offered while a standard browser window is key: never in a
+private window, Settings or a dialog (the shortcut recorder sees every
+key). `_execute_browser_action` / `_execute_action` perform the action,
+which opens the popup under the toolbar button. The rule is a pure
+function (`commands::owner`) with unit tests. Not built: a menu listing
+extension commands (optional in the brief, left out to keep this round
+small).
+
+### 3. New tabs from extensions
+
+`openNewTabUsingConfiguration` honours `shouldBeActive`, `index`,
+`window`, `shouldBePinned` and `shouldBeMuted`. The tab is inserted with
+`TabList::insert_at` (tested), which keeps the selection when the tab
+opens in the background and never lands among pinned tabs. The page
+starts loading before the tab is shown. `didActivateTab:previousActiveTab:`
+gets the tab that was selected in that window before, unless it closed.
+
+### 4. Tab and window methods
+
+- Pinned and muted go through wong's own `toggle_pinned` / `toggle_muted`,
+  so the sidebar, session and Essentials follow; changes by the user are
+  reported too (`didChangeTabProperties` with Pinned, Muted,
+  PlayingAudio).
+- `zoomFactor` / `setZoomFactor` use `pageZoom`, kept in wong's range and
+  remembered for the site in a standard window, like ⌘+ (Chrome's
+  default per-origin zoom).
+- `duplicate` opens the tab's address in a new tab where WebKit's
+  configuration puts it (after the original, active by default).
+- `detectWebpageLocale` returns the page's declared `<html lang>` as a
+  locale (`locale_identifier`, tested). wong does not guess a language
+  from the text.
+- Moves the user makes (drag, Move Tab Left/Right, pinning) are reported
+  with `didMoveTab:fromIndex:inWindow:`.
+- Windows answer `windowType` (always normal), `windowState` (minimised,
+  full screen, zoomed as "maximized", normal) and `setWindowState`,
+  `frame`, `screenFrame` and `setFrame` (AppKit coordinates; WebKit
+  flips them).
+
+Private windows stay invisible: they are never listed, their tabs are
+never reported, and the key monitor ignores them.
+
+### 5. The button's menu
+
+Each extension button has a menu holding the `menuItems` of its action
+for the selected tab: the items the extension created for the
+`browser_action`, `page_action` or `action` context. The brief named
+`context.menuItemsForTab:`, but WebKit documents and implements that as
+the `"tab"` context (a tab's own menu), so it returned nothing for the
+button; the action's list is the right one. The menu is filled whenever
+the button's state is refreshed and again just before it opens (AppKit
+never opens an empty menu, so filling it only on opening never worked).
+The button is a small `NSButton` subclass (`actions::ExtensionButton`)
+that opens the menu on a right click or ⌃-click. The menu's title names
+the extension; the window is found from the button that owns the menu.
+
+### 6. Options pages
+
+The delegate implements `openOptionsPageForExtensionContext:` and opens
+the page the way Settings > Options… does. Tabs opened for extensions
+load before they are shown, so the address palette (which opens for an
+empty new tab) no longer covers them.
+
+### 7. Removing an extension
+
+`extensions::remove` (`ui/extensions/data_removal.rs`) also deletes:
+
+- the extension storage of its context identifier, through
+  `fetchDataRecordsOfTypes:` + `removeDataOfTypes:fromDataRecords:`
+  (works whether the extension is loaded or not);
+- the website data of its own pages (background, popup, options) from
+  the controller configuration's website data store, by the host of its
+  `webkit-extension://` origin. WebKit picks a new host at every load, so
+  wong takes it from the loaded context, or from
+  `last_origin_host`, which the registry keeps when an extension is
+  turned off.
+
+WebKit's `State.plist` for the identifier stays; it holds only the name,
+version and last base URL and has no public API.
+
+## Not possible with public API (WebKit limits)
+
+- `tabs.move` needs the private delegate method
+  `_webExtensionController:moveTabs:toIndex:inWindow:…`; it stays "not
+  implemented".
+- `tabs.highlight` is not in WebKit's API.
+- WebKit's `pageAction` is the generic action object: it has
+  `enable`/`disable`, not Chrome's `show`/`hide`/`show_matches`.
+- WebKit resets a tab's own action state (badge, enabled) when the tab
+  navigates, so per-tab state set before a load does not survive it.
+- The badge colour an extension sets is not exposed.
+
+## Consequences
+
+- MV2 suite (decision 68 test extensions, rerun 2026-11-18): every
+  `tabs` test passes except `tabs.move` and `tabs.highlight` (above).
+- A tab put to sleep or rebuilt for another autoplay rule gets a new web
+  view, which extensions see as a close and an open
+  (`didReplaceTab:withTab:` is not used yet; KNOWN-ISSUES).
+- The key monitor walks the menu bar for every key with ⌘, ⌥ or ⌃
+  (plain typing returns before that), so a shortcut changed in Settings
+  is respected at once. On keyboard layouts where macOS adapts a
+  built-in shortcut (⌘, read as ⌘Ö on a Turkish keyboard), the adapted
+  key is not in the menu item and could reach an extension command bound
+  to exactly that key.
