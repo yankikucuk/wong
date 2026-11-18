@@ -842,6 +842,7 @@ impl SettingsWindowController {
 
     /// Shows `pane`, the history's current one, and remembers it.
     fn show_pane(&self, pane: Pane) {
+        crate::services::crash_journal::note(format!("settings pane: {}", pane.identifier()));
         settings::set_last_settings_pane(pane.identifier());
         // A shortcut being recorded belongs to the pane left behind.
         self.ivars().recording.borrow_mut().take();

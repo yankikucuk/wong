@@ -95,6 +95,7 @@ impl BrowserWindowController {
         }
         web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
         self.wire_web_view(&web_view);
+        crate::services::crash_journal::note("tab opened");
         web_view
     }
 
@@ -265,6 +266,13 @@ impl BrowserWindowController {
         let already_shown =
             unsafe { selected.superview() }.is_some_and(|parent| ptr::eq(&*parent, &**container));
         if !already_shown {
+            crate::services::crash_journal::note(format!(
+                "tab selected: {}",
+                crate::services::crash_journal::site_of_url(
+                    self.page_url(&selected).as_deref(),
+                    self.is_private()
+                )
+            ));
             if let Some(bar) = ivars.find_bar.get() {
                 bar.hide();
             }
@@ -311,6 +319,7 @@ impl BrowserWindowController {
     /// Detaches everything that points back at this controller before the
     /// web view is released, and stops what it loads.
     pub(super) fn release_web_view(&self, web_view: &WKWebView) {
+        crate::services::crash_journal::note("tab closed");
         page_menu::forget(web_view);
         internal_pages::forget_page_source(web_view);
         unsafe { web_view.stopLoading() };

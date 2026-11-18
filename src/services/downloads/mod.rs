@@ -328,6 +328,10 @@ pub fn attach(
     list: DownloadList,
     mtm: MainThreadMarker,
 ) {
+    super::crash_journal::note(format!(
+        "download started from {}",
+        super::crash_journal::site_of_url(page_url.as_deref(), list.is_private())
+    ));
     let manager = manager(mtm);
     let id = manager.ivars().next_id.get();
     manager.ivars().next_id.set(id + 1);

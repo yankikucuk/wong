@@ -45,7 +45,7 @@ pub fn ask(
         ],
         mtm,
     );
-    let answer = Dialog::new(text(Text::SearchEngineNewTitle))
+    let answer = Dialog::titled(Text::SearchEngineNewTitle)
         .icon(DialogIcon::Symbol("magnifyingglass"))
         .message(text(match problem {
             Some(problem) => problem_text(problem),

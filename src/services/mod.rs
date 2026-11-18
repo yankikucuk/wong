@@ -8,6 +8,7 @@ pub mod browsing_data;
 pub mod certificates;
 pub mod change_notices;
 pub mod content_blocking;
+pub mod crash_journal;
 pub mod default_browser;
 pub mod downloads;
 pub mod github_auth;

@@ -569,6 +569,13 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutNoMatch => "No command matches.",
         Text::MenuHelp => "Help",
         Text::MenuKeyboardShortcuts => "Keyboard Shortcuts",
+        Text::MenuShowCrashLogs => "Show Crash Logs",
+        Text::CrashNoticeTitle => "wong quit unexpectedly",
+        Text::CrashNoticeMessage => {
+            "A crash log was saved on this Mac. It lists what wong was doing and the sites open, by name only. Nothing was sent anywhere."
+        }
+        Text::CrashNoticeShow => "Show Crash Log",
+        Text::CrashNoticeLater => "Not Now",
         Text::SettingsShortcutsNote => {
             "Click a shortcut, then press the new keys (with ⌘ or ⌃, or an F-key). Delete removes it, Esc cancels. Changed commands are bold."
         }

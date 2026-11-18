@@ -250,7 +250,7 @@ pub fn ask_details(
         width,
         mtm,
     );
-    let answer = Dialog::new(text(title))
+    let answer = Dialog::titled(title)
         .icon(DialogIcon::Symbol("shippingbox"))
         .accessory(&accessory)
         .focus(&name_field)

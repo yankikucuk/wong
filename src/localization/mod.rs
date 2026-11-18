@@ -580,6 +580,13 @@ pub enum Text {
     SettingsShortcutNoMatch,
     MenuHelp,
     MenuKeyboardShortcuts,
+    /// Help > Show Crash Logs and the note after a crash (temporary,
+    /// `services::crash_journal`).
+    MenuShowCrashLogs,
+    CrashNoticeTitle,
+    CrashNoticeMessage,
+    CrashNoticeShow,
+    CrashNoticeLater,
     SettingsShortcutsNote,
     MenuZapElements,
     MenuShowZappedElements,

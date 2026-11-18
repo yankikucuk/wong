@@ -63,12 +63,19 @@ pub fn install(library_delegate: &ProtocolObject<dyn NSMenuDelegate>, mtm: MainT
     application.setHelpMenu(Some(&help_menu));
 }
 
-/// Help: the searchable list of every keyboard shortcut (decision 50).
+/// Help: the searchable list of every keyboard shortcut (decision 50) and
+/// the temporary crash journal's folder (decision 71).
 fn help_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuHelp), mtm);
     menu.addItem(&item(
         Text::MenuKeyboardShortcuts,
         sel!(showKeyboardShortcuts:),
+        "",
+        mtm,
+    ));
+    menu.addItem(&item(
+        Text::MenuShowCrashLogs,
+        sel!(showCrashLogs:),
         "",
         mtm,
     ));

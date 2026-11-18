@@ -236,7 +236,7 @@ impl SettingsWindowController {
     /// ships; the user's own shortcuts stay.
     pub(super) fn restore_search_shortcuts(&self) {
         let answer =
-            crate::ui::design::dialog_window::Dialog::new(text(Text::SearchShortcutRestoreTitle))
+            crate::ui::design::dialog_window::Dialog::titled(Text::SearchShortcutRestoreTitle)
                 .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
                     "arrow.counterclockwise",
                 ))
@@ -434,7 +434,7 @@ fn confirm_import(outcome: &ImportOutcome, file_name: &str, mtm: MainThreadMarke
                 .replace("{names}", &outcome.switched_off.join(", ")),
         );
     }
-    crate::ui::design::dialog_window::Dialog::new(text(Text::SearchShortcutImportTitle))
+    crate::ui::design::dialog_window::Dialog::titled(Text::SearchShortcutImportTitle)
         .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
             "square.and.arrow.down",
         ))
@@ -459,7 +459,7 @@ fn entry_problem_text(problem: &EntryProblem) -> String {
 
 /// A plain alert saying `message`.
 fn tell(message: Text, mtm: MainThreadMarker) {
-    crate::ui::design::dialog_window::Dialog::new(text(message))
+    crate::ui::design::dialog_window::Dialog::titled(message)
         .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
             "exclamationmark.triangle",
         ))

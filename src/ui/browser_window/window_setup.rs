@@ -130,6 +130,7 @@ impl BrowserWindowController {
             reload_item: RefCell::new(None),
             tab_audio: RefCell::new(tab_audio::TabAudio::default()),
         });
+        crate::services::crash_journal::note(format!("window opened ({mode:?})"));
         unsafe { msg_send![super(this), init] }
     }
 
@@ -460,6 +461,7 @@ impl BrowserWindowController {
     /// controller, then drops the registry's strong reference. `keep_alive`
     /// stops the object from being freed while this method is still running.
     pub(super) fn tear_down(&self) {
+        crate::services::crash_journal::note("window closed");
         let keep_alive = self.retain();
         // The preview's timer holds this controller.
         self.dismiss_tab_preview();

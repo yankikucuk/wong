@@ -1346,6 +1346,8 @@ define_class!(
             completion: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
             let id = unsafe { context.uniqueIdentifier() }.to_string();
+            let name = unsafe { context.webExtension().displayName() }.map_or_else(|| id.clone(), |name| name.to_string());
+            crate::services::crash_journal::note(format!("extension popup shown: {name}"));
             let anchor = BrowserWindowController::front_standard_window()
                 .and_then(|window| window.extension_button(&id));
             if let (Some(popover), Some(button)) = (unsafe { action.popupPopover() }, anchor) {

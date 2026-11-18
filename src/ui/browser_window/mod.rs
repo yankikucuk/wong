@@ -647,6 +647,7 @@ define_class!(
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy, ptr::NonNull<objc2_web_kit::WKWebpagePreferences>)>,
         ) {
             let policy = self.decide_navigation(web_view, action);
+            self.note_navigation_action(action, policy);
             self.apply_script_rule(action, preferences);
             if policy != WKNavigationActionPolicy::Download {
                 return decision_handler.call((policy, ptr::NonNull::from(preferences)));
@@ -698,6 +699,11 @@ define_class!(
             response: &WKNavigationResponse,
             decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
+            crate::services::crash_journal::note(format!(
+                "navigation response: {} ({})",
+                crate::services::crash_journal::site_of_url(url_response_of(response).and_then(|answer| answer.URL()).as_deref(), self.is_private()),
+                if unsafe { response.isForMainFrame() } { "main frame" } else { "subframe" }
+            ));
             // A local file WebKit cannot show is not copied into Downloads
             // as a web download would be; the tab explains it instead.
             // Without a response there is nothing to decide on; WebKit's
@@ -759,6 +765,12 @@ define_class!(
         /// insecure connection, blocked address).
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn web_view_did_fail_provisional(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+            crate::services::crash_journal::note(format!(
+                "navigation failed: {} (main frame, {} {})",
+                crate::services::crash_journal::site_of_url(unsafe { web_view.URL() }.as_deref(), self.is_private()),
+                error.domain(),
+                error.code()
+            ));
             // The rules were set for the page that did not come; the one
             // still shown gets its own back (ADR 0035, F05).
             apply_blocking_for_shown_page(web_view);
@@ -770,11 +782,19 @@ define_class!(
         /// took it down): the tab explains it and offers Reload.
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn web_view_process_did_terminate(&self, web_view: &WKWebView) {
+            crate::services::crash_journal::note(format!(
+                "web content process terminated: {}",
+                crate::services::crash_journal::site_of_url(unsafe { web_view.URL() }.as_deref(), self.is_private())
+            ));
             self.page_process_ended(web_view);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            crate::services::crash_journal::note(format!(
+                "navigation finished: {} (main frame)",
+                crate::services::crash_journal::site_of_url(unsafe { web_view.URL() }.as_deref(), self.is_private())
+            ));
             self.record_visit(web_view);
             self.check_insecure_password_field(web_view);
             self.load_site_icon(web_view);
@@ -2080,6 +2100,8 @@ define_class!(
         #[unsafe(method(extensionActionClicked:))]
         fn extension_action_clicked(&self, sender: &NSButton) {
             let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let name = extensions::loaded().into_iter().find(|extension| extension.id == id).map_or_else(|| id.clone(), |extension| extension.name);
+            crate::services::crash_journal::note(format!("extension action clicked: {name}"));
             if let Some(web_view) = self.selected_web_view() {
                 extensions::perform_action(&id, &web_view, self);
             }

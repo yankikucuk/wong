@@ -23,7 +23,7 @@ const FORM_FIELD_WIDTH: f64 = 260.0;
 pub fn ask_folder_name(current: &str, mtm: MainThreadMarker) -> Option<String> {
     let name = dialog::text_field(current, None, NAME_FIELD_WIDTH, mtm);
     let field = name.input;
-    let answer = Dialog::new(text(Text::FolderNameTitle))
+    let answer = Dialog::titled(Text::FolderNameTitle)
         .icon(DialogIcon::Symbol("folder.fill"))
         .accessory(&name.surface)
         .focus(&field)
@@ -82,7 +82,7 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
             ],
             mtm,
         );
-        let answer = Dialog::new(text(Text::LiveFolderNewTitle))
+        let answer = Dialog::titled(Text::LiveFolderNewTitle)
             .icon(DialogIcon::Symbol("dot.radiowaves.up.forward"))
             .message(&message)
             .accessory(&accessory)

@@ -212,7 +212,7 @@ impl SettingsWindowController {
 /// loaded before the change (ADR 0037). Public API cannot close them, so
 /// when the changed store is in use, wong says so and offers to restart.
 fn offer_restart(store_name: &str, mtm: MainThreadMarker) {
-    let answer = crate::ui::design::dialog_window::Dialog::new(text(Text::ProxyRestartTitle))
+    let answer = crate::ui::design::dialog_window::Dialog::titled(Text::ProxyRestartTitle)
         .icon(crate::ui::design::dialog_window::DialogIcon::Symbol(
             "arrow.clockwise",
         ))

@@ -41,7 +41,7 @@ pub fn show_add_bookmark_sheet(
         ],
         mtm,
     );
-    let dialog = Dialog::new(text(Text::AddBookmarkTitle))
+    let dialog = Dialog::titled(Text::AddBookmarkTitle)
         .icon(DialogIcon::Symbol("bookmark.fill"))
         .message(url)
         .accessory(&form)
@@ -115,7 +115,7 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     }
     stack.setFrameSize(stack.fittingSize());
 
-    let answer = Dialog::new(text(Text::ClearHistoryTitle))
+    let answer = Dialog::titled(Text::ClearHistoryTitle)
         .icon(DialogIcon::Warning("clock.arrow.circlepath"))
         .message(text(Text::ClearHistoryMessage))
         .accessory(&stack)
@@ -316,7 +316,7 @@ pub fn run_import_bookmarks(mtm: MainThreadMarker) {
             .icon(DialogIcon::Symbol("square.and.arrow.down"))
             .message(&text(Text::ImportDoneDetail).replace("{folder}", folder))
     } else {
-        Dialog::new(text(Text::ImportNothingTitle))
+        Dialog::titled(Text::ImportNothingTitle)
             .icon(DialogIcon::Warning("exclamationmark.triangle"))
             .message(text(Text::ImportNothingDetail))
     };

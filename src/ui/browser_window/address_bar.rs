@@ -13,6 +13,10 @@ impl BrowserWindowController {
     /// Loads `url` in the selected tab, closes the suggestions and hands
     /// focus to the page so arrow keys and space scroll it.
     pub(super) fn open_from_address_field(&self, url: &str) {
+        crate::services::crash_journal::note(format!(
+            "address submitted in the current tab: {}",
+            self.journal_address_target(url)
+        ));
         self.hide_suggestions();
         if self.open_in_routed_workspace(url) {
             return;
@@ -264,6 +268,10 @@ impl BrowserWindowController {
     /// ⌘↩ in the address field: opens the chosen row (or what was typed)
     /// in a new tab and leaves the current page as it is.
     fn open_chosen_in_new_tab(&self, url: &str) {
+        crate::services::crash_journal::note(format!(
+            "address submitted in a new tab (cmd-return): {}",
+            self.journal_address_target(url)
+        ));
         self.hide_suggestions();
         self.close_address_palette();
         self.refresh_address_field();
@@ -275,6 +283,31 @@ impl BrowserWindowController {
         {
             window.makeFirstResponder(Some(&web_view));
         }
+    }
+
+    /// How the crash journal names what the address field is about to
+    /// open (decision 71): the host for an address, "search" or the
+    /// search shortcut for a search, never the typed words. Read before
+    /// the field changes.
+    fn journal_address_target(&self, url: &str) -> String {
+        use crate::services::crash_journal::{self, AddressKind};
+        let typed = self
+            .ivars()
+            .address_field
+            .get()
+            .map(|field| field.stringValue().to_string())
+            .unwrap_or_default();
+        let kind = if address_input::looks_like_address(&typed) {
+            AddressKind::Address
+        } else {
+            let plan = self.search_engines().plan(&typed);
+            match plan.shortcut {
+                _ if plan.url != url => AddressKind::Address,
+                Some(used) => AddressKind::Shortcut(used.trigger),
+                None => AddressKind::Search,
+            }
+        };
+        crash_journal::address_target(&kind, url, self.is_private())
     }
 
     pub(super) fn hide_suggestions(&self) {
@@ -362,6 +395,7 @@ impl BrowserWindowController {
         if palette.is_open() {
             return;
         }
+        crate::services::crash_journal::note("address palette opened");
         // One floating thing at a time: the palette would open under an
         // open panel's click catcher.
         self.dismiss_panel();
@@ -408,6 +442,7 @@ impl BrowserWindowController {
         if !palette.is_open() {
             return;
         }
+        crate::services::crash_journal::note("address palette closed");
         palette.close();
         self.refresh_sidebar_address_slot();
         container.removeFromSuperview();

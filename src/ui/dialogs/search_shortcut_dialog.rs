@@ -152,7 +152,7 @@ pub fn ask(
         LABEL_WIDTH,
         mtm,
     );
-    let confirmed = Dialog::new(text(title))
+    let confirmed = Dialog::titled(title)
         .icon(DialogIcon::Symbol("bolt.fill"))
         .message(&match problem {
             Some(problem) => problem_text(problem, typed),

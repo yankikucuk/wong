@@ -122,6 +122,7 @@ define_class!(
             // The first launch shows a short tour (decision 42).
             crate::ui::welcome_window::show_once(mtm);
             NSApplication::sharedApplication(mtm).activate();
+            crate::services::crash_journal::offer_after_crash(mtm);
         }
 
         /// Quitting with running or paused downloads asks first, once
@@ -245,6 +246,12 @@ define_class!(
         #[unsafe(method(showKeyboardShortcuts:))]
         fn show_keyboard_shortcuts(&self, _sender: Option<&AnyObject>) {
             crate::ui::settings_window::show_shortcuts(self.mtm());
+        }
+
+        /// Help > Show Crash Logs (temporary, decision 71).
+        #[unsafe(method(showCrashLogs:))]
+        fn show_crash_logs(&self, _sender: Option<&AnyObject>) {
+            crate::services::crash_journal::show_folder();
         }
 
         /// wong > Welcome to wong….

@@ -547,6 +547,33 @@ impl BrowserWindowController {
         load_url(web_view, &refused);
     }
 
+    /// Records a navigation WebKit asked about, and what wong answered,
+    /// in the crash journal: the host and whether it is the main frame,
+    /// never the address (decision 71).
+    pub(super) fn note_navigation_action(
+        &self,
+        action: &WKNavigationAction,
+        policy: WKNavigationActionPolicy,
+    ) {
+        let destination = unsafe { action.request() }.URL();
+        let frame = match unsafe { action.targetFrame() } {
+            Some(frame) if unsafe { frame.isMainFrame() } => "main frame",
+            Some(_) => "subframe",
+            None => "new window",
+        };
+        let answer = if policy == WKNavigationActionPolicy::Allow {
+            "allowed"
+        } else if policy == WKNavigationActionPolicy::Download {
+            "download"
+        } else {
+            "cancelled"
+        };
+        crate::services::crash_journal::note(format!(
+            "navigation started: {} ({frame}, {answer})",
+            crate::services::crash_journal::site_of_url(destination.as_deref(), self.is_private())
+        ));
+    }
+
     /// Navigation policy for every request a tab makes:
     /// - refuses plain http pages on hosts that are not allowed;
     /// - attaches or drops the blocking rules for the destination site;

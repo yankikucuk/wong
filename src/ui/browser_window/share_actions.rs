@@ -321,7 +321,7 @@ impl BrowserWindowController {
 
     /// A short message with an OK button.
     fn tell(&self, message: Text, detail: &str) {
-        Dialog::new(text(message))
+        Dialog::titled(message)
             .icon(DialogIcon::Warning("exclamationmark.triangle"))
             .message(detail)
             .run_modal(self.mtm());

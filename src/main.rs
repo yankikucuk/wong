@@ -31,6 +31,8 @@ use objc2_foundation::{MainThreadMarker, NSData};
 use crate::app::app_delegate::AppDelegate;
 
 fn main() {
+    // Temporary local crash journal (decision 71, ADR 0046).
+    services::crash_journal::install();
     let mtm = MainThreadMarker::new().expect("wong must start on the main thread");
 
     let application = NSApplication::sharedApplication(mtm);

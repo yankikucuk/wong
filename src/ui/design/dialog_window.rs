@@ -250,9 +250,34 @@ pub enum DialogIcon {
     Image(Retained<NSImage>),
 }
 
+/// How the crash journal names a dialog: its title key, or the symbol
+/// of its icon when it was made from formatted text (never the text,
+/// which can name a site or a workspace).
+fn journal_label(title_key: Option<Text>, icon: Option<&DialogIcon>) -> String {
+    match (title_key, icon) {
+        (Some(key), _) => format!("{key:?}"),
+        (
+            None,
+            Some(
+                DialogIcon::Symbol(symbol)
+                | DialogIcon::Warning(symbol)
+                | DialogIcon::Danger(symbol),
+            ),
+        ) => {
+            format!("untitled key, icon {symbol}")
+        }
+        (None, Some(DialogIcon::Image(_))) => "untitled key, picture icon".to_string(),
+        (None, None) => "untitled key".to_string(),
+    }
+}
+
 /// A dialog to build and run. See the module documentation.
 pub struct Dialog {
     title: String,
+    /// The name of the title's `Text` key when the dialog was made with
+    /// [`Dialog::titled`]: what the crash journal records, since a
+    /// title's text can name a site or a workspace.
+    title_key: Option<Text>,
     message: Option<String>,
     icon: Option<DialogIcon>,
     accessory: Option<Retained<NSView>>,
@@ -265,11 +290,20 @@ impl Dialog {
     pub fn new(title: &str) -> Dialog {
         Dialog {
             title: title.to_string(),
+            title_key: None,
             message: None,
             icon: None,
             accessory: None,
             focus: None,
             buttons: Vec::new(),
+        }
+    }
+
+    /// A dialog titled with the interface string `key`.
+    pub fn titled(key: Text) -> Dialog {
+        Dialog {
+            title_key: Some(key),
+            ..Dialog::new(text(key))
         }
     }
 
@@ -366,8 +400,32 @@ impl Dialog {
         parent.beginSheet_completionHandler(&window, Some(&completion));
     }
 
+    /// Shows the dialog centred on the screen without any modal session:
+    /// the other windows and the menu bar keep working while it is up.
+    /// `done` is called with the answer once a button (or Return or
+    /// Escape) closes it.
+    pub fn show_floating(self, done: impl FnOnce(Answer) + 'static, mtm: MainThreadMarker) {
+        let window = self.build(None, mtm);
+        let roles = window.ivars().roles.borrow().clone();
+        window.setAccessibilityModal(false);
+        // The callback keeps the window alive while it is on screen; it is
+        // dropped, and the window with it, once the dialog is answered.
+        let shown = window.clone();
+        *window.ivars().on_answer.borrow_mut() = Some(Box::new(move |response| {
+            shown.orderOut(None);
+            done(answer_for_response(response, &roles));
+        }));
+        window.center();
+        window.setMovableByWindowBackground(true);
+        window.makeKeyAndOrderFront(None);
+    }
+
     /// Builds the window: the card, its content, and the first responder.
     fn build(mut self, parent: Option<&NSWindow>, mtm: MainThreadMarker) -> Retained<DialogWindow> {
+        crate::services::crash_journal::note(format!(
+            "dialog shown: {}",
+            journal_label(self.title_key, self.icon.as_ref())
+        ));
         if self.buttons.is_empty() {
             // An alert without buttons has "OK"; so does a dialog.
             self = self.confirm(text(Text::DialogOK));
@@ -509,6 +567,10 @@ fn content_width(accessory_width: f64, buttons_width: f64) -> f64 {
         .ceil()
 }
 
+/// What a dialog shown with [`Dialog::show_floating`] does with the
+/// modal response of the button that closed it.
+type AnswerHandler = Box<dyn FnOnce(NSModalResponse)>;
+
 /// What the dialog window keeps: the role of each button (in the order
 /// they were added), the window it is a sheet on, if any, and whether it
 /// has been answered (a second click while it closes does nothing).
@@ -517,6 +579,9 @@ pub struct DialogIvars {
     parent: Weak<NSWindow>,
     is_sheet: bool,
     answered: Cell<bool>,
+    /// Set by [`Dialog::show_floating`]: what to do with the answer of a
+    /// dialog shown without a modal session or a sheet.
+    on_answer: RefCell<Option<AnswerHandler>>,
 }
 
 define_class!(
@@ -591,6 +656,7 @@ impl DialogWindow {
             parent: parent.map_or_else(Weak::default, Weak::from),
             is_sheet: parent.is_some(),
             answered: Cell::new(false),
+            on_answer: RefCell::new(None),
         });
         let window: Retained<Self> = unsafe {
             msg_send![
@@ -620,7 +686,10 @@ impl DialogWindow {
             return;
         }
         let response = response_for(index);
-        if self.ivars().is_sheet {
+        let on_answer = self.ivars().on_answer.borrow_mut().take();
+        if let Some(on_answer) = on_answer {
+            on_answer(response);
+        } else if self.ivars().is_sheet {
             match self.ivars().parent.load() {
                 Some(parent) => parent.endSheet_returnCode(self, response),
                 None => self.orderOut(None),

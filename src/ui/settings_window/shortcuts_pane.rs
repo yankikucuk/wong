@@ -634,7 +634,7 @@ impl SettingsWindowController {
         };
         let content = std::fs::read_to_string(path.to_string()).unwrap_or_default();
         if !crate::app::menu_shortcuts::import_text(&content, mtm) {
-            crate::ui::design::dialog_window::Dialog::new(text(Text::SettingsShortcutImportFailed))
+            crate::ui::design::dialog_window::Dialog::titled(Text::SettingsShortcutImportFailed)
                 .icon(crate::ui::design::dialog_window::DialogIcon::Warning(
                     "exclamationmark.triangle",
                 ))

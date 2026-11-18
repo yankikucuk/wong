@@ -578,6 +578,13 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutNoMatch => "Eşleşen komut yok.",
         Text::MenuHelp => "Yardım",
         Text::MenuKeyboardShortcuts => "Klavye Kısayolları",
+        Text::MenuShowCrashLogs => "Çökme Günlüklerini Göster",
+        Text::CrashNoticeTitle => "wong beklenmedik biçimde kapandı",
+        Text::CrashNoticeMessage => {
+            "Bu Mac'e bir çökme günlüğü kaydedildi. wong'un ne yaptığını ve açık siteleri yalnızca adlarıyla listeler. Hiçbir yere bir şey gönderilmedi."
+        }
+        Text::CrashNoticeShow => "Çökme Günlüğünü Göster",
+        Text::CrashNoticeLater => "Şimdi Değil",
         Text::SettingsShortcutsNote => {
             "Bir kısayola tıklayıp yeni tuşlara basın (⌘ ya da ⌃ ile, veya bir F tuşu). Sil tuşu kısayolu kaldırır, Esc vazgeçer. Değişen komutlar kalın yazılır."
         }
