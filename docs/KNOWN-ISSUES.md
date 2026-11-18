@@ -23,6 +23,18 @@ Things found but not fixed yet. Each entry says how it was found.
   helper app) and Safari's `.appex` extensions are not supported yet.
   (Options pages and new windows were added later on 2026-11-13.)
   Found 2026-11-13 while building web extensions; left for later.
+  Since 2026-11-18 every native message is refused after one second
+  instead of at once (`ui::extensions`, `NATIVE_MESSAGE_REFUSAL_DELAY`):
+  extensions that poll their helper app in a loop no longer spin.
+- **Bitwarden cannot copy to the clipboard.** Extension pages carry the
+  Safari user agent (2026-11-18), so Bitwarden's Chrome and Firefox builds
+  run their Safari code path. Its background starts and its popup opens
+  (checked with the official 2026.10.2 builds; signing in and autofill
+  were not tried). That path copies and reads the clipboard and opens its popup from a
+  page through Bitwarden's Mac app, over native messaging, which wong
+  refuses. Its copy buttons should therefore do nothing (read from its
+  code, not tried). A fix would be
+  a small built-in answer to those Bitwarden messages; not decided.
 - **Muting a tab does not reach every sound.** WebKit has no public mute
   for a web view, so wong mutes the page's `<audio>` and `<video>`
   elements from a script (ADR 0010). Sound made with the Web Audio API,

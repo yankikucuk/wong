@@ -70,7 +70,10 @@ thread_local! {
     static APPLICATION_NAME: std::cell::OnceCell<String> = const { std::cell::OnceCell::new() };
 }
 
-fn application_name_for_user_agent() -> String {
+/// The `Version/... Safari/...` suffix every web view of wong appends to
+/// WebKit's user agent: tabs (here) and extension pages
+/// (`ui::extensions::start`), so sites and extensions see one browser.
+pub fn application_name_for_user_agent() -> String {
     APPLICATION_NAME.with(|name| {
         name.get_or_init(|| safari_application_name(installed_safari_version().as_deref()))
             .clone()

@@ -21,16 +21,21 @@
 //!   performs the extension's action, which may open its popup.
 //! - **Options and windows.** Settings opens an extension's options page in
 //!   a tab; `windows.create` opens a standard window (never a private one).
+//! - **Extension pages** (background, popup, options) send the same
+//!   Safari user agent as tabs; without it some extensions cannot tell
+//!   which browser they run in and fail to start.
+//! - **Native messaging.** wong has no helper apps: every native message
+//!   is refused, after a pause so polling extensions cannot spin.
 
 pub mod registry;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ptr::NonNull;
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage};
 use objc2_foundation::{
@@ -61,7 +66,25 @@ thread_local! {
     static CONTEXTS: RefCell<Vec<(String, Retained<WKWebExtensionContext>)>> = const { RefCell::new(Vec::new()) };
     /// One tab object per open web view, keyed by the web view's address.
     static TABS: RefCell<HashMap<usize, Retained<ExtensionTab>>> = RefCell::new(HashMap::new());
+    /// Native messages waiting for their refusal; see
+    /// [`NATIVE_MESSAGE_REFUSAL_DELAY`].
+    static NATIVE_REPLIES: RefCell<VecDeque<NativeReply>> = const { RefCell::new(VecDeque::new()) };
 }
+
+/// WebKit's reply handler for one `runtime.sendNativeMessage` call: the
+/// reply (always none here) or an error.
+type NativeReply = RcBlock<dyn Fn(*mut AnyObject, *mut NSError)>;
+
+/// How long wong waits before refusing a native message, in seconds.
+///
+/// wong has no helper apps, so `runtime.sendNativeMessage` always fails. An
+/// immediate failure is dangerous: extensions written for Safari poll their
+/// helper app in a loop and expect each reply to take a while. Bitwarden's
+/// Safari code path runs `for (;;) await sendNativeMessage("sleep")`; with
+/// instant refusals its extension process reached 11 GB and a full core in
+/// 22 seconds, and its popup never loaded. A one-second pause turns such a
+/// loop into one cheap message a second, and a failure nobody waits on long.
+const NATIVE_MESSAGE_REFUSAL_DELAY: f64 = 1.0;
 
 // MARK: Starting
 
@@ -69,6 +92,7 @@ thread_local! {
 /// once at launch, before the first window opens.
 pub fn start(mtm: MainThreadMarker) {
     let configuration = unsafe { WKWebExtensionControllerConfiguration::defaultConfiguration(mtm) };
+    give_extension_pages_the_user_agent(&configuration);
     let controller = unsafe {
         WKWebExtensionController::initWithConfiguration(
             WKWebExtensionController::alloc(mtm),
@@ -92,6 +116,22 @@ pub fn start(mtm: MainThreadMarker) {
             Ok(extension) => load_context(&id, &extension, mtm),
             Err(message) => eprintln!("wong: could not load extension {id}: {message}"),
         });
+    }
+}
+
+/// Extension pages (background, popup, options) are web views WebKit makes
+/// from the controller configuration's `webViewConfiguration`. Without the
+/// `Version/... Safari/...` suffix tabs carry, their `navigator.userAgent`
+/// names no browser at all, and extensions that pick their code path from
+/// it fail to start: Bitwarden's popup threw while choosing its device type
+/// and spun forever. With the suffix they see what they would in Safari,
+/// whose extension API this is.
+fn give_extension_pages_the_user_agent(configuration: &WKWebExtensionControllerConfiguration) {
+    let pages = unsafe { configuration.webViewConfiguration() };
+    unsafe {
+        pages.setApplicationNameForUserAgent(Some(&NSString::from_str(
+            &crate::services::web_view_configuration::application_name_for_user_agent(),
+        )));
     }
 }
 
@@ -155,6 +195,17 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
             context.setPermissionStatus_forMatchPattern(
                 WKWebExtensionContextPermissionStatus::GrantedExplicitly,
                 &pattern,
+            );
+        }
+        // Without this permission WebKit refuses `sendNativeMessage` at
+        // once, without asking wong, and extensions that poll a helper
+        // app spin (see `NATIVE_MESSAGE_REFUSAL_DELAY`). Granting it opens
+        // nothing: wong has no helper apps and refuses every native
+        // message itself, after a pause.
+        if let Some(native_messaging) = objc2_web_kit::WKWebExtensionPermissionNativeMessaging {
+            context.setPermissionStatus_forPermission(
+                WKWebExtensionContextPermissionStatus::GrantedExplicitly,
+                native_messaging,
             );
         }
     }
@@ -260,6 +311,11 @@ fn options_page_url(id: &str) -> Option<Retained<NSURL>> {
 /// The error handed back when wong declines an extension's request.
 fn declined_error() -> Retained<NSError> {
     NSError::new(1, &NSString::from_str("wong.extensions.declined"))
+}
+
+/// The error a native message gets: wong has no helper app to answer it.
+fn no_native_app_error() -> Retained<NSError> {
+    NSError::new(1, &NSString::from_str("wong.extensions.noNativeApp"))
 }
 
 /// The context's web view configuration when `address` is one of its own
@@ -718,7 +774,39 @@ define_class!(
 
     unsafe impl NSObjectProtocol for ExtensionHost {}
 
+    impl ExtensionHost {
+        /// Timer target of `send_native_message`.
+        #[unsafe(method(refuseNativeMessage:))]
+        fn refuse_native_message(&self, _sender: Option<&AnyObject>) {
+            self.refuse_oldest_native_message();
+        }
+    }
+
     unsafe impl WKWebExtensionControllerDelegate for ExtensionHost {
+        /// `runtime.sendNativeMessage`: refused after a pause, since wong
+        /// has no helper apps (see `NATIVE_MESSAGE_REFUSAL_DELAY`). Without
+        /// this method WebKit refuses at once.
+        #[unsafe(method(webExtensionController:sendMessage:toApplicationWithIdentifier:forExtensionContext:replyHandler:))]
+        fn send_native_message(
+            &self,
+            _controller: &WKWebExtensionController,
+            _message: &AnyObject,
+            _application: Option<&NSString>,
+            _context: &WKWebExtensionContext,
+            reply: &DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>,
+        ) {
+            NATIVE_REPLIES.with_borrow_mut(|replies| replies.push_back(reply.copy()));
+            let none: Option<&AnyObject> = None;
+            unsafe {
+                let _: () = msg_send![
+                    self,
+                    performSelector: objc2::sel!(refuseNativeMessage:),
+                    withObject: none,
+                    afterDelay: NATIVE_MESSAGE_REFUSAL_DELAY
+                ];
+            }
+        }
+
         /// Standard windows only: extensions never see private windows.
         #[unsafe(method_id(webExtensionController:openWindowsForExtensionContext:))]
         fn open_windows(
@@ -874,6 +962,15 @@ define_class!(
 );
 
 impl ExtensionHost {
+    /// Refuses the oldest waiting native message (scheduled by
+    /// `send_native_message`, one call per message).
+    fn refuse_oldest_native_message(&self) {
+        if let Some(reply) = NATIVE_REPLIES.with_borrow_mut(VecDeque::pop_front) {
+            let error = no_native_app_error();
+            reply.call((std::ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
+        }
+    }
+
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
         unsafe { msg_send![super(this), init] }
