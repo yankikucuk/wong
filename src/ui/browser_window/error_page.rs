@@ -173,7 +173,7 @@ pub fn render_with(
 </body>
 </html>"#,
         title = escape_html(text(title)),
-        style = crate::services::internal_pages::PAGE_STYLE_SHEET,
+        style = crate::services::internal_pages::page_style_sheet(),
         glyph = glyph(kind),
         explanation = escape_html(&explanation),
         details = details_card(kind, address, detail, &context.certificate),
@@ -563,7 +563,7 @@ mod tests {
         );
         // The shared style sheet, inline: the page runs with the site's
         // origin and cannot load a wong:// file.
-        assert!(html.contains(crate::services::internal_pages::PAGE_STYLE_SHEET));
+        assert!(html.contains(crate::services::internal_pages::page_style_sheet()));
         assert!(html.contains(r#"<body class="wong-page message-page">"#));
         assert_eq!(html.matches("button primary").count(), 1);
         assert!(html.contains(r#"<a class="button" href="wong://action/show-certificate">"#));

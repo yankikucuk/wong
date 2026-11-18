@@ -12,10 +12,10 @@ use std::cell::Cell;
 
 use objc2::rc::Retained;
 use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSBezierPath, NSColor, NSGradient, NSView};
+use objc2_app_kit::{NSAppearanceCustomization, NSBezierPath, NSGradient, NSView};
 use objc2_foundation::{MainThreadMarker, NSRect};
 
-use super::colors::{Shade, Token};
+use super::colors::Token;
 
 /// How a shape is filled.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,7 +25,7 @@ pub enum Fill {
     /// One colour token.
     Solid(Token),
     /// A vertical gradient from `top` to `bottom` (the ramp's tiles).
-    Gradient { top: Shade, bottom: Shade },
+    Gradient { top: Token, bottom: Token },
 }
 
 /// How round a shape's corners are.
@@ -143,10 +143,13 @@ impl ShapeView {
                 path.fill();
             }
             Fill::Gradient { top, bottom } => {
+                // A gradient keeps fixed colours: resolve both ends for
+                // the appearance this view is drawn in.
+                let appearance = self.effectiveAppearance();
                 let gradient = NSGradient::initWithStartingColor_endingColor(
                     NSGradient::alloc(),
-                    &shade_color(bottom),
-                    &shade_color(top),
+                    &bottom.resolved(&appearance),
+                    &top.resolved(&appearance),
                 );
                 // 90 degrees runs from the bottom up in an unflipped view.
                 if let Some(gradient) = gradient {
@@ -160,17 +163,6 @@ impl ShapeView {
             path.stroke();
         }
     }
-}
-
-/// A fixed colour from a shade (gradients are the same in both
-/// appearances).
-fn shade_color(shade: Shade) -> Retained<NSColor> {
-    NSColor::colorWithSRGBRed_green_blue_alpha(
-        f64::from(shade.red) / 255.0,
-        f64::from(shade.green) / 255.0,
-        f64::from(shade.blue) / 255.0,
-        shade.opacity,
-    )
 }
 
 /// `rect` shrunk by `dx` and `dy` on each side.

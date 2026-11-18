@@ -73,8 +73,6 @@ pub const SWITCH_WIDTH: f64 = 34.0;
 pub const SWITCH_HEIGHT: f64 = 20.0;
 /// Between the switch's edge and its knob.
 const SWITCH_KNOB_INSET: f64 = space::HAIRLINE;
-/// How strongly the secondary colour fills a switch that is off.
-const SWITCH_OFF_OPACITY: f64 = 0.35;
 /// Width of a slider in a row.
 const SLIDER_WIDTH: f64 = 140.0;
 
@@ -599,9 +597,7 @@ pub fn quiet_switch(
     label: &str,
     mtm: MainThreadMarker,
 ) -> Retained<NSButton> {
-    let off_track = colors::TEXT_SECONDARY
-        .color()
-        .colorWithAlphaComponent(SWITCH_OFF_OPACITY);
+    let off_track = colors::PANEL_SWITCH_OFF_TRACK.color();
     let button = unsafe {
         NSButton::buttonWithImage_target_action(&switch_image(&off_track, false), None, None, mtm)
     };
@@ -638,7 +634,7 @@ fn switch_image(track: &NSColor, on: bool) -> Retained<NSImage> {
         } else {
             SWITCH_KNOB_INSET
         };
-        NSColor::whiteColor().setFill();
+        colors::PANEL_SWITCH_KNOB.color().setFill();
         NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
             NSPoint::new(
                 bounds.origin.x + knob_left,

@@ -8,7 +8,7 @@
 //!   row that wants a picture: colour is kept off settings.
 
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAccessibility, NSColor, NSImageView, NSView};
+use objc2_app_kit::{NSAccessibility, NSImageView, NSView};
 use objc2_foundation::MainThreadMarker;
 
 use super::controls::{self, Weight};
@@ -56,8 +56,12 @@ fn centre_glyph(
     side: f64,
     mtm: MainThreadMarker,
 ) {
-    let image =
-        controls::tinted_symbol_image(symbol, point_size, Weight::Semibold, &NSColor::whiteColor());
+    let image = controls::tinted_symbol_image(
+        symbol,
+        point_size,
+        Weight::Semibold,
+        &palette::ON_TILE.color(),
+    );
     let glyph = NSImageView::imageViewWithImage(&image, mtm);
     glyph.setTranslatesAutoresizingMaskIntoConstraints(false);
     glyph.setAccessibilityElement(false);

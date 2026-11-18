@@ -472,8 +472,8 @@ impl BrowserWindowController {
             .as_ref()
             .and_then(|theme| theme.components().first().copied())
         {
-            return Some(objc2_app_kit::NSColor::colorWithSRGBRed_green_blue_alpha(
-                red, green, blue, 1.0,
+            return Some(crate::ui::design::theme::shade::user_color(
+                red, green, blue,
             ));
         }
         (!workspace.color.is_empty())

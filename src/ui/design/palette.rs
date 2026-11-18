@@ -21,201 +21,189 @@
 //! press-kit screenshots (`lookaway-design.md`, section 4).
 //!
 //! The dark greys are neutral, like the browser window's own chrome
-//! (`colors::WINDOW`, `colors::CARD`, decision 67c): LookAway's measured
-//! steps leaned blue-violet; each was replaced by the grey of the same
-//! luminance in the chrome's faint cool lean (green one above red, blue
-//! three above), so every step and every contrast stayed where it was.
+//! (`colors::WINDOW`, `colors::CARD`, decision 67c), and so are the light
+//! ones (ADR 0040, "neutral light greys"): LookAway's measured steps that
+//! leaned blue-violet or pink became the grey of the same luminance in
+//! the chrome's faint cool lean, so every step and contrast stayed.
 //!
-//! The light greys follow the light chrome the same way (`colors::WINDOW`
-//! is `#ECEDEE`: green one above red, blue two above). Most of LookAway's
-//! light shades already were that neutral; the four that were not (the
-//! bluish rim, the pinkish selection, Apple's bluish `#8E8E93` and
-//! `#86868B` greys for the icon circle and secondary text) became the
-//! grey of the same relative luminance in the chrome's lean. Their
-//! contrasts are unchanged, to the hundredth.
+//! The values live in `theme/dark.rs` and `theme/light.rs` (ADR 0045):
+//! each token here pairs the two constants of the same name. Change a
+//! colour there, never here.
 
-use super::colors::{Shade, Token};
+use super::colors::Token;
+use super::theme::{dark, light};
 
 /// The window's ground: the content area beside the sidebar.
 pub const WINDOW: Token = Token {
-    dark: Shade::opaque(0x1F_20_22),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::WINDOW,
+    light: light::WINDOW,
 };
 
 /// The floating sidebar's tint, laid over the translucent material so
 /// the desktop shows through faintly. Not opaque: the material does the
 /// rest.
 pub const SIDEBAR_TINT: Token = Token {
-    dark: Shade {
-        opacity: 0.72,
-        ..Shade::opaque(0x1C_1D_1F)
-    },
-    light: Shade {
-        opacity: 0.72,
-        ..Shade::opaque(0xF9_F9_F9)
-    },
+    dark: dark::SIDEBAR_TINT,
+    light: light::SIDEBAR_TINT,
 };
 
 /// The one-point rim round the floating sidebar and transient surfaces:
 /// a light grey line in dark mode, where a shadow would not read.
 pub const SIDEBAR_RIM: Token = Token {
-    dark: Shade::opaque(0x48_49_4B),
-    light: Shade::opaque(0xE1_E2_E3),
+    dark: dark::SIDEBAR_RIM,
+    light: light::SIDEBAR_RIM,
 };
 
 /// A grouped card of rows, one step above the window.
 pub const CARD: Token = Token {
-    dark: Shade::opaque(0x26_27_29),
-    light: Shade::opaque(0xF7_F7_F7),
+    dark: dark::CARD,
+    light: light::CARD,
 };
 
 /// Filled buttons and the pop-up's chevron disc, one step above a card.
 pub const CONTROL: Token = Token {
-    dark: Shade::opaque(0x36_37_39),
-    light: Shade::opaque(0xE4_E4_E4),
+    dark: dark::CONTROL,
+    light: light::CONTROL,
 };
 
 /// The selected sidebar row: a neutral highlight, never the accent.
 pub const SELECTION: Token = Token {
-    dark: Shade::opaque(0x2D_2E_30),
-    light: Shade::opaque(0xE5_E6_E7),
+    dark: dark::SELECTION,
+    light: light::SELECTION,
 };
 
 /// The faint outline of the selected sidebar row.
 pub const SELECTION_RIM: Token = Token {
-    dark: Shade::white(0.07),
-    light: Shade::black(0.05),
+    dark: dark::SELECTION_RIM,
+    light: light::SELECTION_RIM,
 };
 
 /// The one-point line between rows of a card.
 pub const SEPARATOR: Token = Token {
-    dark: Shade::opaque(0x30_31_33),
-    light: Shade::opaque(0xE6_E6_E8),
+    dark: dark::SEPARATOR,
+    light: light::SEPARATOR,
 };
 
 /// The back/forward capsule at the top of the Settings window.
 pub const NAVIGATION_CAPSULE: Token = Token {
-    dark: Shade::opaque(0x27_28_2A),
-    light: Shade::opaque(0xF4_F4_F6),
+    dark: dark::NAVIGATION_CAPSULE,
+    light: light::NAVIGATION_CAPSULE,
 };
 
 /// Inside a shortcut recorder: a step below the card it sits on, so the
 /// recorder reads as a well.
 pub const RECORDER: Token = Token {
-    dark: Shade::opaque(0x1F_20_22),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::RECORDER,
+    light: light::RECORDER,
 };
 
 /// A shortcut recorder's one-point outline.
 pub const RECORDER_RIM: Token = Token {
-    dark: Shade::white(0.12),
-    light: Shade::black(0.12),
+    dark: dark::RECORDER_RIM,
+    light: light::RECORDER_RIM,
 };
 
 /// The neutral circle behind a settings row's glyph: colour is kept off
 /// settings and saved for navigation.
 pub const ICON_CIRCLE: Token = Token {
-    dark: Shade::opaque(0x3A_3B_3D),
-    light: Shade::opaque(0x8E_8F_90),
+    dark: dark::ICON_CIRCLE,
+    light: light::ICON_CIRCLE,
 };
 
 /// Titles and everything meant to be read first.
 pub const TEXT_PRIMARY: Token = Token {
-    dark: Shade::white(0.92),
-    light: Shade::opaque(0x1D_1D_1F),
+    dark: dark::TEXT_PRIMARY,
+    light: light::TEXT_PRIMARY,
 };
 
 /// Subtitles, values, help text and sidebar group headers.
 pub const TEXT_SECONDARY: Token = Token {
-    dark: Shade::opaque(0x9A_9B_9D),
-    light: Shade::opaque(0x86_87_88),
+    dark: dark::TEXT_SECONDARY,
+    light: light::TEXT_SECONDARY,
 };
 
 /// The accent: switches that are on, the chosen tile's ring, links and
 /// primary buttons. LookAway's blue, close to the system blue (decision
 /// 65/2A); workspace colours stay in the browser window only.
 pub const ACCENT: Token = Token {
-    dark: Shade::opaque(0x38_7B_F5),
-    light: Shade::opaque(0x02_73_F3),
+    dark: dark::ACCENT,
+    light: light::ACCENT,
 };
 
 /// Text and glyphs on the accent.
 pub const ON_ACCENT: Token = Token {
-    dark: Shade::opaque(0xFF_FF_FF),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::ON_ACCENT,
+    light: light::ON_ACCENT,
 };
 
 /// A switch's knob while it is on: tinted towards the accent in dark
 /// mode, as LookAway's is.
 pub const SWITCH_ON_KNOB: Token = Token {
-    dark: Shade::opaque(0xE1_EB_FE),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::SWITCH_ON_KNOB,
+    light: light::SWITCH_ON_KNOB,
 };
 
 /// A switch's track while it is off.
 pub const SWITCH_OFF_TRACK: Token = Token {
-    dark: Shade::opaque(0x3B_3C_3E),
-    light: Shade::opaque(0xDC_DC_DC),
+    dark: dark::SWITCH_OFF_TRACK,
+    light: light::SWITCH_OFF_TRACK,
 };
 
 /// A switch's knob while it is off.
 pub const SWITCH_OFF_KNOB: Token = Token {
-    dark: Shade::opaque(0xE2_E2_E3),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::SWITCH_OFF_KNOB,
+    light: light::SWITCH_OFF_KNOB,
 };
 
 /// Destructive words ("Remove All Website Data…") on a filled button.
 pub const DANGER: Token = Token {
-    dark: Shade::opaque(0xFF_45_3A),
-    light: Shade::opaque(0xFF_3B_30),
+    dark: dark::DANGER,
+    light: light::DANGER,
 };
 
 /// One step of the navigation ramp: the colour at the top of a tile and
-/// the slightly darker one at its bottom, the same in both appearances.
+/// the slightly darker one at its bottom. The theme files give the same
+/// ramp to both appearances; each can change its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RampStep {
-    pub top: Shade,
-    pub bottom: Shade,
+    pub top: Token,
+    pub bottom: Token,
 }
 
-impl RampStep {
-    /// A step whose bottom is about 8 % darker than its top, the way
-    /// LookAway's tiles shade.
-    const fn from_top(hex: u32) -> RampStep {
-        let top = Shade::opaque(hex);
-        RampStep {
-            top,
-            bottom: Shade {
-                red: darker(top.red),
-                green: darker(top.green),
-                blue: darker(top.blue),
-                opacity: 1.0,
-            },
-        }
+/// How bright a tile's bottom is, in percent of its top: about 8 %
+/// darker, the way LookAway's tiles shade.
+const RAMP_BOTTOM_PERCENT: u16 = 92;
+
+/// Ramp step `index` of the theme files, its bottom computed.
+const fn ramp_from_theme(index: usize) -> RampStep {
+    RampStep {
+        top: Token {
+            dark: dark::RAMP[index],
+            light: light::RAMP[index],
+        },
+        bottom: Token {
+            dark: dark::RAMP[index].scaled(RAMP_BOTTOM_PERCENT),
+            light: light::RAMP[index].scaled(RAMP_BOTTOM_PERCENT),
+        },
     }
-}
-
-/// A channel 8 % darker (integer arithmetic so it can run in a `const`).
-const fn darker(channel: u8) -> u8 {
-    ((channel as u16 * 92) / 100) as u8
 }
 
 /// The twelve-step warm ramp, orchid to gold, that colours navigation
 /// tiles in order (the Settings sidebar). It echoes LookAway's icon and
 /// reads as one brand colour rather than a rainbow.
 pub const RAMP: [RampStep; 12] = [
-    RampStep::from_top(0xD7_71_D1),
-    RampStep::from_top(0xE8_60_BA),
-    RampStep::from_top(0xE5_5D_A5),
-    RampStep::from_top(0xE5_63_91),
-    RampStep::from_top(0xE7_69_7F),
-    RampStep::from_top(0xE6_72_6F),
-    RampStep::from_top(0xE7_78_65),
-    RampStep::from_top(0xE8_7D_59),
-    RampStep::from_top(0xE7_88_4E),
-    RampStep::from_top(0xEA_9B_39),
-    RampStep::from_top(0xEA_AB_37),
-    RampStep::from_top(0xD6_B5_4B),
+    ramp_from_theme(0),
+    ramp_from_theme(1),
+    ramp_from_theme(2),
+    ramp_from_theme(3),
+    ramp_from_theme(4),
+    ramp_from_theme(5),
+    ramp_from_theme(6),
+    ramp_from_theme(7),
+    ramp_from_theme(8),
+    ramp_from_theme(9),
+    ramp_from_theme(10),
+    ramp_from_theme(11),
 ];
 
 /// The ramp step for item `position` of `count` items, spread over the
@@ -234,10 +222,21 @@ pub fn ramp_step(position: usize, count: usize) -> RampStep {
 /// Settings window's tab layout and density tiles): a deep indigo under
 /// the ramp's orchid, LookAway's wallpaper. Pictures only; transient
 /// surfaces never take a blue fill (decision 66, ADR 0042).
-pub const WALLPAPER_FOOT: Shade = Shade::opaque(0x18_31_7A);
+pub const WALLPAPER_FOOT: Token = Token {
+    dark: dark::WALLPAPER_FOOT,
+    light: light::WALLPAPER_FOOT,
+};
+
+/// Glyphs on the ramp's tiles, the dialog's icon tile and the grey icon
+/// circles.
+pub const ON_TILE: Token = Token {
+    dark: dark::ON_TILE,
+    light: light::ON_TILE,
+};
 
 #[cfg(test)]
 mod tests {
+    use super::super::colors::Shade;
     use super::*;
 
     #[test]
@@ -288,7 +287,7 @@ mod tests {
     }
 
     /// Whether a shade leans the way the browser window's light chrome
-    /// does (`#ECEDEE`), or not at all: red never above green, green
+    /// does (`colors::WINDOW`), or not at all: red never above green, green
     /// never above blue. A warm or magenta grey fails.
     fn leans_like_the_light_chrome(shade: Shade) -> bool {
         shade.red <= shade.green && shade.green <= shade.blue
@@ -341,12 +340,22 @@ mod tests {
 
     #[test]
     fn the_ramp_runs_from_orchid_to_gold_and_darkens_downwards() {
-        assert_eq!(RAMP[0].top, Shade::opaque(0xD7_71_D1));
-        assert_eq!(RAMP[11].top, Shade::opaque(0xD6_B5_4B));
-        for step in RAMP {
-            assert!(step.bottom.red <= step.top.red);
-            assert!(step.bottom.green <= step.top.green);
-            assert!(step.bottom.blue <= step.top.blue);
+        for shades in [dark::RAMP, light::RAMP] {
+            // Orchid: more blue than green. Gold: more green than blue.
+            assert!(shades[0].blue > shades[0].green);
+            assert!(shades[11].green > shades[11].blue);
+        }
+        for (index, step) in RAMP.into_iter().enumerate() {
+            assert_eq!(step.top.dark, dark::RAMP[index]);
+            assert_eq!(step.top.light, light::RAMP[index]);
+            for (top, bottom) in [
+                (step.top.dark, step.bottom.dark),
+                (step.top.light, step.bottom.light),
+            ] {
+                assert!(bottom.red <= top.red);
+                assert!(bottom.green <= top.green);
+                assert!(bottom.blue <= top.blue);
+            }
         }
     }
 

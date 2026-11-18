@@ -8,7 +8,7 @@
 //! is on, for its labels in the interface language and for its look, so
 //! a change in Settings applies from the next page load without touching
 //! open tabs. The look is wong's shared page style sheet
-//! (`internal_pages::PAGE_STYLE_SHEET`, ADR 0041) plus whether the
+//! (`internal_pages::page_style_sheet`, ADR 0041) plus whether the
 //! window is private; the script holds no colour itself.
 
 use block2::DynBlock;
@@ -22,7 +22,7 @@ use objc2_web_kit::{
 };
 
 use crate::localization::{Text, text};
-use crate::services::internal_pages::PAGE_STYLE_SHEET;
+use crate::services::internal_pages::page_style_sheet;
 use crate::services::settings;
 
 const JSON_VIEWER_SCRIPT: &str = include_str!("assets/json_viewer.js");
@@ -93,7 +93,7 @@ fn viewer_settings(is_private: bool) -> Retained<NSDictionary<NSString, AnyObjec
     ];
     let mut values: Vec<Retained<AnyObject>> = vec![
         NSNumber::new_bool(settings::format_json()).into(),
-        NSString::from_str(PAGE_STYLE_SHEET).into(),
+        NSString::from_str(page_style_sheet()).into(),
         NSNumber::new_bool(is_private).into(),
     ];
     for (key, label) in labels {
@@ -145,7 +145,7 @@ mod tests {
         for part in JSON_VIEWER_SCRIPT.split("var(").skip(1) {
             let property = part.split(')').next().expect("var( is closed");
             assert!(
-                PAGE_STYLE_SHEET.contains(&format!("{property}:")),
+                page_style_sheet().contains(&format!("{property}:")),
                 "the script uses {property}, which the shared sheet does not declare"
             );
             used += 1;

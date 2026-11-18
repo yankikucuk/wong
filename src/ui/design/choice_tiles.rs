@@ -21,11 +21,12 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
-use super::colors::{Shade, Token};
+use super::colors::Token;
 use super::controls::{self, Weight};
 use super::option_cards;
 use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
+use super::theme::{dark, light};
 use super::tokens::{radius, space, type_size};
 use crate::model::option_preview::Preview;
 
@@ -224,14 +225,8 @@ fn tile(
 /// The accent at half strength: the ring of a focused tile that is not
 /// the chosen one.
 const FOCUS_RING: Token = Token {
-    dark: Shade {
-        opacity: 0.5,
-        ..palette::ACCENT.dark
-    },
-    light: Shade {
-        opacity: 0.5,
-        ..palette::ACCENT.light
-    },
+    dark: dark::CHOICE_TILE_FOCUS_RING,
+    light: light::CHOICE_TILE_FOCUS_RING,
 };
 
 /// Shows the ring for a chosen tile, the half-strength ring for a

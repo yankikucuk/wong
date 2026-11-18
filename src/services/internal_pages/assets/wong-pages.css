@@ -2,7 +2,7 @@
  * wong-pages.css: the one style sheet of every page wong draws in a tab
  * (decision 65, ADR 0041). wong:// pages link it; the pages wong builds
  * in Rust for a site's address (error pages, the reader) inline it from
- * `internal_pages::PAGE_STYLE_SHEET`, and the JSON viewer adopts it into
+ * `internal_pages::page_style_sheet()`, and the JSON viewer adopts it into
  * the JSON document. Change a page's look here, not in the page.
  *
  * The look follows LookAway (decision 64): neutral grey dark
@@ -12,8 +12,13 @@
  * and the orchid-to-gold ramp only on a page's small icon tile.
  *
  * Structure:
- *   1. Tokens (custom properties) for light, dark, private windows and
- *      Increase Contrast. Nothing below writes a colour of its own.
+ *   1. Tokens (custom properties). The colour tokens for light, dark,
+ *      private windows, Increase Contrast and the new tab page's glow
+ *      are not written here: `internal_pages::page_style_sheet` puts
+ *      them in place of the `@colour-tokens` line, generated from
+ *      `src/ui/design/theme/light.rs` and `dark.rs` (ADR 0045). Change a
+ *      colour there. Below the tokens nothing writes a colour of its
+ *      own, only `var(--…)`; a test keeps it that way.
  *   2. The page base, scoped to `.wong-page` so a page's own content (an
  *      article in the reader, a JSON document) is not restyled by it.
  *   3. Components, all class based: page header, section header, card,
@@ -21,56 +26,25 @@
  *      (error pages), empty state.
  *
  * The colour values are the redesign's token table (LookAway's measured
- * colours, decision 65 2A), the same the app's own windows use; the test
- * `the_shared_style_sheet_declares_the_redesign_tokens` in
- * `internal_pages` pins them. One deliberate difference: the light
- * secondary text is #6e6f70, not the windows' #868788, because pages set
- * long runs of 12-13px secondary text, which needs 4.5:1 on the light
- * card (#6e6f70 on #f7f7f7 is 4.70:1).
- *
- * The dark greys are neutral, like the browser window's own chrome
- * (decision 67c): LookAway's blue-violet steps became the greys of the
- * same luminance, so the steps and contrasts are unchanged. Only the new
- * tab page's clock glow and a private window's accent keep a violet.
- *
- * The light greys are neutral in the same way, in the light chrome's
- * lean (#ecedee: green one above red, blue two above). Apple's bluish
- * greys (#8e8e93, #6e6e73, and #c7c7cc and #545458 for Increase
- * Contrast) became the greys of the same luminance; the others already
- * were that neutral.
+ * colours, decision 65 2A), the same the app's own windows use, with one
+ * deliberate difference: the light secondary text is darker than the
+ * windows', because pages set long runs of 12-13px secondary text,
+ * which needs 4.5:1 on the light card (`light::PAGE_TEXT_SECONDARY`).
+ * The greys are neutral, like the browser window's own chrome (decision
+ * 67c and ADR 0040); only the new tab page's clock glow and a private
+ * window's accent keep a violet.
  */
 
 /* 1. Tokens ------------------------------------------------------------ */
 
+/* @colour-tokens: written here by ui::design::theme::page_tokens */
+
 :root {
   color-scheme: light dark;
 
-  /* Surfaces, from back to front: page < card < control. */
-  --page: #ffffff;
-  --card: #f7f7f7;
-  --control: #e4e4e4;
-  --control-hover: #dadadc;
-  --row-hover: #efeff1;
-  --separator: #e6e6e8;
-  /* Neutral circles behind a row's letter or icon: colour stays off rows. */
-  --icon-circle: #8e8f90;
-  --on-icon-circle: #ffffff;
-
-  --text: #1d1d1f;
-  --text-secondary: #6e6f70;
-
-  --accent: #0273f3;
-  --accent-hover: #0067da;
-  --on-accent: #ffffff;
-  /* The keyboard focus ring, as macOS draws it round a control. */
-  --focus-ring: rgba(2, 115, 243, 0.45);
-  --danger: #ff3b30;
-
   /* The orchid-to-gold ramp (LookAway's sidebar tiles, first, middle and
-     last step). Only a page's icon tile uses it. */
-  --ramp-orchid: #d771d1;
-  --ramp-coral: #e7697f;
-  --ramp-gold: #eaab37;
+     last step, colour tokens of section 1). Only a page's icon tile uses
+     it. */
   --ramp: linear-gradient(160deg, var(--ramp-orchid) 0%, var(--ramp-coral) 55%, var(--ramp-gold) 100%);
 
   /* Type: SF Pro for text, SF Pro Rounded for numerals, SF Mono for code. */
@@ -110,64 +84,6 @@
   --row-height: 38px;
   /* The width of the reading column of list pages. */
   --page-width: 720px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #1f2022;
-    --card: #262729;
-    --control: #363739;
-    --control-hover: #3f4042;
-    --row-hover: #2d2e30;
-    --separator: #303133;
-    --icon-circle: #3a3b3d;
-    --on-icon-circle: rgba(255, 255, 255, 0.9);
-
-    --text: rgba(255, 255, 255, 0.92);
-    --text-secondary: #9a9b9d;
-
-    --accent: #387bf5;
-    --accent-hover: #4b88f7;
-    --on-accent: #ffffff;
-    --focus-ring: rgba(56, 123, 245, 0.55);
-    --danger: #ff453a;
-  }
-}
-
-/*
- * A private window's pages (`<html class="private">`): the same surfaces
- * as any page (decision 66: no blue or indigo backgrounds anywhere); only
- * the accent turns violet, so buttons, rings and focus tell a private
- * window apart. Set on the root element so it applies from the first
- * paint.
- */
-:root.private {
-  --accent: #5a48c9;
-  --accent-hover: #4e3db8;
-  --focus-ring: rgba(90, 72, 201, 0.45);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root.private {
-    --accent: #6d5fe6;
-    --accent-hover: #7b6ef0;
-    --focus-ring: rgba(142, 152, 237, 0.55);
-  }
-}
-
-/* Increase Contrast: separators and secondary text one step stronger. */
-@media (prefers-contrast: more) {
-  :root {
-    --separator: #c7c8c9;
-    --text-secondary: #535455;
-  }
-}
-
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
-    --separator: #4a4b4d;
-    --text-secondary: #c2c3c5;
-  }
 }
 
 /* 2. Page base ---------------------------------------------------------- */
@@ -239,7 +155,7 @@ body.wong-page {
   height: 32px;
   border-radius: var(--radius-tile);
   background: var(--ramp);
-  color: #ffffff;
+  color: var(--on-tile);
 }
 
 .icon-tile svg {
@@ -410,7 +326,7 @@ div.row[draggable]:hover + .row::before {
   .site-icon.plated {
     padding: 12.5%;
     border-radius: 25%;
-    background: #ededef;
+    background: var(--icon-plate);
   }
 }
 
@@ -772,25 +688,9 @@ body.message-page {
   --start-width: 608px;
   --favourite-width: 88px;
   --favourite-tile: 64px;
-  /* A faint glow of the page's own tint behind the clock (LookAway's
-     break screen), only in dark appearance and private windows. */
-  --start-glow: transparent;
-}
-
-@media (prefers-color-scheme: dark) {
-  .start-page {
-    --start-glow: rgba(109, 95, 230, 0.10);
-  }
-}
-
-:root.private .start-page {
-  --start-glow: rgba(90, 72, 201, 0.10);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root.private .start-page {
-    --start-glow: rgba(109, 95, 230, 0.10);
-  }
+  /* The faint glow of the page's own tint behind the clock (LookAway's
+     break screen), only in dark appearance and private windows, is the
+     colour token --start-glow (section 1). */
 }
 
 body.start-page {
@@ -1055,7 +955,7 @@ body.start-page.has-clock {
   border: 1px solid var(--separator);
   border-radius: var(--radius-card);
   background: var(--card);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 12px 32px var(--popover-shadow);
   overflow: hidden;
 }
 
@@ -1100,8 +1000,8 @@ body.start-page.has-clock {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  background: var(--switch-knob);
+  box-shadow: 0 1px 2px var(--switch-knob-shadow);
 }
 
 .switch:checked {

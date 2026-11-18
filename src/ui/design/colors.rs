@@ -8,6 +8,10 @@
 //! follow the window's appearance on their own. Layers do not: a view that
 //! hands a colour to its layer resolves it again in `updateLayer`.
 //!
+//! The values live in `theme/dark.rs` and `theme/light.rs` (ADR 0045):
+//! each token here only pairs the two constants of the same name
+//! (`CHROME_…`, `PRIVATE_CHROME_…`, `PANEL_…`). Change a colour there.
+//!
 //! wong's pages in a tab no longer read these shades: they draw with the
 //! redesign's tokens in `wong-pages.css` (ADR 0041), pinned by the tests
 //! in `services::internal_pages`.
@@ -22,64 +26,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSArray;
 
-/// One colour: sRGB components and how opaque it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shade {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-    /// From 0 (clear) to 1 (opaque).
-    pub opacity: f64,
-}
-
-impl Shade {
-    /// An opaque colour from its hexadecimal form, `0xRRGGBB`.
-    pub const fn opaque(hex: u32) -> Shade {
-        Shade {
-            red: (hex >> 16) as u8,
-            green: (hex >> 8) as u8,
-            blue: hex as u8,
-            opacity: 1.0,
-        }
-    }
-
-    /// White at `opacity`: lightens whatever dark surface is underneath.
-    pub const fn white(opacity: f64) -> Shade {
-        Shade {
-            opacity,
-            ..Shade::opaque(0xFF_FF_FF)
-        }
-    }
-
-    /// Black at `opacity`: darkens whatever light surface is underneath.
-    pub const fn black(opacity: f64) -> Shade {
-        Shade {
-            opacity,
-            ..Shade::opaque(0x00_00_00)
-        }
-    }
-
-    /// The shade as CSS: `#rrggbb` when opaque, else `rgba(r, g, b, a)`.
-    pub fn css(&self) -> String {
-        if self.opacity >= 1.0 {
-            format!("#{:02x}{:02x}{:02x}", self.red, self.green, self.blue)
-        } else {
-            format!(
-                "rgba({}, {}, {}, {})",
-                self.red, self.green, self.blue, self.opacity
-            )
-        }
-    }
-
-    fn color(&self) -> Retained<NSColor> {
-        NSColor::colorWithSRGBRed_green_blue_alpha(
-            f64::from(self.red) / 255.0,
-            f64::from(self.green) / 255.0,
-            f64::from(self.blue) / 255.0,
-            self.opacity,
-        )
-    }
-}
+pub use super::theme::Shade;
+use super::theme::{dark, light};
 
 /// A colour token: what it is in dark and in light appearance.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,8 +39,8 @@ pub struct Token {
 impl Token {
     /// The token as a colour that follows the appearance it is drawn in.
     pub fn color(&self) -> Retained<NSColor> {
-        let dark = self.dark.color();
-        let light = self.light.color();
+        let dark = self.dark.fixed_color();
+        let light = self.light.fixed_color();
         // The block owns both colours, so the pointer it returns stays
         // valid for as long as the dynamic colour (which keeps the block).
         let provider = RcBlock::new(move |appearance: NonNull<NSAppearance>| {
@@ -114,9 +62,9 @@ impl Token {
     /// follow the appearance themselves.
     pub fn resolved(&self, appearance: &NSAppearance) -> Retained<NSColor> {
         if is_dark(appearance) {
-            self.dark.color()
+            self.dark.fixed_color()
         } else {
-            self.light.color()
+            self.light.fixed_color()
         }
     }
 }
@@ -149,112 +97,131 @@ pub fn is_dark(appearance: &NSAppearance) -> bool {
 
 /// The window's ground: the sidebar and the frame around the page card.
 pub const WINDOW: Token = Token {
-    dark: Shade::opaque(0x1B_1C_1E),
-    light: Shade::opaque(0xEC_ED_EE),
+    dark: dark::CHROME_WINDOW,
+    light: light::CHROME_WINDOW,
 };
 
 /// The page card before a page paints, and wong's own pages.
 pub const CARD: Token = Token {
-    dark: Shade::opaque(0x23_24_27),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::CHROME_CARD,
+    light: light::CHROME_CARD,
 };
 
 /// Surfaces that float over the window: the address palette, the
 /// suggestion list, popovers (`design::surface`).
 pub const FLOATING: Token = Token {
-    dark: Shade::opaque(0x26_27_2B),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::CHROME_FLOATING,
+    light: light::CHROME_FLOATING,
 };
 
 /// Titles and anything meant to be read first.
 pub const TEXT_PRIMARY: Token = Token {
-    dark: Shade::opaque(0xED_ED_EF),
-    light: Shade::opaque(0x1D_1E_20),
+    dark: dark::CHROME_TEXT_PRIMARY,
+    light: light::CHROME_TEXT_PRIMARY,
 };
 
 /// Labels, symbols, sleeping tabs: present but quiet.
 pub const TEXT_SECONDARY: Token = Token {
-    dark: Shade::opaque(0x8D_8F_94),
-    light: Shade::opaque(0x6D_70_76),
+    dark: dark::CHROME_TEXT_SECONDARY,
+    light: light::CHROME_TEXT_SECONDARY,
 };
 
 /// The one-point line that separates surfaces instead of a shadow.
 pub const HAIRLINE: Token = Token {
-    dark: Shade::white(0.09),
-    light: Shade::black(0.09),
+    dark: dark::CHROME_HAIRLINE,
+    light: light::CHROME_HAIRLINE,
 };
 
 /// The selected row's fill. In light appearance it is the card's white,
 /// which only reads with a hairline round it; rows draw one in both
 /// appearances.
 pub const SELECTED_ROW: Token = Token {
-    dark: Shade::white(0.085),
-    light: Shade::opaque(0xFF_FF_FF),
+    dark: dark::CHROME_SELECTED_ROW,
+    light: light::CHROME_SELECTED_ROW,
 };
 
 /// Fields, tiles and rows under the pointer: the faintest step.
 pub const FIELD: Token = Token {
-    dark: Shade::white(0.055),
-    light: Shade::black(0.045),
+    dark: dark::CHROME_FIELD,
+    light: light::CHROME_FIELD,
 };
 
 /// The accent of a workspace without a colour of its own. An accent marks
 /// the text caret, the keyboard focus and the active pinned tile only.
 pub const ACCENT: Token = Token {
-    dark: Shade::opaque(0x8F_A6_FF),
-    light: Shade::opaque(0x3F_5B_D9),
+    dark: dark::CHROME_ACCENT,
+    light: light::CHROME_ACCENT,
 };
 
 /// The shadow under a floating surface: black, stronger in dark
 /// appearance, where a faint one would not show at all.
 pub const FLOATING_SHADOW: Token = Token {
-    dark: Shade::black(0.4),
-    light: Shade::black(0.22),
+    dark: dark::CHROME_FLOATING_SHADOW,
+    light: light::CHROME_FLOATING_SHADOW,
 };
 
 /// What dims the page behind something that floats over all of it (the
 /// address palette, a link preview) and marks where a dragged tab would
 /// split the page.
 pub const SCRIM: Token = Token {
-    dark: Shade::black(0.18),
-    light: Shade::black(0.18),
+    dark: dark::CHROME_SCRIM,
+    light: light::CHROME_SCRIM,
 };
 
 /// The plate under a site icon that is too dark to be seen on a dark
 /// surface (`model::icon_contrast`): light in dark appearance, nothing
 /// in light appearance, where such an icon reads as its site made it.
 pub const ICON_PLATE: Token = Token {
-    dark: Shade::opaque(0xED_ED_EF),
-    light: Shade::white(0.0),
+    dark: dark::CHROME_ICON_PLATE,
+    light: light::CHROME_ICON_PLATE,
+};
+
+/// The faint shade under the toolbar while a page is scrolled
+/// (`page_scroll`); it fades to clear downwards.
+pub const SCROLL_EDGE: Token = Token {
+    dark: dark::CHROME_SCROLL_EDGE,
+    light: light::CHROME_SCROLL_EDGE,
+};
+
+/// A small panel's switch track while it is off (`panel::quiet_switch`).
+pub const PANEL_SWITCH_OFF_TRACK: Token = Token {
+    dark: dark::PANEL_SWITCH_OFF_TRACK,
+    light: light::PANEL_SWITCH_OFF_TRACK,
+};
+
+/// A small panel's switch knob (`panel::quiet_switch`).
+pub const PANEL_SWITCH_KNOB: Token = Token {
+    dark: dark::PANEL_SWITCH_KNOB,
+    light: light::PANEL_SWITCH_KNOB,
 };
 
 /// Private windows: the same steps in an ink tint, so a private window is
 /// recognised at a glance ([`Surfaces::PRIVATE`]).
 pub mod private {
-    use super::{Shade, Token};
+    use super::{Token, dark, light};
 
     /// The window's ground in a private window.
     pub const WINDOW: Token = Token {
-        dark: Shade::opaque(0x17_17_2A),
-        light: Shade::opaque(0xE4_E2_F3),
+        dark: dark::PRIVATE_CHROME_WINDOW,
+        light: light::PRIVATE_CHROME_WINDOW,
     };
 
     /// The page card in a private window.
     pub const CARD: Token = Token {
-        dark: Shade::opaque(0x1D_1D_33),
-        light: Shade::opaque(0xF6_F5_FD),
+        dark: dark::PRIVATE_CHROME_CARD,
+        light: light::PRIVATE_CHROME_CARD,
     };
 
     /// Floating surfaces in a private window.
     pub const FLOATING: Token = Token {
-        dark: Shade::opaque(0x22_22_40),
-        light: Shade::opaque(0xFF_FF_FF),
+        dark: dark::PRIVATE_CHROME_FLOATING,
+        light: light::PRIVATE_CHROME_FLOATING,
     };
 
     /// The accent in a private window.
     pub const ACCENT: Token = Token {
-        dark: Shade::opaque(0xB3_A5_FF),
-        light: Shade::opaque(0x5A_48_C9),
+        dark: dark::PRIVATE_CHROME_ACCENT,
+        light: light::PRIVATE_CHROME_ACCENT,
     };
 }
 
@@ -314,13 +281,6 @@ pub const UNAVAILABLE_OPACITY: f64 = 0.3;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shades_are_written_as_css() {
-        assert_eq!(Shade::opaque(0x1B_1C_1E).css(), "#1b1c1e");
-        assert_eq!(Shade::white(0.09).css(), "rgba(255, 255, 255, 0.09)");
-        assert_eq!(Shade::black(0.045).css(), "rgba(0, 0, 0, 0.045)");
-    }
 
     #[test]
     fn a_private_window_takes_the_private_tokens_for_every_surface() {

@@ -40,10 +40,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
-use super::colors::{self, Shade, Token};
+use super::colors::{self, Token};
 use super::controls::{self, Weight};
 use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
+use super::theme::{dark, light};
 use super::tokens::{radius, space, type_size};
 use crate::localization::{Text, text};
 
@@ -81,19 +82,31 @@ const FIRST_BUTTON_RESPONSE: NSModalResponse = 2000;
 
 /// The warning tile's gradient (a caution amber) and the danger tile's
 /// (the palette's red, deepening downwards). Only dialogs use them.
-const WARNING_TOP: Shade = Shade::opaque(0xFF_B3_40);
-const WARNING_BOTTOM: Shade = Shade::opaque(0xF0_8C_1A);
-const DANGER_TOP: Shade = Shade::opaque(0xFF_6B_5E);
-const DANGER_BOTTOM: Shade = Shade::opaque(0xE5_3B_30);
+const WARNING_TOP: Token = Token {
+    dark: dark::WARNING_TILE_TOP,
+    light: light::WARNING_TILE_TOP,
+};
+const WARNING_BOTTOM: Token = Token {
+    dark: dark::WARNING_TILE_BOTTOM,
+    light: light::WARNING_TILE_BOTTOM,
+};
+const DANGER_TOP: Token = Token {
+    dark: dark::DANGER_TILE_TOP,
+    light: light::DANGER_TILE_TOP,
+};
+const DANGER_BOTTOM: Token = Token {
+    dark: dark::DANGER_TILE_BOTTOM,
+    light: light::DANGER_TILE_BOTTOM,
+};
 
 /// A keycap's outline and glyphs on a coloured (accent or danger) button.
 const KEYCAP_ON_FILL_RIM: Token = Token {
-    dark: Shade::white(0.45),
-    light: Shade::white(0.55),
+    dark: dark::KEYCAP_ON_FILL_RIM,
+    light: light::KEYCAP_ON_FILL_RIM,
 };
 const KEYCAP_ON_FILL_TEXT: Token = Token {
-    dark: Shade::white(0.85),
-    light: Shade::white(0.9),
+    dark: dark::KEYCAP_ON_FILL_TEXT,
+    light: light::KEYCAP_ON_FILL_TEXT,
 };
 
 /// What a button does in the dialog.
@@ -699,7 +712,7 @@ fn icon_view(icon: &DialogIcon, mtm: MainThreadMarker) -> Retained<NSView> {
         symbol,
         ICON_SYMBOL_SIZE,
         Weight::Semibold,
-        &NSColor::whiteColor(),
+        &palette::ON_TILE.color(),
     );
     let glyph = NSImageView::imageViewWithImage(&image, mtm);
     glyph.setTranslatesAutoresizingMaskIntoConstraints(false);

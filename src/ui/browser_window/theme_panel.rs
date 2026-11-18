@@ -26,6 +26,7 @@ use crate::model::workspace_themes::{
 };
 use crate::services::settings;
 use crate::ui::design::panel::{self, Panel, RowContent};
+use crate::ui::design::theme::shade::user_color;
 use crate::ui::design::{palette, radius, space};
 
 const PRESETS_PER_ROW: usize = 4;
@@ -294,9 +295,7 @@ fn show_theme(
 ) {
     count.selectItemAtIndex(theme.colors.len().clamp(1, MAXIMUM_COLORS) as isize - 1);
     for (well, (red, green, blue)) in wells.iter().zip(theme.components()) {
-        well.setColor(&NSColor::colorWithSRGBRed_green_blue_alpha(
-            red, green, blue, 1.0,
-        ));
+        well.setColor(&user_color(red, green, blue));
     }
     strength.setIntValue(i32::from(theme.intensity));
     show_wells_for(count, wells);
@@ -348,7 +347,7 @@ fn swatch(colors: &[&str], _mtm: MainThreadMarker) -> Retained<NSImage> {
     let colors: Vec<Retained<NSColor>> = colors
         .iter()
         .filter_map(|color| parse_hex(color))
-        .map(|(red, green, blue)| NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0))
+        .map(|(red, green, blue)| user_color(red, green, blue))
         .collect();
     let handler = block2::RcBlock::new(move |rect: NSRect| -> objc2::runtime::Bool {
         let path = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(

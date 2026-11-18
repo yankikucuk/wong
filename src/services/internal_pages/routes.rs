@@ -159,7 +159,7 @@ pub fn respond(request: &Request) -> Response {
         },
         ("GET", "/wong-pages.css") => Response::text(
             "text/css; charset=utf-8",
-            crate::services::internal_pages::PAGE_STYLE_SHEET,
+            crate::services::internal_pages::page_style_sheet(),
         ),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
         ("GET", "/page.js") => Response::text(
@@ -701,7 +701,7 @@ mod tests {
         ] {
             assert!(START_JS.contains(key), "start.js should read {key}");
         }
-        let sheet = crate::services::internal_pages::PAGE_STYLE_SHEET;
+        let sheet = crate::services::internal_pages::page_style_sheet();
         for selector in [
             ".start-page",
             ".clock",
@@ -718,7 +718,7 @@ mod tests {
 
     #[test]
     fn the_start_page_clock_is_rounded_bold_at_the_display_size() {
-        let sheet = crate::services::internal_pages::PAGE_STYLE_SHEET;
+        let sheet = crate::services::internal_pages::page_style_sheet();
         let start = sheet
             .split_once("/* 5. The new tab page")
             .map(|(_, rest)| rest)

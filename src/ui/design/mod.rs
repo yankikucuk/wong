@@ -5,9 +5,14 @@
 //!   the window, the type scale and symbol sizes. The internal pages'
 //!   style sheet declares the same values as CSS custom properties, and a
 //!   test keeps the two in step.
-//! - `colors`: the colour tokens (window, card, selected row, field, text,
-//!   hairline, accent) as dynamic light and dark colours (decision 55, ADR
-//!   0034), mirrored in the internal pages' style sheet the same way.
+//! - `theme`: every colour value, one file per appearance
+//!   (`theme/dark.rs`, `theme/light.rs`, ADR 0045). Change colours there
+//!   and nowhere else; the pages' CSS colour tokens are generated from it.
+//! - `colors`: the browser window's colour tokens (window, card, selected
+//!   row, field, text, hairline, accent) as dynamic light and dark colours
+//!   (decision 55, ADR 0034), each pairing two `theme` constants.
+//! - `palette`: the redesign's colour tokens (ADR 0040) for the Settings
+//!   window, transient surfaces and dialogs, built the same way.
 //! - `density`: Airy (default) or Compact sizes, chosen in Settings.
 //! - `corners`: views whose corners follow the window's (macOS 27).
 //! - `surface`: the opaque, hairlined, shadowed surface of the Glance
@@ -63,6 +68,7 @@ pub mod popup;
 pub mod shape;
 pub mod surface;
 pub mod switch;
+pub mod theme;
 pub mod tokens;
 pub mod transient;
 

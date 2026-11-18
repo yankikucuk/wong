@@ -31,7 +31,7 @@ fn tokens(surfaces: Surfaces) -> [(&'static str, Token); 8] {
 }
 
 /// The theme of a window drawn with `surfaces`, as JSON text:
-/// `{"light": {"floating": "#ffffff", …}, "dark": {…}}`.
+/// `{"light": {"floating": "<css colour>", …}, "dark": {…}}`.
 pub fn json_text(surfaces: Surfaces) -> String {
     let set = |shade_of: fn(&Token) -> Shade| -> Value {
         Value::Object(
@@ -56,8 +56,8 @@ mod tests {
     #[test]
     fn the_theme_carries_both_appearances_of_the_windows_tokens() {
         let theme: Value = serde_json::from_str(&json_text(Surfaces::STANDARD)).unwrap();
-        assert_eq!(theme["light"]["floating"], "#ffffff");
-        assert_eq!(theme["dark"]["floating"], "#26272b");
+        assert_eq!(theme["light"]["floating"], colors::FLOATING.light.css());
+        assert_eq!(theme["dark"]["floating"], colors::FLOATING.dark.css());
         assert_eq!(theme["dark"]["accent"], colors::ACCENT.dark.css());
         let private: Value = serde_json::from_str(&json_text(Surfaces::PRIVATE)).unwrap();
         assert_eq!(

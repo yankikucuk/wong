@@ -561,7 +561,7 @@ impl Tint {
                 .components()
                 .into_iter()
                 .map(|(red, green, blue)| {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0)
+                    crate::ui::design::theme::shade::user_color(red, green, blue)
                 })
                 .collect(),
             strong,

@@ -11,7 +11,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSColor, NSGradient, NSView};
+use objc2_app_kit::{NSAppearanceCustomization, NSGradient, NSView};
 use objc2_foundation::{MainThreadMarker, NSNumber, NSRect, NSString};
 use objc2_web_kit::{
     WKContentWorld, WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKUserScript,
@@ -19,6 +19,7 @@ use objc2_web_kit::{
 };
 
 use super::{BrowserWindowController, page_key};
+use crate::ui::design::colors;
 
 const CONTENT_WORLD_NAME: &str = "wong-page-scroll";
 const MESSAGE_HANDLER_NAME: &str = "wongScroll";
@@ -116,10 +117,11 @@ define_class!(
     impl ScrollEdge {
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
-            let shade = NSColor::shadowColor();
+            let shade = colors::SCROLL_EDGE.resolved(&self.effectiveAppearance());
+            // Fully clear at the bottom: the fade's end, not a colour.
             let gradient = NSGradient::initWithStartingColor_endingColor(
                 NSGradient::alloc(),
-                &shade.colorWithAlphaComponent(0.18),
+                &shade,
                 &shade.colorWithAlphaComponent(0.0),
             );
             if let Some(gradient) = gradient {

@@ -463,7 +463,7 @@ fn hero_tile(symbol: &str, step: usize, mtm: MainThreadMarker) -> Retained<NSVie
         symbol,
         HERO_SYMBOL_SIZE,
         Weight::Semibold,
-        &objc2_app_kit::NSColor::whiteColor(),
+        &palette::ON_TILE.color(),
     );
     let glyph = objc2_app_kit::NSImageView::imageViewWithImage(&image, mtm);
     glyph.setTranslatesAutoresizingMaskIntoConstraints(false);

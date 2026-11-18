@@ -67,7 +67,7 @@ pub fn render(article: &Article) -> String {
 </article>
 </body>
 </html>"#,
-        page_style = crate::services::internal_pages::PAGE_STYLE_SHEET,
+        page_style = crate::services::internal_pages::page_style_sheet(),
         title = escape_html(title),
         meta = if meta_line.is_empty() {
             String::new()
@@ -123,7 +123,7 @@ mod tests {
     fn the_reader_takes_its_defaults_from_the_shared_sheet() {
         let html = render(&Article::default());
         let shared = html
-            .find(crate::services::internal_pages::PAGE_STYLE_SHEET)
+            .find(crate::services::internal_pages::page_style_sheet())
             .expect("the shared sheet is inline");
         let own = html.find(READER_CSS).expect("the reader sheet is inline");
         assert!(shared < own, "the reader's own sheet comes last");

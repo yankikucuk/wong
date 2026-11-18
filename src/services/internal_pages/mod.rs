@@ -26,12 +26,25 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewConfiguration};
 
+/// `wong-pages.css` as written: everything but the colour tokens, which
+/// take the place of its `@colour-tokens` line (ADR 0045).
+const PAGE_STYLE_SHEET_WITHOUT_COLOURS: &str = include_str!("assets/wong-pages.css");
+
 /// The one style sheet of every page wong draws in a tab (decision 65,
 /// ADR 0041): wong:// pages link it as `wong-pages.css`, and the pages
 /// wong builds for a site's address (error pages, the reader) and the
 /// JSON viewer carry it inline, since they run with the site's origin
 /// and cannot load a `wong://` file.
-pub const PAGE_STYLE_SHEET: &str = include_str!("assets/wong-pages.css");
+///
+/// Its colour tokens are written from `ui/design/theme/dark.rs` and
+/// `light.rs` (`theme::page_tokens`, ADR 0045) the first time the sheet
+/// is asked for; the sheet is then kept for the life of the app.
+pub fn page_style_sheet() -> &'static str {
+    static SHEET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SHEET.get_or_init(|| {
+        crate::ui::design::theme::page_tokens::assemble(PAGE_STYLE_SHEET_WITHOUT_COLOURS)
+    })
+}
 
 /// The URL scheme of internal pages.
 pub const SCHEME: &str = "wong";
@@ -321,48 +334,69 @@ mod tests {
     use super::*;
 
     /// The redesign's token table (decision 65, 2A): the shared style
-    /// sheet declares each value for its appearance. Light shades are in
-    /// `:root`, dark ones in the first dark block.
+    /// sheet declares each value of the theme files for its appearance.
+    /// Light shades are in `:root`, dark ones in the first dark block.
     #[test]
     fn the_shared_style_sheet_declares_the_redesign_tokens() {
-        let (light, rest) = PAGE_STYLE_SHEET
+        use crate::ui::design::theme::{dark, light};
+        let (light_block, rest) = page_style_sheet()
             .split_once("@media (prefers-color-scheme: dark)")
             .expect("the sheet has a dark block");
-        let dark = rest.split_once("\n}\n").map_or(rest, |(block, _)| block);
-        for declaration in [
-            "--page: #ffffff;",
-            "--card: #f7f7f7;",
-            "--control: #e4e4e4;",
-            "--separator: #e6e6e8;",
-            "--text: #1d1d1f;",
-            "--accent: #0273f3;",
+        let dark_block = rest.split_once("\n}\n").map_or(rest, |(block, _)| block);
+        for (property, light_shade, dark_shade) in [
+            ("--page", light::WINDOW, dark::WINDOW),
+            ("--card", light::CARD, dark::CARD),
+            ("--control", light::CONTROL, dark::CONTROL),
+            ("--separator", light::SEPARATOR, dark::SEPARATOR),
+            ("--text", light::TEXT_PRIMARY, dark::TEXT_PRIMARY),
+            (
+                "--text-secondary",
+                light::PAGE_TEXT_SECONDARY,
+                dark::PAGE_TEXT_SECONDARY,
+            ),
+            ("--accent", light::ACCENT, dark::ACCENT),
+            // The ramp is LookAway's first, middle and last tile colour.
+            ("--ramp-orchid", light::RAMP[0], dark::RAMP[0]),
+            ("--ramp-gold", light::RAMP[10], dark::RAMP[10]),
         ] {
-            assert!(light.contains(declaration), "light: {declaration}");
+            let declaration = format!("{property}: {};", light_shade.css());
+            assert!(light_block.contains(&declaration), "light: {declaration}");
+            let declaration = format!("{property}: {};", dark_shade.css());
+            assert!(dark_block.contains(&declaration), "dark: {declaration}");
         }
-        for declaration in [
-            "--page: #1f2022;",
-            "--card: #262729;",
-            "--control: #363739;",
-            "--separator: #303133;",
-            "--text-secondary: #9a9b9d;",
-            "--accent: #387bf5;",
-        ] {
-            assert!(dark.contains(declaration), "dark: {declaration}");
+    }
+
+    /// ADR 0045: the written sheet holds no colour value, only `var(--…)`
+    /// references and the line the generated colour tokens replace.
+    #[test]
+    fn the_written_sheet_holds_no_colour_of_its_own() {
+        use crate::ui::design::theme::page_tokens::MARKER;
+        assert_eq!(PAGE_STYLE_SHEET_WITHOUT_COLOURS.matches(MARKER).count(), 1);
+        assert!(!page_style_sheet().contains(MARKER));
+        for marker in ["rgb(", "rgba(", "hsl(", "hsla("] {
+            assert!(
+                !PAGE_STYLE_SHEET_WITHOUT_COLOURS.contains(marker),
+                "wong-pages.css writes a colour with {marker}"
+            );
         }
-        // The ramp is LookAway's first, middle and last tile colour.
-        for step in ["#d771d1", "#e7697f", "#eaab37"] {
-            assert!(light.contains(step), "ramp: {step}");
+        for part in PAGE_STYLE_SHEET_WITHOUT_COLOURS.split('#').skip(1) {
+            let digits = part
+                .chars()
+                .take_while(|character| character.is_ascii_hexdigit())
+                .count();
+            assert!(digits < 3, "wong-pages.css writes a colour: #{part:.8}");
         }
     }
 
     /// Decision 67c: the pages' dark greys are neutral, like the browser
-    /// window's chrome (#1b1c1e, #232427: channels at most five apart).
-    /// Every opaque colour of the dark token block except the accents is
-    /// checked; the violet clock glow and the private accent live in
-    /// their own rules, outside this block.
+    /// window's chrome (`colors::WINDOW`, `colors::CARD`: channels at most
+    /// five apart). Every opaque colour of the dark token block except the
+    /// accents, the danger red and the ramp is checked; the violet clock
+    /// glow and the private accent live in their own rules, outside this
+    /// block.
     #[test]
     fn the_dark_page_tokens_are_neutral_greys() {
-        let (_, rest) = PAGE_STYLE_SHEET
+        let (_, rest) = page_style_sheet()
             .split_once("@media (prefers-color-scheme: dark)")
             .expect("the sheet has a dark block");
         let dark = rest.split_once("\n}\n").map_or(rest, |(block, _)| block);
@@ -371,7 +405,10 @@ mod tests {
             let Some((name, value)) = line.split_once(": #") else {
                 continue;
             };
-            if name.contains("accent") || name.contains("danger") {
+            if ["accent", "danger", "ramp"]
+                .iter()
+                .any(|colour| name.contains(colour))
+            {
                 continue;
             }
             let hex = value.trim_end_matches(';');
@@ -408,15 +445,15 @@ mod tests {
     }
 
     /// The light counterpart of decision 67c: the pages' light greys are
-    /// as neutral as the browser window's light chrome (`#ecedee`:
+    /// as neutral as the browser window's light chrome (`colors::WINDOW`:
     /// channels at most two apart, red <= green <= blue), in the default
     /// tokens and in the Increase Contrast block alike.
     #[test]
     fn the_light_page_tokens_are_neutral_greys() {
-        let (light, _) = PAGE_STYLE_SHEET
+        let (light, _) = page_style_sheet()
             .split_once("@media (prefers-color-scheme: dark)")
             .expect("the sheet has a dark block");
-        let (_, contrast) = PAGE_STYLE_SHEET
+        let (_, contrast) = page_style_sheet()
             .split_once("@media (prefers-contrast: more) {")
             .expect("the sheet has an Increase Contrast block");
         let contrast = contrast
@@ -453,7 +490,7 @@ mod tests {
             0.2126 * linear(0) + 0.7152 * linear(1) + 0.0722 * linear(2)
         }
         let token = |name: &str| {
-            let (_, rest) = PAGE_STYLE_SHEET
+            let (_, rest) = page_style_sheet()
                 .split_once(&format!("{name}: #"))
                 .expect("the token is declared");
             rest[..6].to_owned()
@@ -470,18 +507,18 @@ mod tests {
     fn the_shared_style_sheet_is_self_contained() {
         for forbidden in ["@import", "url(", "http:", "https:", "@font-face"] {
             assert!(
-                !PAGE_STYLE_SHEET.contains(forbidden),
+                !page_style_sheet().contains(forbidden),
                 "the sheet must not use {forbidden}"
             );
         }
-        let card_rule = PAGE_STYLE_SHEET
+        let card_rule = page_style_sheet()
             .split("\n.card {")
             .nth(1)
             .and_then(|rule| rule.split('}').next())
             .expect("a card rule");
         assert!(!card_rule.contains("shadow"));
         assert!(card_rule.contains("var(--radius-card)"));
-        assert!(PAGE_STYLE_SHEET.contains("--radius-card: 12px;"));
+        assert!(page_style_sheet().contains("--radius-card: 12px;"));
     }
 
     #[test]
