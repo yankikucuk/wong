@@ -246,7 +246,7 @@ impl BrowserWindowController {
         ));
         alert.setInformativeText(&NSString::from_str(text(Text::ShareImportNote)));
         alert.addButtonWithTitle(&NSString::from_str(text(Text::ShareImport)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        crate::ui::design::dialog::add_cancel_button(&alert);
         alert.runModal() == NSAlertFirstButtonReturn
     }
 

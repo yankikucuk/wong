@@ -88,7 +88,7 @@ pub fn ask(
     ));
     alert.setInformativeText(&NSString::from_str(&message_text(&message)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogSave)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let kind = kind_picker(typed.kind, mtm);
     let host = dialog::text_field(

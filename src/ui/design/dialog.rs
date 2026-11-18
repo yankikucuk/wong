@@ -21,11 +21,26 @@ use super::{colors, fields, panel, space, type_size};
 
 /// Adds the "Cancel" button to `alert` and gives it the Escape key.
 /// AppKit gives Escape only to a button titled exactly "Cancel", so in
-/// Turkish ("Vazgeç") Escape did nothing without this.
+/// Turkish ("Vazgeç") Escape did nothing without this. Every alert of
+/// wong with a Cancel button adds it here.
 pub fn add_cancel_button(alert: &objc2_app_kit::NSAlert) {
     let button = alert.addButtonWithTitle(&NSString::from_str(crate::localization::text(
         crate::localization::Text::DialogCancel,
     )));
+    give_escape_key(&button);
+}
+
+/// Adds a button titled `title` that dismisses `alert` the way Cancel
+/// would ("Later", "Don't Allow"), and gives it the Escape key, which
+/// AppKit gives only to a button titled "Cancel". Escape then picks the
+/// answer that changes nothing (or the safer one, for a permission).
+pub fn add_dismiss_button(alert: &objc2_app_kit::NSAlert, title: &str) {
+    let button = alert.addButtonWithTitle(&NSString::from_str(title));
+    give_escape_key(&button);
+}
+
+/// Makes Escape press `button`.
+fn give_escape_key(button: &NSButton) {
     button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
 }
 

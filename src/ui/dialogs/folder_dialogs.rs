@@ -25,7 +25,7 @@ pub fn ask_folder_name(current: &str, mtm: MainThreadMarker) -> Option<String> {
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(text(Text::FolderNameTitle)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceSave)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     let name = dialog::text_field(current, None, NAME_FIELD_WIDTH, mtm);
     let field = name.input;
     alert.setAccessoryView(Some(&name.surface));
@@ -76,7 +76,7 @@ pub fn ask_new_live_folder(mtm: MainThreadMarker) -> Option<(String, Source)> {
         alert.setMessageText(&NSString::from_str(text(Text::LiveFolderNewTitle)));
         alert.setInformativeText(&NSString::from_str(&message));
         alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceCreate)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        crate::ui::design::dialog::add_cancel_button(&alert);
         let accessory = form(
             &[
                 (

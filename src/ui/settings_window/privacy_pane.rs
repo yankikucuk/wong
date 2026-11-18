@@ -216,7 +216,7 @@ impl SettingsWindowController {
             Text::SettingsClearWebsiteDataNote,
         )));
         alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogRemove)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        crate::ui::design::dialog::add_cancel_button(&alert);
         if alert.runModal() != NSAlertFirstButtonReturn {
             return;
         }

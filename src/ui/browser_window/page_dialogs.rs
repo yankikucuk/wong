@@ -44,7 +44,7 @@ pub fn show_confirm(
 ) {
     let alert = page_alert(frame, message, mtm);
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     let completion = RcBlock::new(move |response: NSModalResponse| {
         done.call((Bool::new(response == NSAlertFirstButtonReturn),))
     });
@@ -62,7 +62,7 @@ pub fn show_prompt(
 ) {
     let alert = page_alert(frame, message, mtm);
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogOK)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     let answer = dialog::text_field(
         &default_text
             .map(|text| text.to_string())
@@ -142,7 +142,7 @@ pub fn show_permission_request(
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(question));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionDeny)));
+    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::PermissionDeny));
     let remember_switch = (remember != RememberChoice::Unavailable).then(|| {
         let (row, switch) = dialog::switch_row(
             text(Text::PermissionRemember),
@@ -199,7 +199,7 @@ pub fn show_login(
     }
     alert.setInformativeText(&NSString::from_str(&details.join("\n")));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::AuthLogIn)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let user_field = dialog::text_field("", Some(text(Text::AuthUser)), PROMPT_FIELD_WIDTH, mtm);
     let user = user_field.input;

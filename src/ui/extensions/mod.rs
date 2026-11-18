@@ -494,7 +494,7 @@ fn confirm_install(extension: &WKWebExtension, mtm: MainThreadMarker) -> bool {
         unsafe { alert.setIcon(Some(&icon)) };
     }
     alert.addButtonWithTitle(&NSString::from_str(text(Text::ExtensionAdd)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     alert.runModal() == NSAlertFirstButtonReturn
 }
 
@@ -993,6 +993,6 @@ fn ask_for_more_access(
             .replace("{items}", &items.join(", ")),
     ));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionAllow)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::PermissionDeny)));
+    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::PermissionDeny));
     alert.runModal() == NSAlertFirstButtonReturn
 }

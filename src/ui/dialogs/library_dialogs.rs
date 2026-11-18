@@ -32,7 +32,7 @@ pub fn show_add_bookmark_sheet(
     alert.setMessageText(&NSString::from_str(text(Text::AddBookmarkTitle)));
     alert.setInformativeText(&NSString::from_str(url));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let name = dialog::text_field(page_title, None, DIALOG_CONTROL_WIDTH, mtm);
     let name_field = name.input;
@@ -84,7 +84,7 @@ pub fn run_clear_history_alert(mtm: MainThreadMarker) {
     alert.setMessageText(&NSString::from_str(text(Text::ClearHistoryTitle)));
     alert.setInformativeText(&NSString::from_str(text(Text::ClearHistoryMessage)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogClear)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let ranges = [
         (Text::ClearHistoryLastHour, ClearRange::LastHour),

@@ -38,7 +38,7 @@ pub fn ask(
         None => Text::SearchEngineNewNote,
     })));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogAdd)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    dialog::add_cancel_button(&alert);
     let name = dialog::text_field(&typed.name, None, FIELD_WIDTH, mtm);
     let address = dialog::text_field(
         &typed.address,

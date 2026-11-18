@@ -162,7 +162,7 @@ fn offer_restart(store_name: &str, mtm: MainThreadMarker) {
         &text(Text::ProxyRestartMessage).replace("{name}", store_name),
     ));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::ProxyRestartNow)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::ProxyRestartLater)));
+    crate::ui::design::dialog::add_dismiss_button(&alert, text(Text::ProxyRestartLater));
     if alert.runModal() == NSAlertFirstButtonReturn {
         crate::app::relaunch::relaunch(mtm);
     }

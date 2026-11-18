@@ -89,7 +89,7 @@ pub fn confirm_quit_with_downloads(unfinished: usize, mtm: MainThreadMarker) -> 
     alert.setMessageText(&NSString::from_str(&question));
     alert.setInformativeText(&NSString::from_str(text(Text::QuitDownloadsDetail)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::QuitDownloadsQuit)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     alert.runModal() == NSAlertFirstButtonReturn
 }
 

@@ -616,7 +616,7 @@ impl SettingsWindowController {
             &text(Text::SettingsShortcutPresetConfirm).replace("{preset}", preset_name(preset)),
         ));
         alert.addButtonWithTitle(&NSString::from_str(text(Text::SettingsShortcutApplyPreset)));
-        alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+        crate::ui::design::dialog::add_cancel_button(&alert);
         if alert.runModal() == NSAlertFirstButtonReturn {
             crate::app::menu_shortcuts::apply_preset(preset, mtm);
             self.rebuild();
