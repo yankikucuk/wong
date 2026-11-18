@@ -175,3 +175,80 @@ version and last base URL and has no public API.
   built-in shortcut (⌘, read as ⌘Ö on a Turkish keyboard), the adapted
   key is not in the menu item and could reach an extension command bound
   to exactly that key.
+
+## Extension pages get their own data store (2026-11-18)
+
+### Context
+
+The official Bitwarden 2026.10.2 Chrome (Manifest V3) build showed only
+its spinner when its popup opened, while the Firefox (MV2) build worked.
+The popup started, read `storage.local`, then posted to its `session`
+port to the background and failed at once (`postMessage` threw: the port
+was already disconnected), so it waited forever for the background's
+in-memory state.
+
+The background was gone because WebKit's tracking prevention (ITP) had
+deleted the website data of the extension's origin. Extension pages used
+`WKWebsiteDataStore.defaultDataStore`, the store of standard tabs. ITP
+removes the script-written data (local storage, IndexedDB, caches,
+service worker registrations) of every site without unexpired user
+interaction, but only once the store's oldest recorded interaction is
+older than its minimum interval between removals (about an hour). Tabs
+record interaction with every site the user clicks in; an extension's
+background never gets any. So in any store that had been browsed, the
+extension origin was removed shortly after load (`dataRecordsRemoved = 1`
+in `ResourceLoadStatistics/observations.db`), its MV3 service worker
+registration with it, and the popup found no listener for its port. An
+MV2 background page survives the same removal, which is why the Firefox
+build worked.
+
+Evidence: with a copy of the debug build's WebKit folder the popup spun
+every time; with an empty one it never did. Bisecting the folder
+narrowed it to `WebsiteData/ResourceLoadStatistics`, then to the rows of
+domains with recorded user interaction (with only rows without
+interaction the popup worked). This also explains why earlier tests in a
+"fresh home" spun: `HOME` gave wong a fresh Application Support folder,
+but WebKit's folder is named after the executable and was shared by all
+runs. The prepended logger that "fixed" it only changed timing; it was
+not the cause.
+
+### Decision
+
+- Extension pages use a persistent store of their own,
+  `WKWebsiteDataStore dataStoreForIdentifier:` with a fixed identifier
+  (`services::web_view_configuration::extension_pages_data_store`). Both
+  the controller configuration's `webViewConfiguration.websiteDataStore`
+  (the store the background, popup and options web views are made with)
+  and its `defaultWebsiteDataStore` (the store the `cookies` API sees and
+  the one removing an extension cleans) name it. It follows the shared
+  store's proxy setting, as extension pages did before. In this store
+  only extension pages record interaction.
+- Each extension gets a fixed origin, `webkit-extension://<id>/`
+  (`extensions::base_url_for`), set before its context loads. WebKit's
+  default host is new at every load, which loses the interaction ITP saw
+  there (and the pages' own website data) at every launch.
+
+Only public API is used. There is no public way to switch ITP off for a
+store or to exempt an origin from its removals (WebKit's exemption lists
+are app-bound, managed and private "persisted" domains).
+
+### Consequences
+
+- The official Bitwarden Chrome build's popup shows "Security,
+  prioritized / Create account / Log in" with the WebKit folder that made
+  it spin before, in an empty one, and again after a relaunch. The
+  Firefox build and the MV2 core test extension behave as before (same
+  passes and failures).
+- Remaining limit (KNOWN-ISSUES): the rule still holds inside the new
+  store. Once any extension page has recorded interaction more than about
+  an hour old, an extension origin without unexpired interaction loses
+  its script-written data and an MV3 background stops until the next
+  launch. Using an extension's popup records interaction for its fixed
+  origin, so extensions in use are kept. Seeding the store with old
+  interaction reproduced the spinner for an extension never used and
+  showed it gone once its origin had recent interaction.
+- Website data extension pages kept in the tabs' store stays there,
+  unused; it was already unreachable, because the origin changed at every
+  launch.
+- Clearing website data from Settings does not touch the extension pages'
+  store; removing an extension does, for that extension's origin.

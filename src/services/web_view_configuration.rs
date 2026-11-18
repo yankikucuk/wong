@@ -91,6 +91,11 @@ thread_local! {
     static CONTAINER_STORES: std::cell::RefCell<std::collections::HashMap<String, Retained<WKWebsiteDataStore>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 
+    /// The data store of extension pages, made once; see
+    /// [`extension_pages_data_store`].
+    static EXTENSION_PAGES_STORE: std::cell::OnceCell<Retained<WKWebsiteDataStore>> =
+        const { std::cell::OnceCell::new() };
+
     /// Whether a standard window has used the shared store in this run.
     static SHARED_STORE_USED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
@@ -156,8 +161,38 @@ pub fn store_in_use(scope: &ProxyScope) -> bool {
     }
 }
 
-/// Gives the shared store, every container store made so far and every
-/// open private window's store the proxy the settings now say
+/// Identifier of the persistent store that holds the website data of
+/// extension pages (background, popup, options). Fixed, so the pages keep
+/// their data across launches; never a container's id.
+const EXTENSION_PAGES_STORE_IDENTIFIER: &str = "e7a1c0de-5e1f-4b0a-9c3d-0e57e4510a6e";
+
+/// The website data store of extension pages (ADR 0044, "Extension pages
+/// get their own data store"). Extension pages must not share the store
+/// of tabs: WebKit's tracking prevention deletes the script-written data
+/// (service worker registration included) of every site without user
+/// interaction once the store holds interactions older than about an
+/// hour. Browsing in tabs always does, and an extension's background never
+/// gets interaction, so a Manifest V3 extension lost its background
+/// service worker at launch and its popup waited forever (Bitwarden). In
+/// this store only extension pages record interactions. It uses the
+/// shared store's proxy, as extension pages did before.
+pub fn extension_pages_data_store(mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
+    EXTENSION_PAGES_STORE.with(|cell| {
+        cell.get_or_init(|| {
+            let store = match uuid_from(EXTENSION_PAGES_STORE_IDENTIFIER) {
+                Some(uuid) => unsafe { WKWebsiteDataStore::dataStoreForIdentifier(&uuid, mtm) },
+                None => unsafe { WKWebsiteDataStore::defaultDataStore(mtm) },
+            };
+            proxy_configuration::apply(&store, &ProxyScope::Shared);
+            store
+        })
+        .clone()
+    })
+}
+
+/// Gives the shared store (and the extension pages' store, which follows
+/// it), every container store made so far and every open private
+/// window's store the proxy the settings now say
 /// (decisions 60a and 61a). Settings calls it after the user changes a
 /// proxy or the private-window choice; stores made later get theirs when
 /// made.
@@ -173,6 +208,9 @@ pub fn apply_proxy_settings(mtm: MainThreadMarker) {
         });
     for (id, store) in stores {
         proxy_configuration::apply(&store, &ProxyScope::Container(id));
+    }
+    if let Some(store) = EXTENSION_PAGES_STORE.with(|cell| cell.get().cloned()) {
+        proxy_configuration::apply(&store, &ProxyScope::Shared);
     }
     let private_stores: Vec<Retained<WKWebsiteDataStore>> =
         PRIVATE_STORES.with_borrow(|stores| stores.iter().filter_map(|weak| weak.load()).collect());

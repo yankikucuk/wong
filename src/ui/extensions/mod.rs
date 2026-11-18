@@ -31,7 +31,10 @@
 //!   website data (`data_removal`).
 //! - **Extension pages** (background, popup, options) send the same
 //!   Safari user agent as tabs; without it some extensions cannot tell
-//!   which browser they run in and fail to start.
+//!   which browser they run in and fail to start. They keep their website
+//!   data in a store of their own, under a fixed origin per extension, so
+//!   the tabs' browsing never makes WebKit's tracking prevention delete it
+//!   (a Manifest V3 background lost its service worker that way).
 //! - **Native messaging.** wong has no helper apps: every native message
 //!   is refused, after a pause so polling extensions cannot spin.
 
@@ -110,6 +113,7 @@ const NATIVE_MESSAGE_REFUSAL_DELAY: f64 = 1.0;
 pub fn start(mtm: MainThreadMarker) {
     let configuration = unsafe { WKWebExtensionControllerConfiguration::defaultConfiguration(mtm) };
     give_extension_pages_the_user_agent(&configuration);
+    give_extension_pages_their_data_store(&configuration, mtm);
     let controller = unsafe {
         WKWebExtensionController::initWithConfiguration(
             WKWebExtensionController::alloc(mtm),
@@ -150,6 +154,27 @@ fn give_extension_pages_the_user_agent(configuration: &WKWebExtensionControllerC
         pages.setApplicationNameForUserAgent(Some(&NSString::from_str(
             &crate::services::web_view_configuration::application_name_for_user_agent(),
         )));
+    }
+}
+
+/// Extension pages keep their website data in a store of their own, away
+/// from the tabs' store, whose browsing history makes WebKit's tracking
+/// prevention delete the data of sites nobody interacted with: an
+/// extension's background is such a site, and a Manifest V3 extension lost
+/// its service worker at launch (`extension_pages_data_store`, ADR 0044).
+/// The pages' web views come from `webViewConfiguration`; the
+/// `defaultWebsiteDataStore` is the store the `cookies` API sees and the
+/// one `remove` cleans, so both name the same store.
+fn give_extension_pages_their_data_store(
+    configuration: &WKWebExtensionControllerConfiguration,
+    mtm: MainThreadMarker,
+) {
+    let store = crate::services::web_view_configuration::extension_pages_data_store(mtm);
+    unsafe {
+        configuration
+            .webViewConfiguration()
+            .setWebsiteDataStore(&store);
+        configuration.setDefaultWebsiteDataStore(Some(&store));
     }
 }
 
@@ -202,6 +227,12 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
     unsafe {
         // A stable identifier keeps the extension's storage across launches.
         context.setUniqueIdentifier(&NSString::from_str(id));
+        // A stable origin keeps its pages' website data, and the user
+        // interaction tracking prevention has seen there, across launches
+        // (WebKit's default host is new at every load).
+        if let Some(base_url) = NSURL::URLWithString(&NSString::from_str(&base_url_for(id))) {
+            context.setBaseURL(&base_url);
+        }
         context.setHasAccessToPrivateData(false);
         for permission in extension.requestedPermissions().iter() {
             context.setPermissionStatus_forPermission(
@@ -239,6 +270,14 @@ fn load_context(id: &str, extension: &WKWebExtension, mtm: MainThreadMarker) {
         contexts.push((id.to_string(), context));
     });
     BrowserWindowController::apply_settings_to_all_windows();
+}
+
+/// The base URL of extension `id`'s pages: `webkit-extension://<id>/`.
+/// Registry ids are ASCII letters, digits and hyphens
+/// (`registry::is_safe_id`), so the lowercased id is a valid host, and it
+/// is unique among installed extensions.
+pub fn base_url_for(id: &str) -> String {
+    format!("webkit-extension://{}/", id.to_ascii_lowercase())
 }
 
 /// Stops a loaded extension. Returns the host its pages' origin had, which
@@ -1414,6 +1453,18 @@ mod tests {
         assert_eq!(
             locale_identifier("zh-Hant-TW").as_deref(),
             Some("zh-Hant-TW")
+        );
+    }
+
+    #[test]
+    fn an_extension_origin_is_its_id() {
+        assert_eq!(
+            base_url_for("extension-18e938de503180d0"),
+            "webkit-extension://extension-18e938de503180d0/"
+        );
+        assert_eq!(
+            data_removal::origin_host(&base_url_for("Extension-1")).as_deref(),
+            Some("extension-1")
         );
     }
 

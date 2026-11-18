@@ -11,12 +11,14 @@
 //!   reads the records from disk.
 //! - **Website data of its own pages**: the background page's, popup's
 //!   and options page's `localStorage`, IndexedDB, caches and cookies live
-//!   in the extension pages' `WKWebsiteDataStore`, under the origin
-//!   `webkit-extension://<host>/`. WebKit picks a new random host each
-//!   time it loads the extension (and moves the data along), so wong
-//!   needs the host the extension was last loaded with: the loaded
-//!   context's base URL, or the host remembered in the registry when the
-//!   extension was turned off ([`super::registry::ExtensionEntry::last_origin_host`]).
+//!   in the extension pages' own `WKWebsiteDataStore`
+//!   (`services::web_view_configuration::extension_pages_data_store`),
+//!   under the origin `webkit-extension://<host>/`. Since 2026-11-18 the
+//!   host is the extension's id (`super::base_url_for`); before, WebKit
+//!   picked a new random host at every load. wong still takes the host
+//!   from the loaded context's base URL, or from the one remembered in the
+//!   registry when the extension was turned off
+//!   ([`super::registry::ExtensionEntry::last_origin_host`]).
 //!
 //! WebKit keeps a small `State.plist` per identifier after its storage is
 //! removed; it holds no extension data, only its name, version and last

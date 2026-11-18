@@ -840,11 +840,32 @@ Performance:
 - **Extension badges use wong's accent.** WebKit does not expose the
   colour an extension sets with `setBadgeBackgroundColor`, so every
   badge is the accent capsule. Noted 2026-11-18.
-- **Bitwarden's Chrome (MV3) popup keeps spinning in a throwaway home.**
-  With the official 2026.10.2 Chrome build, the popup still showed its
-  spinner 40 seconds after the click, in the build before the glue round
-  and after it alike (so not caused by it); the Firefox (MV2) build's
-  popup was ready within 15 seconds. Seen 2026-11-18; not investigated.
+- **Fixed 2026-11-18: Bitwarden's Chrome (MV3) popup kept spinning.**
+  WebKit's tracking prevention deleted the website data of the
+  extension's own origin, service worker registration included, because
+  extension pages shared the tabs' data store, whose browsing had
+  recorded user interaction, and an extension's background never gets
+  any. The background died at launch, so the popup's port to it
+  disconnected at once and the popup waited forever. Extension pages now
+  have a data store of their own and a fixed origin per extension (ADR
+  0044, "Extension pages get their own data store").
+- **An MV3 extension nobody interacts with can still lose its
+  background.** The same rule applies inside the extension pages' store:
+  once that store holds interaction older than about an hour (from any
+  extension's popup or options page), WebKit deletes the script-written
+  data of every extension origin without unexpired interaction, and a
+  Manifest V3 service worker goes with it until the next launch. Opening
+  an extension's popup and using it records interaction for its fixed
+  origin, so extensions in use are kept; a background-only MV3 extension
+  next to one with a popup, or one left untouched for WebKit's window,
+  is not. Reproduced 2026-11-18 by seeding the store with old
+  interaction (ADR 0044). Public API has no way to turn tracking
+  prevention off for a store or exempt an origin.
+- **`chrome.scripting.ExecutionWorld` is missing in WebKit.** Bitwarden's
+  MV3 build reads `chrome.scripting.ExecutionWorld.ISOLATED` when it
+  injects its autofill scripts, which throws an unhandled rejection
+  (`browser-script-injector.service.ts`). Seen in its background log
+  2026-11-18; autofill in the Chrome build was not tried. WebKit's to add.
 - **The extension button's right click was only tried through
   accessibility.** Opening the button's menu with accessibility's "show
   menu" and choosing its item reached the extension
