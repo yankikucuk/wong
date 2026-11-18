@@ -81,6 +81,21 @@ windows ask every time, whatever was answered in a standard window.
 shows the article alone, in the system serif, light or dark like macOS. It
 uses Mozilla's Readability (Apache-2.0, `src/services/reader/vendor/`), run where the
 page's own scripts cannot reach it; the reader page itself runs no scripts.
+The reading column takes its colours from wong's page design through its
+own `--reader-…` properties, so a reader setting always wins over the
+page design ([ADR 0041](docs/adr/0041-wong-pages-redesign.md)).
+
+## wong's pages
+
+Every page wong draws in a tab (history, bookmarks, View Source, the
+error and "Open Anyway" pages, the reader and the JSON viewer) shares one
+style sheet, `src/services/internal_pages/assets/wong-pages.css`, in the
+look of the redesign (decisions 64 and 65): blue-violet tinted dark
+surfaces or white in light mode, grouped cards with rows, filled buttons
+with one primary, keycap hints, and a small orchid-to-gold icon tile.
+They follow the system's light or dark appearance and Increase Contrast,
+and load nothing from the network. See
+[ADR 0041](docs/adr/0041-wong-pages-redesign.md).
 
 ## History and bookmarks
 
@@ -178,7 +193,8 @@ the search shortcuts that apply to every container.
 A thin accent line shows page loading progress and the Reload button turns
 into Stop (⌘.). When a page cannot be opened (no internet, unknown site,
 timeout, insecure connection, an address on the blocking lists), the tab
-explains why and offers Try Again instead of staying blank. When a
+explains why in one sentence, lists what to check, and offers Try Again
+(with the Reload shortcut as a keycap) instead of staying blank. When a
 secure connection fails, the page says what is wrong with the site's
 certificate (expired, made for another site, issued by the site itself,
 an issuer this Mac does not trust) and **Show Certificate** lists what
@@ -929,6 +945,7 @@ src/
     internal_pages/          wong://history, wong://bookmarks, wong://start, wong://source
       routes.rs              request routing and api/ (tested)
       assets/                the pages' HTML, CSS and JavaScript
+        wong-pages.css       the one style sheet of every page in a tab (ADR 0041)
     downloads/               saving files, pause and resume, quarantine, the downloads list
       file_names.rs          safe, unique destination names (tested)
     reader/                  reader view
@@ -1112,6 +1129,7 @@ docs/adr/                    architecture decisions
 - [0038: Icons for workspaces and containers](docs/adr/0038-icons-for-workspaces-and-containers.md)
 - [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
+- [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

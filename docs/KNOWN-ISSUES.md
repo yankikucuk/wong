@@ -612,3 +612,28 @@ Performance:
   LookAway's and the traffic lights line up with the back and forward
   capsule. Clicks on the capsule reach it (tried); if a future macOS
   draws something in an empty toolbar, this is where to look.
+
+### From the pages redesign (decisions 64 and 65, ADR 0041)
+
+- **The new tab page is not redesigned yet.** `wong://start` keeps
+  `style.css` (Quiet Graphite) until its own step; the list, row and
+  source rules left in `style.css` are unused and go then. Noted
+  2026-11-18.
+- **No reader settings exist yet.** The reader draws only with
+  `--reader-…` properties, so a font, size or paper setting can override
+  them without touching the page design; nothing sets them today.
+  Noted 2026-11-18.
+- **The certificate page showed no reasons in the test.** On
+  `expired.badssl.com` the page said "Can't connect securely" with the
+  address and Try Again, but listed no certificate problem and offered
+  no Show Certificate: the window had no certificate for that failure.
+  The layout for both is unit tested; the cause was not looked into (it
+  predates the redesign). Noted 2026-11-18.
+- **Light captures were forced.** Light screenshots were taken with
+  `NSRequiresAquaSystemAppearance` set for wong alone while the system
+  was dark. Noted 2026-11-18.
+- **Not tried:** a private window's source and JSON pages (the indigo
+  tint is in the sheet, not seen), Increase Contrast, the offline,
+  timeout, blocked, unsupported-file and stopped pages (same template
+  as the ones captured), renaming and dragging bookmarks, VoiceOver on
+  the pages, and the packaged app. Noted 2026-11-18.
