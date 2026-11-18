@@ -438,6 +438,8 @@ pub fn text(key: Text) -> &'static str {
             "Başka bir tarayıcıdan HTML dosyası olarak dışa aktardığınız yer imlerini içe aktarın ve bağlantıları wong'un açmasını sağlayın."
         }
         Text::WelcomeImportBookmarks => "Yer İşaretlerini İçe Aktar…",
+        Text::WelcomeBookmarksRow => "Başka bir tarayıcıdaki yer imleri",
+        Text::WelcomeDefaultRow => "Varsayılan tarayıcı",
         Text::WelcomeTipsTitle => "Bilmekte fayda var",
         Text::WelcomeTipsBody => "wong'u size ait kılan birkaç şey.",
         Text::WelcomeTipCommands => {

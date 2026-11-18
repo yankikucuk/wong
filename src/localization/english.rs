@@ -431,6 +431,8 @@ pub fn text(key: Text) -> &'static str {
             "Import bookmarks exported from another browser as an HTML file, and make wong the browser that opens links."
         }
         Text::WelcomeImportBookmarks => "Import Bookmarks…",
+        Text::WelcomeBookmarksRow => "Bookmarks from another browser",
+        Text::WelcomeDefaultRow => "Default browser",
         Text::WelcomeTipsTitle => "Good to know",
         Text::WelcomeTipsBody => "A few things that make wong yours.",
         Text::WelcomeTipCommands => {

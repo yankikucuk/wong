@@ -129,8 +129,6 @@ pub mod symbol_size {
     pub const LARGE: f64 = 14.0;
     /// Icons that lead a paragraph (welcome tips).
     pub const EXTRA_LARGE: f64 = 18.0;
-    /// The large symbol that illustrates a welcome page.
-    pub const ILLUSTRATION: f64 = 44.0;
 }
 
 /// Sizes of controls that must line up wherever they appear.

@@ -454,6 +454,8 @@ pub enum Text {
     WelcomeBringTitle,
     WelcomeBringBody,
     WelcomeImportBookmarks,
+    WelcomeBookmarksRow,
+    WelcomeDefaultRow,
     WelcomeTipsTitle,
     WelcomeTipsBody,
     WelcomeTipCommands,

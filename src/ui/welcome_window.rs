@@ -6,6 +6,12 @@
 //! default browser; and three shortcuts worth knowing. Nothing is
 //! required: every card but the last has Skip, and closing the window ends
 //! the tour.
+//!
+//! It is drawn in the redesign's tokens and controls (decision 65, ADR
+//! 0040, ADR 0043): each page leads with a ramp gradient tile, the tab
+//! layout is a pair of choice tiles as in Settings > Tabs, the other
+//! pages' content sits in grouped cards, and the commands are filled
+//! buttons.
 
 use std::cell::{Cell, OnceCell};
 
@@ -13,8 +19,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSImage, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -22,17 +28,26 @@ use crate::localization::{Text, text};
 use crate::model::option_preview::Preview;
 use crate::services::settings::{self, TabLayout};
 use crate::ui::browser_window::BrowserWindowController;
+use crate::ui::design::buttons::{ButtonStyle, filled_button};
+use crate::ui::design::choice_tiles::{TileOption, tile_row};
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::option_cards::{CardOption, OptionCards};
-use crate::ui::design::{colors, space, symbol_size, type_size};
+use crate::ui::design::grouped::{self, Row};
+use crate::ui::design::shape::{Corners, Fill, ShapeView};
+use crate::ui::design::{icon_tiles, palette, radius, space, type_size};
 
 const WINDOW_WIDTH: f64 = 520.0;
-const WINDOW_HEIGHT: f64 = 420.0;
-/// How wide a paragraph may run: the window less its side padding and a
-/// little air.
-const TEXT_WIDTH: f64 = WINDOW_WIDTH - 2.0 * space::HUGE - 2.0 * space::LARGE;
-/// The room a tip's symbol takes before its text.
-const TIP_SYMBOL_WIDTH: f64 = space::EXTRA_LARGE;
+const WINDOW_HEIGHT: f64 = 460.0;
+/// How wide a page's content (text, tiles, cards) may run: the window
+/// less its side padding.
+const CONTENT_WIDTH: f64 = WINDOW_WIDTH - 2.0 * space::HUGE;
+/// How wide a paragraph may run: a little narrower than the cards, so
+/// centred text keeps short lines.
+const TEXT_WIDTH: f64 = CONTENT_WIDTH - 2.0 * space::LARGE;
+/// The tile that leads each page: larger than a sidebar tile, as the
+/// dialog's is.
+const HERO_TILE_SIZE: f64 = 52.0;
+const HERO_TILE_RADIUS: f64 = 12.0;
+const HERO_SYMBOL_SIZE: f64 = 24.0;
 const PAGES: usize = 3;
 
 /// The window and the page shown.
@@ -81,7 +96,7 @@ define_class!(
             self.show_page();
         }
 
-        /// A layout card; its tag is 0 for the sidebar, 1 for the top.
+        /// A layout tile; its tag is 0 for the sidebar, 1 for the top.
         #[unsafe(method(welcomeChooseLayout:))]
         fn choose_layout(&self, sender: &NSButton) {
             let layout = if sender.tag() == 0 {
@@ -163,8 +178,8 @@ impl WelcomeController {
         };
         unsafe { window.setReleasedWhenClosed(false) };
         window.setTitlebarAppearsTransparent(true);
-        // The window's ground, as in a browser window (decision 55).
-        window.setBackgroundColor(Some(&colors::WINDOW.color()));
+        // The redesign's window ground, as in the Settings window.
+        window.setBackgroundColor(Some(&palette::WINDOW.color()));
         window.setTitle(&NSString::from_str(text(Text::WelcomeWindowTitle)));
         let _ = this.ivars().window.set(window);
         this
@@ -186,7 +201,7 @@ impl WelcomeController {
         content.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
         content.setSpacing(space::LARGE);
         content.setEdgeInsets(NSEdgeInsets {
-            top: space::HUGE + space::LARGE,
+            top: space::HUGE + space::MEDIUM,
             left: space::HUGE,
             bottom: space::EXTRA_LARGE,
             right: space::HUGE,
@@ -208,13 +223,15 @@ impl WelcomeController {
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::SMALL);
-        let position = controls::secondary_label(
+        let position = controls::label(
             &text(Text::WelcomePageOf)
                 .replace("{page}", &(page + 1).to_string())
                 .replace("{count}", &PAGES.to_string()),
             type_size::BODY,
+            Weight::Regular,
             mtm,
         );
+        position.setTextColor(Some(&palette::TEXT_SECONDARY.color()));
         row.addArrangedSubview(&position);
         let spacer = NSView::new(mtm);
         spacer.setContentHuggingPriority_forOrientation(
@@ -237,18 +254,18 @@ impl WelcomeController {
         let next = button(next_title, sel!(welcomeNext:), self, mtm);
         row.addArrangedSubview(&next);
         row.widthAnchor()
-            .constraintEqualToConstant(WINDOW_WIDTH - 2.0 * space::HUGE)
+            .constraintEqualToConstant(CONTENT_WIDTH)
             .setActive(true);
         Retained::into_super(row)
     }
 }
 
 /// The first card: what wong is, and the tab layout choice under it.
-/// The choice is the same pair of option cards as in Settings > Tabs
-/// (`design::option_cards`): a drawn miniature of the window, the chosen
-/// one a neutral fill with a hairline.
+/// The choice is the same pair of choice tiles as in Settings > Tabs
+/// (`design::choice_tiles`): a miniature of the window on a warm
+/// wallpaper, the chosen one ringed in the accent.
 fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
-    // The card's position is the button's tag `welcomeChooseLayout:`
+    // The tile's position is the button's tag `welcomeChooseLayout:`
     // reads: the sidebar first, as in Settings.
     let layouts = [
         (
@@ -263,125 +280,137 @@ fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retaine
         .iter()
         .position(|(layout, _, _)| *layout == current)
         .unwrap_or(0);
-    let options = layouts.map(|(_, preview, name)| CardOption {
+    let options = layouts.map(|(_, preview, name)| TileOption {
         preview,
         name: text(name),
     });
-    let cards = OptionCards::row(
+    let tiles = tile_row(
         &options,
         chosen,
         text(Text::WelcomeLayoutTitle),
         sel!(welcomeChooseLayout:),
         target,
+        CONTENT_WIDTH - 2.0 * space::LARGE,
         mtm,
     );
     let question = controls::label(
         text(Text::WelcomeLayoutTitle),
         type_size::BODY,
-        Weight::Semibold,
+        Weight::Bold,
         mtm,
     );
-    let note = controls::secondary_label(text(Text::WelcomeLayoutBody), type_size::CALLOUT, mtm);
+    question.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+    let note = grouped::wrapping_label(
+        text(Text::WelcomeLayoutBody),
+        type_size::FOOTNOTE,
+        Weight::Regular,
+        palette::TEXT_SECONDARY,
+        TEXT_WIDTH,
+        mtm,
+    );
     page(
-        Some(welcome_symbol("hand.wave", symbol_size::ILLUSTRATION)),
+        Some(("hand.wave.fill", 0)),
         Text::WelcomeTitle,
         Text::WelcomeIntro,
         vec![
             Retained::into_super(Retained::into_super(question)),
-            cards,
+            tiles,
             Retained::into_super(Retained::into_super(note)),
         ],
         mtm,
     )
 }
 
+/// The second card: a grouped card with a row for the bookmarks and one
+/// for the default browser, each with its command at the far end.
 fn bring_over_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
-    let mut extras = vec![button(
-        Text::WelcomeImportBookmarks,
+    let (import, _) = filled_button(
+        text(Text::WelcomeImportBookmarks),
+        ButtonStyle::Secondary,
         sel!(welcomeImportBookmarks:),
         target,
         mtm,
-    )];
+    );
+    let bookmarks = Row::new(text(Text::WelcomeBookmarksRow))
+        .with_leading(icon_tiles::grey_circle("book.fill", mtm))
+        .with_trailing(import);
     let state = crate::services::default_browser::current_state();
-    if state.can_make_default() {
-        extras.push(button(
-            Text::SettingsMakeDefault,
+    let default_row =
+        Row::new(text(Text::WelcomeDefaultRow)).with_leading(icon_tiles::grey_circle("globe", mtm));
+    let default_row = if state.can_make_default() {
+        let (make_default, _) = filled_button(
+            text(Text::SettingsMakeDefault),
+            ButtonStyle::Primary,
             sel!(welcomeMakeDefault:),
             target,
             mtm,
-        ));
-    } else {
-        let note = wrapping_label(
-            text(match state {
-                crate::services::default_browser::DefaultBrowserState::IsDefault => {
-                    Text::SettingsIsDefault
-                }
-                _ => Text::SettingsDefaultNotInstalled,
-            }),
-            colors::TEXT_SECONDARY,
-            TEXT_WIDTH,
-            mtm,
         );
-        note.setAlignment(objc2_app_kit::NSTextAlignment::Center);
-        extras.push(Retained::into_super(Retained::into_super(note)));
-    }
+        default_row.with_trailing(make_default)
+    } else {
+        default_row.with_subtitle(text(match state {
+            crate::services::default_browser::DefaultBrowserState::IsDefault => {
+                Text::SettingsIsDefault
+            }
+            _ => Text::SettingsDefaultNotInstalled,
+        }))
+    };
+    let card = grouped::card(
+        vec![
+            bookmarks.build(CONTENT_WIDTH, mtm),
+            default_row.build(CONTENT_WIDTH, mtm),
+        ],
+        CONTENT_WIDTH,
+        mtm,
+    );
     page(
-        Some(welcome_symbol(
-            "square.and.arrow.down",
-            symbol_size::ILLUSTRATION,
-        )),
+        Some(("square.and.arrow.down", 5)),
         Text::WelcomeBringTitle,
         Text::WelcomeBringBody,
-        extras,
+        vec![card],
         mtm,
     )
 }
 
+/// The last card: three tips in a grouped card, each after a grey
+/// circle with its symbol.
 fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
-    let tips = NSStackView::new(mtm);
-    tips.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    tips.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    tips.setSpacing(space::MEDIUM);
-    for (symbol_name, tip) in [
+    let rows = [
         ("command", Text::WelcomeTipCommands),
-        ("arrow.uturn.backward.square", Text::WelcomeTipSwitch),
-        ("eye", Text::WelcomeTipGlance),
-    ] {
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setSpacing(space::SMALL);
-        let icon = objc2_app_kit::NSImageView::imageViewWithImage(
-            &welcome_symbol(symbol_name, symbol_size::EXTRA_LARGE),
-            mtm,
-        );
-        // Quiet symbols: the window has no colour of its own (decision
-        // 55: colour comes from content).
-        icon.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
-        icon.widthAnchor()
-            .constraintEqualToConstant(TIP_SYMBOL_WIDTH)
-            .setActive(true);
-        row.addArrangedSubview(&icon);
-        let label = wrapping_label(
+        ("arrow.uturn.backward", Text::WelcomeTipSwitch),
+        ("eye.fill", Text::WelcomeTipGlance),
+    ]
+    .into_iter()
+    .map(|(symbol, tip)| {
+        let line = NSStackView::new(mtm);
+        line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+        line.setSpacing(space::MEDIUM);
+        line.addArrangedSubview(&icon_tiles::grey_circle(symbol, mtm));
+        let words = grouped::wrapping_label(
             text(tip),
-            colors::TEXT_PRIMARY,
-            TEXT_WIDTH - TIP_SYMBOL_WIDTH - space::SMALL,
+            type_size::BODY,
+            Weight::Regular,
+            palette::TEXT_PRIMARY,
+            CONTENT_WIDTH - 2.0 * space::CARD_INSET - icon_tiles::CIRCLE_SIZE - space::MEDIUM,
             mtm,
         );
-        row.addArrangedSubview(&label);
-        tips.addArrangedSubview(&row);
-    }
+        line.addArrangedSubview(&words);
+        grouped::content_row(&line, CONTENT_WIDTH, space::CARD_INSET, mtm)
+    })
+    .collect();
     page(
-        None,
+        Some(("lightbulb.fill", 11)),
         Text::WelcomeTipsTitle,
         Text::WelcomeTipsBody,
-        vec![Retained::into_super(tips)],
+        vec![grouped::card(rows, CONTENT_WIDTH, mtm)],
         mtm,
     )
 }
 
-/// A page: optional picture, title, text and extra views, centred.
+/// A page: its tile (a symbol and the ramp step it stands on, so the
+/// three pages walk the ramp from orchid to gold), title, text and extra
+/// views, centred.
 fn page(
-    picture: Option<Retained<NSImage>>,
+    tile: Option<(&str, usize)>,
     title: Text,
     body: Text,
     extras: Vec<Retained<NSView>>,
@@ -390,40 +419,77 @@ fn page(
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
-    stack.setSpacing(space::MEDIUM);
-    if let Some(picture) = picture {
-        let view = objc2_app_kit::NSImageView::imageViewWithImage(&picture, mtm);
-        view.setContentTintColor(Some(&colors::TEXT_SECONDARY.color()));
-        stack.addArrangedSubview(&view);
+    stack.setSpacing(space::SMALL);
+    if let Some((symbol, step)) = tile {
+        let hero = hero_tile(symbol, step, mtm);
+        stack.addArrangedSubview(&hero);
+        stack.setCustomSpacing_afterView(space::LARGE, &hero);
     }
     let heading = controls::label(text(title), type_size::LARGE_TITLE, Weight::Bold, mtm);
+    heading.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
     stack.addArrangedSubview(&heading);
-    let paragraph = wrapping_label(text(body), colors::TEXT_SECONDARY, TEXT_WIDTH, mtm);
+    let paragraph = grouped::wrapping_label(
+        text(body),
+        type_size::BODY,
+        Weight::Regular,
+        palette::TEXT_SECONDARY,
+        TEXT_WIDTH,
+        mtm,
+    );
     paragraph.setAlignment(objc2_app_kit::NSTextAlignment::Center);
     stack.addArrangedSubview(&paragraph);
+    if !extras.is_empty() {
+        stack.setCustomSpacing_afterView(space::EXTRA_LARGE, &paragraph);
+    }
     for extra in extras {
         stack.addArrangedSubview(&extra);
     }
     Retained::into_super(stack)
 }
 
-/// A text that wraps at `width`, in the body size and the colour `token`.
-fn wrapping_label(
-    content: &str,
-    token: colors::Token,
-    width: f64,
-    mtm: MainThreadMarker,
-) -> Retained<NSTextField> {
-    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(content), mtm);
-    label.setFont(Some(&controls::font(type_size::BODY, Weight::Regular)));
-    label.setTextColor(Some(&token.color()));
-    label.setPreferredMaxLayoutWidth(width);
-    label
+/// A large tile in ramp step `step`'s gradient with a white `symbol`.
+/// Decoration only: the title says what the page is about.
+fn hero_tile(symbol: &str, step: usize, mtm: MainThreadMarker) -> Retained<NSView> {
+    let colours = palette::RAMP[step.min(palette::RAMP.len() - 1)];
+    let tile = ShapeView::new(
+        Fill::Gradient {
+            top: colours.top,
+            bottom: colours.bottom,
+        },
+        Corners::Radius(HERO_TILE_RADIUS.min(radius::capsule(HERO_TILE_SIZE))),
+        mtm,
+    );
+    let image = controls::tinted_symbol_image(
+        symbol,
+        HERO_SYMBOL_SIZE,
+        Weight::Semibold,
+        &objc2_app_kit::NSColor::whiteColor(),
+    );
+    let glyph = objc2_app_kit::NSImageView::imageViewWithImage(&image, mtm);
+    glyph.setTranslatesAutoresizingMaskIntoConstraints(false);
+    tile.addSubview(&glyph);
+    use objc2_app_kit::NSAccessibility;
+    tile.setAccessibilityElement(false);
+    glyph.setAccessibilityElement(false);
+    for constraint in [
+        tile.widthAnchor().constraintEqualToConstant(HERO_TILE_SIZE),
+        tile.heightAnchor()
+            .constraintEqualToConstant(HERO_TILE_SIZE),
+        glyph
+            .centerXAnchor()
+            .constraintEqualToAnchor(&tile.centerXAnchor()),
+        glyph
+            .centerYAnchor()
+            .constraintEqualToAnchor(&tile.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    Retained::into_super(tile)
 }
 
-/// One of the window's commands as the round's push button
-/// (`controls::push_button`). The one that moves on (Next, Get Started)
-/// is the prominent one and answers Return; Skip answers Esc.
+/// One of the window's commands as the redesign's filled button
+/// (`design::buttons`). The one that moves on (Next, Get Started) is
+/// the primary one and answers Return; Skip answers Esc.
 fn button(
     title: Text,
     action: objc2::runtime::Sel,
@@ -431,18 +497,19 @@ fn button(
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
     let moves_on = action == sel!(welcomeNext:);
-    let (surface, button) = controls::push_button(text(title), moves_on, action, target, mtm);
+    let style = if moves_on {
+        ButtonStyle::Primary
+    } else {
+        ButtonStyle::Secondary
+    };
+    let (surface, button) = filled_button(text(title), style, action, target, mtm);
     if moves_on {
         button.setKeyEquivalent(&NSString::from_str("\r"));
     }
-    // Esc ends the tour like Skip does.
+    // Esc ends the tour like Skip does. A key equivalent of its own,
+    // never matched against the word "Cancel", so it works in Turkish.
     if action == sel!(welcomeSkip:) {
         button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
     }
     surface
-}
-
-/// A decorative symbol: the text next to it says what it shows.
-fn welcome_symbol(name: &str, point_size: f64) -> Retained<NSImage> {
-    controls::symbol_image(name, point_size, Weight::Regular, None)
 }

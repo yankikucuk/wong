@@ -17,10 +17,12 @@
 //!   button and slider their rows carry.
 //! - `segments`: a segmented picker whose chosen segment is a neutral
 //!   fill, not the system accent.
-//! - `option_cards`: a choice shown as cards with a small drawn preview
-//!   (Settings: tab layout, density).
-//! - `dialog`: what wong puts into the system's alerts: fields and
-//!   switches in the round's look.
+//! - `option_cards`: the drawn miniature of wong a choice tile shows
+//!   (tab layout, density).
+//! - `dialog`: what wong puts into its dialogs: fields and switches in
+//!   the redesign's look.
+//! - `dialog_window`: wong's own dialog window, the card that replaces
+//!   `NSAlert` (ADR 0043): a builder that runs app-modal or as a sheet.
 //! - `fields`: text, password and search fields on a surface in the field
 //!   colour, outlined in the accent while they are edited.
 //! - `flipped_view`: a view whose origin is at the top left, so a list in
