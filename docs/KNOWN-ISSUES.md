@@ -723,3 +723,24 @@ Performance:
 - **Light captures were forced.** The light screenshots set wong's own
   appearance through the temporary hook while the system was dark.
   Noted 2026-11-18.
+### From the neutral dark greys (decision 67c, ADR 0040 and 0041)
+
+- **Seen on screen, dark and English (2026-11-18):** Settings (General
+  and Tabs), the ⌘L palette, the site panel, a dialog (folder name), the
+  new tab page, history and the "Can't find this site" error page,
+  beside the browser window's own chrome. Opened by a temporary launch
+  hook that never activated the app, captured by window id, never
+  committed; no click or key was sent. Sampled pixels keep the chrome's
+  faint cool lean (blue at most four above red, as in the sidebar),
+  where the old Settings ground leaned ten. The Tabs choice tiles keep
+  their orchid-to-indigo wallpaper and the new tab page its faint glow,
+  as answered.
+- **Captured colours are not the token values.** Screenshots carry the
+  display's colour profile, so every grey reads a few steps lighter than
+  its sRGB token (the window ground #1F2022 samples as #292B2D, the
+  chrome's #1B1C1E as #242528); compare captures with each other, not
+  with the hex values.
+- **Not tried:** light mode (its values did not change), Increase
+  Contrast (its two dark values changed with the rest), a private
+  window's pages, the reader, JSON and source pages (same sheet as the
+  pages captured), and the packaged app. Noted 2026-11-18.
