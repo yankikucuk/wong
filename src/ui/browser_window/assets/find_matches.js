@@ -20,8 +20,9 @@
 //
 // Folding follows WebKit's own matching closely enough for counting:
 // runs of white space are one space, curly quotes are straight ones,
-// letters are compared without case (unless asked) and without accents,
-// and text in different blocks never runs together into one match.
+// letters are compared without case and accents unless the case option is
+// on (then both count, as in WebKit), and text in different blocks never
+// runs together into one match.
 
 const BLOCK_BREAK = "￿";
 const SKIPPED = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "INPUT", "SELECT", "OPTION"]);
@@ -33,9 +34,10 @@ function foldCharacter(character, caseSensitive) {
   if (/\s/.test(character)) return " ";
   if (character === "‘" || character === "’") return "'";
   if (character === "“" || character === "”") return "\"";
-  let folded = character.normalize("NFD").replace(/\p{M}/gu, "");
-  if (!caseSensitive) folded = folded.toLowerCase().replace(/\p{M}/gu, "");
-  return folded;
+  // WebKit (seen on macOS 27): without case it also ignores accents
+  // ("cafe" finds "Café"); with case it keeps them ("cafe" misses "café").
+  if (caseSensitive) return character;
+  return character.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
 }
 
 /// Folds a whole string, collapsing runs of spaces, and keeps for every
