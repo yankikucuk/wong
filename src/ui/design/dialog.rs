@@ -19,6 +19,16 @@ use objc2_foundation::{MainThreadMarker, NSSize, NSString};
 use super::controls::{self, Weight};
 use super::{colors, fields, panel, space, type_size};
 
+/// Adds the "Cancel" button to `alert` and gives it the Escape key.
+/// AppKit gives Escape only to a button titled exactly "Cancel", so in
+/// Turkish ("Vazgeç") Escape did nothing without this.
+pub fn add_cancel_button(alert: &objc2_app_kit::NSAlert) {
+    let button = alert.addButtonWithTitle(&NSString::from_str(crate::localization::text(
+        crate::localization::Text::DialogCancel,
+    )));
+    button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+}
+
 /// How high a dialog's field is.
 pub const FIELD_HEIGHT: f64 = fields::HEIGHT;
 

@@ -679,6 +679,7 @@ pub fn text(key: Text) -> &'static str {
             "Each container keeps its own cookies and site data. Choose one for a workspace in Window > Edit Workspace."
         }
         Text::SettingsAddContainer => "Add Container…",
+        Text::SettingsEditContainer => "Edit…",
         Text::SettingsProxyButton => "Proxy…",
         Text::SettingsSharedStore => "No container (shared)",
         Text::SettingsProxiesNote => {
@@ -725,6 +726,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyRestartNow => "Restart wong",
         Text::ProxyRestartLater => "Later",
         Text::ContainerNewTitle => "New Container",
+        Text::ContainerEditTitle => "Edit Container",
         Text::ContainerColor => "Color:",
         Text::ContainerDeleteMessage => {
             "Its cookies and site data are removed the next time wong starts. Workspaces using it go back to shared cookies."

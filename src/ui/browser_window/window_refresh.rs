@@ -300,7 +300,13 @@ impl BrowserWindowController {
                     let workspaces_look = self.fingerprint_of(|hasher| {
                         workspaces.to_json().hash(hasher);
                         for container in &settings::containers().list {
-                            (&container.id, &container.name, &container.color).hash(hasher);
+                            (
+                                &container.id,
+                                &container.name,
+                                &container.color,
+                                &container.symbol,
+                            )
+                                .hash(hasher);
                         }
                         shown_workspace.hash(hasher);
                         can_clear.hash(hasher);

@@ -182,43 +182,105 @@ fn popup_button(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
 /// is set from what its rows need: forms of two rows and of three, with
 /// fields or with a pop-up, all get the room they ask for.
 pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
-    form_with_label_width(rows, DIALOG_LABEL_WIDTH, mtm)
+    form_with_widths(rows, DIALOG_LABEL_WIDTH, DIALOG_CONTROL_WIDTH, mtm)
 }
 
-/// [`form`] with labels `label_width` wide, for a dialog whose labels
-/// need more room than a name and a colour (the proxy dialog's "User
-/// name:", "Kullanıcı adı:").
+/// [`form`] with labels at least `label_width` wide, for a dialog whose
+/// labels need more room than a name and a colour (the proxy dialog's
+/// "User name:", "Kullanıcı adı:").
 pub(crate) fn form_with_label_width(
     rows: &[(Text, Retained<NSView>)],
     label_width: f64,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
+    form_with_widths(rows, label_width, DIALOG_CONTROL_WIDTH, mtm)
+}
+
+/// [`form`] with labels at least `label_width` wide and every control
+/// `control_width` wide (a dialog with an icon grid is as wide as the
+/// grid, and its fields and pop-ups line up with it).
+///
+/// The label column is as wide as its widest label when that is more
+/// than `label_width`, so a longer translation ("Kapsayıcı:") is never
+/// cut and the labels stay right-aligned in one column. A control taller
+/// than a field (the icon grid) has its label beside its first line, not
+/// beside its middle.
+pub(crate) fn form_with_widths(
+    rows: &[(Text, Retained<NSView>)],
+    label_width: f64,
+    control_width: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let labels: Vec<_> = rows
+        .iter()
+        .map(|(label, _)| controls::label(text(*label), type_size::BODY, Weight::Regular, mtm))
+        .collect();
+    let label_width = labels
+        .iter()
+        .map(|label| label.fittingSize().width.ceil())
+        .fold(label_width, f64::max);
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setSpacing(space::SMALL);
-    for (label, control) in rows {
-        let label = controls::label(text(*label), type_size::BODY, Weight::Regular, mtm);
+    for ((_, control), label) in rows.iter().zip(labels) {
         label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
-        label
-            .widthAnchor()
-            .constraintEqualToConstant(label_width)
-            .setActive(true);
         control
             .widthAnchor()
-            .constraintEqualToConstant(DIALOG_CONTROL_WIDTH)
+            .constraintEqualToConstant(control_width)
             .setActive(true);
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setSpacing(space::SMALL);
-        row.addArrangedSubview(&label);
+        if control.fittingSize().height > dialog::FIELD_HEIGHT {
+            row.setAlignment(objc2_app_kit::NSLayoutAttribute::Top);
+            row.addArrangedSubview(&first_line_label(&label, label_width, mtm));
+        } else {
+            label
+                .widthAnchor()
+                .constraintEqualToConstant(label_width)
+                .setActive(true);
+            row.addArrangedSubview(&label);
+        }
         row.addArrangedSubview(control);
         stack.addArrangedSubview(&row);
     }
     stack.setFrameSize(NSSize::new(
-        label_width + space::SMALL + DIALOG_CONTROL_WIDTH,
+        label_width + space::SMALL + control_width,
         stack.fittingSize().height,
     ));
     Retained::into_super(stack)
+}
+
+/// `label` centred in a box `width` wide and as high as a field, for the
+/// row of a control taller than a field: the label then stands beside the
+/// control's first line.
+fn first_line_label(
+    label: &objc2_app_kit::NSTextField,
+    width: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let holder = NSView::new(mtm);
+    holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+    label.setTranslatesAutoresizingMaskIntoConstraints(false);
+    holder.addSubview(label);
+    for constraint in [
+        holder.widthAnchor().constraintEqualToConstant(width),
+        holder
+            .heightAnchor()
+            .constraintEqualToConstant(dialog::FIELD_HEIGHT),
+        label
+            .leadingAnchor()
+            .constraintEqualToAnchor(&holder.leadingAnchor()),
+        label
+            .trailingAnchor()
+            .constraintEqualToAnchor(&holder.trailingAnchor()),
+        label
+            .centerYAnchor()
+            .constraintEqualToAnchor(&holder.centerYAnchor()),
+    ] {
+        constraint.setActive(true);
+    }
+    holder
 }
 
 /// Bookmarks > Import Bookmarks…: reads a bookmark file exported by another

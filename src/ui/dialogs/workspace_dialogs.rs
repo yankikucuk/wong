@@ -1,23 +1,19 @@
-//! Dialogs for workspaces (project decisions 37 and 38): naming a new one,
-//! editing one (name, icon and container), and confirming a delete.
+//! Dialogs for workspaces (project decisions 37, 38 and 60 b): naming a
+//! new one, editing one (name, container, colour and icon), and confirming
+//! a delete. The icon is picked from a grid of every icon
+//! (`icon_choices`), below the fields.
 //!
 //! They are app-modal alerts: workspaces belong to every window, not to the
 //! window that asked.
 
-use objc2::MainThreadOnly;
 use objc2::rc::Retained;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSImage, NSMenuItem, NSPopUpButton,
-};
-use objc2_foundation::{MainThreadMarker, NSRect, NSString};
+use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle};
+use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
 use crate::model::workspaces::{SYMBOLS, Workspace};
-use crate::ui::dialogs::library_dialogs::form;
-
-/// How wide the name field is (`library_dialogs::form` gives every
-/// control of a form this width).
-const NAME_FIELD_WIDTH: f64 = 260.0;
+use crate::ui::dialogs::icon_choices;
+use crate::ui::dialogs::library_dialogs::form_with_widths;
 
 /// What the user entered: a name and one of [`SYMBOLS`].
 pub struct WorkspaceDetails {
@@ -29,7 +25,7 @@ pub struct WorkspaceDetails {
     pub color: String,
 }
 
-/// Asks for the name and icon of a new workspace (`existing` is `None`) or
+/// Asks for the name, container, colour and icon of a new workspace (`existing` is `None`) or
 /// of `existing`. `None` when cancelled or left without a name.
 pub fn ask_details(
     existing: Option<&Workspace>,
@@ -42,17 +38,18 @@ pub fn ask_details(
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(text(title)));
     alert.addButtonWithTitle(&NSString::from_str(text(confirm)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
 
     let name = existing
         .map(|workspace| workspace.name.as_str())
         .unwrap_or("");
-    let name_surface = crate::ui::design::dialog::text_field(name, None, NAME_FIELD_WIDTH, mtm);
+    let width = icon_choices::CONTROL_WIDTH;
+    let name_surface = crate::ui::design::dialog::text_field(name, None, width, mtm);
     let name_field = name_surface.input;
     let symbol = existing
         .map(|workspace| workspace.symbol.as_str())
         .unwrap_or(SYMBOLS[0]);
-    let symbol_popup = symbol_picker(symbol, mtm);
+    let grid = icon_choices::icon_grid(symbol, mtm);
     let containers = crate::services::settings::containers().list;
     let container = existing
         .map(|workspace| workspace.container.as_str())
@@ -63,15 +60,9 @@ pub fn ask_details(
         .map(|workspace| workspace.color.as_str())
         .unwrap_or("");
     let color_popup = crate::ui::dialogs::container_ui::color_picker(color, true, mtm);
-    let accessory = form(
+    let accessory = form_with_widths(
         &[
             (Text::WorkspaceName, name_surface.surface),
-            (
-                Text::WorkspaceIcon,
-                Retained::into_super(Retained::into_super(Retained::into_super(
-                    symbol_popup.clone(),
-                ))),
-            ),
             (
                 Text::WorkspaceContainer,
                 Retained::into_super(Retained::into_super(Retained::into_super(
@@ -84,7 +75,10 @@ pub fn ask_details(
                     color_popup.clone(),
                 ))),
             ),
+            (Text::WorkspaceIcon, Retained::into_super(grid.clone())),
         ],
+        icon_choices::LABEL_WIDTH,
+        width,
         mtm,
     );
     alert.setAccessoryView(Some(&accessory));
@@ -97,10 +91,9 @@ pub fn ask_details(
     if name.trim().is_empty() {
         return None;
     }
-    let index = usize::try_from(symbol_popup.indexOfSelectedItem()).unwrap_or(0);
     Some(WorkspaceDetails {
         name,
-        symbol: SYMBOLS.get(index).unwrap_or(&SYMBOLS[0]).to_string(),
+        symbol: grid.selected_symbol(),
         container: crate::ui::dialogs::container_ui::picked_container(
             &container_popup,
             &containers,
@@ -118,33 +111,6 @@ pub fn confirm_delete(workspace: &Workspace, mtm: MainThreadMarker) -> bool {
     ));
     alert.setInformativeText(&NSString::from_str(text(Text::WorkspaceDeleteMessage)));
     alert.addButtonWithTitle(&NSString::from_str(text(Text::WorkspaceDelete)));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::DialogCancel)));
+    crate::ui::design::dialog::add_cancel_button(&alert);
     alert.runModal() == NSAlertFirstButtonReturn
-}
-
-/// A pop-up of the icons, showing each symbol, with `selected` chosen.
-fn symbol_picker(selected: &str, mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
-    let popup =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
-    if let Some(menu) = popup.menu() {
-        for symbol in SYMBOLS {
-            let item = NSMenuItem::new(mtm);
-            // Symbols have no localized names; the symbol is the label.
-            item.setTitle(&NSString::from_str(" "));
-            item.setImage(
-                NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                    &NSString::from_str(symbol),
-                    Some(&NSString::from_str(symbol)),
-                )
-                .as_deref(),
-            );
-            menu.addItem(&item);
-        }
-    }
-    let index = SYMBOLS
-        .iter()
-        .position(|symbol| *symbol == selected)
-        .unwrap_or(0);
-    popup.selectItemAtIndex(index as isize);
-    popup
 }

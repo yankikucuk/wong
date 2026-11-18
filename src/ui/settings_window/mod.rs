@@ -480,14 +480,33 @@ define_class!(
             crate::ui::extensions::open_options(&id, self.mtm());
         }
 
-        /// "Remove" next to an extension; its identifier is the extension id.
-        /// "Add Container…": names it and picks a colour.
+        /// "Add Container…": names it and picks a colour and an icon.
         #[unsafe(method(addContainer:))]
         fn add_container(&self, _sender: Option<&AnyObject>) {
-            let Some((name, color)) = crate::ui::dialogs::container_ui::ask_new_container(self.mtm()) else { return };
+            let Some(details) = crate::ui::dialogs::container_ui::ask_details(None, self.mtm()) else { return };
             let mut containers = settings::containers();
-            containers.add(&crate::ui::dialogs::container_ui::new_container_id(), &name, &color);
+            let id = crate::ui::dialogs::container_ui::new_container_id();
+            containers.add(&id, &details.name, &details.color, &details.symbol);
             settings::set_containers(&containers);
+            crate::ui::browser_window::BrowserWindowController::workspaces_changed();
+            self.rebuild();
+        }
+
+        /// "Edit…" next to a container; its identifier is the container
+        /// id. Changes its name, colour and icon (decision 60 b); its
+        /// store, proxy and workspaces stay as they are. Windows show the
+        /// change at once (the sidebar heading names the container).
+        #[unsafe(method(editContainer:))]
+        fn edit_container(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let Some(container) = settings::containers().get(&id).cloned() else { return };
+            let Some(details) = crate::ui::dialogs::container_ui::ask_details(Some(&container), self.mtm()) else { return };
+            // Read again: the dialog was modal, but the list is shared.
+            let mut containers = settings::containers();
+            if containers.edit(&id, &details.name, &details.color, &details.symbol) {
+                settings::set_containers(&containers);
+                crate::ui::browser_window::BrowserWindowController::workspaces_changed();
+            }
             self.rebuild();
         }
 
@@ -524,6 +543,7 @@ define_class!(
             self.edit_proxy(&id);
         }
 
+        /// "Remove" next to an extension; its identifier is the extension id.
         #[unsafe(method(removeExtension:))]
         fn remove_extension(&self, sender: &NSButton) {
             let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();

@@ -914,40 +914,50 @@ fn workspace_mark(color: Retained<NSColor>, width: f64, opacity: f64) -> Retaine
     NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(width, WORKSPACE_DOT), false, &draw)
 }
 
-/// "Name" or "Name  ●  Container", the dot in the container's colour.
+/// "Name" or "Name  ◆ Container", where ◆ is the container's mark: its
+/// icon in its colour, or a dot in that colour when it has no icon
+/// (`container_ui::mark`, decision 60 b). The mark is centred on the
+/// heading's capital letters, as the dot character was.
 pub(super) fn workspace_heading(
     name: &str,
     container: Option<&crate::model::containers::Container>,
 ) -> Retained<objc2_foundation::NSAttributedString> {
     use objc2_foundation::{NSMutableAttributedString, NSRange};
-    let prefix = format!("{name}  ");
-    let text = match container {
-        Some(container) => format!("{prefix}●  {}", container.name),
-        None => name.to_string(),
-    };
+    let font = controls::font(HEADING_SIZE, Weight::Semibold);
     let heading = NSMutableAttributedString::initWithString(
         NSMutableAttributedString::alloc(),
-        &NSString::from_str(&text),
+        &NSString::from_str(name),
     );
-    let whole = NSRange::new(0, text.encode_utf16().count());
+    if let Some(container) = container {
+        let attachment = objc2_app_kit::NSTextAttachment::new();
+        let mark = crate::ui::dialogs::container_ui::mark(container);
+        let side = crate::ui::dialogs::container_ui::MARK_SIZE;
+        attachment.setImage(Some(&mark));
+        attachment.setBounds(objc2_foundation::NSRect::new(
+            objc2_foundation::NSPoint::new(0.0, ((font.capHeight() - side) / 2.0).round()),
+            NSSize::new(side, side),
+        ));
+        use objc2_app_kit::NSAttributedStringAttachmentConveniences;
+        let with_mark =
+            objc2_foundation::NSAttributedString::attributedStringWithAttachment(&attachment);
+        let plain = |content: &str| {
+            objc2_foundation::NSAttributedString::initWithString(
+                objc2_foundation::NSAttributedString::alloc(),
+                &NSString::from_str(content),
+            )
+        };
+        heading.appendAttributedString(&plain("  "));
+        heading.appendAttributedString(&with_mark);
+        heading.appendAttributedString(&plain(&format!(" {}", container.name)));
+    }
+    let whole = NSRange::new(0, heading.length());
     unsafe {
-        heading.addAttribute_value_range(
-            objc2_app_kit::NSFontAttributeName,
-            &controls::font(HEADING_SIZE, Weight::Semibold),
-            whole,
-        );
+        heading.addAttribute_value_range(objc2_app_kit::NSFontAttributeName, &font, whole);
         heading.addAttribute_value_range(
             objc2_app_kit::NSForegroundColorAttributeName,
             &colors::TEXT_SECONDARY.color(),
             whole,
         );
-        if let Some(container) = container {
-            heading.addAttribute_value_range(
-                objc2_app_kit::NSForegroundColorAttributeName,
-                &crate::ui::dialogs::container_ui::color(&container.color),
-                NSRange::new(prefix.encode_utf16().count(), 1),
-            );
-        }
     }
     Retained::into_super(heading)
 }

@@ -14,6 +14,7 @@ pub mod download_rules;
 pub mod history_days;
 pub mod https_only;
 pub mod icon_contrast;
+pub mod icons;
 pub mod library_list;
 pub mod live_folders;
 pub mod media_capture;

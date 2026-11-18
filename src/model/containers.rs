@@ -8,7 +8,7 @@
 //! `workspaces` and the window controller). Workspaces without one share
 //! the default store, as before containers existed.
 //!
-//! The list (id, name, colour) is stored in the settings. The id is a UUID,
+//! The list (id, name, colour, icon) is stored in the settings. The id is a UUID,
 //! the identifier of the container's data store. WebKit can only remove a
 //! store no web view uses, so a deleted container's id waits in
 //! `pending_removal` and its store is removed at the next launch, before any
@@ -22,6 +22,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::icons;
 use crate::model::proxies::Proxy;
 
 /// Colours a container can have, in the order the editor lists them.
@@ -36,13 +37,22 @@ pub const COLORS: [&str; 8] = [
     "purple",
 ];
 
-/// The containers a fresh install starts with (Firefox's four), with fixed
-/// store identifiers so they are the same on every launch.
-const DEFAULTS: [(&str, &str); 4] = [
-    ("5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11", "blue"),
-    ("6b7a4c2f-9d3e-4f8b-8c21-3a5d7e9f1b22", "orange"),
-    ("7c8b5d3a-ae4f-4a9c-9d32-4b6e8fa02c33", "green"),
-    ("8d9c6e4b-bf5a-4bad-8e43-5c7f9ab13d44", "pink"),
+/// The containers a fresh install starts with (Firefox's four: Personal,
+/// Work, Banking, Shopping), with fixed store identifiers so they are the
+/// same on every launch, their colour and their icon (decision 60 b).
+const DEFAULTS: [(&str, &str, &str); 4] = [
+    ("5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11", "blue", "person"),
+    (
+        "6b7a4c2f-9d3e-4f8b-8c21-3a5d7e9f1b22",
+        "orange",
+        "briefcase",
+    ),
+    (
+        "7c8b5d3a-ae4f-4a9c-9d32-4b6e8fa02c33",
+        "green",
+        "building.columns",
+    ),
+    ("8d9c6e4b-bf5a-4bad-8e43-5c7f9ab13d44", "pink", "cart"),
 ];
 
 const MAXIMUM_NAME_LENGTH: usize = 40;
@@ -54,6 +64,13 @@ pub struct Container {
     pub name: String,
     /// One of [`COLORS`].
     pub color: String,
+    /// One of `icons::SYMBOLS`, drawn in the container's colour wherever
+    /// the container is shown (decision 60 b); empty shows a dot in that
+    /// colour instead. Lists from before icons have none: the four
+    /// default containers get theirs when read ([`Containers::from_json`]),
+    /// the others keep the dot until they are edited.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub symbol: String,
     /// The proxy the container's store goes through; `None` connects
     /// directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,10 +119,11 @@ impl Containers {
             list: DEFAULTS
                 .iter()
                 .zip(names)
-                .map(|((id, color), name)| Container {
+                .map(|((id, color, symbol), name)| Container {
                     id: id.to_string(),
                     name: clean_name(name),
                     color: color.to_string(),
+                    symbol: symbol.to_string(),
                     proxy: None,
                 })
                 .collect(),
@@ -131,6 +149,10 @@ impl Containers {
         for container in &mut containers.list {
             container.name = clean_name(&container.name);
             container.color = valid_color(&container.color);
+            container.symbol = icons::known_or_none(&container.symbol);
+            if container.symbol.is_empty() {
+                container.symbol = default_symbol(&container.id).to_string();
+            }
             container.proxy = container.proxy.take().and_then(Proxy::cleaned);
         }
         containers.pending_removal.retain(|id| is_uuid(id));
@@ -147,8 +169,9 @@ impl Containers {
     }
 
     /// Adds a container with the store identifier `id` (a new UUID from
-    /// the caller). Returns whether it was added.
-    pub fn add(&mut self, id: &str, name: &str, color: &str) -> bool {
+    /// the caller), `name`, `color` and `symbol` (an unknown icon means
+    /// none). Returns whether it was added.
+    pub fn add(&mut self, id: &str, name: &str, color: &str, symbol: &str) -> bool {
         if !is_uuid(id) || self.get(id).is_some() {
             return false;
         }
@@ -156,8 +179,22 @@ impl Containers {
             id: id.to_string(),
             name: clean_name(name),
             color: valid_color(color),
+            symbol: icons::known_or_none(symbol),
             proxy: None,
         });
+        true
+    }
+
+    /// Changes the name, colour and icon of container `id` (Settings >
+    /// Containers > Edit…); its store, proxy and workspaces stay as they
+    /// are. Returns whether the container exists.
+    pub fn edit(&mut self, id: &str, name: &str, color: &str, symbol: &str) -> bool {
+        let Some(container) = self.list.iter_mut().find(|container| container.id == id) else {
+            return false;
+        };
+        container.name = clean_name(name);
+        container.color = valid_color(color);
+        container.symbol = icons::known_or_none(symbol);
         true
     }
 
@@ -249,6 +286,15 @@ fn clean_name(name: &str) -> String {
     }
 }
 
+/// The icon a default container had from the start, for lists saved
+/// before containers had icons; empty for any other container.
+fn default_symbol(id: &str) -> &'static str {
+    DEFAULTS
+        .iter()
+        .find(|(default_id, _, _)| default_id.eq_ignore_ascii_case(id))
+        .map_or("", |(_, _, symbol)| symbol)
+}
+
 fn valid_color(color: &str) -> String {
     if COLORS.contains(&color) {
         color.to_string()
@@ -305,9 +351,13 @@ mod tests {
     fn adding_and_finishing_a_removal() {
         let mut containers = Containers::initial(NAMES);
         let id = "9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55";
-        assert!(containers.add(id, "Gaming", "purple"));
-        assert!(!containers.add(id, "Again", "purple"), "ids are unique");
-        assert!(!containers.add("nope", "Bad", "red"));
+        assert!(containers.add(id, "Gaming", "purple", "gamecontroller"));
+        assert!(
+            !containers.add(id, "Again", "purple", "star"),
+            "ids are unique"
+        );
+        assert!(!containers.add("nope", "Bad", "red", "star"));
+        assert_eq!(containers.get(id).unwrap().symbol, "gamecontroller");
         assert!(containers.remove(id));
         assert_eq!(containers.pending_removal, vec![id.to_string()]);
         containers.removal_done(id);
@@ -378,6 +428,63 @@ mod tests {
         assert_eq!(ProxyScope::Shared.keychain_account(), "shared");
         let id = "5a6f3b1e-8c2d-4e7a-9b10-2f4c6d8e0a11";
         assert_eq!(ProxyScope::Container(id.to_string()).keychain_account(), id);
+    }
+
+    #[test]
+    fn the_default_containers_have_icons() {
+        let containers = Containers::initial(NAMES);
+        let symbols: Vec<&str> = containers
+            .list
+            .iter()
+            .map(|container| container.symbol.as_str())
+            .collect();
+        assert_eq!(symbols, ["person", "briefcase", "building.columns", "cart"]);
+        assert!(symbols.iter().all(|symbol| icons::is_known(symbol)));
+    }
+
+    #[test]
+    fn settings_written_before_icons_load() {
+        // The Work default container and one the user added, both saved
+        // before icons existed.
+        let old = r#"{"list":[
+            {"id":"6b7a4c2f-9d3e-4f8b-8c21-3a5d7e9f1b22","name":"Work","color":"orange"},
+            {"id":"9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55","name":"Gaming","color":"purple"}
+        ]}"#;
+        let containers = Containers::from_json(Some(old), NAMES);
+        assert_eq!(containers.list.len(), 2);
+        assert_eq!(containers.list[0].symbol, "briefcase");
+        assert_eq!(containers.list[1].symbol, "", "the others keep their dot");
+        // A container without an icon writes nothing about one.
+        let mut alone = containers.clone();
+        alone.list.remove(0);
+        assert!(!alone.to_json().contains("symbol"));
+    }
+
+    #[test]
+    fn unknown_container_icons_fall_back_to_the_dot() {
+        let json = r#"{"list":[
+            {"id":"9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55","name":"Odd","color":"red",
+             "symbol":"not.a.symbol"}
+        ]}"#;
+        let containers = Containers::from_json(Some(json), NAMES);
+        assert_eq!(containers.list[0].symbol, "");
+    }
+
+    #[test]
+    fn editing_changes_name_colour_and_icon_only() {
+        let mut containers = Containers::initial(NAMES);
+        let id = containers.list[2].id.clone();
+        let scope = ProxyScope::Container(id.clone());
+        containers.set_proxy(&scope, Some(socks_proxy(4447)));
+        assert!(containers.edit(&id, " Bank ", "neon", "banknote"));
+        let edited = containers.get(&id).unwrap();
+        assert_eq!(edited.name, "Bank");
+        assert_eq!(edited.color, COLORS[0]);
+        assert_eq!(edited.symbol, "banknote");
+        assert_eq!(containers.proxy(&scope), Some(&socks_proxy(4447)));
+        assert!(containers.edit(&id, "Bank", "green", "no.such.icon"));
+        assert_eq!(containers.get(&id).unwrap().symbol, "");
+        assert!(!containers.edit("9e0d7f5c-c06b-4cbe-9f54-6d80abc24e55", "x", "red", "star"));
     }
 
     #[test]

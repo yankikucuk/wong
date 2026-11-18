@@ -10,7 +10,10 @@
 //! code always calls [`text`] instead of storing strings.
 
 mod english;
+mod icon_names;
 mod turkish;
+
+pub use icon_names::icon_name;
 
 use std::cell::Cell;
 
@@ -661,6 +664,7 @@ pub enum Text {
     ContainerNone,
     SettingsContainersNote,
     SettingsAddContainer,
+    SettingsEditContainer,
     // Proxies per container (decision 60a)
     SettingsProxyButton,
     SettingsSharedStore,
@@ -694,6 +698,7 @@ pub enum Text {
     ProxyRestartNow,
     ProxyRestartLater,
     ContainerNewTitle,
+    ContainerEditTitle,
     ContainerColor,
     ContainerDeleteMessage,
     ColorNone,

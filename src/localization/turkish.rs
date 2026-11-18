@@ -692,6 +692,7 @@ pub fn text(key: Text) -> &'static str {
             "Her kapsayıcının çerezleri ve site verileri ayrıdır. Bir çalışma alanına Pencere > Çalışma Alanını Düzenle'den atanır."
         }
         Text::SettingsAddContainer => "Kapsayıcı Ekle…",
+        Text::SettingsEditContainer => "Düzenle…",
         Text::SettingsProxyButton => "Proxy…",
         Text::SettingsSharedStore => "Kapsayıcı yok (ortak)",
         Text::SettingsProxiesNote => {
@@ -736,6 +737,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyRestartNow => "wong'u Yeniden Başlat",
         Text::ProxyRestartLater => "Sonra",
         Text::ContainerNewTitle => "Yeni Kapsayıcı",
+        Text::ContainerEditTitle => "Kapsayıcıyı Düzenle",
         Text::ContainerColor => "Renk:",
         Text::ContainerDeleteMessage => {
             "Çerezleri ve site verileri wong bir sonraki açılışta silinir. Onu kullanan çalışma alanları ortak çerezlere döner."

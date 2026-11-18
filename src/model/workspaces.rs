@@ -11,21 +11,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Icons a workspace can have (SF Symbols), in the order the editor lists
-/// them. The first is the default.
-pub const SYMBOLS: [&str; 12] = [
-    "house",
-    "briefcase",
-    "book",
-    "graduationcap",
-    "hammer",
-    "paintpalette",
-    "music.note",
-    "gamecontroller",
-    "cart",
-    "airplane",
-    "heart",
-    "star",
-];
+/// them; the first is the default. The list is shared with containers and
+/// lives in `icons` (decision 60 b).
+pub use crate::model::icons::SYMBOLS;
 
 /// Id of the workspace that exists before the user makes any.
 pub const FIRST_ID: &str = "main";
@@ -86,9 +74,7 @@ impl Workspaces {
             .retain(|workspace| !workspace.id.is_empty() && seen.insert(workspace.id.clone()));
         for workspace in &mut workspaces.list {
             workspace.name = clean_name(&workspace.name);
-            if !SYMBOLS.contains(&workspace.symbol.as_str()) {
-                workspace.symbol = SYMBOLS[0].to_string();
-            }
+            workspace.symbol = valid_symbol(&workspace.symbol);
         }
         if workspaces.list.is_empty() {
             Workspaces::initial(first_name)
@@ -242,12 +228,10 @@ fn clean_name(name: &str) -> String {
     }
 }
 
+/// `symbol` when it is one of [`SYMBOLS`], else the default icon: a
+/// workspace always shows an icon.
 fn valid_symbol(symbol: &str) -> String {
-    if SYMBOLS.contains(&symbol) {
-        symbol.to_string()
-    } else {
-        SYMBOLS[0].to_string()
-    }
+    crate::model::icons::known_or_default(symbol).to_string()
 }
 
 #[cfg(test)]
@@ -276,6 +260,19 @@ mod tests {
         assert_eq!(workspaces.list[0].name, "Work");
         assert_eq!(workspaces.list[1].name, "•");
         assert_eq!(workspaces.list[1].symbol, SYMBOLS[0]);
+    }
+
+    #[test]
+    fn icons_of_the_grown_list_are_kept_and_unknown_ones_fall_back() {
+        let json = r#"{"list":[
+            {"id":"a","name":"Garden","symbol":"leaf"},
+            {"id":"b","name":"Old","symbol":"star"},
+            {"id":"c","name":"Future","symbol":"symbol.from.a.later.version"}
+        ]}"#;
+        let workspaces = Workspaces::from_json(Some(json), "Main");
+        assert_eq!(workspaces.list[0].symbol, "leaf");
+        assert_eq!(workspaces.list[1].symbol, "star");
+        assert_eq!(workspaces.list[2].symbol, "house");
     }
 
     #[test]
