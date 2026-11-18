@@ -52,7 +52,7 @@ steps as the Settings window's cards, which is what the owner liked.
 | ⌘L address palette | `address_palette.rs` | a transient surface with a quiet magnifier and an esc keycap; behaviour unchanged (⌘L, typing, the first row saying what Return does, search shortcuts, ⌘↩ new tab, Esc, switch to tab, commands) |
 | Suggestions | `address_suggestions.rs` | in the palette and in the borderless panel under a field edited in place; group names in the secondary colour, the Settings selection on the chosen row, keycaps for row keys, footer ↑↓ select, ↩ open, ⌘↩ new tab, esc close |
 | Site, Boost, theme, downloads, certificate panels | `design/panel.rs` and the panel files | one component for all: 16 pt padding, groups as inner cards with separators, capsule chips, the palette accent on switches and sliders; the downloads panel shows the newest running download's progress as a big rounded numeral |
-| Find bar | `find_bar.rs` | a capsule surface: the field in a capsule well, the arrows, "Done esc" |
+| Find bar | `find_bar.rs` | a capsule surface: magnifier, field and live counter in a capsule well, "Aa", arrow capsules with keycaps, "Done esc" (see "Find bar" below) |
 | Tab switcher (⌃Tab) and Search Tabs | `tab_switcher.rs`, the palette | list rows with the Settings selection |
 | Tab preview | `tab_preview.rs` | the page's picture 12 pt round, inset so it is concentric with the surface |
 | Glance | `glance.rs` | its column of buttons is a capsule surface; the card that holds the page keeps `design::surface` |
@@ -103,3 +103,77 @@ The colours named above are the palette's dark steps of the time. They
 are now neutral greys of the same luminance (`WINDOW` #1F2022, `CARD`
 #262729, `CONTROL` #363739, the rim #48494B); see ADR 0040, "Later:
 neutral dark greys". Shapes and sizes are unchanged.
+## Find bar (decision 67(d), 2026-11-18)
+
+The owner found the first transient find bar weak: a field, two bare
+chevrons and "Not found", with no sense of how many matches there are.
+It was redesigned on the same surface.
+
+```text
+╭────────────────────────────────────────────────────────────────────╮
+│ ╭ 🔍 domain        ⓧ  3 / 12 ╮  (Aa)  (⌃ ⇧↩)(⌄ ↩)  (Done esc)        │
+╰────────────────────────────────────────────────────────────────────╯
+```
+
+- **Shape.** One capsule (`TransientSurface`, radius half its 44 pt
+  height) at the top right of the page card, 12 pt from its top and
+  trailing edges, where Safari keeps its bar and where it covers the
+  least of a page's text. Inside, 7 pt from the edge, a 280 × 30 pt
+  capsule **well** in the card step holds a quiet magnifier, the field
+  and the counter; the well is the field's `NSBox`, so the design
+  system's fields outline it in the accent while it is edited.
+- **Counter.** Rounded numerals (SF Pro Rounded, 12 pt semibold) in the
+  secondary colour: "3 / 12". Nothing matching reads "No matches" /
+  "Eşleşme yok" in `palette::DANGER`, and the arrows dim to
+  `colors::UNAVAILABLE_OPACITY` and stop answering clicks. VoiceOver
+  reads "Match 3 of 12" / "12 eşleşmeden 3.".
+- **Option.** "Aa" turns case-sensitive matching on
+  (`WKFindConfiguration.caseSensitive`); while on, its capsule is
+  filled in `palette::ACCENT` with `ON_ACCENT` text, the one place the
+  bar uses the accent besides the focus outline (decision 66: the
+  accent marks what is chosen). It lasts for the window's life and is
+  not a setting.
+- **Arrows.** Two control-step capsules, each a chevron and the key that
+  does the same in the field (⇧↩ previous, ↩ next); a clear button over
+  the whole capsule takes the click and carries the label and tooltip
+  ("Find Previous", "Find Next"). ⌘G and ⇧⌘G stay in the Edit menu.
+- **Done esc.** Unchanged `transient::capsule_button`.
+- **Motion.** Opening fades the bar in while it slides down 8 pt
+  (0.2 s); closing fades it out while it rises (0.14 s), and only then
+  hides it, so a ⌘F during the fade keeps it. With Reduce Motion it
+  only fades (0.12 s): a dissolve, Apple's replacement for movement.
+
+Every colour is a `palette` token; no new token was needed.
+
+### How the count works
+
+WebKit's public API (`findString:withConfiguration:completionHandler:`)
+highlights, selects and scrolls to one match and answers only
+`matchFound`. The count's private counterpart is not public, so after
+each successful search the bar runs `assets/find_matches.js` with
+`callAsyncJavaScript` in a content world of its own (`wong-find`): it
+reads the page's visible text once (text nodes whose element is drawn,
+`checkVisibility`, with a break between blocks), keeps a folded copy
+until a `MutationObserver` sees the page change, counts the folded
+query in it and finds which match starts where WebKit's selection
+starts. `model::find_matches::MatchCount` combines both answers:
+WebKit alone decides whether anything matched; the script adds how many
+and which. A stale answer (typing faster than the page replies) is
+dropped by a generation number.
+
+Folding follows what WebKit was seen to do on macOS 27: without the case
+option it ignores case and accents ("cafe" finds "Café", "CAFE" and
+"café"); with it, both count. Curly quotes match straight ones and runs
+of white space are one space.
+
+### Not chosen
+
+- **Whole-word matching.** `WKFindConfiguration` has only `backwards`,
+  `caseSensitive` and `wraps`; whole words would need wong to do its own
+  highlighting and scrolling. Left out rather than half-working.
+- **wong's own highlighting of every match** (the CSS Custom Highlight
+  API from the script). It would show all matches at once, but would
+  replace WebKit's own find indicator and its handling of frames, form
+  fields and scrolling.
+- **A counter outside the well** (Chrome's layout). It would make the
+  bar longer and read as a separate control; inside the well it reads as part of the search.

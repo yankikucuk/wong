@@ -754,3 +754,29 @@ Performance:
   Contrast (its two dark values changed with the rest), a private
   window's pages, the reader, JSON and source pages (same sheet as the
   pages captured), and the packaged app. Noted 2026-11-18.
+
+### From the find bar (decision 67(d), ADR 0042 "Find bar")
+
+- **The counter reads only the page's own document.** Matches inside
+  frames, shadow trees and form fields are found and highlighted by
+  WebKit but not counted. When WebKit selects one of them the counter
+  says "12 matches" (the position unknown) or, if the document itself
+  has none, "Found" / "Bulundu". Noted 2026-11-18.
+- **The count imitates WebKit's matching, it does not ask it.** Case,
+  accents, curly quotes and white space were checked against WebKit on
+  macOS 27 (see the ADR); other foldings WebKit may do (kana, ligatures,
+  some scripts) can make the count differ by a few while the arrows
+  still move through WebKit's own matches. Noted 2026-11-18.
+- **No whole-word option.** `WKFindConfiguration` has no such switch.
+  Noted 2026-11-18.
+- **Seen on screen**, in dark and light, English and Turkish, on a local
+  test page by a temporary launch hook (never committed, no keyboard or
+  pointer input): 3 / 12 after two Next, 12 / 12 after Previous from the
+  start (wrapping), "No matches" / "Eşleşme yok" with the arrows dimmed,
+  "Aa" on (case-sensitive "Domain" 2 / 2), and the bar gone after Done.
+  The hook's log matched the counts expected from the page. Captures in
+  the redesign's scratch folder (`find/shots`). Noted 2026-11-18.
+- **Not tried:** the animation frame by frame (a capture 80 ms after
+  opening was too late to catch it), Reduce Motion switched on, clicks
+  on the capsules and real typing (the hook drove the same methods),
+  VoiceOver, a very large page, and the packaged app. Noted 2026-11-18.
