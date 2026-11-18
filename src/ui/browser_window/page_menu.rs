@@ -67,8 +67,13 @@ define_class!(
     impl PageWebView {
         /// AppKit calls this for the menu WebKit is about to show.
         #[unsafe(method(willOpenMenu:withEvent:))]
-        fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
+        fn will_open_menu(&self, menu: &NSMenu, event: Option<&NSEvent>) {
             let _: () = unsafe { msg_send![super(self), willOpenMenu: menu, withEvent: event] };
+            // AppKit passes no event for a menu popped up by code: that is
+            // not the page's context menu, and it stays as it is.
+            let Some(event) = event else {
+                return;
+            };
             let location = self.convertPoint_fromView(event.locationInWindow(), None);
             BrowserWindowController::prepare_page_menu(self, menu, location);
         }

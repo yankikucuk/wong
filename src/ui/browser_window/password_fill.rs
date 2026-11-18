@@ -549,12 +549,26 @@ impl BrowserWindowController {
         for item in &items {
             menu.addItem(item);
         }
+        // The logins can be chosen only once the menu has been open for
+        // the grace: until then they are disabled, so a click, Return or
+        // accessibility press already on its way picks nothing (M1).
+        // NSMenu delivers an item's action only after its selection flash,
+        // so the time of the action alone cannot tell a hasty choice.
+        let logins: Vec<Retained<NSMenuItem>> = items
+            .iter()
+            .filter(|item| item.action() == Some(sel!(fillChosenLogin:)))
+            .cloned()
+            .collect();
+        for item in &logins {
+            item.setEnabled(false);
+        }
+        enable_after_grace(logins);
         self.ivars()
             .passwords
             .borrow_mut()
             .menu_state
             .shown(Instant::now());
-        let chosen = menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&web_view));
+        let chosen = pop_up_over(&menu, &web_view, point);
         if !chosen {
             // Dismissed: the page cannot push it back at once (M1).
             self.ivars()
@@ -582,11 +596,7 @@ impl BrowserWindowController {
         menu.addItem(&disabled_item(note, mtm));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&manage_item(self, mtm));
-        menu.popUpMenuPositioningItem_atLocation_inView(
-            None,
-            menu_point(web_view, None),
-            Some(web_view),
-        );
+        pop_up_over(&menu, web_view, menu_point(web_view, None));
     }
 
     /// An item of the field menu was chosen; `encoded` is its
@@ -703,6 +713,45 @@ impl BrowserWindowController {
                 Some(&completion),
             );
         }
+    }
+}
+
+/// Pops `menu` up at `point` of `web_view`, placed through the web view's
+/// superview: a menu shown "in" the tab's web view would go through its
+/// context-menu hook (`page_menu::PageWebView`), which would treat it as
+/// the page's own menu (and, with no event behind it, crashed on a nil
+/// event). Returns whether an item was chosen.
+fn pop_up_over(menu: &NSMenu, web_view: &WKWebView, point: NSPoint) -> bool {
+    match unsafe { web_view.superview() } {
+        Some(container) => {
+            let location = web_view.convertPoint_toView(point, Some(&container));
+            menu.popUpMenuPositioningItem_atLocation_inView(None, location, Some(&container))
+        }
+        None => false,
+    }
+}
+
+/// Enables `items` once `field_menu::SELECTION_GRACE` has passed. The
+/// timer runs in the common modes, so it fires while the menu tracks the
+/// pointer in a run loop mode of its own.
+fn enable_after_grace(items: Vec<Retained<NSMenuItem>>) {
+    let enable = block2::RcBlock::new(
+        move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+            for item in &items {
+                item.setEnabled(true);
+            }
+        },
+    );
+    // SAFETY: a one-shot timer on the main run loop, which is where the
+    // menu and its items live.
+    unsafe {
+        let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(
+            crate::model::passwords::field_menu::SELECTION_GRACE.as_secs_f64(),
+            false,
+            &enable,
+        );
+        objc2_foundation::NSRunLoop::mainRunLoop()
+            .addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
     }
 }
 
