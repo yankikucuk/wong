@@ -1,7 +1,8 @@
 //! The redesign's colour tokens (decisions 64 and 65, ADR 0040), derived
 //! from the macOS app LookAway: blue-violet tinted dark surfaces, a calm
 //! near-white light mode, one blue accent, a warm orchid-to-gold ramp for
-//! navigation tiles and an indigo glass for transient surfaces.
+//! navigation tiles. Transient surfaces (R2) use the same tokens in
+//! LookAway's shapes (`design::transient`, ADR 0042).
 //!
 //! These replace the Quiet Graphite tokens of `colors` (ADR 0034) on the
 //! surfaces the redesign has reached: the Settings window and its
@@ -41,7 +42,7 @@ pub const SIDEBAR_TINT: Token = Token {
     },
 };
 
-/// The one-point rim round the floating sidebar and other glass shapes:
+/// The one-point rim round the floating sidebar and transient surfaces:
 /// a bluish line in dark mode, where a shadow would not read.
 pub const SIDEBAR_RIM: Token = Token {
     dark: Shade::opaque(0x43_48_60),
@@ -215,92 +216,11 @@ pub fn ramp_step(position: usize, count: usize) -> RampStep {
     RAMP[index.min(last)]
 }
 
-/// The indigo glass of transient surfaces (decision 65/3A, ADR 0042):
-/// the address palette, panels, popovers and the floating address bar,
-/// drawn by `design::glass`.
-///
-/// Glass is the same deep indigo in light and dark appearance, as
-/// LookAway's menu bar panel is, so the content on it is always light:
-/// a glass surface shows its content in the dark appearance, and the
-/// tokens below give the same shade for both appearances where a view
-/// might still be drawn in the light one.
-pub mod glass {
-    use super::{Shade, Token};
-
-    /// The deepest indigo of LookAway's brand surfaces (its break
-    /// screen); kept with the research values for R3's full-window
-    /// moments.
-    #[allow(dead_code)]
-    pub const INDIGO_900: Shade = Shade::opaque(0x02_0A_44);
-    /// The violet indigo of LookAway's brand surfaces; see `INDIGO_900`.
-    #[allow(dead_code)]
-    pub const INDIGO_800: Shade = Shade::opaque(0x0E_08_5F);
-    /// The lighter indigo of LookAway's brand surfaces (choice tiles'
-    /// thumbnails use it).
-    pub const INDIGO_600: Shade = Shade::opaque(0x18_31_7A);
-    /// Small text and glyphs on glass that carry the brand (a group's
-    /// name, a header's symbol, a countdown's label).
-    pub const PERIWINKLE: Shade = Shade::opaque(0x8E_98_ED);
-    /// The warm accent of brand surfaces; see `INDIGO_900`.
-    #[allow(dead_code)]
-    pub const PINK: Shade = Shade::opaque(0xEE_5D_AC);
-
-    /// The top of a glass surface: violet indigo, a little translucent
-    /// so the blurred page behind tints it faintly.
-    pub const GRADIENT_TOP: Shade = Shade {
-        opacity: 0.93,
-        ..Shade::opaque(0x1C_1B_6B)
-    };
-    /// The bottom of a glass surface: a bluer, lighter indigo, the way
-    /// LookAway's panel brightens towards its foot.
-    pub const GRADIENT_BOTTOM: Shade = Shade {
-        opacity: 0.91,
-        ..Shade::opaque(0x23_34_86)
-    };
-
-    /// A token that is `shade` in both appearances.
-    const fn both(shade: Shade) -> Token {
-        Token {
-            dark: shade,
-            light: shade,
-        }
-    }
-
-    /// Text meant to be read first: white.
-    pub const TEXT_PRIMARY: Token = both(Shade::white(1.0));
-    /// Subtitles, details and hints: white at 66 %.
-    pub const TEXT_SECONDARY: Token = both(Shade::white(0.66));
-    /// Periwinkle as a token, for labels and symbols that name things.
-    pub const ACCENT: Token = both(PERIWINKLE);
-
-    /// An inner card on glass: translucent white over the indigo.
-    pub const ROW: Token = both(Shade::white(0.07));
-    /// The highlighted row of a list (the selected suggestion).
-    pub const SELECTION: Token = both(Shade::white(0.14));
-    /// The faint outline of the highlighted row.
-    pub const SELECTION_RIM: Token = both(Shade::white(0.12));
-    /// The one-point line between rows of a card.
-    pub const SEPARATOR: Token = both(Shade::white(0.09));
-    /// A text field's well on glass.
-    pub const FIELD: Token = both(Shade::white(0.09));
-
-    /// The bright one-point rim of a glass surface.
-    pub const RIM: Token = both(Shade::white(0.18));
-
-    /// The outline of a capsule button and of a keycap.
-    pub const PILL_RIM: Token = both(Shade::white(0.26));
-
-    /// A segmented control's track on glass.
-    pub const SEGMENT_TRACK: Token = both(Shade {
-        opacity: 0.85,
-        ..Shade::opaque(0x0E_15_65)
-    });
-    /// A segmented control's chosen segment on glass.
-    pub const SEGMENT_CHOSEN: Token = both(Shade::opaque(0x3C_48_94));
-
-    /// How dark the shadow under a glass surface is.
-    pub const SHADOW_OPACITY: f32 = 0.38;
-}
+/// The foot of the wallpaper behind a choice tile's miniature (the
+/// Settings window's tab layout and density tiles): a deep indigo under
+/// the ramp's orchid, LookAway's wallpaper. Pictures only; transient
+/// surfaces never take a blue fill (decision 66, ADR 0042).
+pub const WALLPAPER_FOOT: Shade = Shade::opaque(0x18_31_7A);
 
 #[cfg(test)]
 mod tests {

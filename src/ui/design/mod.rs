@@ -11,9 +11,9 @@
 //! - `density`: Airy (default) or Compact sizes, chosen in Settings.
 //! - `corners`: views whose corners follow the window's (macOS 27).
 //! - `surface`: the opaque, hairlined, shadowed surface of the Glance
-//!   card, which holds a page; transient surfaces use `glass` instead.
+//!   card, which holds a page; transient surfaces use `transient`.
 //! - `panel`: the one component small floating panels are built from: a
-//!   glass surface with a header, groups of rows, an optional hint, and
+//!   transient surface with a header, groups of rows, an optional hint, and
 //!   the switch, chip button and slider their rows carry.
 //! - `option_cards`: the drawn miniature of wong a choice tile shows
 //!   (tab layout, density).
@@ -21,9 +21,10 @@
 //!   the redesign's look.
 //! - `dialog_window`: wong's own dialog window, the card that replaces
 //!   `NSAlert` (ADR 0043): a builder that runs app-modal or as a sheet.
-//! - `glass`: the indigo glass of transient surfaces (decision 65/3A,
-//!   ADR 0042): the surface, inner cards, list rows, capsule buttons,
-//!   capsule segments, keycaps and key hints.
+//! - `transient`: the surface of everything transient (decisions 65/3A
+//!   and 66, ADR 0042): LookAway's shapes in the palette's colours, with
+//!   inner cards, list rows, capsule buttons, capsule segments, keycaps
+//!   and key hints.
 //! - `fields`: text, password and search fields on a surface in the field
 //!   colour, outlined in the accent while they are edited.
 //! - `flipped_view`: a view whose origin is at the top left, so a list in
@@ -51,7 +52,6 @@ pub mod dialog;
 pub mod dialog_window;
 pub mod fields;
 pub mod flipped_view;
-pub mod glass;
 pub mod grouped;
 pub mod icon_grid;
 pub mod icon_plate;
@@ -64,5 +64,6 @@ pub mod shape;
 pub mod surface;
 pub mod switch;
 pub mod tokens;
+pub mod transient;
 
 pub use tokens::{control_size, radius, space, symbol_size, type_size};

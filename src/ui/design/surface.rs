@@ -1,7 +1,7 @@
 //! The opaque floating surface of Quiet Graphite (decision 55, ADR 0034).
 //! Since the redesign's second round (decision 65/3A, ADR 0042) the
 //! transient surfaces (address palette, suggestions, panels, popovers)
-//! are indigo glass (`design::glass`); this surface remains for the
+//! are built from `design::transient`; this surface remains for the
 //! Glance card, which holds a page and so stays part of the browser
 //! window's own look.
 //!

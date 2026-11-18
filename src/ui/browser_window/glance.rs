@@ -4,8 +4,8 @@
 //! ⌥-click on a link opens the page on a large card over a dimmed page.
 //! The card holds the page, so it stays a plain floating surface of the
 //! browser window (ADR 0034); the column of buttons beside it is Glance's
-//! chrome and is a capsule of indigo glass (decision 65/3A, ADR 0042)
-//! with periwinkle symbols.
+//! chrome and is a transient surface shaped as a capsule (decisions
+//! 65/3A and 66, ADR 0042).
 //! Three buttons beside it: Close, Open as Tab (the preview becomes a real
 //! tab next to the current one, page and history kept) and Open in Split
 //! View. A click on the dimmed area, Esc, or selecting another tab closes
@@ -32,8 +32,8 @@ use super::{BrowserWindowController, OPEN_WINDOWS};
 use crate::localization::{Text, text};
 use crate::ui::design::colors::{self, Token};
 use crate::ui::design::controls::{self};
-use crate::ui::design::glass::{GlassSurface, Tone};
 use crate::ui::design::surface::FloatingSurface;
+use crate::ui::design::transient::{Tone, TransientSurface};
 use crate::ui::design::{control_size, radius, space, symbol_size};
 
 /// Space around the preview card inside the page.
@@ -241,7 +241,7 @@ fn build_overlay(
     buttons.setTranslatesAutoresizingMaskIntoConstraints(false);
     // A capsule: its corners are half its width.
     let column_radius = control_size::icon_button() / 2.0 + BUTTONS_PADDING;
-    let column = GlassSurface::new(column_radius, true, mtm);
+    let column = TransientSurface::new(column_radius, true, mtm);
     column.addSubview(&buttons);
 
     overlay.addSubview(&scrim);
@@ -285,7 +285,7 @@ fn glance_button(
 ) -> Retained<NSButton> {
     let button =
         controls::symbol_button(symbol, symbol_size::LARGE, text(label), action, target, mtm);
-    button.setContentTintColor(Some(&Tone::Accent.token().color()));
+    button.setContentTintColor(Some(&Tone::Secondary.token().color()));
     for constraint in [
         button
             .widthAnchor()

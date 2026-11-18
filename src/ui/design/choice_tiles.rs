@@ -89,7 +89,7 @@ pub fn tile_row(
 fn wallpaper() -> Fill {
     Fill::Gradient {
         top: palette::RAMP[1].top,
-        bottom: palette::glass::INDIGO_600,
+        bottom: palette::WALLPAPER_FOOT,
     }
 }
 

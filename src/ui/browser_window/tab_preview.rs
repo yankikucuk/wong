@@ -4,10 +4,9 @@
 //!
 //! A tab's row tells its window when the pointer enters and leaves it.
 //! Half a second after entering, if the pointer is still there and the
-//! tab is not the one on screen, a card of indigo glass appears beside
-//! the row (under it with tabs on top; decision 65/3A, ADR 0042): a
-//! picture of the page for an awake tab, the page's title in white and
-//! its host in 66 % white. A sleeping tab is not
+//! tab is not the one on screen, a transient surface appears beside the
+//! row (under it with tabs on top; decisions 65/3A and 66, ADR 0042): a
+//! picture of the page for an awake tab, the page's title and its host. A sleeping tab is not
 //! woken; its card has no picture.
 //!
 //! The picture is taken when the card opens and lives in the card's
@@ -40,17 +39,17 @@ use super::{BrowserWindowController, TabLayout, motion, page_key};
 use crate::model::tab_preview::{self, Hover};
 use crate::services::settings;
 use crate::ui::design::controls::Weight;
-use crate::ui::design::glass::{self, GlassSurface, Tone};
+use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{colors, palette, space, type_size};
 
 /// How wide the card is.
 const CARD_WIDTH: f64 = 264.0;
 /// The room between the card's edge and what it holds: with the
-/// picture's corner it makes the glass's corner, so the two are
+/// picture's corner it makes the surface's corner, so the two are
 /// concentric.
-const CARD_INSET: f64 = glass::SURFACE_RADIUS - PICTURE_RADIUS;
+const CARD_INSET: f64 = transient::SURFACE_RADIUS - PICTURE_RADIUS;
 /// The corner of the page's picture.
-const PICTURE_RADIUS: f64 = glass::ROW_RADIUS;
+const PICTURE_RADIUS: f64 = transient::ROW_RADIUS;
 /// The room between the card and the tab's row, and the window's edges.
 const CARD_GAP: f64 = space::SMALL;
 /// The picture is never taller than this share of its width.
@@ -67,7 +66,7 @@ pub struct TabPreview {
     /// The delay before the card shows, then the watch while it is up.
     timer: Retained<NSTimer>,
     /// The card, once shown.
-    card: Option<Retained<GlassSurface>>,
+    card: Option<Retained<TransientSurface>>,
     /// Where the picture of the page goes when it arrives.
     picture: Option<Retained<NSView>>,
 }
@@ -226,7 +225,7 @@ impl BrowserWindowController {
             picture
         });
         let shown_title = self.display_title(web_view);
-        let title = glass::label(
+        let title = transient::label(
             &shown_title,
             type_size::BODY,
             Weight::Medium,
@@ -245,7 +244,7 @@ impl BrowserWindowController {
             .and_then(|url| url.host())
             .map(|host| host.to_string());
         if let Some(host) = tab_preview::host_line(host.as_deref(), &shown_title) {
-            let host = glass::label(
+            let host = transient::label(
                 &host,
                 type_size::CAPTION,
                 Weight::Regular,
@@ -259,7 +258,7 @@ impl BrowserWindowController {
                 .setActive(true);
         }
 
-        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
+        let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         surface.addSubview(&stack);
         root.addSubview(&surface);
         // Where the row is, measured from the window content's top left.
@@ -345,7 +344,7 @@ impl BrowserWindowController {
 
 /// A card just built: its surface and where its picture goes.
 struct PreviewCard {
-    surface: Retained<GlassSurface>,
+    surface: Retained<TransientSurface>,
     picture: Option<Retained<NSView>>,
 }
 
@@ -397,8 +396,8 @@ fn show_picture(picture: &NSView, image: &NSImage) {
     unsafe { layer.setContents(Some(image)) };
 }
 
-/// The place of the page's picture: a glass card's fill until it
-/// arrives, its corners concentric with the glass.
+/// The place of the page's picture: an inner card's fill until it
+/// arrives, its corners concentric with the surface.
 fn picture_view(
     width: f64,
     height: f64,
@@ -409,12 +408,11 @@ fn picture_view(
     if let Some(layer) = picture.layer() {
         layer.setCornerRadius(PICTURE_RADIUS);
         layer.setMasksToBounds(true);
-        // Glass tokens are the same in both appearances.
         let appearance = picture.effectiveAppearance();
-        layer.setBackgroundColor(Some(&palette::glass::ROW.resolved(&appearance).CGColor()));
-        // A page's edge against the indigo.
+        layer.setBackgroundColor(Some(&palette::CARD.resolved(&appearance).CGColor()));
+        // A white page on a white surface needs an edge.
         layer.setBorderWidth(colors::HAIRLINE_WIDTH);
-        layer.setBorderColor(Some(&palette::glass::RIM.resolved(&appearance).CGColor()));
+        layer.setBorderColor(Some(&palette::SEPARATOR.resolved(&appearance).CGColor()));
     }
     // VoiceOver hears the title and the host; the picture adds nothing.
     objc2_app_kit::NSAccessibility::setAccessibilityElement(&*picture, false);
@@ -429,7 +427,7 @@ fn picture_view(
 
 /// Lets `card` appear: with a short fade, or at once with Reduce Motion
 /// on (`tab_preview::fade_seconds`).
-fn fade_in(card: &GlassSurface) {
+fn fade_in(card: &TransientSurface) {
     let seconds = tab_preview::fade_seconds(!motion::allowed());
     if seconds <= 0.0 {
         return;

@@ -90,7 +90,7 @@ impl ShapeView {
         view
     }
 
-    /// Fills the shape with `fill` from now on (a glass row that becomes
+    /// Fills the shape with `fill` from now on (a list row that becomes
     /// the highlighted one).
     pub fn set_fill(&self, fill: Fill) {
         self.ivars().fill.set(fill);

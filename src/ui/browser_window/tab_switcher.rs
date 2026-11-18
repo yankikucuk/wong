@@ -2,8 +2,8 @@
 //! Ctrl+Tab panel.
 //!
 //! Each window remembers the order its tabs were last shown in. ⌃Tab opens
-//! a small list of up to seven tabs on indigo glass (decision 65/3A,
-//! ADR 0042), most recent first, with the previous tab highlighted; more Tab presses (⇧ to go back) move the
+//! a small list of up to seven tabs on a transient surface (decisions
+//! 65/3A and 66, ADR 0042), most recent first, with the previous tab highlighted; more Tab presses (⇧ to go back) move the
 //! highlight while ⌃ is held, and letting go of ⌃ shows the highlighted
 //! tab. Esc closes the list without switching.
 //!
@@ -25,8 +25,8 @@ use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
 use crate::ui::design::controls::Weight;
-use crate::ui::design::glass::{self, GlassSurface, Tone};
 use crate::ui::design::shape::ShapeView;
+use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{space, type_size};
 
 /// Most tabs the list shows.
@@ -34,8 +34,8 @@ const MAXIMUM_ROWS: usize = 7;
 const ROW_WIDTH: f64 = 380.0;
 /// As high as a row of the address palette, the same family of list.
 const ROW_HEIGHT: f64 = 38.0;
-/// A row's distance from the glass's edge, as in the address palette.
-const ROW_MARGIN: f64 = glass::ROW_MARGIN;
+/// A row's distance from the surface's edge, as in the address palette.
+const ROW_MARGIN: f64 = transient::ROW_MARGIN;
 const TAB_KEY_CODE: u16 = 48;
 const ESCAPE_KEY_CODE: u16 = 53;
 
@@ -190,7 +190,7 @@ impl BrowserWindowController {
             list.addArrangedSubview(&row);
             rows.push(row);
         }
-        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
+        let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
         surface.addSubview(&list);
         for constraint in super::page_card::fill(&list, &surface) {
@@ -213,7 +213,7 @@ impl BrowserWindowController {
 }
 
 /// One row: the site's icon (or the neutral placeholder, so titles line
-/// up) and the tab's name in white, on a glass list row.
+/// up) and the tab's name, on a list row.
 fn switcher_row(
     title: &str,
     icon: Option<&Retained<objc2_app_kit::NSImage>>,
@@ -240,7 +240,7 @@ fn switcher_row(
         constraint.setActive(true);
     }
     content.addArrangedSubview(&image);
-    let label = glass::label(title, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
+    let label = transient::label(title, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
     label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
     label.setContentCompressionResistancePriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityDefaultLow,
@@ -248,10 +248,10 @@ fn switcher_row(
     );
     content.addArrangedSubview(&label);
 
-    let row = glass::list_row(ROW_HEIGHT, mtm);
+    let row = transient::list_row(ROW_HEIGHT, mtm);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);
     row.addSubview(&content);
-    let mut constraints = glass::fill(&content, &row);
+    let mut constraints = transient::fill(&content, &row);
     constraints.push(row.widthAnchor().constraintEqualToConstant(ROW_WIDTH));
     for constraint in constraints {
         constraint.setActive(true);
@@ -259,11 +259,11 @@ fn switcher_row(
     row
 }
 
-/// Shows the row at `index` as the highlighted one: the glass highlight,
+/// Shows the row at `index` as the highlighted one: the neutral highlight,
 /// as in the address palette, never the system's blue.
 fn highlight_row(rows: &[Retained<ShapeView>], index: usize) {
     for (position, row) in rows.iter().enumerate() {
-        glass::set_row_highlighted(row, position == index);
+        transient::set_row_highlighted(row, position == index);
     }
 }
 

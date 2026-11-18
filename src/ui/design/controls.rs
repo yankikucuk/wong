@@ -48,7 +48,7 @@ pub fn font(size: f64, weight: Weight) -> Retained<NSFont> {
 }
 
 /// SF Pro Rounded at `size` and `weight`: the redesign's numerals (the
-/// new tab page's clock, counters on glass; ADR 0040). Falls back to the
+/// new tab page's clock, counters on transient surfaces; ADR 0040). Falls back to the
 /// plain system font if the rounded design is missing.
 pub fn rounded_font(size: f64, weight: Weight) -> Retained<NSFont> {
     let plain = font(size, weight);
@@ -224,7 +224,7 @@ pub fn secondary_label(content: &str, size: f64, mtm: MainThreadMarker) -> Retai
 /// A keycap (ADR 0040): `keys` ("Esc", "⌘L") in 11-point semibold inside
 /// a one-point outlined rounded rectangle, the way LookAway names a key
 /// in a hint ("Press [Esc] twice"), drawn with the redesign's palette.
-/// On glass, `glass::keycap` is its light-on-indigo twin.
+/// Transient surfaces use it through `transient::keycap`.
 pub fn keycap(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     use super::palette;
     use super::shape::{Corners, Fill, ShapeView};

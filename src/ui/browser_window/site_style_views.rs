@@ -45,7 +45,7 @@ use crate::model::site_styles::{ADJUSTMENT_RANGE, Boost, BoostFont, SiteStyles};
 use crate::services::settings;
 use crate::ui::design::colors::Surfaces;
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{glass, palette, space, type_size};
+use crate::ui::design::{palette, space, transient, type_size};
 
 const CONTENT_WORLD_NAME: &str = "wong-site-styles";
 const ZAP_SCRIPT: &str = include_str!("assets/zap.js");
@@ -422,14 +422,14 @@ fn control_row(name: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<
 }
 
 /// The field for the user's own CSS: several lines in the monospaced
-/// font in a translucent glass well, as round as the groups.
+/// font in a well in the card step, as round as the groups.
 fn css_field(css: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
     let field = NSTextField::textFieldWithString(&NSString::from_str(css), mtm);
     field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
         type_size::CAPTION,
         unsafe { objc2_app_kit::NSFontWeightRegular },
     )));
-    field.setTextColor(Some(&palette::glass::TEXT_PRIMARY.color()));
+    field.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
     field.setUsesSingleLineMode(false);
     if let Some(cell) = field.cell() {
         cell.setWraps(true);
@@ -450,9 +450,9 @@ fn css_field(css: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<N
     surface.setBoxType(NSBoxType::Custom);
     surface.setTitlePosition(NSTitlePosition::NoTitle);
     surface.setContentViewMargins(NSSize::new(0.0, 0.0));
-    surface.setCornerRadius(glass::CARD_RADIUS);
+    surface.setCornerRadius(transient::CARD_RADIUS);
     surface.setBorderWidth(0.0);
-    surface.setFillColor(&palette::glass::FIELD.color());
+    surface.setFillColor(&palette::CARD.color());
     surface.addSubview(&field);
     for constraint in [
         surface

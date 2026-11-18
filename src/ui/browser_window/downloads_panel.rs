@@ -30,7 +30,7 @@ use crate::model::download_rules::{self, Note};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{glass, palette, space, symbol_size, type_size};
+use crate::ui::design::{palette, space, symbol_size, transient, type_size};
 
 /// Most downloads the panel lists; older ones are in the library.
 const MAXIMUM_ROWS: usize = 8;
@@ -61,7 +61,7 @@ impl BrowserWindowController {
         let target: &AnyObject = self;
         let summaries = downloads::summaries(self.download_list(), mtm);
         // The newest running download's progress as a big rounded
-        // numeral, the way LookAway shows its countdown on glass.
+        // numeral, the way LookAway shows its countdown.
         let progress = summaries
             .iter()
             .rev()
@@ -71,7 +71,7 @@ impl BrowserWindowController {
                 } => Some(progress_text(Some(fraction))),
                 _ => None,
             })
-            .map(|progress| glass::numeral(&progress, type_size::LARGE_TITLE, mtm));
+            .map(|progress| transient::numeral(&progress, type_size::LARGE_TITLE, mtm));
         panel.add(&panel::header(
             None,
             text(Text::ToolbarDownloads),
@@ -244,7 +244,7 @@ pub(super) fn row_controls(
             mtm,
         );
         button.setControlSize(NSControlSize::Small);
-        button.setContentTintColor(Some(&palette::glass::TEXT_SECONDARY.color()));
+        button.setContentTintColor(Some(&palette::TEXT_SECONDARY.color()));
         button.setTag(download.index as isize);
         stack.addArrangedSubview(&button);
     }
@@ -280,7 +280,7 @@ fn file_icon(download: &DownloadSummary) -> Retained<NSImage> {
                 "doc",
                 symbol_size::MEDIUM,
                 Weight::Regular,
-                &palette::glass::TEXT_SECONDARY.color(),
+                &palette::TEXT_SECONDARY.color(),
             )
         })
 }

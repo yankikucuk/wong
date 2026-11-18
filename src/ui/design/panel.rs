@@ -2,22 +2,23 @@
 //! (decision 55, ADR 0034 step S6): the site information panel, the Boost
 //! editor, the workspace theme panel, the downloads list and the
 //! certificate panel. Since the redesign's second round (decision 65/3A,
-//! ADR 0042) a panel is indigo glass, after LookAway's menu bar panel.
+//! 66, ADR 0042) a panel is a transient surface (`design::transient`):
+//! LookAway's menu bar panel in the Settings window's colours.
 //!
-//! A panel is a [`GlassSurface`] of a fixed width holding a column of
+//! A panel is a [`TransientSurface`] of a fixed width holding a column of
 //! blocks:
 //!
-//! - a [`header`]: an optional picture, a title in white, an optional
-//!   second line in 66 % white and an optional control at the far end
+//! - a [`header`]: an optional picture, a title, an optional quiet
+//!   second line and an optional control at the far end
 //!   (the site panel's switch);
-//! - [`group`]s: rows in an inner glass card (`glass::card`, translucent
-//!   white, 14 points round), a faint line between two rows. A row ([`row`],
+//! - [`group`]s: rows in an inner card (`transient::card`, one palette
+//!   step up, 14 points round), a line between two rows. A row ([`row`],
 //!   [`action_row`]) has an optional picture, a title, an optional quiet
 //!   detail and an optional control at its far end. A [`value_row`]
 //!   names a value that may be long, and a [`text_row`] holds a few
 //!   lines of text;
 //! - anything else a panel needs as a block of its own (a grid of
-//!   swatches, a text field), under a periwinkle [`caption`] when it
+//!   swatches, a text field), under a [`caption`] when it
 //!   wants a name;
 //! - an optional [`hint`] as the last block.
 //!
@@ -26,9 +27,8 @@
 //! [`slider`], [`check_mark`]. [`quiet_switch`] also serves wong's
 //! dialogs, which keep their own look; it is left as it was.
 //!
-//! The glass shows its content in the dark appearance, so the controls
-//! AppKit draws (pop-up buttons, sliders, colour wells) come out light on
-//! dark in either appearance, as the text does.
+//! Every colour is a palette token (ADR 0040), so a panel follows light
+//! and dark appearance with the window it is shown in.
 
 use objc2::Message;
 use objc2::rc::Retained;
@@ -44,16 +44,16 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, 
 
 use super::colors;
 use super::controls::{self, Weight};
-use super::glass::{self, GlassSurface, Tone};
 use super::palette;
 use super::tokens::{radius, space, symbol_size, type_size};
+use super::transient::{self, Tone, TransientSurface};
 
 /// Width of every panel.
 pub const WIDTH: f64 = 300.0;
 /// Height of a row in a group.
 pub const ROW_HEIGHT: f64 = 38.0;
 /// From the panel's edge to its blocks: LookAway's 16 points.
-const PADDING: f64 = glass::PADDING;
+const PADDING: f64 = transient::PADDING;
 /// Between two blocks.
 const BLOCK_GAP: f64 = space::MEDIUM;
 /// From a group's edge to a row's content.
@@ -81,17 +81,17 @@ const SLIDER_WIDTH: f64 = 140.0;
 /// The width left for a block inside a panel.
 pub const CONTENT_WIDTH: f64 = WIDTH - 2.0 * PADDING;
 
-/// A panel: the glass and the column its blocks go into.
+/// A panel: the surface and the column its blocks go into.
 pub struct Panel {
-    surface: Retained<GlassSurface>,
+    surface: Retained<TransientSurface>,
     column: Retained<NSStackView>,
 }
 
 impl Panel {
-    /// An empty panel on indigo glass, the same for standard and private
-    /// windows.
+    /// An empty panel on a transient surface, the same for standard and
+    /// private windows.
     pub fn new(mtm: MainThreadMarker) -> Panel {
-        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
+        let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         let column = NSStackView::new(mtm);
         column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         column.setAlignment(NSLayoutAttribute::CenterX);
@@ -124,7 +124,7 @@ impl Panel {
     }
 
     /// The panel's view, for whoever places it in a window.
-    pub fn view(&self) -> &GlassSurface {
+    pub fn view(&self) -> &TransientSurface {
         &self.surface
     }
 
@@ -188,11 +188,12 @@ pub fn header(
     lines.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     lines.setAlignment(NSLayoutAttribute::Leading);
     lines.setSpacing(0.0);
-    let title_label = glass::label(title, type_size::BODY, Weight::Semibold, Tone::Primary, mtm);
+    let title_label =
+        transient::label(title, type_size::BODY, Weight::Semibold, Tone::Primary, mtm);
     shortens(&title_label);
     lines.addArrangedSubview(&title_label);
     if let Some(subtitle) = subtitle {
-        let subtitle_label = glass::label(
+        let subtitle_label = transient::label(
             subtitle,
             type_size::CAPTION,
             Weight::Regular,
@@ -215,13 +216,13 @@ pub fn header(
 }
 
 /// A small name above a block that is not a group: 11 point semibold in
-/// periwinkle, as the address palette names its groups.
+/// the secondary colour, as the address palette names its groups.
 pub fn caption(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let label = glass::label(
+    let label = transient::label(
         content,
         type_size::CAPTION,
         Weight::Semibold,
-        Tone::Accent,
+        Tone::Secondary,
         mtm,
     );
     inset_text(&label, mtm)
@@ -259,10 +260,9 @@ fn inset_text(label: &NSTextField, mtm: MainThreadMarker) -> Retained<NSView> {
     holder
 }
 
-/// A group: `rows` in an inner glass card, a faint line between two
-/// rows.
+/// A group: `rows` in an inner card, a line between two rows.
 pub fn group(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
-    let surface = glass::card(mtm);
+    let surface = transient::card(mtm);
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(NSLayoutAttribute::Leading);
@@ -275,18 +275,18 @@ pub fn group(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSVie
         add_full_width(&stack, row);
     }
     surface.addSubview(&stack);
-    activate(&glass::fill(&stack, &surface));
+    activate(&transient::fill(&stack, &surface));
     Retained::into_super(surface)
 }
 
-/// The one-point line between two rows of a group, in the glass's
+/// The one-point line between two rows of a group, in the palette's
 /// separator colour.
 fn separator(mtm: MainThreadMarker) -> Retained<NSView> {
     let line = NSBox::new(mtm);
     line.setBoxType(NSBoxType::Custom);
     line.setTitlePosition(NSTitlePosition::NoTitle);
     line.setBorderWidth(0.0);
-    line.setFillColor(&palette::glass::SEPARATOR.color());
+    line.setFillColor(&palette::SEPARATOR.color());
     line.setTranslatesAutoresizingMaskIntoConstraints(false);
     line.heightAnchor()
         .constraintEqualToConstant(colors::HAIRLINE_WIDTH)
@@ -328,9 +328,9 @@ pub fn action_row(
 pub fn value_row(name: &str, value: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSView::new(mtm);
     row.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let name_label = glass::label(name, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
+    let name_label = transient::label(name, type_size::BODY, Weight::Regular, Tone::Primary, mtm);
     never_squeezed(&name_label);
-    let value_label = glass::label(
+    let value_label = transient::label(
         value,
         type_size::CALLOUT,
         Weight::Regular,
@@ -413,7 +413,7 @@ fn build_row(
     row.setTranslatesAutoresizingMaskIntoConstraints(false);
     let mut constraints = vec![row.heightAnchor().constraintEqualToConstant(ROW_HEIGHT)];
 
-    let title = glass::label(
+    let title = transient::label(
         content.title,
         type_size::BODY,
         Weight::Regular,
@@ -498,7 +498,7 @@ fn build_row(
         gap_to_far_end = space::SMALL;
     }
     if let Some(detail) = content.detail {
-        let detail = glass::label(
+        let detail = transient::label(
             detail,
             type_size::CALLOUT,
             Weight::Regular,
@@ -657,7 +657,7 @@ fn switch_image(track: &NSColor, on: bool) -> Retained<NSImage> {
 }
 
 /// A small outlined capsule with a word on it ("Forget", "Reset"): what
-/// a row offers beside its detail (`glass::capsule_button`). Returns the
+/// a row offers beside its detail (`transient::capsule_button`). Returns the
 /// capsule to put into the row and the button inside it, which the
 /// caller may give an identifier.
 pub fn chip_button(
@@ -666,7 +666,7 @@ pub fn chip_button(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> (Retained<NSView>, Retained<NSButton>) {
-    glass::capsule_button(title, None, action, target, mtm)
+    transient::capsule_button(title, None, action, target, mtm)
 }
 
 /// A slider for a row, its filled part in `accent`. Sends `action` to
@@ -701,13 +701,13 @@ pub fn slider(
 }
 
 /// The check mark of a status line that says protection is working, in
-/// periwinkle: on glass the brand colour marks what is in order.
+/// the secondary colour: the panels carry no colour of their own.
 pub fn check_mark(mtm: MainThreadMarker) -> Retained<NSView> {
     let image = controls::tinted_symbol_image(
         "checkmark",
         symbol_size::SMALL,
         Weight::Semibold,
-        &palette::glass::ACCENT.color(),
+        &palette::TEXT_SECONDARY.color(),
     );
     let view = NSImageView::imageViewWithImage(&image, mtm);
     view.setContentHuggingPriority_forOrientation(

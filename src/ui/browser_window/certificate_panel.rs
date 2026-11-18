@@ -189,7 +189,7 @@ fn fill_certificate_panel(
         symbol,
         symbol_size::EXTRA_LARGE,
         Weight::Regular,
-        &palette::glass::TEXT_SECONDARY.color(),
+        &palette::TEXT_SECONDARY.color(),
     );
     panel.add(&panel::header(
         Some(&icon),

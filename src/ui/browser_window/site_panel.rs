@@ -374,7 +374,7 @@ fn placeholder_icon() -> Retained<NSImage> {
         "globe",
         symbol_size::EXTRA_LARGE,
         Weight::Regular,
-        &palette::glass::TEXT_SECONDARY.color(),
+        &palette::TEXT_SECONDARY.color(),
     )
 }
 

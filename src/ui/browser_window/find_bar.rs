@@ -1,7 +1,7 @@
 //! Find in page (⌘F): a small bar floating at the top right of the page,
-//! like Safari's. It is one of the transient surfaces on indigo glass
-//! (decision 65/3A, ADR 0042): a capsule of glass holding the search
-//! field in a translucent well, the arrows and a "Done esc" capsule.
+//! like Safari's. It is one of the transient surfaces (decisions 65/3A
+//! and 66, ADR 0042): a capsule holding the search field in a well, the
+//! arrows and a "Done esc" capsule.
 //!
 //! The search runs while typing. Enter or ⌘G moves to the next match,
 //! ⇧Enter or ⇧⌘G to the previous one, Esc or Done closes the bar. WebKit
@@ -24,7 +24,7 @@ use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 use crate::localization::{Text, text};
 use crate::ui::design::colors;
 use crate::ui::design::controls;
-use crate::ui::design::glass::{self, GlassSurface, Tone};
+use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{fields, space, symbol_size, type_size};
 
 const SEARCH_FIELD_WIDTH: f64 = 220.0;
@@ -35,14 +35,14 @@ const BAR_RADIUS: f64 = (fields::HEIGHT + 2.0 * BAR_INSET) / 2.0;
 
 /// The bar and the controls the controller talks to.
 pub struct FindBar {
-    pub root: Retained<GlassSurface>,
+    pub root: Retained<TransientSurface>,
     pub field: Retained<NSSearchField>,
     status: Retained<NSTextField>,
     done: Retained<NSButton>,
 }
 
 impl FindBar {
-    /// Builds the hidden bar on its glass. Its buttons send
+    /// Builds the hidden bar on its surface. Its buttons send
     /// `findPrevious:`, `findNext:` and `hideFindBar:` to `target`.
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> FindBar {
         let field = fields::search_field(&colors::ACCENT.color(), mtm);
@@ -50,13 +50,13 @@ impl FindBar {
         field.setSendsSearchStringImmediately(false);
         field.setSendsWholeSearchString(true);
         let field_surface = fields::surface(&field, fields::HEIGHT, mtm);
-        glass::restyle_field(&field_surface, fields::HEIGHT);
+        transient::restyle_field(&field_surface, fields::HEIGHT);
         field_surface
             .widthAnchor()
             .constraintEqualToConstant(SEARCH_FIELD_WIDTH)
             .setActive(true);
 
-        let status = glass::label(
+        let status = transient::label(
             "",
             type_size::CAPTION,
             controls::Weight::Regular,
@@ -84,7 +84,7 @@ impl FindBar {
             arrow.setContentTintColor(Some(&Tone::Secondary.token().color()));
         }
         let (done_chip, done) =
-            glass::capsule_button("", Some("esc"), sel!(hideFindBar:), target, mtm);
+            transient::capsule_button("", Some("esc"), sel!(hideFindBar:), target, mtm);
 
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -100,7 +100,7 @@ impl FindBar {
         }
         row.setTranslatesAutoresizingMaskIntoConstraints(false);
 
-        let root = GlassSurface::new(BAR_RADIUS, true, mtm);
+        let root = TransientSurface::new(BAR_RADIUS, true, mtm);
         root.addSubview(&row);
         for constraint in super::page_card::fill(&row, &root) {
             constraint.setActive(true);

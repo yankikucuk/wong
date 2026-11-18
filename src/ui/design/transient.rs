@@ -1,85 +1,88 @@
-//! The indigo glass of transient surfaces (decision 65/3A, ADR 0042),
-//! after LookAway's menu bar panel: everything that appears for a moment
-//! over the browser window (the ⌘L address palette and its suggestions,
-//! the panels, the tab switcher, the tab preview, the find bar, the
-//! Glance buttons and the library) is built from the pieces here.
+//! The transient surface (decisions 65/3A and 66, ADR 0042): everything
+//! that appears for a moment over the browser window (the ⌘L address
+//! palette and its suggestions, the panels, the tab switcher, the tab
+//! preview, the find bar, the Glance buttons and the library) is built
+//! from the pieces here.
 //!
-//! - [`GlassSurface`]: the surface itself. A deep indigo gradient over a
-//!   blurring material, [`SURFACE_RADIUS`] round, a one-point bright rim
-//!   and a soft shadow. It looks the same in light and dark appearance,
-//!   and shows its content in the dark appearance, so every dynamic
-//!   colour inside resolves to its light-on-dark shade.
-//! - [`card`]: an inner card, translucent white, [`CARD_RADIUS`] round.
+//! They keep LookAway's character (its 24-point surfaces, 14-point inner
+//! cards, capsules, keycap hints and rounded numerals) in the Settings
+//! window's own colours (`palette`, ADR 0040), never a blue surface: the
+//! accent is kept for what is chosen, the focus ring and primary actions.
+//!
+//! - [`TransientSurface`]: the surface itself, in the window step of the
+//!   palette (`#1F1F28` dark, white light), [`SURFACE_RADIUS`] round, a
+//!   one-point rim like the Settings sidebar's and a soft shadow.
+//! - [`card`]: an inner card one step up, [`CARD_RADIUS`] round.
 //! - [`list_row`] and [`set_row_highlighted`]: a row of a list whose
-//!   highlighted row is a brighter card with a faint outline.
-//! - [`capsule_button`]: an outlined capsule with a word and an optional
-//!   keycap ("Cancel Esc" in LookAway).
+//!   highlighted row takes the Settings sidebar's selection.
+//! - [`capsule_button`]: a capsule in the control step with a word and an
+//!   optional keycap ("Cancel Esc" in LookAway).
 //! - [`CapsuleSegments`]: a capsule segmented control ("Now | Stats").
 //! - [`keycap`] and [`key_hints`]: keys named in outlined caps, and a
 //!   footer of them ("↑↓ select  ↩ open").
-//! - [`label`] and [`numeral`]: text in white, 66 % white or periwinkle,
+//! - [`label`] and [`numeral`]: text in the primary or secondary colour,
 //!   and big numbers in SF Pro Rounded.
-//! - [`restyle_field`]: puts a `design::fields` surface into a glass well.
+//! - [`restyle_field`]: puts a `design::fields` surface into a card-step
+//!   well.
 //!
-//! Colours come from `palette::glass`, sizes from `tokens`.
+//! Every colour is a palette token, so each piece follows light and dark
+//! appearance by itself.
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, Sel};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua,
-    NSBezierPath, NSBox, NSButton, NSColor, NSImage, NSImageResizingMode, NSLayoutAttribute,
-    NSLayoutConstraint, NSLayoutConstraintOrientation, NSPopover, NSStackView,
-    NSStackViewDistribution, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSAccessibility, NSBox, NSButton, NSLayoutAttribute, NSLayoutConstraint,
+    NSLayoutConstraintOrientation, NSStackView, NSStackViewDistribution, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSSize, NSString};
 
 use super::colors::{self, Token};
 use super::controls::{self, Weight};
-use super::palette::glass;
+use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
 use super::tokens::{radius, space, type_size};
 
-/// The corner radius of a glass surface: LookAway's panel.
+/// The corner radius of a transient surface: LookAway's panel.
 pub const SURFACE_RADIUS: f64 = radius::POPOVER;
-/// The corner radius of a card inside a glass surface.
+/// The corner radius of a card inside a transient surface.
 pub const CARD_RADIUS: f64 = 14.0;
-/// The corner radius of a list row inside a glass surface: a step below
-/// a card's, since rows sit closer together.
+/// The corner radius of a list row inside a transient surface: a step
+/// below a card's, since rows sit closer together.
 pub const ROW_RADIUS: f64 = 12.0;
-/// From a glass surface's edge to a list row.
+/// From a transient surface's edge to a list row.
 pub const ROW_MARGIN: f64 = space::SMALL;
-/// From a glass surface's edge to its content: LookAway's 16 points.
+/// From a transient surface's edge to its content: LookAway's 16 points.
 pub const PADDING: f64 = space::LARGE;
 /// The height of a capsule button.
 pub const CAPSULE_HEIGHT: f64 = 26.0;
 /// The height of a capsule segmented control.
 pub const SEGMENTS_HEIGHT: f64 = 28.0;
 
-/// How far the shadow under a glass surface spreads and drops.
+/// The surface's fill: the palette's window step.
+const SURFACE_FILL: Token = palette::WINDOW;
+/// The surface's rim, the Settings sidebar's.
+const SURFACE_RIM: Token = palette::SIDEBAR_RIM;
+/// How far the shadow under a surface spreads and drops, and how dark
+/// it is. A layer's shadow does not follow the appearance, so one value
+/// serves both: soft enough on white, still visible on dark.
 const SHADOW_RADIUS: f64 = 28.0;
 const SHADOW_DROP: f64 = 10.0;
+const SHADOW_OPACITY: f32 = 0.24;
 /// Between a segmented control's track and its segments.
 const SEGMENT_INSET: f64 = space::HAIRLINE;
 
-/// What a [`GlassSurface`] keeps.
-pub struct GlassSurfaceIvars {
-    material: Retained<NSVisualEffectView>,
-}
-
 define_class!(
-    /// A glass surface: material, indigo gradient and rim, with whatever
-    /// is added to it on top. Its corners are clear.
-    // SAFETY: NSView allows subclassing; the ivars hold one retained view
-    // and there is no Drop impl.
+    /// A transient surface: the rounded fill and rim, with whatever is
+    /// added to it on top. Its corners are clear.
+    // SAFETY: NSView allows subclassing; there are no ivars.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "WongGlassSurface"]
-    #[ivars = GlassSurfaceIvars]
-    pub struct GlassSurface;
+    #[name = "WongTransientSurface"]
+    pub struct TransientSurface;
 
-    impl GlassSurface {
+    impl TransientSurface {
         #[unsafe(method(isOpaque))]
         fn is_opaque(&self) -> bool {
             false
@@ -87,46 +90,25 @@ define_class!(
     }
 );
 
-impl GlassSurface {
-    /// A glass surface whose corners are `corner_radius` round
+impl TransientSurface {
+    /// A surface whose corners are `corner_radius` round
     /// ([`SURFACE_RADIUS`] for panels). With `casts_shadow` it draws a
     /// soft shadow itself; a surface that fills a borderless window of
-    /// its own leaves the shadow to that window (see
-    /// [`GlassSurface::fill_own_window`]).
+    /// its own leaves the shadow to that window.
     pub fn new(corner_radius: f64, casts_shadow: bool, mtm: MainThreadMarker) -> Retained<Self> {
-        let material = NSVisualEffectView::new(mtm);
-        material.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        material.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
-        material.setState(NSVisualEffectState::Active);
-        material.setMaskImage(Some(&rounded_mask(corner_radius)));
-        material.setTranslatesAutoresizingMaskIntoConstraints(false);
-
-        let this = Self::alloc(mtm).set_ivars(GlassSurfaceIvars {
-            material: material.clone(),
-        });
+        let this = Self::alloc(mtm).set_ivars(());
         let surface: Retained<Self> =
             unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
         surface.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // Light on dark in either appearance: the indigo does not change,
-        // so neither may the colours of what stands on it.
-        // SAFETY: the appearance name is a constant AppKit exports.
-        let dark = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
-        surface.setAppearance(dark.as_deref());
 
-        let tint = ShapeView::new(
-            Fill::Gradient {
-                top: glass::GRADIENT_TOP,
-                bottom: glass::GRADIENT_BOTTOM,
-            },
+        let fill_view = ShapeView::new(
+            Fill::Solid(SURFACE_FILL),
             Corners::Radius(corner_radius),
             mtm,
         );
-        tint.set_rim(Some((glass::RIM, colors::HAIRLINE_WIDTH)));
-        surface.addSubview(&material);
-        surface.addSubview(&tint);
-        let mut constraints = fill(&material, &surface);
-        constraints.extend(fill(&tint, &surface));
-        activate(&constraints);
+        fill_view.set_rim(Some((SURFACE_RIM, colors::HAIRLINE_WIDTH)));
+        surface.addSubview(&fill_view);
+        activate(&fill(&fill_view, &surface));
 
         if casts_shadow {
             surface.setWantsLayer(true);
@@ -134,48 +116,35 @@ impl GlassSurface {
                 layer.setShadowRadius(SHADOW_RADIUS);
                 // A layer's y axis points up: a negative offset falls down.
                 layer.setShadowOffset(NSSize::new(0.0, -SHADOW_DROP));
-                layer.setShadowOpacity(glass::SHADOW_OPACITY);
+                layer.setShadowOpacity(SHADOW_OPACITY);
             }
         }
         // The surface is a backdrop; its content is what VoiceOver reads.
         surface.setAccessibilityElement(false);
         surface
     }
-
-    /// For a surface that is the whole content of a borderless window
-    /// (the suggestions under a field edited in place): there is no
-    /// window content behind it to blur, so the material blurs what is
-    /// behind the window instead.
-    pub fn fill_own_window(&self) {
-        self.ivars()
-            .material
-            .setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    }
 }
 
-/// How a piece of text on glass is coloured.
+/// How a piece of text on a transient surface is coloured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    /// White: titles and values.
+    /// Titles and values.
     Primary,
-    /// White at 66 %: subtitles, details and hints.
+    /// Subtitles, details, group names and hints.
     Secondary,
-    /// Periwinkle: names of groups and labels that carry the brand.
-    Accent,
 }
 
 impl Tone {
     /// The tone's colour token.
     pub fn token(self) -> Token {
         match self {
-            Tone::Primary => glass::TEXT_PRIMARY,
-            Tone::Secondary => glass::TEXT_SECONDARY,
-            Tone::Accent => glass::ACCENT,
+            Tone::Primary => palette::TEXT_PRIMARY,
+            Tone::Secondary => palette::TEXT_SECONDARY,
         }
     }
 }
 
-/// A one-line label on glass in `tone`.
+/// A one-line label in `tone`.
 pub fn label(
     content: &str,
     size: f64,
@@ -188,24 +157,27 @@ pub fn label(
     label
 }
 
-/// A big number on glass ("16:24", "3"): white, bold, SF Pro Rounded at
-/// `size` (`type_size::NUMERAL` for the largest).
+/// A big number ("16:24", "32 %"): bold SF Pro Rounded at `size`
+/// (`type_size::NUMERAL` for the largest), in the primary colour.
 pub fn numeral(content: &str, size: f64, mtm: MainThreadMarker) -> Retained<NSTextField> {
     let label = controls::label(content, size, Weight::Bold, mtm);
     label.setFont(Some(&controls::rounded_font(size, Weight::Bold)));
-    label.setTextColor(Some(&glass::TEXT_PRIMARY.color()));
+    label.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
     label
 }
 
-/// An inner card: translucent white, [`CARD_RADIUS`] round. Its content
-/// is added by the caller.
+/// An inner card, one step above the surface (the palette's card step),
+/// [`CARD_RADIUS`] round. Its content is added by the caller.
 pub fn card(mtm: MainThreadMarker) -> Retained<ShapeView> {
-    ShapeView::new(Fill::Solid(glass::ROW), Corners::Radius(CARD_RADIUS), mtm)
+    ShapeView::new(
+        Fill::Solid(palette::CARD),
+        Corners::Radius(CARD_RADIUS),
+        mtm,
+    )
 }
 
-/// A row of a list on glass, `height` points high, clear until it is
-/// highlighted ([`set_row_highlighted`]). Its content is added by the
-/// caller.
+/// A row of a list, `height` points high, clear until it is highlighted
+/// ([`set_row_highlighted`]). Its content is added by the caller.
 pub fn list_row(height: f64, mtm: MainThreadMarker) -> Retained<ShapeView> {
     let row = ShapeView::new(Fill::None, Corners::Radius(ROW_RADIUS), mtm);
     row.heightAnchor()
@@ -215,21 +187,21 @@ pub fn list_row(height: f64, mtm: MainThreadMarker) -> Retained<ShapeView> {
 }
 
 /// Shows `row` as the highlighted row of its list, or as a plain one:
-/// a brighter card with a faint outline, never the system's blue.
+/// the Settings sidebar's selected row, a neutral step with a faint
+/// outline.
 pub fn set_row_highlighted(row: &ShapeView, highlighted: bool) {
     if highlighted {
-        row.set_fill(Fill::Solid(glass::SELECTION));
-        row.set_rim(Some((glass::SELECTION_RIM, colors::HAIRLINE_WIDTH)));
+        row.set_fill(Fill::Solid(palette::SELECTION));
+        row.set_rim(Some((palette::SELECTION_RIM, colors::HAIRLINE_WIDTH)));
     } else {
         row.set_fill(Fill::None);
         row.set_rim(None);
     }
 }
 
-/// A capsule button: `title` in white 13-point medium inside a one-point
-/// bright outline, with `keys` in a keycap after it when given ("Done
-/// esc"), like LookAway's "+1m" and "Cancel Esc". Sends `action` to
-/// `target`.
+/// A capsule button: `title` in 13-point medium on the palette's control
+/// step, with `keys` in a keycap after it when given ("Done  esc"), like
+/// LookAway's "+1m" and "Cancel Esc". Sends `action` to `target`.
 /// Returns the capsule to place and the button inside it, whose title
 /// may be changed later (a language switch) and which the caller may
 /// give an identifier.
@@ -240,8 +212,7 @@ pub fn capsule_button(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> (Retained<NSView>, Retained<NSButton>) {
-    let capsule = ShapeView::new(Fill::None, Corners::Capsule, mtm);
-    capsule.set_rim(Some((glass::PILL_RIM, colors::HAIRLINE_WIDTH)));
+    let capsule = ShapeView::new(Fill::Solid(palette::CONTROL), Corners::Capsule, mtm);
     let button = unsafe {
         NSButton::buttonWithTitle_target_action(
             &NSString::from_str(title),
@@ -253,7 +224,7 @@ pub fn capsule_button(
     button.setBordered(false);
     button.setFont(Some(&controls::font(type_size::BODY, Weight::Medium)));
     // A borderless button draws its title in its content tint.
-    button.setContentTintColor(Some(&glass::TEXT_PRIMARY.color()));
+    button.setContentTintColor(Some(&palette::TEXT_PRIMARY.color()));
     let content = NSStackView::new(mtm);
     content.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     content.setAlignment(NSLayoutAttribute::CenterY);
@@ -285,55 +256,19 @@ pub fn capsule_button(
     (Retained::into_super(capsule), button)
 }
 
-/// A keycap on glass: `keys` ("esc", "⌘↩") in 11-point semibold, 66 %
-/// white, inside an outlined rounded rectangle. VoiceOver reads the keys.
+/// A keycap: `keys` ("esc", "⌘↩") in 11-point semibold, in the secondary
+/// colour, inside an outlined rounded rectangle (`controls::keycap`, the
+/// Settings window's). VoiceOver reads the keys.
 pub fn keycap(keys: &str, mtm: MainThreadMarker) -> Retained<NSView> {
-    let cap = ShapeView::new(Fill::None, Corners::Radius(radius::KEY), mtm);
-    cap.set_rim(Some((glass::PILL_RIM, colors::HAIRLINE_WIDTH)));
-    let glyphs = label(
-        keys,
-        type_size::CAPTION,
-        Weight::Semibold,
-        Tone::Secondary,
-        mtm,
-    );
-    glyphs.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for orientation in [
-        NSLayoutConstraintOrientation::Horizontal,
-        NSLayoutConstraintOrientation::Vertical,
-    ] {
-        glyphs.setContentCompressionResistancePriority_forOrientation(
-            objc2_app_kit::NSLayoutPriorityRequired,
-            orientation,
-        );
-    }
-    cap.addSubview(&glyphs);
-    activate(&[
-        glyphs
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&cap.leadingAnchor(), space::TIGHT),
-        glyphs
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&cap.trailingAnchor(), -space::TIGHT),
-        glyphs
-            .topAnchor()
-            .constraintEqualToAnchor_constant(&cap.topAnchor(), space::HAIRLINE),
-        glyphs
-            .bottomAnchor()
-            .constraintEqualToAnchor_constant(&cap.bottomAnchor(), -space::HAIRLINE),
-    ]);
+    let cap = controls::keycap(keys, mtm);
     hug(&cap);
-    cap.setAccessibilityElement(true);
-    cap.setAccessibilityRole(Some(unsafe {
-        objc2_app_kit::NSAccessibilityStaticTextRole
-    }));
-    cap.setAccessibilityLabel(Some(&NSString::from_str(keys)));
-    Retained::into_super(cap)
+    cap
 }
 
 /// A line of key hints, each a [`keycap`] followed by what the key does
-/// in 66 % white: `hints` is `(keys, meaning)` pairs. The line is
-/// `height` high, its hints at the trailing end, `inset` from both ends.
+/// in the secondary colour: `hints` is `(keys, meaning)` pairs. The line
+/// is `height` high, its hints at the trailing end, `inset` from both
+/// ends.
 pub fn key_hints(
     hints: &[(&str, &str)],
     height: f64,
@@ -373,19 +308,20 @@ pub fn key_hints(
     Retained::into_super(line)
 }
 
-/// Puts a field surface made by `design::fields::surface` into a glass
-/// well: translucent white, a capsule of `height`. The field keeps its
+/// Puts a field surface made by `design::fields::surface` into a well in
+/// the palette's card step, a capsule of `height`. The field keeps its
 /// accent outline while it is edited.
 pub fn restyle_field(surface: &NSView, height: f64) {
     if let Some(well) = surface.downcast_ref::<NSBox>() {
-        well.setFillColor(&glass::FIELD.color());
+        well.setFillColor(&palette::CARD.color());
         well.setCornerRadius(radius::capsule(height));
     }
 }
 
-/// A capsule segmented control on glass: one word per segment on a deep
-/// indigo track; the chosen segment is a lighter capsule with its word
-/// in white, the others in 66 % white (LookAway's "Now | Stats").
+/// A capsule segmented control: one word per segment on a track in the
+/// card step; the chosen segment is a capsule in the control step with
+/// its word in the primary colour, the others in the secondary one
+/// (LookAway's "Now | Stats").
 pub struct CapsuleSegments {
     track: Retained<ShapeView>,
     segments: Vec<(Retained<ShapeView>, Retained<NSButton>)>,
@@ -403,8 +339,8 @@ impl CapsuleSegments {
         target: &AnyObject,
         mtm: MainThreadMarker,
     ) -> CapsuleSegments {
-        let track = ShapeView::new(Fill::Solid(glass::SEGMENT_TRACK), Corners::Capsule, mtm);
-        track.set_rim(Some((glass::SEPARATOR, colors::HAIRLINE_WIDTH)));
+        let track = ShapeView::new(Fill::Solid(palette::CARD), Corners::Capsule, mtm);
+        track.set_rim(Some((palette::SEPARATOR, colors::HAIRLINE_WIDTH)));
         let row = NSStackView::new(mtm);
         row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         row.setDistribution(NSStackViewDistribution::FillEqually);
@@ -470,7 +406,7 @@ impl CapsuleSegments {
         for (index, (segment, button)) in self.segments.iter().enumerate() {
             let chosen = index == position;
             segment.set_fill(if chosen {
-                Fill::Solid(glass::SEGMENT_CHOSEN)
+                Fill::Solid(palette::CONTROL)
             } else {
                 Fill::None
             });
@@ -483,55 +419,6 @@ impl CapsuleSegments {
             button.setAccessibilitySelected(chosen);
         }
     }
-}
-
-/// Frames a system popover whose content wong does not draw (an
-/// extension's popup) as close to the glass as public API allows: the
-/// popover's edge and arrow take the dark appearance, the glass's
-/// light-on-dark family, in light mode too. `NSPopover` offers no public
-/// way to tint its material indigo or to round it further; ADR 0042
-/// records the limit.
-///
-/// `content` is the view the popover shows, given back the appearance
-/// of `window_appearance` so a web page inside keeps the colour scheme
-/// the user chose rather than the frame's.
-pub fn frame_popover(
-    popover: &NSPopover,
-    content: Option<&NSView>,
-    window_appearance: &NSAppearance,
-) {
-    // SAFETY: the appearance name is a constant AppKit exports.
-    let dark = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
-    popover.setAppearance(dark.as_deref());
-    if let Some(content) = content {
-        content.setAppearance(Some(window_appearance));
-    }
-}
-
-/// A black rounded rectangle that stretches from its corners: the mask
-/// that rounds a material's corners.
-fn rounded_mask(corner_radius: f64) -> Retained<NSImage> {
-    let side = 2.0 * corner_radius + 1.0;
-    let draw = block2::RcBlock::new(move |bounds: NSRect| {
-        NSColor::blackColor().setFill();
-        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-            bounds,
-            corner_radius,
-            corner_radius,
-        )
-        .fill();
-        Bool::YES
-    });
-    let image =
-        NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(side, side), false, &draw);
-    image.setCapInsets(NSEdgeInsets {
-        top: corner_radius,
-        left: corner_radius,
-        bottom: corner_radius,
-        right: corner_radius,
-    });
-    image.setResizingMode(NSImageResizingMode::Stretch);
-    image
 }
 
 /// Keeps `view` as small as its content along both axes.
@@ -573,25 +460,40 @@ fn activate(constraints: &[Retained<NSLayoutConstraint>]) {
 
 // Radii step down from the surface to its cards and rows.
 const _: () = assert!(ROW_RADIUS < CARD_RADIUS && CARD_RADIUS < SURFACE_RADIUS);
-// The gradient is indigo throughout and brightens and blues towards the
-// foot, as LookAway's panel does.
-const _: () = assert!(
-    glass::GRADIENT_BOTTOM.blue > glass::GRADIENT_TOP.blue
-        && glass::GRADIENT_BOTTOM.green > glass::GRADIENT_TOP.green
-        && glass::GRADIENT_TOP.blue > glass::GRADIENT_TOP.red
-        && glass::GRADIENT_BOTTOM.blue > glass::GRADIENT_BOTTOM.red
-);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Decision 66: no blue surface. A colour leans blue when its blue
+    /// channel is clearly above both others.
+    fn leans_blue(shade: colors::Shade) -> bool {
+        let blue = i32::from(shade.blue);
+        blue - i32::from(shade.red) > 24 && blue - i32::from(shade.green) > 24
+    }
+
     #[test]
-    fn glass_text_is_the_same_in_both_appearances() {
-        for tone in [Tone::Primary, Tone::Secondary, Tone::Accent] {
-            let token = tone.token();
-            assert_eq!(token.dark, token.light, "{tone:?}");
+    fn surfaces_cards_and_controls_are_never_blue() {
+        for token in [
+            // The rim is the Settings sidebar's, faintly bluish by design
+            // (ADR 0040); it outlines, it does not fill.
+            SURFACE_FILL,
+            palette::CARD,
+            palette::CONTROL,
+            palette::SELECTION,
+            palette::SEPARATOR,
+        ] {
+            assert!(!leans_blue(token.dark), "{token:?} dark");
+            assert!(!leans_blue(token.light), "{token:?} light");
         }
-        assert_eq!(glass::TEXT_SECONDARY.dark.opacity, 0.66);
+    }
+
+    #[test]
+    fn inner_cards_and_controls_step_up_from_the_surface_in_dark_mode() {
+        let lightness = |shade: colors::Shade| {
+            u32::from(shade.red) + u32::from(shade.green) + u32::from(shade.blue)
+        };
+        assert!(lightness(SURFACE_FILL.dark) < lightness(palette::CARD.dark));
+        assert!(lightness(palette::CARD.dark) < lightness(palette::CONTROL.dark));
     }
 }

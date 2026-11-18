@@ -6,9 +6,9 @@
 //! open the sidebar keeps its header row (the window buttons, back,
 //! forward, reload) and its footer, and between them the library stands
 //! where the address field and the tabs were. Being a transient surface,
-//! it stands on a card of indigo glass (decision 65/3A, ADR 0042): a
-//! capsule segmented control of three segments at its top, then the
-//! chosen section's list, its rows like tab rows (light on the glass).
+//! it stands on a transient surface (decisions 65/3A and 66, ADR 0042):
+//! a capsule segmented control of three segments at its top, then the
+//! chosen section's list, its rows like tab rows.
 //! Nothing of the tab list is on screen meanwhile.
 //!
 //! - **Downloads:** newest first, with progress; a finished picture
@@ -47,7 +47,7 @@ use crate::model::library_list::{self, HistoryLine, Section};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
-use crate::ui::design::glass::{self, CapsuleSegments, GlassSurface};
+use crate::ui::design::transient::{self, CapsuleSegments, TransientSurface};
 use crate::ui::design::{control_size, fields, space};
 
 /// Most history entries listed.
@@ -304,7 +304,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
         mtm,
     );
 
-    // The round's search field (`design::fields`) in a glass well, as
+    // The round's search field (`design::fields`) in a capsule well, as
     // high as the picker above it, outlined in the window's accent while
     // it is typed in.
     let search = fields::search_field(accent, mtm);
@@ -314,7 +314,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
         search.setAction(Some(sel!(librarySearchChanged:)));
     }
     let search_surface = fields::surface(&search, control_size::field(), mtm);
-    glass::restyle_field(&search_surface, control_size::field());
+    transient::restyle_field(&search_surface, control_size::field());
     search_surface.setHidden(!section.is_searchable());
 
     let list = NSStackView::new(mtm);
@@ -339,13 +339,13 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
     column.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
     column.setSpacing(SECTION_GAP);
     column.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: glass::ROW_MARGIN,
+        top: transient::ROW_MARGIN,
         left: 0.0,
-        bottom: glass::ROW_MARGIN,
+        bottom: transient::ROW_MARGIN,
         right: 0.0,
     });
     column.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let padding = glass::ROW_MARGIN;
+    let padding = transient::ROW_MARGIN;
     let clip = scroll.contentView();
     let parts: [(&NSView, f64); 3] = [
         (picker.view(), 2.0 * padding),
@@ -360,9 +360,9 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
                 .constraintEqualToAnchor_constant(&column.widthAnchor(), -inset),
         );
     }
-    // The glass stands a little in from the sidebar's edges, so it reads
+    // The surface stands a little in from the sidebar's edges, so it reads
     // as a card over the sidebar rather than a new sidebar.
-    let card = GlassSurface::new(glass::SURFACE_RADIUS, false, mtm);
+    let card = TransientSurface::new(transient::SURFACE_RADIUS, false, mtm);
     card.addSubview(&column);
     constraints.extend(super::page_card::fill(&column, &card));
     let root = NSView::new(mtm);

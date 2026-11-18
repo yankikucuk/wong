@@ -6,22 +6,21 @@
 //! and moves back when editing ends (Enter, Esc, or a click elsewhere).
 //! Clicking the field itself still edits it in place.
 //!
-//! The panel is one indigo glass surface (`design::glass`, decision
-//! 65/3A, ADR 0042): an input row (a periwinkle magnifier, the field, an
+//! The panel is one transient surface (`design::transient`, decisions
+//! 65/3A and 66, ADR 0042): an input row (a magnifier, the field, an
 //! "esc" keycap) and, under it, the suggestion list while there is one
 //! (`address_suggestions` puts its list into
 //! [`AddressPalette::attach_results`]). The panel grows downwards from
 //! the input row, whose centre stays where the new tab page draws its
-//! search field. The glass shows its content in the dark appearance, so
-//! the address reads white on indigo in light mode too.
+//! search field.
 //!
 //! The same field is moved rather than a second one shown, so typing,
 //! suggestions, Enter and Esc all keep working through the code that
 //! already handles the address field.
 
 use crate::ui::design::controls::{self, Weight};
-use crate::ui::design::glass::{self, GlassSurface};
 use crate::ui::design::palette;
+use crate::ui::design::transient::{self, TransientSurface};
 use crate::ui::design::{colors, radius, space, symbol_size, type_size};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -50,7 +49,7 @@ pub const FLOATING_FONT_SIZE: f64 = type_size::TITLE_2;
 /// The panel, the veil behind it and the places the window controller
 /// fills.
 pub struct AddressPalette {
-    surface: Retained<GlassSurface>,
+    surface: Retained<TransientSurface>,
     /// Dims the page while the palette is open; a click on it closes the
     /// palette (decision 50).
     dimmer: Retained<NSBox>,
@@ -63,7 +62,7 @@ pub struct AddressPalette {
 
 impl AddressPalette {
     /// Builds the (hidden) palette inside `window_root`, placed over
-    /// `card`. Standard and private windows share the glass. `target`
+    /// `card`. Standard and private windows share its look. `target`
     /// receives `dismissAddressPalette:` when the dimmed page is clicked.
     pub fn new(
         window_root: &NSView,
@@ -76,7 +75,7 @@ impl AddressPalette {
         for constraint in super::page_card::fill(&dimmer, card) {
             constraint.setActive(true);
         }
-        let surface = GlassSurface::new(glass::SURFACE_RADIUS, true, mtm);
+        let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         surface.setHidden(true);
         window_root.addSubview(&surface);
 
@@ -194,7 +193,7 @@ fn add_full_width(column: &NSStackView, view: &NSView) {
         .setActive(true);
 }
 
-/// The input row: a periwinkle magnifier, `holder` (which receives the
+/// The input row: a quiet magnifier, `holder` (which receives the
 /// address field) and the keycap of the key that closes the palette.
 fn make_input_row(holder: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let row = NSView::new(mtm);
@@ -203,13 +202,13 @@ fn make_input_row(holder: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
         &controls::symbol_image("magnifyingglass", symbol_size::LARGE, Weight::Regular, None),
         mtm,
     );
-    magnifier.setContentTintColor(Some(&palette::glass::ACCENT.color()));
+    magnifier.setContentTintColor(Some(&palette::TEXT_SECONDARY.color()));
     magnifier.setTranslatesAutoresizingMaskIntoConstraints(false);
     magnifier.setContentHuggingPriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityRequired,
         NSLayoutConstraintOrientation::Horizontal,
     );
-    let escape = glass::keycap("esc", mtm);
+    let escape = transient::keycap("esc", mtm);
     for view in [&*magnifier as &NSView, holder, &*escape] {
         row.addSubview(view);
     }
