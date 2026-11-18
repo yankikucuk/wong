@@ -145,9 +145,12 @@ default) is removed at launch.
 
 ## New tab page
 
-New tabs show `wong://start`: a search field that focuses the address
-field and, under it, your top-level bookmarks as one row of favourite
-tiles. A tile shows the site's own icon when wong keeps one (see **Site
+New tabs show `wong://start`: a clock in large rounded numerals (the
+24-hour or 12-hour format your Mac uses, updated each minute), a search
+field that focuses the address field and, under it, your top-level
+bookmarks as one row of favourite tiles. Settings > Tabs > New Tab Page
+switches the clock, the favourites and recent sites on or off; the search
+field always stays, so with everything off it is all the page holds. A tile shows the site's own icon when wong keeps one (see **Site
 icons** below; the page reads it from wong itself and contacts no site),
 else the site's initial. **Customise** in the corner turns the favourites
 off and **Recently visited** on (one small chip per site; off by
@@ -704,8 +707,13 @@ but the last can be skipped. **wong > Welcome to wong…** shows it again.
 
 ## Settings
 
-**wong > Settings…** (⌘,) has one pane per category, picked from the
-row of names at the top of the window:
+**wong > Settings…** (⌘,) is drawn after the macOS app LookAway (ADR
+0040): a floating, translucent sidebar lists the panes in groups (General;
+Browsing; Privacy & Security; Customisation), each on a coloured tile; a
+back and forward capsule and the pane's title sit at the top, and back and
+forward walk the panes you visited. Each pane is section headers over
+cards of rows; the window is 860 points wide and as tall as the pane needs
+(a long pane scrolls). Settings reopens on the pane last shown.
 
 - **General:** interface language, search engine, the search engines you
   added, where downloads are saved and whether each
@@ -717,12 +725,15 @@ row of names at the top of the window:
   `!trigger`, address and containers, Edit… and Delete; Add Shortcut…,
   Export…, Import… (it says which entries it leaves out and why, then
   asks) and Restore Defaults… (built-ins back as they ship, your own
-  kept). The window is wider for this pane.
+  kept).
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
-  two cards with a small drawing of what it looks like; whether hiding the sidebar leaves an icon rail,
-  when idle tabs go to sleep, whether a tab shows a preview under a
-  resting pointer (on by default), and which sites open in which workspace.
+  two picture tiles showing what it looks like; whether hiding the sidebar
+  leaves an icon rail, what ⌃Tab steps through, when idle tabs go to
+  sleep, whether a tab shows a preview under a resting pointer (on by
+  default), **New Tab Page** (a sub-page with switches for the clock,
+  favourites and recently visited sites), and which sites open in which
+  workspace.
 - **Websites:** whether videos may start with sound by themselves (blocked
   by default; muted previews still play), the minimum font size for web
   pages (off by default, or 9 to 24 points; open tabs follow at once and
@@ -738,8 +749,8 @@ row of names at the top of the window:
 - **Containers:** the separate cookie jars workspaces can use, the proxy
   of each and of the shared store, and which of them private windows use.
 - **Extensions:** the installed web extensions.
-- **Shortcuts:** every menu command, grouped by menu, with its shortcuts
-  in a column at the far end; the window is wider for this pane. Help >
+- **Shortcuts:** every menu command, one card per menu, with its main
+  shortcut in a recorder at the far end (ⓧ clears it). Help >
   Keyboard Shortcuts opens it too. Search by name or by keys (type
   "⌘L"), or show only changed commands or those without a shortcut. Click
   a shortcut and press the new keys (with ⌘ or ⌃, or an F-key); Delete
@@ -750,9 +761,9 @@ row of names at the top of the window:
   to another Mac. Changed commands are bold, with ↺ to go back; Reset All
   Shortcuts restores every built-in one.
 
-On/off settings are switches, and the small actions beside list entries
-(Remove, Forget, Options…) are outlined chips, as in the panels of the
-browser window.
+On/off settings are switches in the accent blue, choices are borderless
+pop-ups with a small chevron disc, and the actions beside list entries
+(Remove, Forget, Options…) are filled buttons.
 
 ## Requirements
 
@@ -886,7 +897,8 @@ src/
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
     command_palette.rs       which menu commands match typed text (tested)
-    option_preview.rs        the shapes of Settings' option card previews (tested)
+    new_tab_page.rs          what the new tab page shows, and the Mac's clock format (tested)
+    option_preview.rs        the shapes of Settings' choice tile previews (tested)
     page_menu.rs             what a page's context menu offers for what was clicked (tested)
     page_share.rs            what Share hands to the macOS share picker (tested)
     page_source.rs           View Page Source: reading and rendering a page's source (tested)
@@ -1003,17 +1015,26 @@ src/
       printing.rs            print and Export as PDF
       waiting_view.rs        note shown while a page waits for protection
       page_theme.rs          the colour tokens handed to scripts that draw over pages (tested)
-    settings_window/         the Settings window
-      mod.rs                 the window, its pane picker and actions
-      panes.rs               the panes (tested)
-      *_pane.rs              one file per pane's rows
+    settings_window/         the Settings window (ADR 0040)
+      mod.rs                 the window, its navigation and actions
+      layout.rs              the floating sidebar, the header and the pane column
+      panes.rs               the panes, sidebar groups and back/forward history (tested)
+      *_pane.rs              one file per pane's sections (new_tab_pane: Tabs > New Tab Page)
       form.rs                row helpers the panes share
     welcome_window.rs        the first-launch tour
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)
-    design/                  the design system (ADR 0030, ADR 0034)
+    design/                  the design system (ADR 0030, ADR 0034, ADR 0040)
       tokens.rs              spacing, radii, type sizes (tested against the CSS)
-      colors.rs              colour tokens, light and dark (tested against the CSS)
+      colors.rs              Quiet Graphite colour tokens, light and dark (tested against the CSS)
+      palette.rs             the redesign's colour tokens, ramp and glass (tested)
+      shape.rs               one rounded fill, gradient or rim that follows the appearance
+      grouped.rs             grouped cards: rows, separators, section headers
+      switch.rs              the redesign's switch
+      popup.rs               borderless pop-up with a chevron disc
+      buttons.rs             filled buttons and the shortcut recorder
+      choice_tiles.rs        thumbnail choice tiles with an accent ring
+      icon_tiles.rs          gradient navigation tiles and grey row circles
       density.rs             Airy or Compact sizes
       corners.rs             surfaces whose corners follow the window's
       surface.rs             the opaque surface of everything that floats
@@ -1090,6 +1111,7 @@ docs/adr/                    architecture decisions
 - [0037: A proxy per container](docs/adr/0037-container-proxies.md)
 - [0038: Icons for workspaces and containers](docs/adr/0038-icons-for-workspaces-and-containers.md)
 - [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
+- [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

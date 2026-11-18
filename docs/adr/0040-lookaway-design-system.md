@@ -1,0 +1,154 @@
+# 0040: The LookAway-derived design system
+
+Date: 2026-11-18
+Status: R1 built (tokens, controls, the Settings window, the new tab
+page's options); R2 (glass panels, popovers, the ⌘L bar) and R3 (wong's own
+dialogs, every wong:// page) follow. Supersedes ADR 0034 (Quiet Graphite)
+where the two conflict, on the surfaces the redesign has reached.
+
+## Context
+
+The owner asked for a full interface redesign in the spirit of the macOS
+app LookAway (project decision 64): its Settings window, its pages and its
+pop-up surfaces. The research (`lookaway-design.md` in the redesign's
+scratch folder) measured LookAway's press-kit screenshots and proposed a
+token table. The owner's answers (decision 65):
+
+1. **1A** Settings becomes a LookAway-style window: a floating sidebar with
+   grouped sections, about 860 points wide, a back and forward capsule,
+   cards of rows.
+2. **2A** Blue-violet tinted dark surfaces, LookAway's blue accent, the
+   orchid-to-gold ramp on navigation tiles. Workspace colours stay only in
+   the browser window's sidebar and address field.
+3. **3A** Every transient surface uses an indigo glass (R2).
+4. **4A** wong's own dialog replaces `NSAlert` everywhere (R3).
+5. The new tab page shows a clock, the search field and favourites; the
+   clock and favourites can each be switched off in Settings.
+
+## Decision
+
+### Where it applies
+
+The browser window itself (sidebar, toolbar, page card) keeps the Quiet
+Graphite tokens of `ui/design/colors.rs`: it is not part of the redesign.
+The redesign's tokens live in `ui/design/palette.rs` and the sizes beside
+the old ones in `ui/design/tokens.rs`. Each round moves its surfaces over
+and retires what they used:
+
+| Round | Surfaces | Status |
+|---|---|---|
+| R1 | Settings window, its controls, new tab page options | built |
+| R2 | address palette, panels, popovers, the ⌘L bar | to do |
+| R3 | wong's own dialogs, every wong:// page, the welcome tour | to do |
+
+Until R3, the welcome tour still uses `option_cards` and the Quiet
+Graphite colours, and the dialogs Settings opens are system alerts.
+
+### Colour (`palette.rs`)
+
+Elevation comes from fill steps only, never shadows: window < card <
+control. Colour is kept off settings rows and saved for navigation (the
+ramp) and pictures (choice tiles).
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `WINDOW` | #1F1F28 | #FFFFFF | the content area |
+| `SIDEBAR_TINT` | #1C1D25 at 72 % | #F9F9F9 at 72 % | over the sidebar's material |
+| `SIDEBAR_RIM` | #434860 | #E2E2E6 | 1 pt rim of the sidebar and the capsule |
+| `CARD` | #26262E | #F7F7F7 | grouped cards |
+| `CONTROL` | #36363E | #E4E4E4 | filled buttons, the chevron disc |
+| `SELECTION` | #2D2D34 | #E7E5E6 | the selected sidebar row |
+| `SELECTION_RIM` | white 7 % | black 5 % | its faint outline |
+| `SEPARATOR` | #303038 | #E6E6E8 | 1 pt between rows |
+| `NAVIGATION_CAPSULE` | #262732 | #F4F4F6 | back and forward |
+| `RECORDER` / `RECORDER_RIM` | #1F1F28 / white 12 % | #FFFFFF / black 12 % | shortcut recorders, the search well, keycaps |
+| `ICON_CIRCLE` | #3A3A42 | #8E8E93 | grey circles behind a row's glyph |
+| `TEXT_PRIMARY` | white 92 % | #1D1D1F | |
+| `TEXT_SECONDARY` | #9A9AA2 | #86868B | subtitles, values, help, group headers |
+| `ACCENT` | #387BF5 | #0273F3 | switches on, the chosen tile's ring, primary buttons |
+| `SWITCH_ON_KNOB` | #E1EBFE | #FFFFFF | |
+| `SWITCH_OFF_TRACK` / `_KNOB` | #3B3B41 / #E2E2E3 | #DCDCDC / #FFFFFF | |
+| `DANGER` | #FF453A | #FF3B30 | destructive words |
+
+**Ramp** (`RAMP`, the same in both appearances), tile tops, each tile
+about 8 % darker at its bottom: #D771D1 #E860BA #E55DA5 #E56391 #E7697F
+#E6726F #E77865 #E87D59 #E7884E #EA9B39 #EAAB37 #D6B54B. `ramp_step`
+spreads any number of items over all twelve steps, so the first is orchid
+and the last gold.
+
+**Glass** (`palette::glass`, for R2): indigo #020A44 / #0E085F / #18317A,
+periwinkle #8E98ED, pink #EE5DAC, a fill of #1C246D at 82 %, row cards
+white 6 %, a rim white 16 %, a pill white 25 %, a segmented track #0E1565
+with the chosen segment #3C4894.
+
+### Sizes (`tokens.rs`)
+
+- Spacing adds `CARD_INSET` 10 (card edge to text, gap between cards),
+  `PANE_MARGIN` 20 and `SECTION_GAP` 28 (above a section header). The 4/8
+  grid stays; 10 is LookAway's measured inset, on the half grid.
+- Radii add `ICON_TILE` 6, `BUTTON` 7, `THUMBNAIL` 8, `SELECTION` 10,
+  `GROUPED_CARD` 12, `FLOATING_SIDEBAR` 18, `POPOVER` 24 (R2).
+- Type adds `TITLE` 15 bold (pane titles), `FOOTNOTE` 12 (help text),
+  `NUMERAL` 34 and `DISPLAY` 44 bold in SF Pro Rounded
+  (`controls::rounded_font`). Rows and section headers are 13 pt
+  (`BODY`), headers bold, sidebar group headers semibold and secondary.
+
+### Components
+
+| Component | File | Look |
+|---|---|---|
+| Shape | `shape.rs` | one rounded fill, gradient or rim drawn in `drawRect:`, so it follows the appearance; capsules and partly rounded card pieces |
+| Switch | `switch.rs` | track 36 × 16, pill knob 21 × 12, accent when on; a toggle button, not `NSSwitch` (which takes the user's accent) |
+| Borderless pop-up | `popup.rs` | the value in primary text, no bezel, a 20 pt disc with ⌃⌄; a real `NSPopUpButton` underneath |
+| Filled button | `buttons.rs` | 24 pt high, radius 7, 12 pt padding; Secondary, Primary (accent) and Destructive (red words) |
+| Shortcut recorder | `buttons.rs` | a capsule with a 1 pt rim, a well below the card, the keys centred, ⓧ to clear |
+| Keycap | `controls::keycap` | 11 pt semibold in a 1 pt outlined radius-5 shape |
+| Choice tiles | `choice_tiles.rs` | a thumbnail (a warm wallpaper with a miniature of wong) over a caption; the chosen one ringed 3 pt in the accent, 2 pt away, its caption semibold |
+| Icon tiles | `icon_tiles.rs` | a 24 pt ramp gradient tile with a white symbol (navigation); a 30 pt grey circle (settings rows) |
+| Grouped card | `grouped.rs` | rows separated by 1 pt lines inset 10 pt; rows plain (38 pt), with an icon (44 pt), with a wrapping subtitle; navigation rows with a value and a chevron; help paragraphs; section headers outside the card |
+
+### The Settings window
+
+- 860 pt wide; its height follows the pane between 600 pt and 820 pt (or
+  the screen), and the pane scrolls past that.
+- A floating sidebar 208 pt wide, inset 8 pt: the system's sidebar
+  material, masked to radius 18, with the palette's tint and rim over it.
+  Groups: General; Browsing (Search, Tabs, Websites); Privacy & Security
+  (Privacy, Containers); Customisation (Extensions, Shortcuts). Rows 36 pt
+  high, 38 apart, each with its ramp tile.
+- An empty unified toolbar gives the title bar LookAway's height, so the
+  traffic lights sit in the sidebar level with the back and forward
+  capsule (70 × 36) and the 15 pt bold title beside it.
+- Back and forward walk the panes visited (`panes::PaneHistory`, at most
+  50); a sub-page (Tabs > New Tab Page) keeps its parent selected in the
+  sidebar. The pane last shown, sub-pages included, opens next time.
+- Each pane is section headers and cards. The tab layout and density are
+  choice tiles. The Shortcuts list stays a table that builds rows as they
+  scroll into view; each row draws its piece of its menu's card.
+
+### The new tab page
+
+`model::new_tab_page` holds what the page shows (clock and favourites on,
+recent sites off, the search field always) and reads the Mac's clock from
+the locale's hour pattern ("j"). Settings > Tabs > New Tab Page has a
+switch for each; the page's own Customise card still sends favourites and
+recent only, which leaves the clock as it is. The options are
+`start-options.js` and `start-options.css`, served beside the page: the
+clock in SF Pro Rounded at 44 pt bold, updated at each new minute, placed
+above the search field without moving it; with favourites off, the card
+that explains how favourites fill the page is hidden too, so only the
+search field (and the clock) remain. R3 redesigns the rest of the page.
+
+## Not chosen
+
+- **`NSSwitch`**: its fill is the user's accent colour, not LookAway's
+  blue, and cannot be tinted with public API.
+- **Bordered pop-ups**: LookAway's choices are borderless with a disc.
+- **`NSBox` for every fill**: it cannot draw a gradient, a capsule that
+  follows its height, or a card piece rounded on one side.
+- **Moving the traffic lights**: possible only by moving the system's
+  buttons by hand after every layout; the empty toolbar does it the
+  system's way.
+- **One component for both looks**: Quiet Graphite's `option_cards`,
+  `panel` and `segments` stay for the surfaces R2 and R3 have not reached,
+  so nothing is half old, half new in between.

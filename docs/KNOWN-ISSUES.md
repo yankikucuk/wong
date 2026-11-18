@@ -579,9 +579,10 @@ Performance:
   setting is cleared to No proxy and stored; a proxy added back later is
   not used until picked again (decision 63/2, ADR 0037). Unit tested;
   not tried in the app. Noted 2026-11-18.
-- **The Settings picker is tight in Turkish.** Eight panes in the
-  560-point window: every word fits ("Kapsayıcılar", "Web Siteleri"),
-  with little room between them. Noted 2026-11-18.
+- **The Settings picker is tight in Turkish.** Resolved 2026-11-18 by
+  the redesign (ADR 0040): the panes are listed in a sidebar, and every
+  pane was checked in English and Turkish, dark and light, with nothing
+  cut.
 - **Light captures of alerts look grey.** The light screenshots were
   taken by forcing the light appearance on wong alone
   (`NSRequiresAquaSystemAppearance` in its defaults) while the system was
@@ -592,3 +593,22 @@ Performance:
   proxy or an HTTP CONNECT proxy as the private-window source, deleting
   the source container (the same path as choosing None, which was
   tried), and the packaged app. Noted 2026-11-18.
+- **Redesign R1, not tried (2026-11-18).** Seen on screen in both
+  languages and appearances: every pane, the New Tab Page sub-page, back
+  and forward, a density change and back, a switch on and off, recording a
+  shortcut and Esc, the new tab page with the clock on and with favourites
+  off. Not tried: VoiceOver and Full Keyboard Access through the new
+  sidebar, the choice tiles and the recorders; the ⓧ that clears a
+  shortcut; a pane taller than the window keeping its scroll position
+  after a change (no pane outgrew the window on this screen); the
+  menus further down the Shortcuts list (only its top was looked at);
+  the clock in 12-hour format (this Mac uses 24 hours; the rule is unit
+  tested); the light appearance of a real light system (light was forced
+  on wong alone, as before). Still as before until R2 and R3: the alerts
+  and dialogs Settings opens are system alerts, and the welcome tour keeps
+  the Quiet Graphite option cards.
+- **The traffic lights are placed by an empty toolbar.** The Settings
+  window has an empty unified toolbar so the title bar is as tall as
+  LookAway's and the traffic lights line up with the back and forward
+  capsule. Clicks on the capsule reach it (tried); if a future macOS
+  draws something in an empty toolbar, this is where to look.
