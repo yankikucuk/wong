@@ -14,6 +14,7 @@ use serde::Deserialize;
 use super::csv;
 use super::{ImportError, ImportedLogin, ParsedImport};
 use crate::model::passwords::origin::Origin;
+use crate::model::passwords::page_messages::USERNAME_LIMIT;
 use crate::model::passwords::secret::{Secret, wipe_string};
 
 /// Bitwarden's item type for logins (`CipherType.Login`).
@@ -190,6 +191,13 @@ impl ParsedImport {
             self.skipped.no_password += 1;
             return;
         }
+        // The same limits as a login captured from a page.
+        let username = username.trim();
+        if username.len() > USERNAME_LIMIT || username.chars().any(char::is_control) {
+            self.skipped.bad_username += 1;
+            wipe_string(&mut password);
+            return;
+        }
         let mut origins: Vec<Origin> = addresses
             .iter()
             .filter_map(|address| address_origin(address))
@@ -201,7 +209,6 @@ impl ParsedImport {
             wipe_string(&mut password);
             return;
         }
-        let username = username.trim();
         for origin in origins {
             let repeated = self
                 .logins
@@ -392,6 +399,23 @@ mod tests {
             parse_csv(broken.to_string()).err(),
             Some(ImportError::Csv(CsvError::UnterminatedQuote { line: 2 }))
         );
+    }
+
+    #[test]
+    fn user_names_a_capture_would_refuse_are_skipped_and_counted() {
+        let long = "a".repeat(USERNAME_LIMIT + 1);
+        let text = format!(
+            r#"{{"encrypted": false, "items": [
+              {{"type": 1, "login": {{"username": "{long}", "password": "fake", "uris": [{{"uri": "https://a.example"}}]}}}},
+              {{"type": 1, "login": {{"username": "bad\u0007name", "password": "fake", "uris": [{{"uri": "https://b.example"}}]}}}},
+              {{"type": 1, "login": {{"username": "fine", "password": "fake", "uris": [{{"uri": "https://c.example"}}]}}}}
+            ]}}"#
+        );
+        let parsed = parse_json(text).unwrap();
+        assert_eq!(parsed.logins.len(), 1);
+        assert_eq!(parsed.skipped.bad_username, 2);
+        let csv = "type,name,login_uri,login_username,login_password\nlogin,x,https://d.example,\"tab\there\",fake\n";
+        assert_eq!(parse_csv(csv.to_string()).unwrap().skipped.bad_username, 1);
     }
 
     #[test]

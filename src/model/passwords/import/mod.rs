@@ -33,6 +33,9 @@ pub struct SkipCounts {
     pub no_password: usize,
     /// The same site and user name a second time in the file.
     pub repeated_in_file: usize,
+    /// User names longer than a capture may be, or with control
+    /// characters (security review L7).
+    pub bad_username: usize,
 }
 
 /// An export, read.

@@ -176,6 +176,7 @@ fn skipped_lines(skipped: &SkipCounts) -> Vec<String> {
             skipped.repeated_in_file,
             Text::PasswordImportSkippedRepeated,
         ),
+        (skipped.bad_username, Text::PasswordImportSkippedBadUsername),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -230,6 +231,7 @@ mod tests {
             no_https_address: 0,
             no_password: 1,
             repeated_in_file: 0,
+            bad_username: 0,
         });
         assert_eq!(lines.len(), 2);
         assert!(lines.iter().all(|line| !line.contains("{count}")));

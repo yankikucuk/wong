@@ -1072,6 +1072,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPasswordsLockNow => "Lock Now",
         Text::SettingsPasswordsUnlocked => "Unlocked now",
         Text::SettingsPasswordsLocked => "Locked",
+        Text::PasswordImportSkippedBadUsername => {
+            "{count} logins have a user name that is too long or holds control characters, and are left out."
+        }
         Text::SettingsPasswordDamaged => "damaged: changed outside wong, never filled",
         Text::PasswordMenuUnknownPlace => {
             "Passwords are off in this tab: wong cannot tell which container it belongs to"
