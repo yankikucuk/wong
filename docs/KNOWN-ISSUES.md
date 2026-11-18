@@ -936,10 +936,18 @@ Performance:
   keys were not allowed; Edit > Fill Password, the command ⌘\\ is bound
   to, was chosen through accessibility instead, and the menu's shortcut
   was read back as ⌘\\. Worth one real press.
-- **The field menu in a window that is not in front.** A page that
-  focuses a login field while wong is in the background opens the menu
-  only sometimes (macOS closes pop-up menus of inactive apps). In front
-  it opens every time.
+- **The field menu in a window that is not in front.** Edit > Fill
+  Password chosen while wong is in the background opens the menu only
+  sometimes (macOS closes pop-up menus of inactive apps). In front it
+  opens every time. (A page moving the focus never opens it since the
+  security review, M1.)
+- **Fields out of view are not filled.** A fill needs the field's middle
+  inside the viewport (security review M3); ⌘\\ on a page whose login
+  form is scrolled away fills nothing until it is scrolled into view.
+- **A damaged item is marked only once it was read.** The binding check
+  (M5) runs when a password is read, so Settings marks an item whose
+  attributes were changed outside wong only after a fill, copy or reveal
+  of it was refused.
 - **What a shown password replaces.** While a password is shown in
   Settings > Passwords, its row's second line shows the password instead
   of the user name and container.

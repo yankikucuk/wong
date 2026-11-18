@@ -744,11 +744,13 @@ threat model).
   password, it asks **Update password?** instead. Never remembers the
   site for the container you are in; Settings > Passwords lists those
   sites with Remove. Private windows never show the bar and never save.
-- **Filling.** Nothing is filled when a page loads. Click or focus a
-  user name or password field and a small menu lists the saved logins
-  for that exact site; pick one. **Edit > Fill Password** (⌘\\) shows
-  the same menu for the field you were in, or for the page. Only visible
-  fields of that form get values, so hidden fields a page plants to
+- **Filling.** Nothing is filled when a page loads. Click a user name
+  or password field (or press ↓ in it) and a small menu lists the saved
+  logins for that exact site; pick one. A page moving the focus by
+  itself never opens the menu, and a click in the moment the menu
+  appears does not pick anything. **Edit > Fill Password** (⌘\\) shows
+  the same menu for the field you were in, or for the page. Only fields
+  you can see on screen get values, so hidden fields a page plants to
   catch passwords stay empty.
 - **Which logins a page sees.** The exact origin it was saved on:
   scheme, host and port, https only (`www.example.com`,

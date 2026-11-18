@@ -1,7 +1,9 @@
 # 0048: A built-in password manager, phase 1
 
 Date: 2026-11-19
-Status: phase 1 built (project decision 80, answers 1A to 8A). Phase 2
+Status: phase 1 built (project decision 80, answers 1A to 8A); the
+findings of its independent security review (M1 to M5, L1 to L11) are
+fixed, see "Security review". Phase 2
 (generator, per-site auto-fill, weak and reused warnings, other CSV
 imports, export) and phase 3 (TOTP, passkeys) are not built. Every phase
 gets an independent security review before it is merged.
@@ -31,10 +33,14 @@ format and the lock, fill and import rules of phase 1.
   (`securityOrigin`, `isMainFrame`), which WebKit fills in from the
   frame that really sent the message.
 - **Hidden-field traps.** Nothing is filled when a page loads. Filling
-  needs the user's choice (the field menu or ⌘\\), and then only visible
-  fields of the chosen form get values; a hidden `email` or `password`
-  input (display none, invisible, zero size, off screen, transparent,
-  `aria-hidden`) stays empty.
+  needs the user's choice (the field menu or ⌘\\), and then only fillable
+  fields of the chosen form get values (see "Which fields are filled"); a
+  trap stays empty.
+- **A page steering the user's click.** The field menu opens only for the
+  user's own click or ↓ on the field (trusted events), never for a focus a
+  page script moves; a choice in the first 400 ms after the menu appears
+  is ignored, and a dismissed menu stays closed for a moment. A choice
+  fills only the request it was made for, in the tab on screen.
 - **Plain http and embedded frames.** Nothing is saved from or filled into
   http pages. A frame whose origin differs from the top-level page's
   origin is ignored, so an advertiser's or attacker's iframe on a login
@@ -61,11 +67,14 @@ format and the lock, fill and import rules of phase 1.
   does not close it.
 - Which sites and user names are saved. Keychain attributes (wong's
   metadata, see "Storage") are not encrypted the way the secret is; other
-  programs of the user can list them without a prompt. Only the passwords
-  are secret.
+  programs of the user can list them without a prompt, and may be able to
+  change them. A change cannot redirect a password: the secret carries
+  its own binding, and an item whose attributes disagree with it is never
+  filled or shown (see "The items").
 - Copies of a password that leave wong's control: the page's own memory
-  after a fill, the pasteboard after Copy (cleared after 60 seconds,
-  marked concealed), and the immutable `NSString` copies AppKit and WebKit
+  after a fill, the pasteboard after Copy (this Mac only, marked
+  concealed, cleared after 60 seconds or when wong quits), and the
+  immutable `NSString` copies AppKit and WebKit
   make. wong overwrites its own buffers (`model::passwords::Secret`) when
   it drops them, but cannot reach those copies.
 
@@ -106,26 +115,57 @@ script there is also told not to send captures), and asks
 dismissed, or the tab goes elsewhere (at most five minutes), the captured
 password is held as a `Secret`, then dropped.
 
-**Fill.** The script posts `{kind: "focus", field, rect}` when a
-username or password field gets focus or a click. wong checks the frame,
-lists matching logins (metadata only, no unlock needed) and shows the
-field menu at that field. ⌘\\ shows the same menu at the field focused
-last, or at the page's top when no field reported focus. Choosing a
+**Fill.** The script posts `{kind: "focus", field, open_menu, rect}`
+when a username or password field gets the focus. A plain focus
+(`open_menu: false`) only records the field and its frame for ⌘\\. The
+menu is asked for (`open_menu: true`) only for the user's own click on
+the field, that is a trusted `pointerdown` and `click` on that same field
+within a second while `navigator.userActivation.isActive`, or a trusted
+↓ in it. wong takes such a message only from a tab on screen, checks the
+frame, lists matching logins (metadata only, no unlock needed) and shows
+the field menu at that field (`model::passwords::field_menu`): each
+request gets a generation, each item carries the generation and the
+login's id, and a choice fills only when it is the current request's, in
+a tab still on screen, at least 400 ms after the menu appeared; after a
+dismissal the menu stays closed for that tab for 1.5 s. ⌘\\ shows the
+same menu at the field focused last, or at the page's top. Choosing a
 login asks the lock gate; once it lets the request through, wong reads
-the password from the Keychain, checks the frame's origin once more and
-calls `wongPasswordsFill` in that frame and world only
+the password (checking its binding, see "The items") and calls
+`wongPasswordsFill` in that frame and world only
 (`callAsyncJavaScript:arguments:inFrame:inContentWorld:`, so the values
-travel as arguments, never as script text). The script checks
-`location.origin` (and the top frame's origin for a subframe) against
-the expected origins before it sets anything, sets the visible username
-and password fields of the chosen form, fires `input` and `change`, and
-the secret is dropped.
+travel as arguments, never as script text). Before the call wong checks
+that the web view's *current* address still has the matched origin and
+that the login still matches the tab's place; the frame info it holds is
+a snapshot of the field's report and cannot show whether that frame has
+navigated since. The guard against that race is the script's live check
+right before it sets anything: `location.origin` and `self.origin` (an
+opaque or sandboxed document fails it) must be the expected origin, and
+for a subframe the top frame's origin must be the expected top origin.
+It then sets the fillable username and password fields of the chosen
+form, fires `input` and `change`, and the secret is dropped. A fill in a
+private window does not record the login's last use, which would
+rewrite the Keychain item.
+
+**Which fields are filled** (`isFillable` in the script): at least 4 by
+4 points and not scaled down by a transform; no ancestor with `hidden`,
+`inert`, `aria-hidden`, `display: none`, `visibility: hidden` or
+`collapse`, a `clip-path`, a `clip`, or a `filter` of `opacity()` under
+0.1 or `blur()` over 2 px; the opacities of the field and every ancestor
+multiplied together at least 0.1; text and background not both
+transparent; the field's middle inside the viewport on every side; and
+the topmost element at that middle is the field or inside it, never
+another element over it and never an ancestor. The username field is a
+field with an `autocomplete` username or email hint *in the same form and
+before* the password field, else the nearest fillable text field before
+it; nothing else is guessed for a fill.
 
 **Reveal and copy** happen in Settings > Passwords only, after the gate.
 A revealed password shows in its row until Hide, 30 seconds, leaving the
-pane, the lock, or closing Settings. Copy writes the pasteboard with
-`org.nspasteboard.ConcealedType` and clears it after 60 seconds unless
-something else was copied since.
+pane, the lock, or closing the Settings window. Copy writes the
+pasteboard for this Mac only (`NSPasteboardContentsCurrentHostOnly`, no
+Universal Clipboard) with `org.nspasteboard.ConcealedType`, and clears it
+after 60 seconds, or when wong quits, unless something else was copied
+since.
 
 Passwords never go into addresses, the history, the session, logs, the
 crash journal's breadcrumbs (they say "password saved", never a host or
@@ -174,22 +214,45 @@ and the migration change; the store sits behind `LoginStore`).
 | `kSecAttrAccount` | the login's id: 32 lowercase hex digits from `SecRandomCopyBytes` |
 | `kSecAttrLabel` | `wong: <host>` (what Keychain Access lists) |
 | `kSecAttrDescription` | `wong web login` |
-| `kSecAttrGeneric` | the metadata as compact JSON (below) |
-| `kSecValueData` | the password, UTF-8 |
+| `kSecAttrGeneric` | the metadata as compact JSON, for listing only (below) |
+| `kSecValueData` | the password bound to its login, compact JSON (below); the authority |
 
-The metadata (`model::passwords::keychain_record`), version 1:
+The secret (`model::passwords::keychain_record::encode_secret`), format 2:
 
 ```json
-{"v":1,"scheme":"https","host":"example.com","port":443,"username":"alice",
+{"version":2,"origin":"https://example.com","container":"",
+ "all_containers":false,"subdomains":false,"username":"alice",
+ "password":"…"}
+```
+
+The metadata in the generic attribute, format 2:
+
+```json
+{"v":2,"scheme":"https","host":"example.com","port":443,"username":"alice",
  "container":"","all_containers":false,"subdomains":false,
  "created":1795046400,"last_used":null}
 ```
+
+The Keychain encrypts the secret; the attributes it does not, and another
+program of the user may be able to change them without a prompt. So the
+attributes serve only to list logins without reading any secret. Every
+read of a password (fill, copy, reveal, edit, a comparison for the bar)
+reads attributes and secret together and compares origin, container,
+both switches and user name (`binding_matches`); on any difference the
+store answers `Damaged`: nothing is filled or shown, a fixed sentence
+without site or name goes to the crash journal and standard error, and
+Settings marks the row damaged. The times are not bound (a last use is
+not worth a secret write). Format 1, the first phase-1 build, kept the
+bare password as the secret (`"v":1`); such an item is read as legacy and
+rewritten in format 2, bound to its attributes, the first time its
+password is read. Only test items were ever written in format 1.
 
 `container` is the container id, empty for workspaces without one (the
 shared store). Times are seconds since 1970. An item whose metadata does
 not parse, has another version, is longer than 4 KiB or names a
 non-https origin is listed as unreadable and left alone: never filled,
-never overwritten, never deleted by wong. Every query names wong's
+never overwritten, never deleted by wong (a damaged one can still be
+deleted by the user in Settings). Every query names wong's
 service, so wong never reads, lists or deletes anything else.
 
 `LoginStore` (`model::passwords::store`) is the trait the rest of wong
@@ -199,10 +262,12 @@ tests; `services::passwords::keychain::KeychainStore` is the real one.
 
 ## The lock (2A)
 
-- **What asks:** the first reveal, copy or fill. Listing logins (sites,
-  user names) and saving a new or changed password from the bar do not
-  ask: the first shows nothing secret, the second stores what the user
-  just typed. Importing asks before it writes.
+- **What asks:** the first reveal, copy or fill, an edit, deleting a
+  login, and making the timeout longer (a shorter one, or every time,
+  needs nothing). Listing logins (sites, user names) and saving a new or
+  changed password from the bar do not ask: the first shows nothing
+  secret, the second stores what the user just typed. Importing asks
+  before it writes.
 - **How:** `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`: Touch
   ID, or the Mac's password when there is no Touch ID or it fails.
 - **For how long:** 1, 5, 15 (default) or 60 minutes, or every time
@@ -292,7 +357,11 @@ close button for "not now".
   `xn--bcher-kva.example` visited are the same, and a look-alike is
   another host;
 - the container: logins of the window's container plus all-container
-  logins. A workspace without a container sees logins saved without one.
+  logins. The tab's place comes from the workspace model (the shown
+  workspace's container) and is confirmed by the tab's data store being
+  that container's store (the window's own store without a container);
+  when it is any other store, the tab has no place and is neither filled
+  nor saved from. There is no fallback to the shared store. A workspace without a container sees logins saved without one.
   **Private windows** (6A: fill after unlock) see logins saved without a
   container and all-container logins; they never see a container's own
   logins.
@@ -315,6 +384,12 @@ Import from Bitwarden….
   quotes, doubled quotes, line breaks in fields, CRLF and a BOM).
 - Encrypted exports (`"encrypted": true`, account or password protected)
   are recognised and refused with a sentence saying so.
+- Limits: at most 100,000 entries (JSON items or CSV rows), else the
+  file is refused with a sentence; user names follow the capture's rules
+  (at most 512 bytes, no control characters) and others are skipped and
+  counted; repeats are found with a hash set. Parsing runs on the main
+  thread: the file is at most 20 MB and a vault of thousands of logins
+  parses in well under a second.
 - Mapping: each login item becomes one login per https URI (`match`
   "never" and "regular expression" URIs are skipped; a URI without a
   scheme is read as https). Non-login items, logins without an https URI
@@ -380,7 +455,32 @@ Import from Bitwarden….
 - Moving the focus into the password field after a fill reported a new
   focus and opened the field menu again; the script now ignores the
   focus its own fill causes.
-- The field menu opens on focus, and on a click into a field that has
-  the focus already, only when logins match, so a page without saved
-  logins never shows it; ⌘\\ always answers, with a line saying why
-  nothing can be filled when that is so.
+- The field menu first opened on any focus, which let a page open it by
+  script; since the security review (M1) only the user's own click or ↓
+  opens it, and only when logins match, so a page without saved logins
+  never shows it; ⌘\\ always answers, with a line saying why nothing can
+  be filled when that is so.
+
+## Security review
+
+An independent review of phase 1 ("merge after fixes", no Critical or
+High findings) asked for these changes, each its own commit:
+
+| Finding | Fix |
+|---|---|
+| M1 a page could open the field menu and steal a click | menu only after a trusted click or ↓ on the field; 400 ms selection grace; 1.5 s pause after a dismissal (`field_menu`, `passwords.js`) |
+| M2 a choice could fill another request | generations; item carries generation and id; only the current request in a tab on screen fills; messages from tabs off screen ignored |
+| M3 hidden fields could pass the filter | `isFillable` rules above; username hint only in the same form before the password; the test page holds a trap of each kind |
+| M4 private-window fills wrote to disk | `Place::records_use`: no last-use write in private windows |
+| M5 attributes not protected | password bound to its login in the secret, checked on every read; damaged items never used; format 1 migrated |
+| L1 Universal Clipboard | `NSPasteboardContentsCurrentHostOnly` |
+| L2 copy outlived wong | cleared on quit when still ours |
+| L3 lock notifications held back | distributed observers deliver immediately |
+| L4 unknown store fell back to Shared | place from the workspace model, confirmed by the store; otherwise no fill, no save |
+| L5 opaque documents | `self.origin` checked too |
+| L6 a "check once more" on a snapshot | comments and this record say the script's live check is the guard |
+| L7 import user names | capture limits; counted when skipped |
+| L8 import scale | hash set for repeats; 100,000 entry cap with a message |
+| L9 reveal outlived the window | hidden when the Settings window closes |
+| L10 weakening without unlock | deleting and a longer timeout need the gate |
+| L11 sleep and the clock | the lock section says how the uptime clock and the sleep lock relate |
