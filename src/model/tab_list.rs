@@ -129,6 +129,22 @@ impl<T> TabList<T> {
         index
     }
 
+    /// Inserts `item` at `index`, selecting it only when `select`: a tab a
+    /// web extension opens (`tabs.create`, `tabs.duplicate`), which may ask
+    /// to stay in the background. The place is kept after the pinned tabs
+    /// and within the list; the selected tab stays selected otherwise.
+    pub fn insert_at(&mut self, index: usize, item: T, select: bool) -> usize {
+        let was_empty = self.items.is_empty();
+        let index = index.clamp(self.pinned_count, self.items.len());
+        self.items.insert(index, item);
+        if select || was_empty {
+            self.selected = index;
+        } else if index <= self.selected {
+            self.selected += 1;
+        }
+        index
+    }
+
     /// Selects `index`; out-of-range indices are ignored.
     pub fn select(&mut self, index: usize) -> bool {
         if index < self.items.len() {
@@ -351,6 +367,38 @@ impl<T> Default for TabList<T> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_background_insert_keeps_the_selected_tab_selected() {
+        let mut tabs = TabList::new();
+        for tab in ["a", "b", "c"] {
+            tabs.push(tab);
+        }
+        tabs.select(1);
+        assert_eq!(tabs.insert_at(0, "new", false), 0);
+        assert_eq!(tabs.selected(), Some(&"b"));
+        assert_eq!(tabs.insert_at(99, "end", false), 4);
+        assert_eq!(tabs.selected(), Some(&"b"));
+        assert_eq!(tabs.insert_at(2, "front", true), 2);
+        assert_eq!(tabs.selected(), Some(&"front"));
+    }
+
+    #[test]
+    fn an_insert_never_lands_among_the_pinned_tabs() {
+        let mut tabs = TabList::new();
+        for tab in ["pin", "a"] {
+            tabs.push_and_select(tab);
+        }
+        tabs.set_pinned(0, true);
+        assert_eq!(tabs.insert_at(0, "new", false), 1);
+        assert_eq!(
+            tabs.iter().copied().collect::<Vec<_>>(),
+            ["pin", "new", "a"]
+        );
+        let mut empty = TabList::new();
+        assert_eq!(empty.insert_at(5, "only", false), 0);
+        assert_eq!(empty.selected(), Some(&"only"));
+    }
 
     #[test]
     fn an_arriving_tab_is_inserted_after_the_pinned_tabs_and_selected() {
