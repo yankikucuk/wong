@@ -16,16 +16,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::sel;
 use objc2_app_kit::{
-    NSButton, NSColor, NSSearchField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
+    NSButton, NSSearchField, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 
 use crate::localization::{Text, text};
-use crate::ui::design::colors;
 use crate::ui::design::controls;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
-use crate::ui::design::{fields, space, symbol_size, type_size};
+use crate::ui::design::{fields, palette, space, symbol_size, type_size};
 
 const SEARCH_FIELD_WIDTH: f64 = 220.0;
 /// From the bar's edge to the field and the buttons.
@@ -45,7 +44,9 @@ impl FindBar {
     /// Builds the hidden bar on its surface. Its buttons send
     /// `findPrevious:`, `findNext:` and `hideFindBar:` to `target`.
     pub fn new(target: &AnyObject, mtm: MainThreadMarker) -> FindBar {
-        let field = fields::search_field(&colors::ACCENT.color(), mtm);
+        // The palette's accent, as in Settings: workspace colours stay in
+        // the sidebar and the address field (decision 65/2A).
+        let field = fields::search_field(&palette::ACCENT.color(), mtm);
         // Searching is driven by the controller on every keystroke.
         field.setSendsSearchStringImmediately(false);
         field.setSendsWholeSearchString(true);
@@ -115,12 +116,6 @@ impl FindBar {
         };
         bar.update_texts();
         bar
-    }
-
-    /// The accent the search field marks its focus with: the window's,
-    /// which changes with the shown workspace.
-    pub fn set_accent(&self, accent: &NSColor) {
-        fields::set_accent(&self.field, accent);
     }
 
     pub fn is_visible(&self) -> bool {

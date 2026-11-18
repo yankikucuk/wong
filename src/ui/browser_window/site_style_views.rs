@@ -165,7 +165,7 @@ impl BrowserWindowController {
             &site,
             icon.as_deref(),
             &boost,
-            &self.accent(),
+            &palette::ACCENT.color(),
             self,
             self.mtm(),
         );

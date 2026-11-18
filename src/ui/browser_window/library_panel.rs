@@ -48,7 +48,7 @@ use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
 use crate::ui::design::transient::{self, CapsuleSegments, TransientSurface};
-use crate::ui::design::{control_size, fields, space};
+use crate::ui::design::{control_size, fields, palette, space};
 
 /// Most history entries listed.
 const HISTORY_LIMIT: usize = 60;
@@ -87,7 +87,8 @@ impl BrowserWindowController {
         if self.ivars().layout.get() != TabLayout::Sidebar || sidebar.rail.get() {
             return;
         }
-        let library = build_library(self, &self.accent(), self.mtm());
+        // The palette's accent, as in Settings (decision 65/2A).
+        let library = build_library(self, &palette::ACCENT.color(), self.mtm());
         // Esc on an empty search leaves the library (`handle_library_field_command`).
         unsafe {
             library

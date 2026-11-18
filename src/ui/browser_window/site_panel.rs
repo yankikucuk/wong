@@ -84,7 +84,7 @@ impl BrowserWindowController {
 
         let protection = panel::switch(
             facts.is_protected(),
-            &self.accent(),
+            &palette::ACCENT.color(),
             text(Text::SiteBlockTrackers),
             sel!(toggleProtectionForSite:),
             target,
@@ -207,7 +207,7 @@ impl BrowserWindowController {
             site_settings::scripts_run(self.site_choice(origin.as_deref(), Setting::JavaScript));
         let switch = panel::switch(
             scripts_on,
-            &self.accent(),
+            &palette::ACCENT.color(),
             text(Text::SiteJavaScript),
             sel!(toggleSiteJavaScript:),
             target,

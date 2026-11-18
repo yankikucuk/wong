@@ -26,7 +26,7 @@ use crate::model::workspace_themes::{
 };
 use crate::services::settings;
 use crate::ui::design::panel::{self, Panel, RowContent};
-use crate::ui::design::{radius, space};
+use crate::ui::design::{palette, radius, space};
 
 const PRESETS_PER_ROW: usize = 4;
 /// Between two swatches of the ready-made gradients.
@@ -64,8 +64,14 @@ impl BrowserWindowController {
             .clone()
             .unwrap_or_else(|| Theme::from_preset(&PRESETS[0]));
         let panel = Panel::new(mtm);
-        let (count, wells, strength) =
-            fill_theme_panel(&panel, &current.name, &theme, &self.accent(), self, mtm);
+        let (count, wells, strength) = fill_theme_panel(
+            &panel,
+            &current.name,
+            &theme,
+            &palette::ACCENT.color(),
+            self,
+            mtm,
+        );
         self.present_panel(PanelKind::Theme, panel);
         // After presenting: closing the panel that was open clears this.
         *self.ivars().theme_panel.borrow_mut() = Some(ThemePanel {

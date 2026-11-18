@@ -9,9 +9,7 @@
 //! subclass overrides, so each kind of field is a small subclass: plain
 //! text, a password, a search. They share everything else.
 //!
-//! [`surface`] puts a field on its surface; [`set_accent`] changes the
-//! accent of a field that lives longer than one window state (the find
-//! bar, when another workspace is shown).
+//! [`surface`] puts a field on its surface.
 
 use std::cell::RefCell;
 
@@ -180,24 +178,6 @@ pub fn search_field(accent: &NSColor, mtm: MainThreadMarker) -> Retained<NSSearc
         cell.setSearchButtonCell(None);
     }
     Retained::into_super(field)
-}
-
-/// Changes the accent of a field made here; any other field is left
-/// alone. The outline of a field being edited follows at once.
-pub fn set_accent(field: &NSTextField, accent: &NSColor) {
-    let slot = if let Some(field) = field.downcast_ref::<TextField>() {
-        &field.ivars().accent
-    } else if let Some(field) = field.downcast_ref::<SecureField>() {
-        &field.ivars().accent
-    } else if let Some(field) = field.downcast_ref::<SearchField>() {
-        &field.ivars().accent
-    } else {
-        return;
-    };
-    *slot.borrow_mut() = accent.into();
-    if field.currentEditor().is_some() {
-        show_focus(field, Some(accent));
-    }
 }
 
 /// The rounded surface `field` sits on: a box `height` high in the field
