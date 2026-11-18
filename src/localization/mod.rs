@@ -814,7 +814,7 @@ pub enum Text {
     SearchShortcutImportSkipped,
     SearchShortcutImportMore,
     SearchShortcutImportSwitchedOff,
-    SearchShortcutImportReplace,
+    SearchShortcutImportConfirm,
     SearchShortcutEntryMalformed,
     SearchShortcutEntryNoContainer,
     SearchShortcutEntryTooMany,

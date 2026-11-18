@@ -874,19 +874,19 @@ pub fn text(key: Text) -> &'static str {
         Text::SearchShortcutImportNewer => {
             "That file was made by a newer wong. Update wong to import it."
         }
-        Text::SearchShortcutImportTitle => "Replace your search shortcuts?",
+        Text::SearchShortcutImportTitle => "Import search shortcuts?",
         Text::SearchShortcutImportSummary => {
-            "“{file}” has {count} usable shortcuts. They replace the ones you have now."
+            "“{file}” has {count} usable shortcuts: {added} are added and {updated} update ones you already have (the same shortcut, or the same word). Your other shortcuts stay as they are."
         }
         Text::SearchShortcutImportSkipped => "{count} entries are left out:",
         Text::SearchShortcutImportMore => "…and {count} more.",
         Text::SearchShortcutImportSwitchedOff => {
             "Turned off because another shortcut uses the same word: {names}."
         }
-        Text::SearchShortcutImportReplace => "Replace",
+        Text::SearchShortcutImportConfirm => "Import",
         Text::SearchShortcutEntryMalformed => "a name, shortcut or address is missing",
         Text::SearchShortcutEntryNoContainer => "none of its containers exist here",
-        Text::SearchShortcutEntryTooMany => "the file has more than 500 shortcuts",
+        Text::SearchShortcutEntryTooMany => "there would be more than 500 shortcuts",
         Text::SearchShortcutEntryNumber => "Entry {number}",
         Text::SearchShortcutScopeEverywhere => "Every container",
         Text::SearchShortcutScopeShared => "No container",

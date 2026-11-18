@@ -567,15 +567,18 @@ Performance:
 - **`w rust` no longer searches with a keyword.** Keywords of custom
   engines became search shortcuts typed with `!` (`!w rust`); the bare
   form is gone on purpose (one rule, and a plain first word cannot
-  hijack a search). Asked of the owner whether the bare form should stay
-  for moved keywords. Noted 2026-11-18.
-- **Import replaces the whole set.** As Settings > Shortcuts does; it
-  asks first and names what it leaves out. Merging a file into the
-  current set is not offered. Noted 2026-11-18.
-- **A removed private-window proxy is remembered.** When the chosen
-  source loses its proxy, private windows open without one and Settings
-  says so; if the same container gets a proxy again, private windows use
-  it again without being asked. Noted 2026-11-18.
+  hijack a search). The owner confirmed this (decision 63/1); a unit
+  test holds it. Noted 2026-11-18.
+- **Import merges; the confirmation was not seen.** Importing search
+  shortcuts now merges the file into the set (same id: updated; same
+  trigger where both apply: replaced; otherwise added; nothing deleted;
+  ADR 0039 "Import merges"). Unit tested; the English and Turkish
+  confirmation alert was not opened in the app. Noted 2026-11-18.
+- **A removed private-window proxy is now forgotten.** When the chosen
+  source loses its proxy (set to None or its container deleted), the
+  setting is cleared to No proxy and stored; a proxy added back later is
+  not used until picked again (decision 63/2, ADR 0037). Unit tested;
+  not tried in the app. Noted 2026-11-18.
 - **The Settings picker is tight in Turkish.** Eight panes in the
   560-point window: every word fits ("Kapsayıcılar", "Web Siteleri"),
   with little room between them. Noted 2026-11-18.

@@ -781,27 +781,40 @@ pub struct SkippedEntry {
 /// What an import would make of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportOutcome {
-    /// The set that replaces the current one.
+    /// The current set with the file merged into it
+    /// ([`merge_into`]): what is stored when the user agrees.
     pub shortcuts: SearchShortcuts,
-    /// How many entries of the file are in it.
-    pub imported: usize,
+    /// How many entries of the file are added as new shortcuts.
+    pub added: usize,
+    /// How many entries of the file update or replace a shortcut the
+    /// user has (the same id, or the same trigger where both apply).
+    pub updated: usize,
     /// The entries left out.
     pub skipped: Vec<SkippedEntry>,
-    /// Names of imported shortcuts switched off because another one
-    /// answers their trigger in the same place.
+    /// Names of shortcuts that were on (in the file or in the current
+    /// set) and end up switched off because another one answers their
+    /// trigger in the same place.
     pub switched_off: Vec<String>,
 }
 
-/// Reads an export file. Every entry is checked as a typed shortcut is
-/// (https only, one `%s` after the host, the trigger's characters and
-/// length, a name); the ones that fail are skipped and reported. Ids of
-/// containers not in `known_containers` are dropped from an entry's scope,
-/// and an entry left with none is skipped. An entry without a usable id
-/// gets one from `new_uuid`, and so does an id of a built-in this build
-/// does not ship. Built-ins the file neither lists nor deletes come back
-/// as they ship.
+impl ImportOutcome {
+    /// How many entries of the file are in the merged set.
+    pub fn imported(&self) -> usize {
+        self.added + self.updated
+    }
+}
+
+/// Reads an export file and merges it into `current` (decision 63/3).
+/// Every entry is checked as a typed shortcut is (https only, one `%s`
+/// after the host, the trigger's characters and length, a name); the
+/// ones that fail are skipped and reported. Ids of containers not in
+/// `known_containers` are dropped from an entry's scope, and an entry
+/// left with none is skipped. An entry without a usable id gets one from
+/// `new_uuid`, and so does an id of a built-in this build does not ship.
+/// How the valid entries meet the current set is [`merge_into`]'s rule.
 pub fn import(
     text: &str,
+    current: &SearchShortcuts,
     known_containers: &[String],
     language: Language,
     new_uuid: &mut dyn FnMut() -> String,
@@ -814,7 +827,7 @@ pub fn import(
     if file.version > FILE_VERSION {
         return Err(FileProblem::NewerVersion);
     }
-    let mut list: Vec<SearchShortcut> = Vec::new();
+    let mut entries: Vec<ReadEntry> = Vec::new();
     let mut skipped = Vec::new();
     let mut ids = HashSet::new();
     for (index, value) in file.shortcuts.into_iter().enumerate() {
@@ -826,7 +839,7 @@ pub fn import(
             .filter(|name| !name.is_empty())
             .map(|name| name.chars().take(60).collect());
         let position = index + 1;
-        if list.len() >= SHORTCUT_LIMIT {
+        if entries.len() >= SHORTCUT_LIMIT {
             skipped.push(SkippedEntry {
                 name,
                 position,
@@ -835,7 +848,11 @@ pub fn import(
             continue;
         }
         match imported_entry(entry, known_containers, &mut ids, new_uuid) {
-            Ok(shortcut) => list.push(shortcut),
+            Ok(shortcut) => entries.push(ReadEntry {
+                shortcut,
+                name,
+                position,
+            }),
             Err(problem) => skipped.push(SkippedEntry {
                 name,
                 position,
@@ -843,7 +860,79 @@ pub fn import(
             }),
         }
     }
-    let imported = list.len();
+    let mut outcome = merge_into(current, entries, language);
+    outcome.skipped.extend(skipped);
+    outcome.skipped.sort_by_key(|entry| entry.position);
+    Ok(outcome)
+}
+
+/// A file entry that passed the checks, with what the report needs if
+/// the merge must still leave it out.
+struct ReadEntry {
+    shortcut: SearchShortcut,
+    name: Option<String>,
+    position: usize,
+}
+
+/// Merges checked file entries into `current`, in file order
+/// (decision 63/3, ADR 0039 "Import merges"). A merge adds and updates;
+/// it never deletes, so the file's `deleted_built_ins` is not applied.
+///
+/// 1. **Same id: updated in place.** An entry whose id a current shortcut
+///    has takes that shortcut's place in the list with the file's name,
+///    trigger, address, scope and on/off.
+/// 2. **Else same trigger where both apply: replaced.** An entry whose
+///    trigger a current shortcut uses, in a place both can apply (their
+///    scopes overlap), replaces it: it takes that one's place in the list
+///    and keeps its own id. When several could be replaced, the one that
+///    is on wins, then the first in the list. A replaced built-in counts
+///    as deleted, so Restore Defaults brings it back.
+/// 3. **Else: added** at the end, unless the set would then hold more
+///    than [`SHORTCUT_LIMIT`]; such an entry is skipped
+///    ([`EntryProblem::TooMany`]).
+///
+/// A current shortcut is updated or replaced at most once per import, so
+/// a second file entry with the same trigger is added and then settled by
+/// the usual clash rule (the first one keeps the trigger). Afterwards the
+/// set is settled as a stored one is (`SearchShortcuts::settled`).
+fn merge_into(
+    current: &SearchShortcuts,
+    entries: Vec<ReadEntry>,
+    language: Language,
+) -> ImportOutcome {
+    let mut list = current.list.clone();
+    let mut deleted_built_ins = current.deleted_built_ins.clone();
+    // Ids in `list` that this import has written: never matched again.
+    let mut touched: HashSet<String> = HashSet::new();
+    let mut added = 0;
+    let mut updated = 0;
+    let mut skipped = Vec::new();
+    for entry in entries {
+        let shortcut = entry.shortcut;
+        if let Some(position) = list.iter().position(|existing| existing.id == shortcut.id) {
+            touched.insert(shortcut.id.clone());
+            list[position] = shortcut;
+            updated += 1;
+        } else if let Some(position) = replaceable_by_trigger(&list, &touched, &shortcut) {
+            let replaced = &list[position];
+            if replaced.is_built_in() && !deleted_built_ins.contains(&replaced.id) {
+                deleted_built_ins.push(replaced.id.clone());
+            }
+            touched.insert(shortcut.id.clone());
+            list[position] = shortcut;
+            updated += 1;
+        } else if list.len() >= SHORTCUT_LIMIT {
+            skipped.push(SkippedEntry {
+                name: entry.name,
+                position: entry.position,
+                problem: EntryProblem::TooMany,
+            });
+        } else {
+            touched.insert(shortcut.id.clone());
+            list.push(shortcut);
+            added += 1;
+        }
+    }
     let enabled_before: Vec<String> = list
         .iter()
         .filter(|shortcut| shortcut.enabled)
@@ -851,7 +940,7 @@ pub fn import(
         .collect();
     let shortcuts = SearchShortcuts {
         list,
-        deleted_built_ins: file.deleted_built_ins,
+        deleted_built_ins,
     }
     .settled(language);
     let switched_off = enabled_before
@@ -860,12 +949,37 @@ pub fn import(
         .filter(|shortcut| !shortcut.enabled)
         .map(|shortcut| shortcut.name.clone())
         .collect();
-    Ok(ImportOutcome {
+    ImportOutcome {
         shortcuts,
-        imported,
+        added,
+        updated,
         skipped,
         switched_off,
-    })
+    }
+}
+
+/// The place in `list` of the shortcut an imported `shortcut` replaces
+/// by trigger (rule 2 of [`merge_into`]): one not yet `touched` by this
+/// import, with the same trigger, in a scope that meets the imported
+/// one's; a switched-on one first, else the first in the list.
+fn replaceable_by_trigger(
+    list: &[SearchShortcut],
+    touched: &HashSet<String>,
+    shortcut: &SearchShortcut,
+) -> Option<usize> {
+    let candidates: Vec<usize> = (0..list.len())
+        .filter(|&index| {
+            let existing = &list[index];
+            !touched.contains(&existing.id)
+                && existing.trigger == shortcut.trigger
+                && existing.scope_overlaps(shortcut)
+        })
+        .collect();
+    candidates
+        .iter()
+        .copied()
+        .find(|&index| list[index].enabled)
+        .or_else(|| candidates.first().copied())
 }
 
 /// One file entry as a shortcut, or why it cannot be one. `ids` holds
@@ -1374,11 +1488,25 @@ mod tests {
         let text = set.export();
         assert!(text.contains(r#""kind": "wong-search-shortcuts""#));
         assert!(text.contains(r#""version": 1"#));
-        let outcome = import(&text, &[WORK.to_string()], language, &mut counter()).unwrap();
+        // Into the set it came from: every entry updates itself.
+        let outcome = import(&text, &set, &[WORK.to_string()], language, &mut counter()).unwrap();
         assert_eq!(outcome.shortcuts, set);
-        assert_eq!(outcome.imported, set.list.len());
+        assert_eq!(outcome.updated, set.list.len());
+        assert_eq!(outcome.added, 0);
         assert!(outcome.skipped.is_empty());
         assert!(outcome.switched_off.is_empty());
+        // Into the stock set: the same shortcuts, but a merge deletes
+        // nothing, so Reddit (deleted in the file) stays.
+        let stock = SearchShortcuts::stock(language);
+        let outcome = import(&text, &stock, &[WORK.to_string()], language, &mut counter()).unwrap();
+        assert!(outcome.shortcuts.get("builtin.reddit").is_some());
+        assert!(outcome.shortcuts.deleted_built_ins.is_empty());
+        assert!(!outcome.shortcuts.get("builtin.mdn").unwrap().enabled);
+        assert_eq!(
+            outcome.shortcuts.get(&format!("user.{HOME}")),
+            set.get(&format!("user.{HOME}"))
+        );
+        assert_eq!((outcome.added, outcome.updated), (1, set.list.len() - 1));
     }
 
     #[test]
@@ -1403,6 +1531,7 @@ mod tests {
         );
         let outcome = import(
             &text,
+            &SearchShortcuts::stock(Language::English),
             &[WORK.to_string()],
             Language::English,
             &mut counter(),
@@ -1457,7 +1586,10 @@ mod tests {
                 ("Elsewhere", &EntryProblem::NoKnownContainer),
             ]
         );
-        assert_eq!(outcome.imported, 6);
+        assert_eq!(outcome.imported(), 6);
+        // "Wiki" replaces the built-in Wikipedia by its trigger; the other
+        // five are new.
+        assert_eq!((outcome.added, outcome.updated), (5, 1));
         let set = &outcome.shortcuts;
         let here = set
             .list
@@ -1478,19 +1610,23 @@ mod tests {
             .find(|shortcut| shortcut.name == "Again")
             .unwrap();
         assert!(is_user_id(&again.id) && again.id != format!("user.{WORK}"));
-        // Clashes: the first "w" of the user's keeps it, the second and
-        // the built-in Wikipedia are switched off and the second is
-        // reported (the built-in was not in the file).
+        // "Wiki" took Wikipedia's place (first) and its trigger; the
+        // second "w" could replace nothing more, so it is added and
+        // switched off, and reported.
+        assert_eq!(set.list[0].name, "Wiki");
         assert_eq!(outcome.switched_off, ["Second wiki"]);
-        assert!(!set.get("builtin.wikipedia").unwrap().enabled);
-        // Built-ins the file did not mention come back.
+        assert!(set.get("builtin.wikipedia").is_none());
+        assert_eq!(set.deleted_built_ins, ["builtin.wikipedia"]);
+        // The current shortcuts the file did not touch stay.
         assert!(set.get("builtin.youtube").is_some());
     }
 
     #[test]
     fn files_that_are_not_shortcut_files_are_refused() {
         let mut uuid = counter();
-        let mut read = |text: &str| import(text, &[], Language::English, &mut uuid).map(|_| ());
+        let current = SearchShortcuts::stock(Language::English);
+        let mut read =
+            |text: &str| import(text, &current, &[], Language::English, &mut uuid).map(|_| ());
         assert_eq!(read("not json"), Err(FileProblem::NotShortcutsFile));
         assert_eq!(
             read(r#"{"kind":"wong-shortcuts","version":1,"shortcuts":[]}"#),
@@ -1523,18 +1659,205 @@ mod tests {
             r#"{{"kind":"wong-search-shortcuts","version":1,"shortcuts":[{}]}}"#,
             entries.join(",")
         );
-        let outcome = import(&text, &[], Language::English, &mut counter()).unwrap();
-        assert_eq!(outcome.imported, SHORTCUT_LIMIT);
-        assert_eq!(outcome.skipped.len(), 3);
+        let current = SearchShortcuts::stock(Language::English);
+        let outcome = import(&text, &current, &[], Language::English, &mut counter()).unwrap();
+        // The file is read up to the limit (3 left out), and the merged set
+        // holds at most the limit: the built-ins already take some room.
+        let room = SHORTCUT_LIMIT - BUILT_INS.len();
+        assert_eq!(outcome.added, room);
+        assert_eq!(outcome.skipped.len(), 3 + BUILT_INS.len());
         assert!(
             outcome
                 .skipped
                 .iter()
                 .all(|entry| entry.problem == EntryProblem::TooMany)
         );
-        // Built-ins do not push the set over the limit by much: they are
-        // added after, so the stored set is the file's plus the built-ins.
-        assert!(outcome.shortcuts.list.len() <= SHORTCUT_LIMIT + BUILT_INS.len());
+        // Reported in file order: the first left out follows the last added.
+        assert_eq!(outcome.skipped[0].position, room + 1);
+        assert_eq!(outcome.shortcuts.list.len(), SHORTCUT_LIMIT);
+    }
+
+    /// An export file holding `entries` (JSON objects), for the merge tests.
+    fn file_of(entries: &[String]) -> String {
+        format!(
+            r#"{{"kind":"wong-search-shortcuts","version":1,"shortcuts":[{}]}}"#,
+            entries.join(",")
+        )
+    }
+
+    /// `current` with `entries` merged in, every container known.
+    fn merged(current: &SearchShortcuts, entries: &[String]) -> ImportOutcome {
+        import(
+            &file_of(entries),
+            current,
+            &[WORK.to_string(), HOME.to_string()],
+            Language::English,
+            &mut counter(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_import_with_a_known_id_updates_that_shortcut_in_place() {
+        let mut current = SearchShortcuts::stock(Language::English);
+        current
+            .add(&draft("Jira", "j", "https://jira.example/?q=%s"), HOME)
+            .unwrap();
+        let jira_id = format!("user.{HOME}");
+        let outcome = merged(
+            &current,
+            &[
+                format!(
+                    r#"{{"id":"{jira_id}","name":"Jira Cloud","trigger":"jc","url":"https://cloud.example/?q=%s","enabled":false,"containers":["{WORK}"]}}"#
+                ),
+                r#"{"id":"builtin.youtube","name":"YouTube","trigger":"yt","url":"https://yt.example/?q=%s"}"#.to_string(),
+            ],
+        );
+        assert_eq!((outcome.added, outcome.updated), (0, 2));
+        let set = &outcome.shortcuts;
+        assert_eq!(set.list.len(), current.list.len());
+        // Same places, the file's fields.
+        let jira_place = current.list.iter().position(|s| s.id == jira_id).unwrap();
+        let jira = &set.list[jira_place];
+        assert_eq!(jira.id, jira_id);
+        assert_eq!(
+            (jira.name.as_str(), jira.trigger.as_str(), jira.enabled),
+            ("Jira Cloud", "jc", false)
+        );
+        assert_eq!(jira.containers, Some(vec![WORK.to_string()]));
+        let youtube_place = current
+            .list
+            .iter()
+            .position(|s| s.id == "builtin.youtube")
+            .unwrap();
+        assert_eq!(set.list[youtube_place].url, "https://yt.example/?q=%s");
+        // Everything the file did not name is as it was.
+        for (before, after) in current.list.iter().zip(&set.list) {
+            if before.id != jira_id && before.id != "builtin.youtube" {
+                assert_eq!(before, after);
+            }
+        }
+    }
+
+    #[test]
+    fn an_import_with_a_known_trigger_replaces_that_shortcut() {
+        let current = SearchShortcuts::stock(Language::English);
+        let outcome = merged(
+            &current,
+            &[
+                r#"{"name":"Wiki mirror","trigger":"!W","url":"https://mirror.example/?q=%s"}"#
+                    .to_string(),
+            ],
+        );
+        assert_eq!((outcome.added, outcome.updated), (0, 1));
+        let mut set = outcome.shortcuts;
+        // It takes Wikipedia's place and keeps its own (new) id.
+        assert_eq!(set.list[0].name, "Wiki mirror");
+        assert!(is_user_id(&set.list[0].id));
+        assert_eq!(set.list.len(), current.list.len());
+        assert_eq!(
+            engines_for(&set, &WindowScope::Shared).plan("!w rust").url,
+            "https://mirror.example/?q=rust"
+        );
+        // The replaced built-in counts as deleted: Restore Defaults brings
+        // it back, switched off while the import holds its trigger.
+        assert_eq!(set.deleted_built_ins, ["builtin.wikipedia"]);
+        set.restore_defaults(Language::English);
+        assert!(!set.get("builtin.wikipedia").unwrap().enabled);
+        assert!(
+            set.list
+                .iter()
+                .any(|s| s.name == "Wiki mirror" && s.enabled)
+        );
+    }
+
+    #[test]
+    fn a_trigger_match_prefers_the_shortcut_that_is_on() {
+        // Wikipedia is off; the user's own "w" answers.
+        let keywords = [LegacyKeyword {
+            engine_name: "Wiki".into(),
+            address: "https://wiki.example/?q=%s".into(),
+            keyword: "w".into(),
+        }];
+        let current = SearchShortcuts::migrated(&keywords, Language::English, &mut counter());
+        let outcome = merged(
+            &current,
+            &[
+                r#"{"name":"New wiki","trigger":"w","url":"https://new.example/?q=%s"}"#
+                    .to_string(),
+            ],
+        );
+        let set = &outcome.shortcuts;
+        assert!(set.list.iter().all(|s| s.name != "Wiki"));
+        assert!(set.list.iter().any(|s| s.name == "New wiki" && s.enabled));
+        // The built-in was not the one replaced: still there, still off.
+        assert!(!set.get("builtin.wikipedia").unwrap().enabled);
+        assert!(set.deleted_built_ins.is_empty());
+    }
+
+    #[test]
+    fn a_trigger_in_containers_that_never_meet_is_added_beside() {
+        let mut current = SearchShortcuts::stock(Language::English);
+        let mut work_docs = draft("Docs", "d", "https://work.example/?q=%s");
+        work_docs.containers = Some(vec![WORK.into()]);
+        current.add(&work_docs, WORK).unwrap();
+        let outcome = merged(
+            &current,
+            &[format!(
+                r#"{{"name":"Home docs","trigger":"d","url":"https://home.example/?q=%s","containers":["{HOME}"]}}"#
+            )],
+        );
+        assert_eq!((outcome.added, outcome.updated), (1, 0));
+        let set = &outcome.shortcuts;
+        assert!(set.get(&format!("user.{WORK}")).unwrap().enabled);
+        assert!(set.list.iter().any(|s| s.name == "Home docs" && s.enabled));
+        assert!(outcome.switched_off.is_empty());
+    }
+
+    #[test]
+    fn an_import_never_deletes_and_reports_what_it_switches_off() {
+        let mut current = SearchShortcuts::stock(Language::English);
+        current
+            .add(&draft("Early", "e", "https://early.example/?q=%s"), WORK)
+            .unwrap();
+        current
+            .add(&draft("Mine", "m", "https://mine.example/?q=%s"), HOME)
+            .unwrap();
+        // The file deletes YouTube and moves "Early" onto "m".
+        let text = format!(
+            r#"{{"kind":"wong-search-shortcuts","version":1,"shortcuts":[
+                {{"id":"user.{WORK}","name":"Early","trigger":"m","url":"https://early.example/?q=%s"}}
+            ],"deleted_built_ins":["builtin.youtube"]}}"#
+        );
+        let outcome = import(&text, &current, &[], Language::English, &mut counter()).unwrap();
+        let set = &outcome.shortcuts;
+        assert!(set.get("builtin.youtube").is_some());
+        assert!(set.deleted_built_ins.is_empty());
+        assert_eq!(set.list.len(), current.list.len());
+        // "Early" comes first in the list, so it keeps "m"; the current
+        // "Mine" is switched off, and the report names it.
+        assert!(set.get(&format!("user.{WORK}")).unwrap().enabled);
+        assert!(!set.get(&format!("user.{HOME}")).unwrap().enabled);
+        assert_eq!(outcome.switched_off, ["Mine"]);
+    }
+
+    #[test]
+    fn a_bare_keyword_is_not_a_shortcut_but_its_migrated_bang_is() {
+        // Decision 63/1: only `!trigger` calls a shortcut.
+        let keywords = [LegacyKeyword {
+            engine_name: "Wiki".into(),
+            address: "https://wiki.example/?q=%s".into(),
+            keyword: "w".into(),
+        }];
+        let set = SearchShortcuts::migrated(&keywords, Language::English, &mut counter());
+        let engines = engines_for(&set, &WindowScope::Shared);
+        let bare = engines.plan("w rust");
+        assert_eq!(bare.engine_name, "DuckDuckGo");
+        assert!(bare.url.contains("w%20rust"), "{}", bare.url);
+        assert!(find_bang("w rust", &set.active_for(&WindowScope::Shared)).is_none());
+        let bang = engines.plan("!w rust");
+        assert_eq!(bang.engine_name, "Wiki");
+        assert_eq!(bang.url, "https://wiki.example/?q=rust");
     }
 
     #[test]

@@ -450,6 +450,7 @@ impl SettingsWindowController {
             .collect();
         let outcome = match search_shortcuts::import(
             &content,
+            &settings::search_shortcuts(),
             &known,
             settings::resolved_language(),
             &mut new_uuid,
@@ -543,14 +544,17 @@ fn details_line(
     Retained::into_super(line)
 }
 
-/// Asks before an import replaces the set: how many shortcuts the file
-/// gives, which entries it skips and why, and which come in switched off.
+/// Asks before an import is merged into the set (decision 63/3): how
+/// many shortcuts the file adds and how many it updates, which entries
+/// it skips and why, and which end up switched off.
 fn confirm_import(outcome: &ImportOutcome, file_name: &str, mtm: MainThreadMarker) -> bool {
     // Paragraphs: the summary, the entries left out (one line each), the
     // ones that come in switched off.
     let mut paragraphs = vec![
         text(Text::SearchShortcutImportSummary)
-            .replace("{count}", &outcome.imported.to_string())
+            .replace("{count}", &outcome.imported().to_string())
+            .replace("{added}", &outcome.added.to_string())
+            .replace("{updated}", &outcome.updated.to_string())
             .replace("{file}", file_name),
     ];
     if !outcome.skipped.is_empty() {
@@ -580,7 +584,7 @@ fn confirm_import(outcome: &ImportOutcome, file_name: &str, mtm: MainThreadMarke
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str(text(Text::SearchShortcutImportTitle)));
     alert.setInformativeText(&NSString::from_str(&paragraphs.join("\n\n")));
-    alert.addButtonWithTitle(&NSString::from_str(text(Text::SearchShortcutImportReplace)));
+    alert.addButtonWithTitle(&NSString::from_str(text(Text::SearchShortcutImportConfirm)));
     crate::ui::design::dialog::add_cancel_button(&alert);
     alert.runModal() == NSAlertFirstButtonReturn
 }

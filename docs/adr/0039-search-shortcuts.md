@@ -1,7 +1,8 @@
 # 0039: Search shortcuts
 
 Date: 2026-11-18
-Status: accepted (project decision 60 d)
+Status: accepted (project decision 60 d; import and bare keywords
+settled by decision 63, 2026-11-18)
 
 The owner asked for search shortcuts ("bangs"): typing `!w rust` or
 `rust !w` in the address field searches Wikipedia for "rust". They
@@ -114,9 +115,13 @@ leading `!` dropped; the engines are written again without keywords
 (`settings::migrate_search_shortcuts`, `SearchShortcuts::migrated`). It
 runs only while the `SearchShortcuts` key is missing, so never twice.
 
-- **The bare form goes.** `w rust` (no `!`) worked for a keyword; now
-  `!w rust` does. One rule for every shortcut, and a plain first word can
-  no longer hijack a search ("go tutorial" with a keyword `go`).
+- **The bare form goes** (confirmed by decision 63/1). `w rust` (no `!`)
+  worked for a keyword; now `!w rust` does. One rule for every shortcut,
+  and a plain first word can no longer hijack a search ("go tutorial"
+  with a keyword `go`). Unit tested
+  (`a_bare_keyword_is_not_a_shortcut_but_its_migrated_bang_is`): `w rust`
+  goes to the default engine as typed, `!w rust` to the moved keyword's
+  address.
 - A moved keyword equal to a built-in's trigger keeps it; the built-in is
   switched off. A keyword that is not a usable trigger (`a/b`), or an
   engine whose address no longer passes, makes no shortcut.
@@ -148,9 +153,50 @@ keeps the default engine pop-up and the added engines.
   on, every container), listed first; the user's own shortcuts stay after
   them.
 - **Export…** writes the file below. **Import…** reads a file of at most
-  1 MB, checks every entry, then asks before replacing the set, naming
-  the entries left out and why, and the ones that come in switched off.
-  It replaces rather than merges, as Settings > Shortcuts does.
+  1 MB, checks every entry, then asks ("Import search shortcuts?") before
+  merging it into the set, saying how many entries are added and how many
+  update shortcuts already there, naming the entries left out and why,
+  and the shortcuts that end up switched off. See "Import merges" below.
+
+## Import merges (decision 63/3, 2026-11-18)
+
+An import adds to the current set; it never replaces it. The valid
+entries are merged in file order (`search_shortcuts::merge_into`):
+
+1. **Same id: updated in place.** An entry whose id a current shortcut
+   has (a built-in's `builtin.…`, or a `user.…` id from an earlier export
+   of this set) overwrites that shortcut where it stands: name, trigger,
+   address, scope and on/off come from the file.
+2. **Else same trigger where both apply: replaced.** An entry whose
+   trigger a current shortcut uses, in a place both can apply (scopes that
+   meet), replaces it: it takes that shortcut's place in the list and
+   keeps its own id. If several could be replaced, the one that is on wins,
+   then the first in the list. A replaced built-in is recorded as deleted,
+   so Restore Defaults brings it back (switched off while the imported
+   shortcut holds the trigger).
+3. **Else added** at the end. The set holds at most 500; an entry that
+   would go past that is left out and reported ("there would be more than
+   500 shortcuts").
+
+- **A merge never deletes.** The file's `deleted_built_ins` is not
+  applied, and shortcuts the file does not mention stay as they are.
+- **Each current shortcut is matched at most once per import.** A second
+  file entry with the same trigger is added and then settled by the
+  "one trigger, one answer" rule: the one earlier in the list keeps the
+  trigger, the other is switched off and named in the confirmation.
+- **Why id first, then trigger.** The id is what makes "the same
+  shortcut" across an export and a re-import, so editing a file and
+  importing it again updates rather than duplicates. The trigger is what
+  the user types: two shortcuts answering `!w` in the same place cannot
+  both work, so an imported `!w` is taken to mean "this is my `!w` now"
+  rather than arriving switched off. Keeping the file's own id on a
+  trigger match keeps the next re-import of the same file an id match.
+- Containers that never meet keep sharing a trigger: a `!d` limited to
+  Home is added beside a `!d` limited to Work, both on.
+
+Settings > Shortcuts (keyboard shortcuts) still replaces on import: a
+keyboard shortcut file is a whole layout, while search shortcuts are a
+collection people swap a few entries of.
 
 ## The file
 
@@ -191,7 +237,9 @@ keeps the default engine pop-up and the added engines.
 - An entry without a name, trigger or address, or one that fails a check
   (http, no `%s`, `%s` in the host, a trigger with a space, too long), is
   skipped and reported; at most 500 are read.
-- Built-ins the file neither lists nor deletes come back as they ship.
+- Built-ins the file does not list stay as they are in the current set;
+  its `deleted_built_ins` is not applied on import (a merge never
+  deletes). It is written so an export says the whole state.
 
 ## What was checked (2026-11-18)
 
@@ -213,7 +261,11 @@ System Events, the defaults domain backed up before and restored after.
   as `!docs`), Delete of a built-in, switching one off, Restore Defaults,
   Export, Import of a file with five bad entries (all named, the rest
   imported, the clashing built-in switched off) and an export re-imported
-  giving the stored set back byte for byte.
+  giving the stored set back byte for byte. That was the replacing
+  import; the merge (decision 63/3) is checked by unit tests only (the
+  update by id, the replacement by trigger and its preference for the
+  shortcut that is on, scopes that never meet, nothing deleted, the
+  limit, the switched-off report); the confirmation alert was not seen.
 
 ## Not checked
 

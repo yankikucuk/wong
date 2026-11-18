@@ -883,19 +883,19 @@ pub fn text(key: Text) -> &'static str {
         Text::SearchShortcutImportNewer => {
             "Bu dosya daha yeni bir wong ile yapılmış. İçe aktarmak için wong'u güncelle."
         }
-        Text::SearchShortcutImportTitle => "Arama kısayolların değiştirilsin mi?",
+        Text::SearchShortcutImportTitle => "Arama kısayolları içe aktarılsın mı?",
         Text::SearchShortcutImportSummary => {
-            "“{file}” içinde kullanılabilir {count} kısayol var. Şu anki kısayollarının yerini alırlar."
+            "“{file}” içinde kullanılabilir {count} kısayol var: {added} tanesi eklenir, {updated} tanesi zaten olan kısayollarını günceller (aynı kısayol ya da aynı sözcük). Diğer kısayolların olduğu gibi kalır."
         }
         Text::SearchShortcutImportSkipped => "{count} kayıt alınmıyor:",
         Text::SearchShortcutImportMore => "…ve {count} kayıt daha.",
         Text::SearchShortcutImportSwitchedOff => {
             "Aynı sözcüğü başka bir kısayol kullandığı için kapalı gelir: {names}."
         }
-        Text::SearchShortcutImportReplace => "Değiştir",
+        Text::SearchShortcutImportConfirm => "İçe Aktar",
         Text::SearchShortcutEntryMalformed => "adı, kısayolu ya da adresi eksik",
         Text::SearchShortcutEntryNoContainer => "kapsayıcılarından hiçbiri burada yok",
-        Text::SearchShortcutEntryTooMany => "dosyada 500'den fazla kısayol var",
+        Text::SearchShortcutEntryTooMany => "500'den fazla kısayol olurdu",
         Text::SearchShortcutEntryNumber => "{number}. kayıt",
         Text::SearchShortcutScopeEverywhere => "Tüm kapsayıcılar",
         Text::SearchShortcutScopeShared => "Kapsayıcı yok",
