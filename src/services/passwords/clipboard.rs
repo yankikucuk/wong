@@ -25,6 +25,24 @@ const CONCEALED_TYPE: &str = "org.nspasteboard.ConcealedType";
 /// Marks content clipboard managers must not keep (nspasteboard.org).
 const TRANSIENT_TYPE: &str = "org.nspasteboard.TransientType";
 
+thread_local! {
+    /// The pasteboard's change count right after wong's last copy, until
+    /// the copy is cleared. Main thread only.
+    static LAST_COPY: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Empties the pasteboard when it still holds the password wong copied
+/// last (nothing was copied since): called when wong quits, so a copy
+/// does not outlive the app (security review L2).
+pub fn clear_on_quit() {
+    if let Some(written) = LAST_COPY.take() {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        if pasteboard.changeCount() == written {
+            pasteboard.clearContents();
+        }
+    }
+}
+
 /// Puts `password` on the general pasteboard, marked concealed, and
 /// clears it after a minute.
 pub fn copy_concealed(password: &Secret) {
@@ -40,10 +58,14 @@ pub fn copy_concealed(password: &Secret) {
     pasteboard.setString_forType(&NSString::from_str(""), &concealed);
     pasteboard.setString_forType(&NSString::from_str(""), &transient);
     let written = pasteboard.changeCount();
+    LAST_COPY.set(Some(written));
     let clear = RcBlock::new(move |_timer| {
         let pasteboard = NSPasteboard::generalPasteboard();
         if pasteboard.changeCount() == written {
             pasteboard.clearContents();
+        }
+        if LAST_COPY.get() == Some(written) {
+            LAST_COPY.set(None);
         }
     });
     // SAFETY: a one-shot timer on the main run loop; the block captures a

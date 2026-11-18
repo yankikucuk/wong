@@ -153,6 +153,7 @@ define_class!(
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
             crate::services::passwords::lock_now();
+            crate::services::passwords::clipboard::clear_on_quit();
             save_session(PruneIcons::Always);
         }
 
