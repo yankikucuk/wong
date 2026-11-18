@@ -148,7 +148,8 @@
     if (!colour || colour === "transparent") {
       return true;
     }
-    // rgb(r, g, b) has no alpha; rgba(r, g, b, a) and rgb(r g b / a) do.
+    // A computed colour with three numbers has no alpha; one with four
+    // (comma or slash separated) has it last.
     const inner = /^rgba?\(([^)]*)\)$/.exec(colour.trim());
     if (!inner) {
       return false;
