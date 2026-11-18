@@ -262,8 +262,18 @@ app go there (switching to it). Settings > General lists the routes.
 workspace a container (Personal, Work, Banking, Shopping or your own) in
 **Window > Edit Workspace**, and its tabs get their own cookie jar, so you
 can be logged in to the same site differently in two workspaces. Settings >
-Privacy adds and deletes containers; a deleted container's data is removed
+Containers adds and deletes containers; a deleted container's data is removed
 the next time wong starts.
+
+**Proxies per container:** in Settings > Containers, **Proxy…** beside a
+container sends that container's traffic through an HTTP (`CONNECT`) or
+SOCKS5 proxy, with an optional user name, password and excluded domains;
+the row "No container (shared)" does the same for workspaces without a
+container. Other containers, and private windows, are not affected. The
+password is kept in the macOS Keychain, the rest with the containers.
+When the proxy cannot be reached, pages fail instead of going around it.
+WebKit keeps using connections that were open before a change, so wong
+offers to restart after one. See [ADR 0037](docs/adr/0037-container-proxies.md).
 
 ## Glance
 
@@ -568,6 +578,13 @@ and `fe80::/10`. A name of one word (`http://router/`) is asked about.
 The rule is the same in the packaged app and in a development build. See
 [ADR 0036](docs/adr/0036-feature-round.md).
 
+In a container (or the shared store) with a proxy, plain http pages of
+the overlay networks I2P and Yggdrasil open without the explanation and
+without the warning: names under `.i2p` and `.ygg`, and Yggdrasil
+addresses (`200::/7`). Those networks encrypt end to end by themselves.
+Without a proxy, or for a domain the proxy excludes, they are treated
+like any other http site ([ADR 0037](docs/adr/0037-container-proxies.md)).
+
 Pages loaded over plain `http://` show a warning triangle inside the
 address field, at its leading edge, where a secure page shows nothing.
 A page wong shows instead of an http site (the explanation above, or a
@@ -797,6 +814,7 @@ src/
     main_menu.rs             menu bar and shortcuts
     library_menus.rs         live History and Bookmarks menus
     menu_shortcuts.rs        puts the user's shortcuts on the menu bar
+    relaunch.rs              quitting and starting wong again (after a proxy change)
   model/                     pure rules and data, no AppKit (tested)
     tab_list.rs              tab order, pinned tabs, selection, Clear (tested)
     tab_moves.rs             moving a tab to another window: who may, what travels, where it lands (tested)
@@ -821,10 +839,11 @@ src/
     workspaces.rs            the workspace list and its rules (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
+    proxies.rs               a store's proxy setting and its checks (tested)
     developer_tools.rs       which pages developer tools may look into (tested)
     address_input.rs         typed text -> URL or DuckDuckGo search (tested)
     certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
-    https_only.rs            which plain http pages open, and "Open Anyway" hosts (tested)
+    https_only.rs            which plain http pages open: local, "Open Anyway", overlay hosts behind a proxy (tested)
     search_engine.rs         built-in and added search engines, keywords, the checks (tested)
     session.rs               windows, tabs, pins and mutes saved at quit (tested)
     shortcuts.rs             the user's keyboard shortcuts: model and rules (tested)
@@ -846,7 +865,8 @@ src/
     site_icon_store.rs       the site icon cache on disk (tested)
     sha256.rs                the system's SHA-256, for the icon cache's file names (tested)
     certificates.rs          the certificates a server presented, with fingerprints (tested)
-    web_view_configuration.rs  privacy settings for every web view
+    web_view_configuration.rs  privacy settings for every web view; one data store per container
+    proxy_configuration.rs   a store's proxy into WebKit (Network.framework), its Keychain password
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
       filter_converter.rs    Adblock Plus -> WebKit rules (tested)
@@ -973,6 +993,7 @@ src/
       library_dialogs.rs     Add Bookmark and Clear History dialogs
       download_dialogs.rs    the save panel for a download, the folder picker, the quit question
       search_engine_dialog.rs  the dialog that adds a search engine
+      proxy_dialog.rs        the dialog that sets a container's proxy
   localization/              interface strings, one file per language (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
@@ -1024,6 +1045,7 @@ docs/adr/                    architecture decisions
 - [0034: Quiet Graphite](docs/adr/0034-quiet-graphite.md)
 - [0035: Fixes from the code audit](docs/adr/0035-code-audit-fixes.md)
 - [0036: The feature round](docs/adr/0036-feature-round.md)
+- [0037: A proxy per container](docs/adr/0037-container-proxies.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

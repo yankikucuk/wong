@@ -526,3 +526,32 @@ Performance:
 - **A reader view, an explanation page or a source view does not move
   as it is.** The tab's address is opened in the other window instead.
   Noted 2026-11-15.
+
+### From the container proxies (decision 60, ADR 0037)
+
+- **A proxy change does not reach connections already open.** WebKit
+  gives new connections of a store the new setting at once but keeps
+  reusing the ones it holds: a site loaded before the change went on
+  directly until its connection had been idle for about three minutes.
+  Public API cannot close them; Settings offers **Restart wong** after
+  a change to a store in use. Measured 2026-11-18.
+- **CONNECT to an IPv6 address has no brackets.** Network.framework
+  sent `CONNECT 200::1:80`; RFC 9110 wants `[200::1]:80`. A strict
+  proxy may refuse Yggdrasil addresses given as numbers; names under
+  `.ygg` are not affected. Seen 2026-11-18.
+- **Local DNS with SOCKS5 not ruled out.** Every SOCKS5 request carried
+  the host name (remote resolution), but whether macOS also asked its
+  own DNS in parallel could not be observed without admin rights.
+  Noted 2026-11-18.
+- **Loopback never goes through a proxy.** `127.0.0.1` pages connected
+  directly in a container with a proxy (Network.framework's own rule).
+  Noted 2026-11-18.
+- **Not tried:** a proxy behind TLS (wong only makes cleartext
+  `CONNECT` proxies), an HTTP proxy that asks for a password (the SOCKS5
+  password was tried), a container's Keychain password removed by
+  deleting the container (the shared store's was removed by choosing
+  "None"), Glance, pop-ups and site routing in a proxied container, and
+  the packaged app (the checks ran on the debug build). Noted 2026-11-18.
+- **Private windows ignore the shared store's proxy.** By design for
+  now (decision 60 names the shared store); asked of the owner.
+

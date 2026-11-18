@@ -13,8 +13,8 @@ asked for containers "like Zen's"; in Zen's source a workspace carries a
   in one container leaves it logged out in the others (`containers.rs`,
   tested; `container_ui.rs`).
 - **Four to start with,** like Firefox: Personal, Work, Banking, Shopping,
-  with colours and fixed store identifiers. Settings > Privacy lists them
-  and adds or deletes them.
+  with colours and fixed store identifiers. Settings > Containers (once
+  Privacy) lists them and adds or deletes them.
 - **Assigned to workspaces.** Window > Edit Workspace (and New Workspace)
   picks a container or none (the shared default store, as before). New
   tabs of that workspace, previews (Glance) and pages it opens use the
@@ -30,6 +30,10 @@ asked for containers "like Zen's"; in Zen's source a workspace carries a
   covers the shared store and every container's.
 - **Private windows** keep their own non-persistent store and ignore
   containers.
+
+Later: each container, and the shared store, can have a proxy of its own
+(decision 60, [ADR 0037](0037-container-proxies.md)), and the separation of
+logins was checked with two containers logged in to one site at once.
 
 Not done: choosing a container per tab (Firefox can, Zen ties it to the
 workspace), and moving a tab between containers without reloading
