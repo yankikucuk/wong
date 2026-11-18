@@ -284,7 +284,7 @@ rim, inner cards 14 points round, capsule buttons and segments, and key
 hints in keycaps (the palette's footer: ↑↓ select, ↩ open, ⌘↩ new tab,
 esc close). The downloads panel shows the running download's progress
 as a big rounded number. The blue accent marks only what is switched on
-and the field being typed in ([ADR 0042](docs/adr/0042-glass-panels.md)).
+and the field being typed in ([ADR 0042](docs/adr/0042-transient-surfaces.md)).
 
 ## Workspaces
 
@@ -1170,7 +1170,7 @@ docs/adr/                    architecture decisions
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
 - [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
-- [0042: Transient surfaces](docs/adr/0042-glass-panels.md)
+- [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
