@@ -9,6 +9,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSLocale, NSString, NSUserDefaults
 
 use crate::localization::Language;
 use crate::model::containers::ProxyScope;
+use crate::model::new_tab_page::{ClockFormat, NewTabSections};
 use crate::model::search_engine::SearchEngines;
 use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
 use crate::model::site_permissions::{self, Capability, Decision};
@@ -37,6 +38,7 @@ const COMPACT_DENSITY_KEY: &str = "CompactDensity";
 const SIDEBAR_RAIL_KEY: &str = "HideSidebarToRail";
 const START_FAVOURITES_KEY: &str = "StartShowsFavourites";
 const START_RECENT_KEY: &str = "StartShowsRecent";
+const START_CLOCK_KEY: &str = "StartShowsClock";
 const SETTINGS_PANE_KEY: &str = "SettingsPane";
 const LIBRARY_SECTION_KEY: &str = "LibrarySection";
 const CONTROL_TAB_ORDER_KEY: &str = "ControlTabOrder";
@@ -450,24 +452,48 @@ pub fn set_sidebar_hides_to_rail(rail: bool) {
     write_string(SIDEBAR_RAIL_KEY, Some(if rail { "on" } else { "off" }));
 }
 
-/// Whether the new tab page shows favourites (Customise; decision 50).
-pub fn start_shows_favourites() -> bool {
-    read_string(START_FAVOURITES_KEY).is_none_or(|value| value != "off")
+/// What the new tab page shows: its clock, favourites and recently
+/// visited sites (decisions 50, 55 and 65/5; Settings > Tabs > New Tab
+/// Page and the page's own Customise card). The search field is always
+/// shown.
+pub fn new_tab_sections() -> NewTabSections {
+    NewTabSections::from_stored(
+        read_string(START_CLOCK_KEY).as_deref(),
+        read_string(START_FAVOURITES_KEY).as_deref(),
+        read_string(START_RECENT_KEY).as_deref(),
+    )
 }
 
-/// Whether the new tab page shows recently visited sites: only when it
-/// was switched on in Customise (off by default since decision 55).
-pub fn start_shows_recent() -> bool {
-    read_string(START_RECENT_KEY).is_some_and(|value| value == "on")
-}
-
-/// Saves the new tab page's Customise choices.
-pub fn set_start_sections(favourites: bool, recent: bool) {
+/// Saves what the new tab page shows. Open new tab pages follow the next
+/// time they are shown.
+pub fn set_new_tab_sections(sections: NewTabSections) {
+    write_string(
+        START_CLOCK_KEY,
+        Some(NewTabSections::stored(sections.clock)),
+    );
     write_string(
         START_FAVOURITES_KEY,
-        Some(if favourites { "on" } else { "off" }),
+        Some(NewTabSections::stored(sections.favourites)),
     );
-    write_string(START_RECENT_KEY, Some(if recent { "on" } else { "off" }));
+    write_string(
+        START_RECENT_KEY,
+        Some(NewTabSections::stored(sections.recent)),
+    );
+}
+
+/// The clock the Mac shows the time with (System Settings > General >
+/// Date & Time > 24-hour time), read from the current locale's hour
+/// pattern, which follows that switch. Not a wong preference: the new
+/// tab page's clock simply matches the menu bar's.
+pub fn system_clock_format() -> ClockFormat {
+    let pattern = objc2_foundation::NSDateFormatter::dateFormatFromTemplate_options_locale(
+        &NSString::from_str("j"),
+        0,
+        Some(&NSLocale::currentLocale()),
+    );
+    pattern.map_or(ClockFormat::TwentyFourHour, |pattern| {
+        ClockFormat::from_hour_pattern(&pattern.to_string())
+    })
 }
 
 /// The Settings pane last shown (its toolbar identifier), so Settings

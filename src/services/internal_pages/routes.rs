@@ -35,6 +35,10 @@ const BOOKMARKS_HTML: &str = include_str!("assets/bookmarks.html");
 const BOOKMARKS_JS: &str = include_str!("assets/bookmarks.js");
 const START_HTML: &str = include_str!("assets/start.html");
 const START_JS: &str = include_str!("assets/start.js");
+/// The new tab page's clock (decision 65/5): a script and a style sheet
+/// of their own, so the clock stays apart from the page's other parts.
+const START_CLOCK_JS: &str = include_str!("assets/start-clock.js");
+const START_CLOCK_CSS: &str = include_str!("assets/start-clock.css");
 
 /// Bookmarks and recent pages shown on the new tab page.
 /// One row of each on the new tab page (decision 50).
@@ -157,6 +161,12 @@ pub fn respond(request: &Request) -> Response {
         },
         ("GET", "/style.css") => Response::text("text/css; charset=utf-8", COMMON_CSS),
         ("GET", "/common.js") => Response::text("text/javascript; charset=utf-8", COMMON_JS),
+        ("GET", "/clock.js") if page == Page::Start => {
+            Response::text("text/javascript; charset=utf-8", START_CLOCK_JS)
+        }
+        ("GET", "/clock.css") if page == Page::Start => {
+            Response::text("text/css; charset=utf-8", START_CLOCK_CSS)
+        }
         ("GET", "/page.js") => Response::text(
             "text/javascript; charset=utf-8",
             match page {
@@ -283,7 +293,8 @@ fn page_data(page: Page, request: &Request) -> Value {
                 .collect();
             // Recent sites are sent only when the section is switched on
             // in Customise (off by default, decision 55).
-            let shows_recent = crate::services::settings::start_shows_recent();
+            let sections = crate::services::settings::new_tab_sections();
+            let shows_recent = sections.recent;
             let recent: Vec<Value> = if private || !shows_recent {
                 Vec::new()
             } else {
@@ -311,8 +322,13 @@ fn page_data(page: Page, request: &Request) -> Value {
                     ("privateBody", Text::StartPrivateBody),
                     ("customise", Text::StartCustomise),
                 ]),
+                "clock": {
+                    // The Mac's own 24-hour or 12-hour clock.
+                    "hour12": crate::services::settings::system_clock_format().is_twelve_hour(),
+                },
                 "sections": {
-                    "favourites": crate::services::settings::start_shows_favourites(),
+                    "clock": sections.clock,
+                    "favourites": sections.favourites,
                     "recent": shows_recent,
                 },
                 "focusAddress": crate::services::internal_pages::FOCUS_ADDRESS_URL,
@@ -410,7 +426,15 @@ fn perform_action(page: Page, query: &HashMap<String, String>) -> Option<()> {
     // changes (decision 50).
     if let (Page::Start, Some("sections")) = (page, query.get("op").map(String::as_str)) {
         let shown = |key: &str| query.get(key).is_some_and(|value| value == "1");
-        crate::services::settings::set_start_sections(shown("favourites"), shown("recent"));
+        // The clock is sent only by a page that offers it; without it the
+        // clock stays as it was.
+        let clock = query.get("clock").map(|value| value == "1");
+        let sections = crate::services::settings::new_tab_sections().with_page_choices(
+            clock,
+            shown("favourites"),
+            shown("recent"),
+        );
+        crate::services::settings::set_new_tab_sections(sections);
         return Some(());
     }
     let action: LibraryAction = match (page, query.get("op")?.as_str()) {
@@ -635,6 +659,19 @@ mod tests {
             respond(&request("GET", "start", "/api/data", false)).status,
             403
         );
+    }
+
+    #[test]
+    fn only_the_start_page_serves_the_clock() {
+        for path in ["/clock.js", "/clock.css"] {
+            let response = respond(&request("GET", "start", path, true));
+            assert_eq!(response.status, 200, "{path}");
+            assert!(!response.body.is_empty(), "{path}");
+            assert_eq!(respond(&request("GET", "history", path, true)).status, 404);
+        }
+        // The page loads both.
+        assert!(START_HTML.contains(r#"src="clock.js""#));
+        assert!(START_HTML.contains(r#"href="clock.css""#));
     }
 
     #[test]

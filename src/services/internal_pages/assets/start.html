@@ -5,10 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title></title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="clock.css">
   <script src="common.js" defer></script>
   <script src="page.js" defer></script>
+  <script src="clock.js" defer></script>
 </head>
 <body class="start">
+  <!-- The clock (decision 65/5) lives outside `main`, which the page
+       script redraws; clock.js fills it and hides it when switched off. -->
+  <time id="clock" class="clock" hidden></time>
   <main id="content"></main>
 </body>
 </html>
