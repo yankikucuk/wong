@@ -33,6 +33,7 @@ use objc2_web_kit::{
 };
 
 use super::*;
+use crate::model::passwords::field_menu::{Choice, FieldMenuState};
 use crate::model::passwords::frames::{FrameFacts, FrameVerdict, frame_verdict};
 use crate::model::passwords::login::{LoginMetadata, Place};
 use crate::model::passwords::origin::Origin;
@@ -161,6 +162,9 @@ pub struct FocusedField {
 
 /// The field menu on its way to the screen, and what its items fill.
 pub struct MenuRequest {
+    /// Set by `request_password_menu`; each item carries it, and only
+    /// the current one fills (security review M2).
+    generation: u64,
     web_view: Retained<WKWebView>,
     /// `None` fills the main frame (⌘\ before any field had focus).
     frame: Option<Retained<WKFrameInfo>>,
@@ -175,6 +179,9 @@ pub struct PasswordState {
     pub offer: Option<PendingOffer>,
     pub focused: HashMap<usize, FocusedField>,
     pub menu: Option<MenuRequest>,
+    /// Generations, the menu's grace and the pause after a dismissal
+    /// (`model::passwords::field_menu`).
+    pub menu_state: FieldMenuState,
 }
 
 /// The answer the bar was given.
@@ -211,6 +218,11 @@ impl BrowserWindowController {
                 self.offer_to_save(web_view, submission);
             }
             PageMessage::Focus { rect, .. } => {
+                // A tab that is not on screen cannot have the user's
+                // click in it (M2).
+                if !self.web_view_is_shown(web_view) {
+                    return;
+                }
                 self.ivars().passwords.borrow_mut().focused.insert(
                     page_key(web_view),
                     FocusedField {
@@ -225,6 +237,7 @@ impl BrowserWindowController {
                 let logins = passwords::with(|manager| manager.matching(&origin, &place));
                 if !logins.is_empty() {
                     self.request_password_menu(MenuRequest {
+                        generation: 0,
                         web_view: web_view.retain(),
                         frame: Some(frame),
                         origin,
@@ -464,6 +477,7 @@ impl BrowserWindowController {
         };
         let logins = passwords::with(|manager| manager.matching(&origin, &place));
         self.request_password_menu(MenuRequest {
+            generation: 0,
             web_view,
             frame,
             origin,
@@ -475,8 +489,12 @@ impl BrowserWindowController {
     /// Keeps `request` and shows its menu on the next pass of the run
     /// loop: a menu tracks the mouse in a loop of its own, which must not
     /// run inside WebKit's message delivery.
-    fn request_password_menu(&self, request: MenuRequest) {
-        self.ivars().passwords.borrow_mut().menu = Some(request);
+    fn request_password_menu(&self, mut request: MenuRequest) {
+        {
+            let mut state = self.ivars().passwords.borrow_mut();
+            request.generation = state.menu_state.request(page_key(&request.web_view));
+            state.menu = Some(request);
+        }
         let none: Option<&AnyObject> = None;
         unsafe {
             let _: () = msg_send![
@@ -493,11 +511,14 @@ impl BrowserWindowController {
     pub(super) fn show_requested_password_menu(&self) {
         let mtm = self.mtm();
         let (web_view, point, items) = {
-            let state = self.ivars().passwords.borrow();
+            let mut state = self.ivars().passwords.borrow_mut();
             let Some(request) = state.menu.as_ref() else {
                 return;
             };
-            if !self.is_selected_web_view(&request.web_view) {
+            // A request whose tab left the screen is dropped, not kept for
+            // a later menu (M2).
+            if !self.web_view_is_shown(&request.web_view) {
+                state.menu = None;
                 return;
             }
             let items = menu_items(request, self, mtm);
@@ -512,7 +533,20 @@ impl BrowserWindowController {
         for item in &items {
             menu.addItem(item);
         }
+        self.ivars()
+            .passwords
+            .borrow_mut()
+            .menu_state
+            .shown(Instant::now());
         menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(&web_view));
+    }
+
+    /// Whether `web_view` is on screen in this window: the selected tab
+    /// or a pane of its split view.
+    fn web_view_is_shown(&self, web_view: &WKWebView) -> bool {
+        self.shown_web_views()
+            .iter()
+            .any(|shown| ptr::eq(&**shown, web_view))
     }
 
     /// A menu with one disabled line and Manage Passwords…, under the
@@ -531,14 +565,34 @@ impl BrowserWindowController {
         );
     }
 
-    /// An item of the field menu was chosen: its tag is the login's place
-    /// in the request. Asks the lock gate, then fills.
-    pub(super) fn fill_chosen_login(&self, index: usize) {
+    /// An item of the field menu was chosen; `encoded` is its
+    /// `field_menu::Choice`. It fills only when it belongs to the request
+    /// still current, in the tab still on screen, chosen after the menu's
+    /// grace (M1, M2). Then the lock gate asks, and the login is sent.
+    pub(super) fn fill_chosen_login(&self, encoded: &str) {
+        let Some(choice) = Choice::decode(encoded) else {
+            return;
+        };
         let request = self.ivars().passwords.borrow_mut().menu.take();
         let Some(request) = request else {
             return;
         };
-        let Some(login) = request.logins.get(index).cloned() else {
+        let shown = self.web_view_is_shown(&request.web_view);
+        let accepted = self.ivars().passwords.borrow_mut().menu_state.accept(
+            &choice,
+            page_key(&request.web_view),
+            shown,
+            Instant::now(),
+        );
+        if !accepted || request.generation != choice.generation {
+            return;
+        }
+        let Some(login) = request
+            .logins
+            .iter()
+            .find(|login| login.id == choice.login)
+            .cloned()
+        else {
             return;
         };
         let reason =
@@ -644,7 +698,7 @@ fn menu_items(
             mtm,
         ));
     }
-    for (index, login) in request.logins.iter().enumerate() {
+    for login in &request.logins {
         let name = if login.username.is_empty() {
             text(Text::PasswordNoUsername).to_string()
         } else {
@@ -659,7 +713,11 @@ fn menu_items(
             )
         };
         unsafe { item.setTarget(Some(target)) };
-        item.setTag(isize::try_from(index).unwrap_or(isize::MAX));
+        let choice = Choice {
+            generation: request.generation,
+            login: login.id.clone(),
+        };
+        unsafe { item.setRepresentedObject(Some(&NSString::from_str(&choice.encode()))) };
         // The site under the name, as the decision page shows it.
         let subtitle = NSString::from_str(&login.origin.display_host());
         item.setSubtitle(Some(&subtitle));

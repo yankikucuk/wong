@@ -17,6 +17,7 @@
 //!   tests, and how metadata is written into a Keychain item.
 //! - `import`: Bitwarden's JSON and CSV exports.
 
+pub mod field_menu;
 pub mod frames;
 pub mod import;
 pub mod keychain_record;

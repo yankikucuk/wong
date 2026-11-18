@@ -1,0 +1,235 @@
+//! When the field menu may open and which choice in it counts (security
+//! review M1 and M2; ADR 0048, "The field menu").
+//!
+//! A page can move the focus and can post messages through wong's script
+//! whenever it likes, so the menu's rules do not trust timing the page
+//! controls:
+//!
+//! - every request gets a new generation; an item carries the generation
+//!   and the login's id, and a choice counts only for the request still
+//!   current, in the tab still on screen (M2);
+//! - a choice made within [`SELECTION_GRACE`] of the menu appearing is
+//!   ignored: the click or key that was already on its way when the menu
+//!   opened must not pick a login (M1);
+//! - after the user dismisses the menu, it does not open again for that
+//!   tab for [`REOPEN_PAUSE`], so a page cannot keep pushing it back (M1).
+//!
+//! That the menu opens only after the user's own click or arrow key on
+//! the field is decided in the script (trusted events only).
+
+use std::time::{Duration, Instant};
+
+use super::login::LoginId;
+
+/// How long after the menu appears a choice is ignored.
+pub const SELECTION_GRACE: Duration = Duration::from_millis(400);
+
+/// How long the menu stays closed for a tab after it was dismissed.
+pub const REOPEN_PAUSE: Duration = Duration::from_millis(1500);
+
+/// What a menu item stands for: its request's generation and the login.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub generation: u64,
+    pub login: LoginId,
+}
+
+impl Choice {
+    /// The text kept in the item (`representedObject`): `generation:id`.
+    pub fn encode(&self) -> String {
+        format!("{}:{}", self.generation, self.login.as_str())
+    }
+
+    /// The choice an item's text stands for, or `None` for anything else.
+    pub fn decode(text: &str) -> Option<Choice> {
+        let (generation, login) = text.split_once(':')?;
+        Some(Choice {
+            generation: generation.parse().ok()?,
+            login: LoginId::parse(login)?,
+        })
+    }
+}
+
+/// The menu's state in one window.
+#[derive(Clone, Debug, Default)]
+pub struct FieldMenuState {
+    generation: u64,
+    /// The tab (page key) and generation of the request waiting or shown.
+    current: Option<(usize, u64)>,
+    shown_at: Option<Instant>,
+    /// The tab whose menu was dismissed last, and when.
+    dismissed: Option<(usize, Instant)>,
+}
+
+impl FieldMenuState {
+    /// Whether a menu may be asked for in tab `page` now: not within
+    /// [`REOPEN_PAUSE`] of being dismissed there.
+    pub fn may_open(&self, page: usize, now: Instant) -> bool {
+        !self.dismissed.is_some_and(|(dismissed_page, at)| {
+            dismissed_page == page
+                && now
+                    .checked_duration_since(at)
+                    .is_none_or(|waited| waited < REOPEN_PAUSE)
+        })
+    }
+
+    /// A new request for tab `page`; returns its generation. Every older
+    /// request's items stop counting.
+    pub fn request(&mut self, page: usize) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.current = Some((page, self.generation));
+        self.shown_at = None;
+        self.generation
+    }
+
+    /// The generation of the request waiting for tab `page`, if it is the
+    /// current one.
+    pub fn current_for(&self, page: usize) -> Option<u64> {
+        self.current
+            .filter(|(current_page, _)| *current_page == page)
+            .map(|(_, generation)| generation)
+    }
+
+    /// The menu of the current request appeared at `now`.
+    pub fn shown(&mut self, now: Instant) {
+        self.shown_at = Some(now);
+    }
+
+    /// The menu closed without a choice.
+    pub fn dismissed(&mut self, now: Instant) {
+        if let Some((page, _)) = self.current.take() {
+            self.dismissed = Some((page, now));
+        }
+        self.shown_at = None;
+    }
+
+    /// Whether `choice`, made at `now` in the menu of tab `page`, counts:
+    /// it belongs to the current request of that tab, the tab is still on
+    /// screen (`tab_selected`), and the menu has been open for at least
+    /// [`SELECTION_GRACE`]. A counted choice ends the request.
+    pub fn accept(
+        &mut self,
+        choice: &Choice,
+        page: usize,
+        tab_selected: bool,
+        now: Instant,
+    ) -> bool {
+        let current = self.current == Some((page, choice.generation));
+        let waited = self.shown_at.is_some_and(|shown| {
+            now.checked_duration_since(shown)
+                .is_some_and(|open| open >= SELECTION_GRACE)
+        });
+        let accepted = current && tab_selected && waited;
+        if accepted {
+            self.current = None;
+            self.shown_at = None;
+        }
+        accepted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn login() -> LoginId {
+        LoginId::from_random_bytes([4; 16])
+    }
+
+    fn at(start: Instant, milliseconds: u64) -> Instant {
+        start + Duration::from_millis(milliseconds)
+    }
+
+    #[test]
+    fn choices_round_trip_through_the_item() {
+        let choice = Choice {
+            generation: 42,
+            login: login(),
+        };
+        assert_eq!(Choice::decode(&choice.encode()), Some(choice));
+        assert_eq!(Choice::decode("42"), None);
+        assert_eq!(Choice::decode("x:0404"), None);
+        assert_eq!(Choice::decode("1:not-an-id"), None);
+    }
+
+    #[test]
+    fn a_choice_counts_after_the_grace_in_the_current_request() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let generation = state.request(7);
+        state.shown(start);
+        let choice = Choice {
+            generation,
+            login: login(),
+        };
+        assert!(state.accept(&choice, 7, true, at(start, 500)));
+        assert!(!state.accept(&choice, 7, true, at(start, 900)), "only once");
+    }
+
+    #[test]
+    fn a_choice_right_after_the_menu_appeared_is_ignored() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let generation = state.request(7);
+        state.shown(start);
+        let choice = Choice {
+            generation,
+            login: login(),
+        };
+        assert!(!state.accept(&choice, 7, true, at(start, 100)));
+        assert!(state.accept(&choice, 7, true, at(start, 450)));
+    }
+
+    #[test]
+    fn an_older_request_or_another_tab_fills_nothing() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let old = state.request(7);
+        let _newer = state.request(8);
+        state.shown(start);
+        let stale = Choice {
+            generation: old,
+            login: login(),
+        };
+        assert!(!state.accept(&stale, 7, true, at(start, 900)));
+        assert!(!state.accept(&stale, 8, true, at(start, 900)));
+        assert_eq!(state.current_for(7), None);
+    }
+
+    #[test]
+    fn a_tab_that_is_no_longer_shown_fills_nothing() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let generation = state.request(7);
+        state.shown(start);
+        let choice = Choice {
+            generation,
+            login: login(),
+        };
+        assert!(!state.accept(&choice, 7, false, at(start, 900)));
+    }
+
+    #[test]
+    fn a_menu_never_shown_takes_no_choice() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let generation = state.request(7);
+        let choice = Choice {
+            generation,
+            login: login(),
+        };
+        assert!(!state.accept(&choice, 7, true, at(start, 900)));
+    }
+
+    #[test]
+    fn a_dismissed_menu_stays_closed_for_a_while_in_its_tab() {
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        state.request(7);
+        state.shown(start);
+        state.dismissed(at(start, 100));
+        assert!(!state.may_open(7, at(start, 1000)));
+        assert!(state.may_open(8, at(start, 1000)));
+        assert!(state.may_open(7, at(start, 1700)));
+    }
+}

@@ -2280,8 +2280,14 @@ define_class!(
         /// A login in the field menu; its tag is its place in the menu.
         #[unsafe(method(fillChosenLogin:))]
         fn fill_chosen_login_action(&self, sender: &NSMenuItem) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                self.fill_chosen_login(index);
+            // The item carries its request's generation and the login's
+            // id (`field_menu::Choice`).
+            let choice = sender
+                .representedObject()
+                .and_then(|object| object.downcast::<NSString>().ok())
+                .map(|text| text.to_string());
+            if let Some(choice) = choice {
+                self.fill_chosen_login(&choice);
             }
         }
 
