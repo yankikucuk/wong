@@ -232,6 +232,9 @@ pub fn text(key: Text) -> &'static str {
         Text::RefusalWrongHeader => "başlığı bu listeye ait değil",
         Text::RefusalFilterCount => "yaklaşık {bundled} yerine {found} filtre",
         Text::RefusalTooManyRules => "{rules} kural WebKit listelerine sığmıyor",
+        Text::RefusalWholeSiteExceptions => {
+            "sitelerin tamamında engellemeyi kapatan {count} yeni istisna ekliyor"
+        }
         Text::RefusalCompile => "WebKit derleyemedi ({message})",
         Text::SiteBlockingCategories => "Engellenenler",
 

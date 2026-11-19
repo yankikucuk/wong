@@ -73,6 +73,8 @@ pub enum Refusal {
     FilterCount { found: u64, bundled: u64 },
     /// The rules would not fit WebKit's lists.
     TooManyRules { rules: u64 },
+    /// It adds more whole-site exceptions than routine changes do.
+    WholeSiteExceptions { added: u64 },
     /// WebKit did not compile the rules (its message).
     Compile { message: String },
 }

@@ -1237,12 +1237,17 @@ Still open:
   useless without updates, and decision 87/7B allows only updates the
   user starts; how to keep it fresh without automatic downloads is an
   open question for the owner.
-- **Ordinary exceptions no longer cross categories.** With one merged
-  list an EasyList exception (`@@||cdn.example/ads.js`) also lifted a
-  matching EasyPrivacy block. Each category is its own WebKit list now,
-  and an exception only reaches rules in its own list; whole-site
-  `$document` exceptions are still copied everywhere. No breakage was
+- **Exceptions no longer cross categories.** With one merged list an
+  EasyList exception (`@@||cdn.example/ads.js`) also lifted a matching
+  EasyPrivacy block. Each category is its own WebKit list now, and an
+  exception only reaches rules in its own category, whole-site
+  `$document` exceptions included (security review H1). No breakage was
   seen; a site that breaks can be switched off with the shield.
+- **Public suffixes are recognised by shape.** A whole-site exception is
+  refused when its site is one label or looks like `com.tr` (two labels,
+  the first of two or three letters, the last a country code). wong has
+  no public suffix list; a real site of that shape (`bbc.co`) loses its
+  whole-site exception, which errs towards blocking.
 - **A selector WebKit cannot use costs its batch.** WebKit compiles a
   hiding rule with a selector it cannot parse and then hides nothing with
   that rule (up to 100 selectors). The converter now skips selectors that

@@ -184,6 +184,9 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::TooManyRules { rules } => {
             text(Text::RefusalTooManyRules).replace("{rules}", &rules.to_string())
         }
+        Refusal::WholeSiteExceptions { added } => {
+            text(Text::RefusalWholeSiteExceptions).replace("{count}", &added.to_string())
+        }
         Refusal::Compile { message } => text(Text::RefusalCompile).replace("{message}", message),
     }
 }
@@ -230,6 +233,7 @@ mod tests {
                 bundled: 2,
             },
             Refusal::TooManyRules { rules: 1 },
+            Refusal::WholeSiteExceptions { added: 21 },
             Refusal::Compile {
                 message: "x".into(),
             },

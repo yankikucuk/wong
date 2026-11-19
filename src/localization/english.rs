@@ -231,6 +231,9 @@ pub fn text(key: Text) -> &'static str {
         Text::RefusalWrongHeader => "its header is not this list's",
         Text::RefusalFilterCount => "{found} filters instead of about {bundled}",
         Text::RefusalTooManyRules => "{rules} rules do not fit WebKit's lists",
+        Text::RefusalWholeSiteExceptions => {
+            "it adds {count} exceptions that turn blocking off for whole sites"
+        }
         Text::RefusalCompile => "WebKit could not compile it ({message})",
         Text::SiteBlockingCategories => "Blocking",
 

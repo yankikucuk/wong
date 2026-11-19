@@ -8,8 +8,9 @@
 //! cookie notices, …) is converted to WebKit content rules
 //! (`filter_converter`) and compiled by WebKit's `WKContentRuleListStore`,
 //! which caches the compiled form on disk. Later launches only look the
-//! cached lists up, found by a hash of the category's list text, the
-//! whole-site exceptions of every category, and the converter version.
+//! cached lists up, found by a hash of the category's list text and the
+//! converter version. A category's exceptions, whole-site ones included,
+//! come from its own lists only (ADR 0050, security review H1).
 //!
 //! One category is one network list and one element hiding list (more
 //! when a category is longer than WebKit's limit; see
@@ -164,9 +165,8 @@ thread_local! {
     static RUNTIME: RefCell<BTreeMap<Category, CategoryRuntime>> = const { RefCell::new(BTreeMap::new()) };
     /// The text each list is used with, by list id; bundled when absent.
     static TEXTS: RefCell<BTreeMap<&'static str, ListText>> = const { RefCell::new(BTreeMap::new()) };
-    /// What [`current_whole_site_exceptions`] and [`current_hash`] worked
-    /// out from `TEXTS`; cleared whenever `TEXTS` changes.
-    static CURRENT_SHARED: RefCell<Option<Rc<Vec<String>>>> = const { RefCell::new(None) };
+    /// What [`current_hash`] worked out from `TEXTS`; cleared whenever
+    /// `TEXTS` changes.
     static CURRENT_HASHES: RefCell<BTreeMap<Category, u64>> = const { RefCell::new(BTreeMap::new()) };
     static QUEUE: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
     /// A job is running.
@@ -404,7 +404,6 @@ fn job_finished() {
 
 fn run_prepare(category: Category) {
     let texts = texts_of(category, &[]);
-    let shared = current_whole_site_exceptions();
     let hash = current_hash(category);
     let loaded_hash = RUNTIME.with_borrow(|runtime| {
         runtime
@@ -421,7 +420,6 @@ fn run_prepare(category: Category) {
         category,
         hash,
         texts,
-        shared,
         Box::new(move |result| {
             match result {
                 Ok(lists) => install(category, hash, lists),
@@ -456,15 +454,12 @@ fn run_try(
         .map(|(list, text)| (list.id, ListText::Updated(text.clone())))
         .collect();
     let texts = texts_of(category, &replaced);
-    let shared = whole_site_exceptions(&replaced);
-    let shared_changed = shared != current_whole_site_exceptions();
-    let hash = content_hash(category, &texts, &shared);
+    let hash = content_hash(category, &texts);
     RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = true);
     Attempt::begin(
         category,
         hash,
         texts,
-        shared,
         Box::new(move |result| {
             match result {
                 Ok(lists) => {
@@ -481,12 +476,6 @@ fn run_try(
                     } else {
                         // Compiled only to check it; the category is off.
                         mark_idle(category);
-                    }
-                    if shared_changed {
-                        // Every other category carries the whole-site
-                        // exceptions, so those that are loaded get
-                        // them too (their old lists stay until then).
-                        refresh_loaded_categories(Some(category));
                     }
                     done(Ok(()));
                 }
@@ -517,13 +506,13 @@ fn mark_idle(category: Category) {
     RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = false);
 }
 
-/// Queues a reload of every loaded category (except `except`) from the
-/// current texts; each keeps its lists until the new ones are ready.
-fn refresh_loaded_categories(except: Option<Category>) {
+/// Queues a reload of every loaded category from the current texts;
+/// each keeps its lists until the new ones are ready.
+fn refresh_loaded_categories() {
     let loaded: Vec<Category> = RUNTIME.with_borrow(|runtime| {
         runtime
             .iter()
-            .filter(|(category, entry)| entry.ready && Some(**category) != except)
+            .filter(|(_, entry)| entry.ready)
             .map(|(category, _)| *category)
             .collect()
     });
@@ -552,7 +541,7 @@ pub(crate) fn try_texts(
 pub(crate) fn use_bundled_texts() {
     TEXTS.with_borrow_mut(BTreeMap::clear);
     texts_changed();
-    refresh_loaded_categories(None);
+    refresh_loaded_categories();
     run_next_job();
 }
 
@@ -576,56 +565,20 @@ fn texts_of(
         .collect()
 }
 
-/// The whole-site exceptions of every list as they are used now,
-/// worked out once per change of the texts (reading every list takes a
-/// few milliseconds).
-fn current_whole_site_exceptions() -> Rc<Vec<String>> {
-    if let Some(shared) = CURRENT_SHARED.with_borrow(Clone::clone) {
-        return shared;
-    }
-    let shared = whole_site_exceptions(&[]);
-    CURRENT_SHARED.set(Some(shared.clone()));
-    shared
-}
-
 /// The hash of `category`'s lists as they are used now (see
 /// [`content_hash`]), worked out once per change of the texts.
 fn current_hash(category: Category) -> u64 {
     if let Some(hash) = CURRENT_HASHES.with_borrow(|hashes| hashes.get(&category).copied()) {
         return hash;
     }
-    let hash = content_hash(
-        category,
-        &texts_of(category, &[]),
-        &current_whole_site_exceptions(),
-    );
+    let hash = content_hash(category, &texts_of(category, &[]));
     CURRENT_HASHES.with_borrow_mut(|hashes| hashes.insert(category, hash));
     hash
 }
 
 /// Forgets what was worked out from the texts, after they changed.
 fn texts_changed() {
-    CURRENT_SHARED.set(None);
     CURRENT_HASHES.with_borrow_mut(BTreeMap::clear);
-}
-
-/// The whole-site exceptions of every list, with `replaced` taking the
-/// place of the current texts. Every category's lists carry them.
-fn whole_site_exceptions(replaced: &[(&'static str, ListText)]) -> Rc<Vec<String>> {
-    let mut sites: Vec<String> = catalog::LISTS
-        .iter()
-        .flat_map(|list| {
-            let text = replaced
-                .iter()
-                .find(|(id, _)| *id == list.id)
-                .map(|(_, text)| text.clone())
-                .unwrap_or_else(|| current_text(list));
-            filter_converter::whole_site_exceptions(text.as_str())
-        })
-        .collect();
-    sites.sort();
-    sites.dedup();
-    Rc::new(sites)
 }
 
 // MARK: Loading or compiling one category
@@ -640,7 +593,6 @@ struct Attempt {
     hash: u64,
     store: Retained<WKContentRuleListStore>,
     texts: RefCell<Vec<(&'static FilterList, ListText)>>,
-    shared: Rc<Vec<String>>,
     /// The lists found or compiled, by position.
     lists: RefCell<Vec<Option<Retained<WKContentRuleList>>>>,
     /// Lookups not answered yet.
@@ -664,7 +616,6 @@ impl Attempt {
         category: Category,
         hash: u64,
         texts: Vec<(&'static FilterList, ListText)>,
-        shared: Rc<Vec<String>>,
         done: AttemptDone,
     ) {
         let Some(store) = rule_list_store() else {
@@ -676,7 +627,6 @@ impl Attempt {
             hash,
             store,
             texts: RefCell::new(texts),
-            shared,
             lists: RefCell::new(Vec::new()),
             lookups_pending: Cell::new(0),
             waiting: RefCell::new(VecDeque::new()),
@@ -745,7 +695,7 @@ impl Attempt {
     fn compile(self: &Rc<Self>) {
         let texts = std::mem::take(&mut *self.texts.borrow_mut());
         let sources: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
-        let rules = filter_converter::convert_with_whole_site_exceptions(&sources, &self.shared);
+        let rules = filter_converter::convert(&sources);
         drop(sources);
         drop(texts);
         eprintln!(
@@ -935,14 +885,9 @@ fn complete_set(names: &[String], prefix: &str) -> Option<usize> {
     complete.then_some(total)
 }
 
-/// FNV-1a over the category's list texts, the whole-site exceptions and
-/// the converter version. Stable across Rust versions, unlike
+/// FNV-1a over the category's list texts and the converter version. Stable across Rust versions, unlike
 /// `DefaultHasher`, so cached lists survive toolchain updates.
-fn content_hash(
-    category: Category,
-    texts: &[(&'static FilterList, ListText)],
-    whole_site_exceptions: &[String],
-) -> u64 {
+fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -> u64 {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
     let add = |hash: u64, bytes: &[u8]| {
@@ -955,10 +900,6 @@ fn content_hash(
         hash = add(hash, list.id.as_bytes());
         hash = add(hash, &[0]);
         hash = add(hash, text.as_str().as_bytes());
-        hash = add(hash, &[0]);
-    }
-    for site in whole_site_exceptions {
-        hash = add(hash, site.as_bytes());
         hash = add(hash, &[0]);
     }
     add(hash, &filter_converter::CONVERTER_VERSION.to_le_bytes())
@@ -1143,16 +1084,12 @@ mod tests {
     }
 
     #[test]
-    fn the_hash_follows_texts_exceptions_and_category() {
+    fn the_hash_follows_texts_and_category() {
         let list = &catalog::LISTS[0];
         let text = |content: &str| vec![(list, ListText::Updated(Rc::from(content)))];
-        let base = content_hash(Category::Ads, &text("a"), &[]);
-        assert_ne!(base, content_hash(Category::Ads, &text("b"), &[]));
-        assert_ne!(
-            base,
-            content_hash(Category::Ads, &text("a"), &["bank.example".to_string()])
-        );
-        assert_ne!(base, content_hash(Category::Trackers, &text("a"), &[]));
-        assert_eq!(base, content_hash(Category::Ads, &text("a"), &[]));
+        let base = content_hash(Category::Ads, &text("a"));
+        assert_ne!(base, content_hash(Category::Ads, &text("b")));
+        assert_ne!(base, content_hash(Category::Trackers, &text("a")));
+        assert_eq!(base, content_hash(Category::Ads, &text("a")));
     }
 }

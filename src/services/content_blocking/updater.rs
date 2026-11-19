@@ -19,7 +19,9 @@
 //!    than 20 MB (the download stops there);
 //! 2. it is UTF-8 text whose header is a filter list's (`[Adblock Plus`
 //!    or `!`) naming the expected list (`! Title:`);
-//! 3. it has within ±50% of the bundled copy's filters;
+//! 3. it has within ±50% of the bundled copy's filters, and at most
+//!    [`MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS`] whole-site exceptions the
+//!    bundled copy does not have;
 //! 4. it converts within the rule limit (split or refused,
 //!    `filter_converter::LayeredRules`);
 //! 5. WebKit compiles the result.
@@ -34,6 +36,7 @@ use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::catalog::{self, Category, FilterList, ListHeader};
+use super::filter_converter;
 use super::list_store::{ListStore, Refusal, UpdateResult};
 use super::{ListText, Unavailable};
 use crate::services::own_requests::{self, Failure, Request};
@@ -43,6 +46,12 @@ use crate::services::settings;
 pub const SIZE_FACTOR: usize = 3;
 /// A downloaded copy is never larger than this (bytes).
 pub const SIZE_CEILING: usize = 20 * 1024 * 1024;
+/// A downloaded copy may add at most this many whole-site exceptions
+/// (`@@||site^$document`, `$elemhide`) to the bundled copy's. Each turns
+/// the category off on a site; EasyList has one today, so dozens of new
+/// ones mean something other than routine maintenance (security review
+/// H1).
+pub const MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS: usize = 20;
 
 /// Which lists an update fetches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,10 +116,25 @@ pub fn check_download(list: &FilterList, current: &str, body: Vec<u8>) -> Result
             bundled: bundled as u64,
         });
     }
+    let added = new_whole_site_exceptions(list.bundled, &text);
+    if added > MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS {
+        return Err(Refusal::WholeSiteExceptions {
+            added: added as u64,
+        });
+    }
     if text == current {
         return Ok(Checked::Unchanged);
     }
     Ok(Checked::Candidate(text))
+}
+
+/// How many whole-site exceptions `candidate` has that `bundled` has not.
+fn new_whole_site_exceptions(bundled: &str, candidate: &str) -> usize {
+    let known = filter_converter::whole_site_exceptions(bundled);
+    filter_converter::whole_site_exceptions(candidate)
+        .iter()
+        .filter(|site| known.binary_search(site).is_err())
+        .count()
 }
 
 /// Whether `found` filters is within ±50% of the bundled copy's.
@@ -401,7 +425,7 @@ pub fn facts() -> (Vec<ListFacts>, Option<u64>) {
 /// check the rule limit decides before WebKit is asked.
 #[cfg(test)]
 fn conversion_result(texts: &[&str], limit: usize) -> Result<usize, Refusal> {
-    let rules = super::filter_converter::convert(texts);
+    let rules = filter_converter::convert(texts);
     let mut count = 0;
     for kind in [rules.network, rules.cosmetic] {
         count += kind
@@ -490,6 +514,38 @@ mod tests {
             check_download(list, "", with_filters(bundled)),
             Ok(Checked::Candidate(_))
         ));
+    }
+
+    /// Security review H1: an update must not bring a flood of
+    /// exceptions that turn a category off on whole sites.
+    #[test]
+    fn a_copy_adding_many_whole_site_exceptions_is_refused() {
+        let list = easylist();
+        let with_exceptions = |count: usize| {
+            let mut text = list.bundled.to_string();
+            for index in 0..count {
+                text.push_str(&format!("\n@@||site{index}.example^$document"));
+            }
+            text.into_bytes()
+        };
+        assert!(matches!(
+            check_download(
+                list,
+                list.bundled,
+                with_exceptions(MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS)
+            ),
+            Ok(Checked::Candidate(_))
+        ));
+        assert_eq!(
+            check_download(
+                list,
+                list.bundled,
+                with_exceptions(MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS + 1)
+            ),
+            Err(Refusal::WholeSiteExceptions {
+                added: (MAXIMUM_NEW_WHOLE_SITE_EXCEPTIONS + 1) as u64
+            })
+        );
     }
 
     #[test]

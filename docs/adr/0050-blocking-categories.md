@@ -96,8 +96,8 @@ texts and a conversion test. KNOWN-ISSUES lists what it needs first.
 
 Each category is converted on its own into one network list and one
 element hiding list (`filter_converter`). A category is identified in
-WebKit's store by an FNV-1a hash of its list texts, the whole-site
-exceptions of every category and the converter version; each list's
+WebKit's store by an FNV-1a hash of its list texts and the converter
+version; each list's
 identifier is `wong.<category>.<hash>.<index>-<total>`, so a set cut
 short by a crash is recognised as incomplete and compiled again.
 
@@ -112,17 +112,19 @@ short by a crash is recognised as incomplete and compiled again.
 - **One job at a time.** Lookups, conversions, compiles and update
   attempts run as one queue, so only one list is ever in WebKit's
   compiler (memory, ADR 0034).
-- **Whole-site exceptions everywhere.** `@@||site^$document` turns every
-  list off on that site in Adblock Plus, whichever list it comes from. The
-  converter already copied such exceptions into both of a list's kinds;
-  now the whole-site exceptions of every bundled category are copied into
-  every list of every category, so they keep working across categories
-  without making one category's lists depend on which others are on.
-- **Other exceptions stay in their category.** An ordinary exception
-  (`@@||cdn.example/ads.js`) cancels only rules of its own WebKit list. A
-  merged list let an EasyList exception lift an EasyPrivacy block; now it
-  does not. Both lists carry the exceptions their own rules need, so this
-  is expected to matter rarely; a site it breaks can be switched off with
+- **Exceptions stay in their category, whole-site ones too.** An
+  exception cancels only rules of its own WebKit list, and every
+  exception, `@@||site^$document` included, comes from the category's
+  own lists. A merged list let an EasyList exception lift an EasyPrivacy
+  block; now it does not. In Adblock Plus a whole-site exception of any
+  list turns every list off on that site; the first version of this
+  record copied them into every category, so an updated optional list
+  could have turned Ads and Trackers off (security review H1, fixed).
+  The converter copies a category's whole-site exceptions into both of
+  its kinds, and refuses those that name a public suffix or look like one
+  (`com.tr`, `co.uk`, a single label) and those limited with `domain=`.
+  Each list carries the exceptions its own rules need, so this is
+  expected to matter rarely; a site it breaks can be switched off with
   the shield.
 - **Global and per-site switches on top.** The switch for all blocking
   (decision 28, `ProtectionEnabled`) and the per-site switch
@@ -200,7 +202,8 @@ conversion and compile):
    20 MB; the download is cancelled at the cap.
 2. **Header**: UTF-8 text whose first line is `[Adblock Plus` or a `!`
    comment, with a `! Title:` naming the expected list.
-3. **Filter count**: within ±50% of the bundled copy's.
+3. **Filter count**: within ±50% of the bundled copy's; and at most 20
+   whole-site exceptions the bundled copy does not have.
 4. **Conversion**: within the rule limit (split or refused, above).
 5. **Compile**: WebKit compiles the category with the new copy. The
    compile runs beside the lists in use, which stay attached; pages are

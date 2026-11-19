@@ -27,8 +27,8 @@
 //! 4. blocks that name `$document` or `$popup`,
 //! 5. exceptions that name `$popup`,
 //! 6. sites where blocking is off altogether (`@@||site^$document`),
-//!    from this category's lists and from every other category's
-//!    ([`convert_with_whole_site_exceptions`]).
+//!    from this category's own lists, never naming a public suffix
+//!    ([`whole_site_exception_site`]).
 //!
 //! A WebKit list holds at most [`WEBKIT_RULE_LIMIT`] rules. The output is
 //! kept as runs of acting rules and of exceptions ([`LayeredRules`]), so
@@ -60,9 +60,9 @@ use serde_json::{Value, json};
 ///
 /// 2: plain filters no longer block pages and pop-ups; `$document` and
 /// `$popup` blocks are converted (ADR 0035, F25).
-/// 3: one set of lists per category, whole-site exceptions of every
-/// category in each, long lists split instead of cut, malformed
-/// selectors skipped (ADR 0050).
+/// 3: one set of lists per category, long lists split instead of cut,
+/// malformed selectors and suffix-wide or `domain=` whole-site
+/// exceptions skipped (ADR 0050).
 pub const CONVERTER_VERSION: u32 = 3;
 
 /// WebKit refuses lists with more rules than this.
@@ -490,22 +490,8 @@ enum DomainCondition {
     Except(Vec<String>),
 }
 
-/// Converts the given filter lists (their full text) into WebKit rules
-/// (tests; wong itself always passes the whole-site exceptions).
-#[cfg(test)]
+/// Converts the given filter lists (their full text) into WebKit rules.
 pub fn convert(lists: &[&str]) -> ConvertedRules {
-    convert_with_whole_site_exceptions(lists, &[])
-}
-
-/// Converts `lists` like [`convert`], and also lifts every rule on the
-/// sites in `whole_site_exceptions` (from [`whole_site_exceptions`] of
-/// other lists): a whole-site exception (`@@||site^$document`) of any
-/// category turns every category off on that site, as one exception does
-/// for every subscribed list in Adblock Plus (ADR 0050).
-pub fn convert_with_whole_site_exceptions(
-    lists: &[&str],
-    whole_site_exceptions: &[String],
-) -> ConvertedRules {
     let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
     let mut collector = Collector {
         network_blocks: RuleList::with_capacity(list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE),
@@ -516,33 +502,68 @@ pub fn convert_with_whole_site_exceptions(
             collector.add_line(line.trim());
         }
     }
-    for site in whole_site_exceptions {
-        collector.document_exceptions.push(site.clone());
-        collector.element_hiding_exceptions.push(site.clone());
-    }
     collector.finish()
 }
 
-/// The sites `list` turns all blocking off for (`@@||site^$document`),
-/// lowercase, sorted, each once. Only lines that could be such a filter
-/// are parsed, so this reads a whole list in a few milliseconds.
+/// The sites `list` turns blocking or element hiding off for as a whole
+/// (`@@||site^$document`, `$elemhide`, `$generichide`) and that the
+/// converter accepts ([`whole_site_exception_site`]), lowercase, sorted,
+/// each once. The updater counts them to refuse a copy that suddenly
+/// adds many (ADR 0050, security review H1).
 pub fn whole_site_exceptions(list: &str) -> Vec<String> {
     let mut sites: Vec<String> = list
         .lines()
         .map(str::trim)
-        .filter(|line| line.starts_with("@@||") && line.contains("doc"))
         .filter_map(|line| {
-            let (pattern, options) = split_options(&line[2..]);
+            let rule = line
+                .strip_prefix("@@")
+                .filter(|rule| rule.starts_with("||"))?;
+            let (pattern, options) = split_options(rule);
             let options = parse_options(options)?;
-            options
-                .document
-                .then(|| plain_site_pattern(pattern))
-                .flatten()
+            if !(options.document || options.element_hiding) {
+                return None;
+            }
+            whole_site_exception_site(pattern, &options)
         })
         .collect();
     sites.sort();
     sites.dedup();
     sites
+}
+
+/// The site a whole-site exception (`@@||site^$document` or
+/// `$elemhide`) names, if the converter takes it. Such an exception turns
+/// a category off on the site and every site under it, so one naming a
+/// public suffix would turn it off for a whole country. Refused:
+///
+/// - patterns that are not a plain `||site^`;
+/// - exceptions limited with `domain=`, which WebKit cannot express for
+///   a whole-site exception (they used to be taken without the limit);
+/// - sites that are or look like a public suffix
+///   ([`could_be_public_suffix`]).
+fn whole_site_exception_site(pattern: &str, options: &Options) -> Option<String> {
+    if options.domains.is_some() {
+        return None;
+    }
+    let site = plain_site_pattern(pattern)?;
+    (!could_be_public_suffix(&site)).then_some(site)
+}
+
+/// Whether `site` is, or looks like, a public suffix: a single label
+/// (`com`, `tr`), or two labels where the first has two or three
+/// letters and the last is a two-letter country code (`com.tr`, `co.uk`,
+/// `ne.jp`). wong carries no public suffix list (decision 80/4A rules one
+/// out for the password manager, and one list for both areas would tie
+/// them together); this shape covers the second-level suffixes that
+/// matter, and errs towards keeping blocking on (`bbc.co`, a real site,
+/// loses its whole-site exception).
+fn could_be_public_suffix(site: &str) -> bool {
+    let labels: Vec<&str> = site.split('.').collect();
+    match labels.as_slice() {
+        [_] => true,
+        [first, last] => (2..=3).contains(&first.len()) && last.len() == 2,
+        _ => false,
+    }
 }
 
 impl Collector {
@@ -617,8 +638,9 @@ impl Collector {
         };
 
         if is_exception && (options.document || options.element_hiding) {
-            // Page-level exceptions only map for "||site^" patterns.
-            let Some(site) = plain_site_pattern(pattern) else {
+            // Page-level exceptions only map for "||site^" patterns, and
+            // only for sites that are not a public suffix.
+            let Some(site) = whole_site_exception_site(pattern, &options) else {
                 return false;
             };
             if options.document {
@@ -1677,26 +1699,54 @@ mod tests {
         );
     }
 
-    /// A whole-site exception of one category is copied into the network
-    /// and the element hiding list of every other one.
+    /// A whole-site exception goes into both kinds of its own category's
+    /// lists, and nowhere else: `convert` sees only the category's lists.
     #[test]
-    fn whole_site_exceptions_of_other_lists_reach_both_kinds() {
-        let other = "! Title: other\n@@||bank.example^$document\n@@||shop.example^$elemhide\n@@||x.example/ads^$document\n@@||Bank.example^$document,third-party";
-        let sites = whole_site_exceptions(other);
-        assert_eq!(sites, vec!["bank.example".to_string()]);
-        let rules = convert_with_whole_site_exceptions(&["##.ad", "||ads.example^"], &sites);
+    fn whole_site_exceptions_reach_both_kinds_of_their_category() {
+        let rules = convert(&["##.ad", "||ads.example^", "@@||bank.example^$document"]);
         for kind in [rules.network.rules(), rules.cosmetic.rules()] {
             let last = kind.last().unwrap();
             assert_eq!(last["action"]["type"], "ignore-previous-rules");
             assert_eq!(last["trigger"]["if-domain"], json!(["*bank.example"]));
         }
-        // Given twice (by the list itself and by another), it is there once.
-        let rules = convert_with_whole_site_exceptions(
-            &["||ads.example^", "@@||bank.example^$document"],
-            &sites,
+    }
+
+    /// Security review H1: a list must not turn blocking off for a whole
+    /// country, or for a site only on some pages it cannot name.
+    #[test]
+    fn whole_site_exceptions_never_name_a_public_suffix_or_a_domain_limit() {
+        for refused in [
+            "@@||com.tr^$document",
+            "@@||co.uk^$document",
+            "@@||tr^$document",
+            "@@||com^$elemhide",
+            "@@||ne.jp^$generichide",
+            "@@||bank.example^$document,domain=other.example",
+        ] {
+            let rules = convert(&["||ads.example^", "##.ad", refused]);
+            assert_eq!(rules.skipped, 1, "{refused}");
+            for kind in [rules.network.rules(), rules.cosmetic.rules()] {
+                assert!(
+                    kind.iter()
+                        .all(|rule| rule["trigger"]["if-domain"].is_null()),
+                    "{refused}"
+                );
+            }
+        }
+        assert!(could_be_public_suffix("com.tr"));
+        assert!(could_be_public_suffix("org"));
+        assert!(!could_be_public_suffix("cnn.com"));
+        assert!(!could_be_public_suffix("hurriyet.com.tr"));
+        assert!(!could_be_public_suffix("bank.example"));
+    }
+
+    #[test]
+    fn whole_site_exceptions_of_a_list_are_counted_as_the_converter_takes_them() {
+        let list = "! Title: x\n@@||bank.example^$document\n@@||shop.example^$elemhide\n@@||x.example/ads^$document\n@@||Bank.example^$document,third-party\n@@||com.tr^$document\n@@||a.example^$document,domain=b.example\n@@||plain.example^";
+        assert_eq!(
+            whole_site_exceptions(list),
+            vec!["bank.example".to_string(), "shop.example".to_string()]
         );
-        let last = rules.network.rules().last().cloned().unwrap();
-        assert_eq!(last["trigger"]["if-domain"], json!(["*bank.example"]));
     }
 
     #[test]

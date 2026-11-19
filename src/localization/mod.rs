@@ -216,6 +216,8 @@ pub enum Text {
     RefusalFilterCount,
     /// Contains `{rules}`.
     RefusalTooManyRules,
+    /// Contains `{count}`.
+    RefusalWholeSiteExceptions,
     /// Contains `{message}`.
     RefusalCompile,
     SiteBlockingCategories,
