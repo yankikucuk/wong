@@ -260,29 +260,30 @@ pub(super) fn progress_text(fraction: Option<f64>) -> String {
     }
 }
 
+/// The picture of a finished download, read from its file, when it is
+/// one wong previews. The panel and the library's Downloads section both
+/// lead such a row with it.
+pub(super) fn download_preview(download: &DownloadSummary) -> Option<Retained<NSImage>> {
+    let path = download.path.as_deref().filter(|path| {
+        download.state == DownloadState::Finished && downloads::is_previewable_image(path)
+    })?;
+    NSImage::initWithContentsOfFile(
+        NSImage::alloc(),
+        &NSString::from_str(&path.to_string_lossy()),
+    )
+}
+
 /// What leads a download's row: the picture itself for a finished image,
 /// else a quiet document symbol.
 fn file_icon(download: &DownloadSummary) -> Retained<NSImage> {
-    download
-        .path
-        .as_deref()
-        .filter(|path| {
-            download.state == DownloadState::Finished && downloads::is_previewable_image(path)
-        })
-        .and_then(|path| {
-            NSImage::initWithContentsOfFile(
-                NSImage::alloc(),
-                &NSString::from_str(&path.to_string_lossy()),
-            )
-        })
-        .unwrap_or_else(|| {
-            controls::tinted_symbol_image(
-                "doc",
-                symbol_size::MEDIUM,
-                Weight::Regular,
-                &palette::TEXT_SECONDARY.color(),
-            )
-        })
+    download_preview(download).unwrap_or_else(|| {
+        controls::tinted_symbol_image(
+            "doc",
+            symbol_size::MEDIUM,
+            Weight::Regular,
+            &palette::TEXT_SECONDARY.color(),
+        )
+    })
 }
 
 #[cfg(test)]

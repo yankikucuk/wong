@@ -32,9 +32,9 @@ use std::ptr;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, sel};
+use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSColor, NSControl, NSImage, NSScrollView, NSSearchField, NSStackView, NSTextView,
+    NSColor, NSControl, NSScrollView, NSSearchField, NSStackView, NSTextView,
     NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSString};
@@ -461,16 +461,7 @@ fn download_row(
     } else {
         &download.file_name
     };
-    let preview = download
-        .path
-        .as_deref()
-        .filter(|path| finished && downloads::is_previewable_image(path))
-        .and_then(|path| {
-            NSImage::initWithContentsOfFile(
-                NSImage::alloc(),
-                &NSString::from_str(&path.to_string_lossy()),
-            )
-        });
+    let preview = super::downloads_panel::download_preview(download);
     let image = match &preview {
         Some(picture) => tab_views::list_picture(picture),
         None => tab_views::list_symbol("doc"),
