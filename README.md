@@ -105,7 +105,8 @@ colour of its own; its colour tokens come from the theme files (see
 Everything stays on this Mac, in
 `~/Library/Application Support/wong/library.sqlite3`. Private windows are
 never recorded, and history older than the chosen period (30 days by
-default) is removed at launch.
+default) is removed at launch, once a day while wong runs, and as soon as
+the period is changed in Settings.
 
 - **History** menu: recent pages, Show All History (⌘Y), Clear History….
   Clear History… removes, for the last hour, today, today and yesterday,
@@ -799,7 +800,8 @@ threat model).
   finds weak passwords (short, easy to guess, or among the 3,000 most
   common) and passwords used for more than one login, on this Mac only:
   nothing is sent anywhere, and the result is kept in memory until the
-  lock closes. The counts show above a switch that lists only those
+  lock closes (a minute when the lock asks every time). The counts show
+  above a switch that lists only those
   logins; rows say "weak" or "reused".
 - **Import Passwords…** reads an unencrypted export of Bitwarden (JSON
   or CSV), Chrome and other Chromium browsers, Firefox or Safari (CSV;
@@ -931,8 +933,9 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
 - **Tabs:** the layout (tabs in the sidebar or on top) and the density
   (Airy by default, or Compact for more tabs on screen), each chosen from
   two picture tiles showing what it looks like; whether hiding the sidebar
-  leaves an icon rail, what ⌃Tab steps through, when idle tabs go to
-  sleep, whether a tab shows a preview under a resting pointer (on by
+  leaves an icon rail (the rail's width is fixed; the sidebar's resize
+  handle only appears at full width), what ⌃Tab steps through, when idle
+  tabs go to sleep, whether a tab shows a preview under a resting pointer (on by
   default), **New Tab Page** (a sub-page with switches for the clock,
   favourites and recently visited sites), and which sites open in which
   workspace.
@@ -1019,7 +1022,7 @@ are their data and are not in the theme files. See
 cargo run                    # opens an empty window
 cargo run -- apple.com       # opens the given address or search text
 cargo run -- a.com b.org     # one tab per address
-cargo test                   # unit tests (address field rules)
+cargo test                   # unit tests (model, services, localization: about 950)
 cargo clippy -- -D warnings  # lint
 cargo fmt                    # format
 ```
@@ -1101,7 +1104,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 src/
   main.rs                    entry point; creates NSApplication
   app/                       application delegate and menu bar
-    app_delegate.rs          app lifecycle, new window / private window
+    app_delegate.rs          app lifecycle, launch and quit, app-wide menu actions and timers
     main_menu.rs             menu bar and shortcuts
     library_menus.rs         live History and Bookmarks menus
     menu_shortcuts.rs        puts the user's shortcuts on the menu bar
@@ -1134,6 +1137,8 @@ src/
     containers.rs            containers (separate cookie jars) and their rules (tested)
     proxies.rs               a store's proxy setting and its checks (tested)
     developer_tools.rs       which pages developer tools may look into (tested)
+    find_matches.rs          the find bar's match counter and its words (tested)
+    window_size.rs           the size a new window opens at (tested)
     address_input.rs         typed text -> URL or search; .i2p/.ygg names over http (tested)
     certificate_info.rs      what a certificate says and what is wrong with a refused one (tested)
     https_only.rs            which plain http pages open: local, "Open Anyway", overlay hosts behind a proxy (tested)
@@ -1151,10 +1156,12 @@ src/
                              matching, save or update, the lock, frames, page messages, the Keychain
                              record, the store trait, imports (Bitwarden JSON, Bitwarden, Chrome,
                              Firefox and Safari CSV), the CSV export, the generator and site rules,
-                             auto-fill's rules, weak and reused passwords (with the common list)
+                             auto-fill's rules, weak and reused passwords (with the common list);
+                             codes/: verification codes (ADR 0049): TOTP, Base32, otpauth and
+                             Google export links, code items, the code lock, import mapping
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
-    site_permissions.rs      remembered camera/microphone answers (tested)
+    site_permissions.rs      remembered camera, microphone, location and download answers (tested)
     zoom.rs                  page zoom steps (tested)
     service_worker_as_page.rs which MV3 manifests run their worker as a page, the rewrite, the scan (ADR 0047, tested)
     zip_listing.rs           a zip's entry names and links, checked before unpacking (tested)
@@ -1171,7 +1178,8 @@ src/
     proxy_configuration.rs   a store's proxy into WebKit (Network.framework), its Keychain password
     passwords/               the password manager's system side (ADR 0048): the Keychain store,
                              LocalAuthentication, the events that lock it, the concealed pasteboard,
-                             secure random bytes and the keyed hash, the private export file
+                             secure random bytes and the keyed hash, the private export file,
+                             QR codes read with Vision; manager/codes.rs: the codes (ADR 0049)
     test_certificate.rs      debug builds only: the local test page's certificate (ADR 0048)
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
@@ -1187,10 +1195,14 @@ src/
       assets/                the pages' HTML, CSS and JavaScript
         wong-pages.css       the one style sheet of every page in a tab (ADR 0041); colours via var() only
         start.html, start.js the new tab page: clock, search field, favourites, Customise
+        history.html, history.js  wong://history
+        bookmarks.html, bookmarks.js  wong://bookmarks, its folders and drag and drop
+        common.js            helpers the pages share: the api/ calls to the app
     downloads/               saving files, pause and resume, quarantine, the downloads list
       file_names.rs          safe, unique destination names (tested)
     reader/                  reader view
       page.rs                reader page HTML (tested)
+      reader.css             the reader page's style sheet
       vendor/                Mozilla Readability 0.6.0 and its licence
     session_store.rs         reading and writing the session file (tested)
     change_notices.rs        tells the windows that a service's data changed
@@ -1231,6 +1243,7 @@ src/
       tab_rename.rs          renaming tabs in place
       tab_selection.rs       selecting several tabs; dragging a tab to split
       keyboard_commands.rs   commands made for the keyboard: move tab, search tabs, click by letters
+      assets/link_hints.js   Click with the Keyboard: letters over links and controls
       keyboard_focus.rs      F6 between address field, sidebar and page; keys in the sidebar
       essentials.rs          Essentials and pinned tabs' home pages
       theme_panel.rs         the workspace theme panel
@@ -1271,10 +1284,12 @@ src/
       page_overrides.rs      tabs showing a generated page (reader, error)
       error_page.rs          explanation page for failed loads (tested)
       find_bar.rs            find in page
+      assets/find_matches.js counts the matches and which one is selected, in its own content world
       password_fill.rs       saving and filling logins: the frame checks, the field menu, ⌘\
-      password_bar.rs        the "Save password?" bar
+      password_bar.rs        the "Save password?" bar, and the "Code copied" note
+      code_fill.rs           verification codes in pages: the code menu, the copy after a fill (ADR 0049)
       assets/passwords.js    finds login forms and submits, fills; in its own content world
-      printing.rs            print and Export as PDF
+      printing.rs            print, Export as PDF and the screenshots
       waiting_view.rs        note shown while a page waits for protection
       page_theme.rs          the colour tokens handed to scripts that draw over pages (tested)
     settings_window/         the Settings window (ADR 0040)
@@ -1284,6 +1299,7 @@ src/
       *_pane.rs              one file per pane's sections (new_tab_pane: Tabs > New Tab Page)
       form.rs                row helpers the panes share
     welcome_window.rs        the first-launch tour
+    verification_codes.rs    adding and importing verification codes: QR, setup key, Google export (ADR 0049)
     extensions/              web extensions on WebKit's WKWebExtension API
       registry.rs            installed extensions list and copying (tested)
       actions.rs             toolbar button state, badge and button menu (tested)
@@ -1331,7 +1347,10 @@ src/
       search_shortcut_dialog.rs  the dialog that adds or edits a search shortcut and its scope
       proxy_dialog.rs        the dialog that sets a container's proxy
       password_dialogs.rs    editing and deleting a login, the import questions
+      code_dialogs.rs        a code's source, its confirmation, deleting it, the Google import mapping
   localization/              interface strings, one file per language (tested)
+    english.rs, turkish.rs   one exhaustive match of every string per language
+    icon_names.rs            spoken names of the workspace and container icons (tested)
 filter-lists/                bundled EasyList and EasyPrivacy, with licence
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)

@@ -143,15 +143,15 @@ Confirmed by reading and left as they are:
 - **Dropping a bookmark on a later sibling lands after it (F24).** The
   bookmarks page's comment says "before"; which one is wanted has not
   been decided, and the drag itself is still untried (see above).
+  Fixing it in `bookmarks.js` (send position − 1 when the row moves
+  down within its own folder) is one line once the owner picks
+  "before".
 - **A sleeping tab's set-up is done twice (F24).** `make_tab_in_store`
   installs the audio, style and scroll scripts on a content controller
   that `make_tab` replaces at once. Wasted work per tab put to sleep,
   nothing else.
 - **Extensions refresh every window once per loaded extension at
   launch (F24).** Small; left.
-- **GitHub sign-in timers (F24).** After a cancelled sign-in and a new
-  one, the old poll timer can mark the new attempt failed. The code is
-  dormant while no client id is set.
 - **Launching with addresses replaces the saved session (F24).**
   `wong https://…` opens only those addresses, and the next autosave
   writes over the saved windows. Documented behaviour; whether the
@@ -340,7 +340,8 @@ Performance:
   remove it.
 - **Measured, not worth changing:** converting the bundled filter lists
   takes about 0.1 s in a release build (WebKit's own compile is the long
-  part), and hashing them at launch takes a few milliseconds.
+  part), and hashing them at launch takes a few milliseconds, once per
+  launch.
 - **The first launch after the filter lists change still needs about
   590 MB for a while.** WebKit compiles the blocking rules inside
   wong's process, and its compiler takes about 380 MB by itself for
@@ -935,7 +936,9 @@ Performance:
   but triggered no menu shortcut at all (⌘F neither), and session-wide
   keys were not allowed; Edit > Fill Password, the command ⌘\\ is bound
   to, was chosen through accessibility instead, and the menu's shortcut
-  was read back as ⌘\\. Worth one real press.
+  was read back as ⌘\\. The owner pressed the real ⌘\\ on build 250
+  with a Turkish Q layout (where it is typed ⌘⌥ plus the ? key) and it
+  filled (2026-11-19).
 - **The field menu in a window that is not in front.** Edit > Fill
   Password chosen while wong is in the background opens the menu only
   sometimes (macOS closes pop-up menus of inactive apps). In front it
@@ -965,8 +968,6 @@ Performance:
 
 ### From the password manager, phase 2 (decision 81, ADR 0048 "Phase 2")
 
-- **Not reviewed yet.** Phase 2 waits for its own independent security
-  review before it is merged (decision 80).
 - **Auto-fill after a link from another site.** A login page reached by
   a link, a form or a script of another site is never auto-filled (wong
   cannot tell the user's click from a script there), and the tab stays
@@ -1060,3 +1061,75 @@ Performance:
   never removes it on its own.
 - **A cancelled code prompt after a fill** leaves the password filled
   and skips only the copy; the page bar says "Code not copied".
+
+### From the 2026-11-19 audit
+
+Found during the whole-codebase audit (decision 85) and deliberately left
+as they are, because a fix would change behaviour or needs a decision.
+
+- **Download previews are read from disk again and again.** While a
+  download runs, the downloads panel and the library's Downloads section
+  are refreshed about twice a second, and each refresh reads every
+  finished picture's file again (`downloads_panel::download_preview`). A
+  small thumbnail cache that keeps each picture's proportions would fix
+  it.
+- **The media card is rebuilt on every tab list refresh.**
+  `refresh_media_card` removes the card and builds a new one each time
+  the window's tab list is refreshed, even when nothing it shows
+  changed.
+- **A shared site icon is resized in place.** Row views call `setSize`
+  on the cached site icon itself (`tab_views::row_icon`, the media
+  card), so a later user of the same `NSImage` gets it at row size.
+  Cosmetic.
+- **The Shortcuts search rebuilds the whole Settings window.** Every
+  keystroke in Settings > Shortcuts' search field rebuilds the window
+  and puts the focus back into the new field.
+- **Shortcut Export… and Import….** Export… says nothing when the file
+  cannot be written, and Import… reads a file of any size.
+- **An extension's popup opens at the front window's button.** The
+  popup is anchored to the extension's button in the front standard
+  window, whichever window the action came from.
+- **A hidden Settings window is rebuilt on password changes.** Every
+  password change and every lock rebuilds the Settings window once it
+  was created, also while it is closed.
+- **The Boost sliders save on every report.** A slider reports many
+  times a second while dragged, and each report writes the site styles
+  to the settings.
+- **The whole-page screenshot is encoded on the main thread.** The PNG
+  of Save Screenshot of Whole Page… is made on the main thread, which
+  can pause the window for a very long page.
+- **HTTP login dialogs and registrable domains.** `is_same_site` in
+  `page_requests.rs` counts a host and any host under it as one site,
+  with no public suffix list: a page on `github.io` accepts a login
+  request from any `*.github.io` host, and the other way round.
+- **Downloads are addressed by their place in the list.** The buttons
+  and menus of a download carry its index, so a record removed between
+  showing a menu and clicking it can make the click act on another
+  download.
+- **Deleting single visits leaves them in the write-ahead log.**
+  `delete_visit` and `delete_visits_before` do not checkpoint SQLite's
+  WAL, unlike Clear History… (`delete_visits_since`), so removed rows
+  can linger in `library.sqlite3-wal` until SQLite checkpoints on its
+  own.
+- **GitHub sign-in with a failed user request.** `finish_sign_in`
+  stores an empty login name when `GET /user` fails. The code is
+  dormant while `CLIENT_ID` is empty.
+- **The reader does nothing for a page without an address.**
+  `reader::show` returns without a word when the web view has no URL.
+- **The zip listing's end record.** `zip_listing::find_end_record`
+  does not check that the archive comment's length reaches the end of
+  the file. A hardening note; no exploit was traced.
+- **Password and code menus:**
+  - Two "Code copied" notes within 5 seconds: the first note's timer
+    hides the second one early.
+  - If the passwords lock while the code menu is open under "Same as
+    passwords", a code shown in the menu stays until its period ends.
+  - `read_code_key` marks the code as damaged also when it is the
+    login's own binding check that failed.
+  - Saving a code with Replace deletes the old code before storing the
+    new one, so a failed write leaves the login with no code.
+  - The save offer's expiry check and the Settings reveal timer
+    (`performSelector:afterDelay:`) keep their controller alive until
+    they fire.
+  - The form script's `lastSent` keeps the last captured user name and
+    password in the page's content process, for its repeat check.
