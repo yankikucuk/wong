@@ -206,13 +206,15 @@ impl BrowserWindowController {
                 self.create_folder_with(&name, &keys);
             }
             Shared::SplitView { tabs } => {
-                self.open_shared_tabs(&tabs);
-                let count = tabs.len();
-                let opened: Vec<Retained<WKWebView>> = {
-                    let list = self.ivars().tabs.borrow();
-                    let start = list.len().saturating_sub(count);
-                    list.iter().skip(start).cloned().collect()
-                };
+                let keys = self.open_shared_tabs(&tabs);
+                let opened: Vec<Retained<WKWebView>> = self
+                    .ivars()
+                    .tabs
+                    .borrow()
+                    .iter()
+                    .filter(|tab| keys.contains(&page_key(tab)))
+                    .cloned()
+                    .collect();
                 *self.ivars().split_group.borrow_mut() = opened;
                 self.show_selected_tab();
                 self.schedule_refresh();
