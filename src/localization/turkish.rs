@@ -227,6 +227,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ListUpdatedCopy => "güncellenmiş kopya kullanılıyor",
         Text::ListResultUpdated => "Güncellendi",
         Text::ListResultUpToDate => "Güncel",
+        Text::ListResultNotKept => "wong kapanana kadar güncel, ama kaydedilemedi: {reason}",
         Text::ListResultRefused => "Önceki kopya kullanılıyor: {reason}",
         Text::RefusalNoAnswer => "sunucu cevap vermedi",
         Text::RefusalStatus => "sunucu {status} ile cevap verdi",

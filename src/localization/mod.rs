@@ -205,6 +205,8 @@ pub enum Text {
     ListResultUpdated,
     ListResultUpToDate,
     /// Contains `{reason}`.
+    ListResultNotKept,
+    /// Contains `{reason}`.
     ListResultRefused,
     RefusalNoAnswer,
     /// Contains `{status}`.

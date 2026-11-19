@@ -53,6 +53,10 @@ pub enum UpdateResult {
     Updated,
     /// The server had the copy wong already uses.
     UpToDate,
+    /// The new copy passed every check and is in use until wong quits,
+    /// but could not be written to disk (the message says why); the next
+    /// launch uses the previous copy again.
+    NotKept { message: String },
     /// The update was refused; the previous copy stays in use.
     Refused { reason: Refusal },
 }

@@ -182,6 +182,21 @@ fn refusal_for(unavailable: &Unavailable) -> Refusal {
     }
 }
 
+/// How a compiled copy's update ended, given whether writing it to disk
+/// worked (security review L4: a copy that could not be kept was
+/// reported as updated).
+fn kept_result(stored: std::io::Result<()>) -> UpdateResult {
+    match stored {
+        Ok(()) => UpdateResult::Updated,
+        Err(error) => {
+            eprintln!("wong: could not keep an updated filter list: {error}");
+            UpdateResult::NotKept {
+                message: error.to_string(),
+            }
+        }
+    }
+}
+
 /// The refusal for a request without a usable response.
 fn refusal_for_request(failure: Failure, list: &FilterList) -> Refusal {
     match failure {
@@ -378,14 +393,7 @@ fn try_candidates(run: Rc<Run>) {
         super::try_texts(category, texts, move |outcome| {
             for (list, text) in kept {
                 let result = match &outcome {
-                    Ok(()) => match tried.store.replace(list, &text) {
-                        Ok(()) => UpdateResult::Updated,
-                        Err(error) => {
-                            // In use until wong quits, but not kept.
-                            eprintln!("wong: could not keep {}: {error}", list.id);
-                            UpdateResult::Updated
-                        }
-                    },
+                    Ok(()) => kept_result(tried.store.replace(list, &text)),
                     Err(unavailable) => UpdateResult::Refused {
                         reason: refusal_for(unavailable),
                     },
@@ -689,6 +697,18 @@ mod tests {
         ] {
             assert_eq!(base(refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_is_not_reported_as_updated() {
+        assert_eq!(kept_result(Ok(())), UpdateResult::Updated);
+        let failed = kept_result(Err(std::io::Error::other("disk full")));
+        assert_eq!(
+            failed,
+            UpdateResult::NotKept {
+                message: "disk full".into()
+            }
+        );
     }
 
     #[test]

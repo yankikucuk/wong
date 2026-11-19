@@ -226,6 +226,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ListUpdatedCopy => "updated copy in use",
         Text::ListResultUpdated => "Updated",
         Text::ListResultUpToDate => "Up to date",
+        Text::ListResultNotKept => "Updated until wong quits, but it could not be saved: {reason}",
         Text::ListResultRefused => "Kept the previous copy: {reason}",
         Text::RefusalNoAnswer => "the server did not answer",
         Text::RefusalStatus => "the server answered {status}",

@@ -227,7 +227,9 @@ request in flight is cancelled, nothing is tried or recorded, and every
 list keeps its copy. Once all lists are in, the checked copies compile
 (seconds) and cannot be cancelled (security review L1).
 
-**Storage and rollback.** Accepted copies are kept in
+**Storage and rollback.** A copy that compiled but could not be written
+to disk is in use until wong quits and Settings says it was not saved
+(security review L4). Accepted copies are kept in
 `~/Library/Application Support/wong/FilterLists/<list>.txt`, never in the
 app bundle, written beside the old copy and renamed over it. That file is
 always the last good copy: on any failure it is left as it is (or the

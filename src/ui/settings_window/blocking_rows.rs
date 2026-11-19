@@ -169,6 +169,9 @@ fn result_text(result: &UpdateResult) -> String {
     match result {
         UpdateResult::Updated => text(Text::ListResultUpdated).to_string(),
         UpdateResult::UpToDate => text(Text::ListResultUpToDate).to_string(),
+        UpdateResult::NotKept { message } => {
+            text(Text::ListResultNotKept).replace("{reason}", message)
+        }
         UpdateResult::Refused { reason } => {
             text(Text::ListResultRefused).replace("{reason}", &refusal_text(reason))
         }
