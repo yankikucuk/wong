@@ -12,8 +12,12 @@
 //! 4. this is the first try since the page committed: one fill per
 //!    navigation, whatever the outcome;
 //! 5. the navigation did not reach this origin from another one: no
-//!    server redirect from another origin, and no script or meta refresh
-//!    of another origin's page sending the tab here ([`NavigationTrail`]);
+//!    server redirect from another origin, and not started by a page of
+//!    another origin, whether by a link, a form, a script or a meta
+//!    refresh ([`NavigationTrail`]). wong cannot tell a page's script
+//!    from the user's click on that page, so it does not try: the address
+//!    field, bookmarks and the page's own origin may lead to an
+//!    auto-fill, another site's page may not;
 //! 6. the login form posts to this same origin (or has no action);
 //! 7. exactly one login matches the page (`matching::login_matches`):
 //!    with two or more, the user chooses, so nothing is filled;
@@ -90,19 +94,19 @@ pub struct NavigationTrail {
     /// Every origin the main frame's request had, in order: the first
     /// request and each server redirect.
     origins: Vec<Option<Origin>>,
-    /// The origin of the page that sent the tab here by script or a meta
-    /// refresh (a navigation of type "other" from a document), if any.
-    sent_by_script_from: Option<Origin>,
+    /// The origin of the page that started the navigation
+    /// (`WKNavigationAction.sourceFrame`), if a page did.
+    initiated_from: Option<Origin>,
 }
 
 impl NavigationTrail {
-    /// A navigation started for `address`, sent by a script or meta
-    /// refresh of a document of `script_origin` (`None` for a link the
-    /// user clicked, a form, the address field, history).
-    pub fn started(address: Option<&str>, script_origin: Option<Origin>) -> NavigationTrail {
+    /// A navigation started for `address` by a page of `initiator` (a
+    /// link, a form, a script, a meta refresh), or by wong itself (the
+    /// address field, a bookmark, a restored tab) when `None`.
+    pub fn started(address: Option<&str>, initiator: Option<Origin>) -> NavigationTrail {
         NavigationTrail {
             origins: vec![address.and_then(Origin::parse)],
-            sent_by_script_from: script_origin,
+            initiated_from: initiator,
         }
     }
 
@@ -113,16 +117,16 @@ impl NavigationTrail {
 
     /// Whether the page that committed at `page` was reached from another
     /// origin: a request or redirect on the way had another (or no
-    /// readable) origin, or another origin's script sent the tab here.
+    /// readable) origin, or a page of another origin started it.
     pub fn reached_from_other_origin(&self, page: &Origin) -> bool {
         let redirected_across = self
             .origins
             .iter()
             .any(|origin| origin.as_ref() != Some(page));
         let sent_from_elsewhere = self
-            .sent_by_script_from
+            .initiated_from
             .as_ref()
-            .is_some_and(|sender| sender != page);
+            .is_some_and(|initiator| initiator != page);
         redirected_across || sent_from_elsewhere
     }
 }
@@ -367,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn a_script_of_another_origin_sending_the_tab_here_is_skipped() {
+    fn a_page_of_another_origin_sending_the_tab_here_is_skipped() {
         let mut case = Case::allowed();
         case.trail = Some(NavigationTrail::started(
             Some("https://bank.example/login"),

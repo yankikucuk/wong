@@ -1083,6 +1083,71 @@ pub fn text(key: Text) -> &'static str {
             "{count} logins have a user name that is too long or holds control characters, and are left out."
         }
         Text::SettingsPasswordDamaged => "damaged: changed outside wong, never filled",
+        Text::PasswordBarAutoFill => "Auto-fill on this site",
+        Text::PasswordGeneratorUse => "Use Strong Password",
+        Text::PasswordGeneratorStrength => "{password} · {bits} bits",
+        Text::PasswordGeneratorShortened => {
+            "This site allows only {count} characters: a weaker password"
+        }
+        Text::PasswordGeneratorRulesIgnored => {
+            "The site's password rules could not all be met: check that it accepts this one"
+        }
+        Text::PasswordGeneratorPrivate => "Private window: this password will not be saved",
+        Text::PasswordGeneratorAnother => "Generate Another",
+        Text::PasswordGeneratorUnavailable => {
+            "This site's password limits contradict each other: type a password yourself"
+        }
+        Text::PasswordGeneratorRefusedTitle => "The password was not filled",
+        Text::PasswordGeneratorRefused => {
+            "The field's own rules refuse the generated password. Type a password yourself, or change the generator in Settings > Passwords."
+        }
+        Text::SettingsPasswordsGeneratorTitle => "Password Generator",
+        Text::SettingsPasswordsGeneratorLength => "Length",
+        Text::SettingsPasswordsGeneratorLengthSubtitle => {
+            "Letters, digits and symbols; the dashes between groups come on top"
+        }
+        Text::SettingsPasswordsGeneratorGroups => "Readable groups",
+        Text::SettingsPasswordsGeneratorGroupsSubtitle => {
+            "Groups of six joined by dashes, easy to read out"
+        }
+        Text::SettingsPasswordsGeneratorSymbols => "Symbols",
+        Text::SettingsPasswordsGeneratorSymbolsSubtitle => "Adds !#$%&*+.:=?@_~",
+        Text::SettingsPasswordsGeneratorExample => "Example: {password} · {bits} bits",
+        Text::SettingsPasswordsGeneratorNote => {
+            "New-password fields offer a generated password in their menu, after your click. Generating needs no unlock: it shows nothing saved. Sites' own limits (maxlength, passwordrules) come first."
+        }
+        Text::SettingsPasswordsSecurityTitle => "Security",
+        Text::SettingsPasswordsSecurityCheck => "Check Passwords",
+        Text::SettingsPasswordsSecurityUnchecked => "Find weak and reused passwords",
+        Text::SettingsPasswordsSecurityCounts => "{weak} weak · {reused} reused · {count} checked",
+        Text::SettingsPasswordsSecurityFine => "No weak or reused passwords among {count}",
+        Text::SettingsPasswordsSecurityFilter => "Show only weak and reused",
+        Text::SettingsPasswordsSecurityNote => {
+            "Checked on this Mac only, after an unlock: nothing is sent anywhere, and the result is kept in memory until the lock closes. A password is weak when it is short, easy to guess, or one of the most common ones."
+        }
+        Text::PasswordTagWeak => "weak",
+        Text::PasswordTagReused => "reused",
+        Text::PasswordTagAutoFill => "auto-fill",
+        Text::PasswordReasonSecurity => "check your saved passwords",
+        Text::PasswordReasonExport => "export your passwords to an unencrypted file",
+        Text::SettingsPasswordsExport => "Export Passwords…",
+        Text::PasswordExportTitle => "Export passwords to an unencrypted file?",
+        Text::PasswordExportWarning => {
+            "The file is not encrypted: it holds every saved password in plain text, and anything that can read the file can use them. Save it outside synced folders, import it where you need it, then delete it. Do not open it in a spreadsheet. You will be asked to unlock again."
+        }
+        Text::PasswordExportConfirm => "Export…",
+        Text::PasswordExportPanelMessage => {
+            "Choose where to save the unencrypted file. Avoid folders that sync to iCloud or other services."
+        }
+        Text::PasswordExportDoneTitle => "Passwords exported",
+        Text::PasswordExportDone => {
+            "{count} passwords were written to {file}. Only you can read the file, and it is left out of backups. Delete it as soon as you have imported it."
+        }
+        Text::PasswordExportLeftOut => "{count} damaged or unreadable items were left out.",
+        Text::PasswordExportFailedTitle => "The file could not be written",
+        Text::PasswordExportFailed => "Nothing was exported. Choose another place.",
+        Text::PasswordEditAutoFill => "Auto-fill:",
+        Text::PasswordEditAutoFillSwitch => "Fill when the page loads (if unlocked)",
         Text::PasswordMenuUnknownPlace => {
             "Passwords are off in this tab: wong cannot tell which container it belongs to"
         }

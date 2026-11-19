@@ -23,6 +23,11 @@ pub struct Submission {
     /// Where the form posts, when it says (`<form action>`); `None` for
     /// script-driven logins.
     pub action: Option<String>,
+    /// The password is the one wong generated and filled into this form
+    /// (a pending offer, ADR 0048 "Phase 2: the generator"). The "Never"
+    /// list does not silence it: the user asked for a new password here,
+    /// and without the bar it would be lost.
+    pub generated: bool,
 }
 
 /// What the bar does.
@@ -76,7 +81,7 @@ pub fn decide(
     if submission.password.is_empty() {
         return Offer::Nothing(Quiet::EmptyPassword);
     }
-    if never.contains(container, &submission.origin) {
+    if !submission.generated && never.contains(container, &submission.origin) {
         return Offer::Nothing(Quiet::NeverForSite);
     }
     match existing_login(submission, place, logins) {
@@ -134,6 +139,7 @@ mod tests {
             username: username.to_string(),
             password: Secret::new(password.to_string()),
             action: None,
+            generated: false,
         }
     }
 
@@ -223,6 +229,23 @@ mod tests {
         assert_eq!(
             decide(&typed, &Place::Shared, &[], &never, never_same),
             Offer::Save
+        );
+    }
+
+    #[test]
+    fn a_generated_password_is_offered_even_on_a_never_site() {
+        let mut never = NeverList::default();
+        never.add("", &origin("https://example.com"));
+        let mut generated = submission("https://example.com", "alice", "fake-generated");
+        generated.generated = true;
+        assert_eq!(
+            decide(&generated, &Place::Shared, &[], &never, never_same),
+            Offer::Save
+        );
+        assert_eq!(
+            decide(&generated, &Place::Private, &[], &never, never_same),
+            Offer::Nothing(Quiet::PrivateWindow),
+            "but never in a private window"
         );
     }
 

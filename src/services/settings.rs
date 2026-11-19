@@ -55,6 +55,7 @@ const GITHUB_LOGIN_KEY: &str = "GitHubLogin";
 const WELCOME_SHOWN_KEY: &str = "WelcomeShown";
 const PASSWORD_LOCK_TIMEOUT_KEY: &str = "PasswordLockTimeout";
 const PASSWORD_NEVER_SITES_KEY: &str = "PasswordNeverSites";
+const PASSWORD_GENERATOR_KEY: &str = "PasswordGenerator";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,6 +308,23 @@ pub fn password_never_list() -> crate::model::passwords::never_list::NeverList {
 
 pub fn set_password_never_list(list: &crate::model::passwords::never_list::NeverList) {
     write_string(PASSWORD_NEVER_SITES_KEY, Some(&list.to_json()));
+}
+
+/// The password generator's length and switches (decision 80, 7A); the
+/// default (24, groups, no symbols) unless the user chose otherwise.
+pub fn password_generator() -> crate::model::passwords::generator::GeneratorSettings {
+    read_string(PASSWORD_GENERATOR_KEY)
+        .and_then(|code| crate::model::passwords::generator::GeneratorSettings::from_code(&code))
+        .unwrap_or_default()
+}
+
+/// Saves the generator's settings. The default removes the key.
+pub fn set_password_generator(generator: crate::model::passwords::generator::GeneratorSettings) {
+    let is_default = generator == crate::model::passwords::generator::GeneratorSettings::DEFAULT;
+    write_string(
+        PASSWORD_GENERATOR_KEY,
+        (!is_default).then(|| generator.code()).as_deref(),
+    );
 }
 
 /// Whether the welcome window was shown once (decision 42).

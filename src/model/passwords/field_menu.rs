@@ -50,6 +50,48 @@ impl Choice {
     }
 }
 
+/// What a generator item of the menu does (phase 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeneratorAction {
+    /// Fill the password shown in the item.
+    Use,
+    /// Make another one and show the menu again.
+    Another,
+}
+
+/// What a generator item stands for: its request's generation and what
+/// it does. It follows the same rules as a login's [`Choice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GeneratorChoice {
+    pub generation: u64,
+    pub action: GeneratorAction,
+}
+
+impl GeneratorChoice {
+    /// The text kept in the item: `generation:use` or
+    /// `generation:another`.
+    pub fn encode(&self) -> String {
+        let action = match self.action {
+            GeneratorAction::Use => "use",
+            GeneratorAction::Another => "another",
+        };
+        format!("{}:{action}", self.generation)
+    }
+
+    pub fn decode(text: &str) -> Option<GeneratorChoice> {
+        let (generation, action) = text.split_once(':')?;
+        let action = match action {
+            "use" => GeneratorAction::Use,
+            "another" => GeneratorAction::Another,
+            _ => return None,
+        };
+        Some(GeneratorChoice {
+            generation: generation.parse().ok()?,
+            action,
+        })
+    }
+}
+
 /// The menu's state in one window.
 #[derive(Clone, Debug, Default)]
 pub struct FieldMenuState {
@@ -106,7 +148,19 @@ impl FieldMenuState {
         tab_selected: bool,
         now: Instant,
     ) -> bool {
-        let current = self.current == Some((page, choice.generation));
+        self.accept_generation(choice.generation, page, tab_selected, now)
+    }
+
+    /// [`Self::accept`] for an item of request `generation`, whatever it
+    /// stands for (a login or a generator item).
+    pub fn accept_generation(
+        &mut self,
+        generation: u64,
+        page: usize,
+        tab_selected: bool,
+        now: Instant,
+    ) -> bool {
+        let current = self.current == Some((page, generation));
         let waited = self.shown_at.is_some_and(|shown| {
             now.checked_duration_since(shown)
                 .is_some_and(|open| open >= SELECTION_GRACE)
@@ -142,6 +196,38 @@ mod tests {
         assert_eq!(Choice::decode("42"), None);
         assert_eq!(Choice::decode("x:0404"), None);
         assert_eq!(Choice::decode("1:not-an-id"), None);
+    }
+
+    #[test]
+    fn generator_choices_round_trip_and_obey_the_grace() {
+        for action in [GeneratorAction::Use, GeneratorAction::Another] {
+            let choice = GeneratorChoice {
+                generation: 9,
+                action,
+            };
+            assert_eq!(GeneratorChoice::decode(&choice.encode()), Some(choice));
+        }
+        assert_eq!(GeneratorChoice::decode("9:fill"), None);
+        assert_eq!(
+            GeneratorChoice::decode(
+                &Choice {
+                    generation: 9,
+                    login: login()
+                }
+                .encode()
+            ),
+            None
+        );
+        let start = Instant::now();
+        let mut state = FieldMenuState::default();
+        let generation = state.request(3);
+        state.shown(start);
+        assert!(!state.accept_generation(generation, 3, true, at(start, 100)));
+        assert!(state.accept_generation(generation, 3, true, at(start, 450)));
+        assert!(
+            !state.accept_generation(generation, 3, true, at(start, 900)),
+            "only once"
+        );
     }
 
     #[test]

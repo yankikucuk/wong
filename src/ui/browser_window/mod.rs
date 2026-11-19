@@ -657,6 +657,8 @@ define_class!(
         ) {
             let policy = self.decide_navigation(web_view, action);
             self.note_navigation_action(action, policy);
+            // Which page asked, for auto-fill's rules (`password_fill`).
+            self.note_password_navigation(web_view, action);
             self.apply_script_rule(action, preferences);
             if policy != WKNavigationActionPolicy::Download {
                 return decision_handler.call((policy, ptr::NonNull::from(preferences)));
@@ -675,9 +677,23 @@ define_class!(
             });
         }
 
+        /// A main-frame navigation started: auto-fill's trail begins.
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn web_view_did_start_provisional(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.password_navigation_started(web_view);
+        }
+
+        /// The server redirected the main frame: auto-fill's trail notes
+        /// where to.
+        #[unsafe(method(webView:didReceiveServerRedirectForProvisionalNavigation:))]
+        fn web_view_did_redirect(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.password_navigation_redirected(web_view);
+        }
+
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view, navigation);
+            self.password_navigation_committed(web_view);
             // Whatever committed, no generated page is on its way any more.
             self.ivars().generated_page_loads.borrow_mut().remove(&page_key(web_view));
             // The page with the password field is gone. Cleared only when
@@ -2288,6 +2304,19 @@ define_class!(
                 .map(|text| text.to_string());
             if let Some(choice) = choice {
                 self.fill_chosen_login(&choice);
+            }
+        }
+
+        /// A generator item of the field menu: Use Strong Password or
+        /// Generate Another (`field_menu::GeneratorChoice`).
+        #[unsafe(method(generatorItemChosen:))]
+        fn generator_item_chosen(&self, sender: &NSMenuItem) {
+            let choice = sender
+                .representedObject()
+                .and_then(|object| object.downcast::<NSString>().ok())
+                .map(|text| text.to_string());
+            if let Some(choice) = choice {
+                self.choose_generator_item(&choice);
             }
         }
 

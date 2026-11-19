@@ -1094,6 +1094,75 @@ pub fn text(key: Text) -> &'static str {
             "{count} girişin kullanıcı adı çok uzun ya da kontrol karakteri içeriyor ve dışarıda bırakılır."
         }
         Text::SettingsPasswordDamaged => "bozuk: wong dışında değiştirilmiş, doldurulmaz",
+        Text::PasswordBarAutoFill => "Bu sitede kendiliğinden doldur",
+        Text::PasswordGeneratorUse => "Güçlü Şifreyi Kullan",
+        Text::PasswordGeneratorStrength => "{password} · {bits} bit",
+        Text::PasswordGeneratorShortened => {
+            "Bu site yalnızca {count} karaktere izin veriyor: daha zayıf bir şifre"
+        }
+        Text::PasswordGeneratorRulesIgnored => {
+            "Sitenin şifre kurallarının hepsi karşılanamadı: bu şifreyi kabul ettiğini kontrol et"
+        }
+        Text::PasswordGeneratorPrivate => "Gizli pencere: bu şifre kaydedilmeyecek",
+        Text::PasswordGeneratorAnother => "Başka Bir Tane Üret",
+        Text::PasswordGeneratorUnavailable => {
+            "Bu sitenin şifre sınırları birbiriyle çelişiyor: şifreyi kendin yaz"
+        }
+        Text::PasswordGeneratorRefusedTitle => "Şifre doldurulmadı",
+        Text::PasswordGeneratorRefused => {
+            "Alanın kendi kuralları üretilen şifreyi kabul etmiyor. Şifreyi kendin yaz ya da üreticiyi Ayarlar > Şifreler'den değiştir."
+        }
+        Text::SettingsPasswordsGeneratorTitle => "Şifre Üretici",
+        Text::SettingsPasswordsGeneratorLength => "Uzunluk",
+        Text::SettingsPasswordsGeneratorLengthSubtitle => {
+            "Harfler, rakamlar ve simgeler; gruplar arasındaki tireler buna eklenir"
+        }
+        Text::SettingsPasswordsGeneratorGroups => "Okunabilir gruplar",
+        Text::SettingsPasswordsGeneratorGroupsSubtitle => {
+            "Tirelerle birleşen altılı gruplar, okuması kolay"
+        }
+        Text::SettingsPasswordsGeneratorSymbols => "Simgeler",
+        Text::SettingsPasswordsGeneratorSymbolsSubtitle => "!#$%&*+.:=?@_~ ekler",
+        Text::SettingsPasswordsGeneratorExample => "Örnek: {password} · {bits} bit",
+        Text::SettingsPasswordsGeneratorNote => {
+            "Yeni şifre alanları, tıkladığında menülerinde üretilmiş bir şifre önerir. Üretmek kilit açmayı gerektirmez: kayıtlı hiçbir şey göstermez. Sitelerin kendi sınırları (maxlength, passwordrules) önce gelir."
+        }
+        Text::SettingsPasswordsSecurityTitle => "Güvenlik",
+        Text::SettingsPasswordsSecurityCheck => "Şifreleri Denetle",
+        Text::SettingsPasswordsSecurityUnchecked => "Zayıf ve tekrar kullanılan şifreleri bul",
+        Text::SettingsPasswordsSecurityCounts => {
+            "{weak} zayıf · {reused} tekrar kullanılmış · {count} denetlendi"
+        }
+        Text::SettingsPasswordsSecurityFine => {
+            "{count} şifre içinde zayıf ya da tekrar kullanılan yok"
+        }
+        Text::SettingsPasswordsSecurityFilter => "Yalnızca zayıf ve tekrar kullanılanları göster",
+        Text::SettingsPasswordsSecurityNote => {
+            "Yalnızca bu Mac'te, kilit açıldıktan sonra denetlenir: hiçbir yere bir şey gönderilmez, sonuç kilit kapanana kadar yalnızca bellekte tutulur. Kısa, tahmini kolay ya da en yaygın şifrelerden biri olan şifre zayıftır."
+        }
+        Text::PasswordTagWeak => "zayıf",
+        Text::PasswordTagReused => "tekrar kullanılmış",
+        Text::PasswordTagAutoFill => "kendiliğinden dolar",
+        Text::PasswordReasonSecurity => "kayıtlı şifrelerini denetlemek",
+        Text::PasswordReasonExport => "şifrelerini şifrelenmemiş bir dosyaya aktarmak",
+        Text::SettingsPasswordsExport => "Şifreleri Dışa Aktar…",
+        Text::PasswordExportTitle => "Şifreler şifrelenmemiş bir dosyaya aktarılsın mı?",
+        Text::PasswordExportWarning => {
+            "Dosya şifrelenmemiştir: kayıtlı her şifreyi düz metin olarak içerir ve dosyayı okuyabilen her şey onları kullanabilir. Eşitlenen klasörlerin dışına kaydet, gereken yere aktar, sonra sil. Bir hesap tablosunda açma. Kilidi yeniden açman istenecek."
+        }
+        Text::PasswordExportConfirm => "Dışa Aktar…",
+        Text::PasswordExportPanelMessage => {
+            "Şifrelenmemiş dosyanın kaydedileceği yeri seç. iCloud'a ya da başka servislere eşitlenen klasörlerden kaçın."
+        }
+        Text::PasswordExportDoneTitle => "Şifreler dışa aktarıldı",
+        Text::PasswordExportDone => {
+            "{count} şifre {file} dosyasına yazıldı. Dosyayı yalnızca sen okuyabilirsin ve yedeklere girmez. İçe aktardıktan hemen sonra sil."
+        }
+        Text::PasswordExportLeftOut => "{count} bozuk ya da okunamayan kayıt dışarıda bırakıldı.",
+        Text::PasswordExportFailedTitle => "Dosya yazılamadı",
+        Text::PasswordExportFailed => "Hiçbir şey dışa aktarılmadı. Başka bir yer seç.",
+        Text::PasswordEditAutoFill => "Kendiliğinden:",
+        Text::PasswordEditAutoFillSwitch => "Sayfa açılınca doldur (kilit açıksa)",
         Text::PasswordMenuUnknownPlace => {
             "Bu sekmede şifreler kapalı: wong sekmenin hangi kapsayıcıya ait olduğunu bilemiyor"
         }

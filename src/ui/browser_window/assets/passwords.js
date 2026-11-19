@@ -6,10 +6,14 @@
 // It never says which site it runs on: wong reads that from WebKit's
 // frame info. It reports
 //   {kind: "capture", username, password, action}  after a login submit,
-//   {kind: "focus", field, rect}                   when a login field gets
-//                                                   focus or a click,
-// and offers wongPasswordsFill(...) for wong to call in this world and
-// this frame only. It fills nothing by itself.
+//   {kind: "focus", field, rect, open_menu,        when a login field gets
+//    new_password, rules}                          focus or a click,
+//   {kind: "login_form", action}                   once, in the main frame,
+//                                                   when a page has a login
+//                                                   form (for auto-fill),
+// and offers wongPasswordsFill(...), wongPasswordsFillGenerated(...) and
+// wongPasswordsAutoFill(...) for wong to call in this world and this
+// frame only. It fills nothing by itself.
 //
 // The capture switch (CAPTURE_ENABLED) is written in by wong before
 // injection: false in private windows, which never report captures
@@ -55,6 +59,57 @@
 
   function isTextField(element) {
     return isInput(element) && TEXT_TYPES.has(element.type);
+  }
+
+  // Words a sign-up form says about itself (ADR 0048, "Phase 2: the
+  // generator"), in English and Turkish.
+  const SIGN_UP_HINTS = /sign.?up|register|registration|create.?account|new.?account|join|kay[ıi]t|kaydol|[üu]ye ol|hesap olu[şs]tur/i;
+
+  function looksLikeSignUp(form) {
+    if (!form) {
+      return false;
+    }
+    const buttons = Array.from(form.querySelectorAll("button, input[type=submit]"))
+      .map((button) => button.textContent || button.value || "");
+    const words = [form.id, form.name, form.getAttribute("action") || "", ...buttons].join(" ");
+    return SIGN_UP_HINTS.test(words);
+  }
+
+  // The password fields of `field`'s form that take a new password: those
+  // marked new-password; else all but those marked current-password; else
+  // both of a pair (password and confirmation), or all but the first of
+  // three (current, new, confirmation); a single one only in a form that
+  // says it signs up.
+  function newPasswordFields(field) {
+    const passwords = scopeInputs(field).filter((input) => isPasswordField(input) && isVisible(input));
+    const marked = (input, hint) => autocompleteOf(input).includes(hint);
+    if (passwords.some((input) => marked(input, "new-password"))) {
+      return passwords.filter((input) => marked(input, "new-password"));
+    }
+    if (passwords.some((input) => marked(input, "current-password"))) {
+      return passwords.filter((input) => !marked(input, "current-password"));
+    }
+    if (passwords.length === 2) {
+      return passwords;
+    }
+    if (passwords.length >= 3) {
+      return passwords.slice(1);
+    }
+    return passwords.length === 1 && looksLikeSignUp(field.form) ? passwords : [];
+  }
+
+  function isNewPasswordField(element) {
+    return isPasswordField(element) && newPasswordFields(element).includes(element);
+  }
+
+  // What a new-password field says about the password it takes.
+  function fieldRules(field) {
+    return {
+      maxlength: field.maxLength > 0 ? field.maxLength : null,
+      minlength: field.minLength > 0 ? field.minLength : null,
+      pattern: field.getAttribute("pattern") || null,
+      passwordrules: field.getAttribute("passwordrules") || null,
+    };
   }
 
   function autocompleteOf(element) {
@@ -232,11 +287,17 @@
   }
 
   // The password field a submit of `form` (or of the page, without one)
-  // carries: the first visible one with a value.
+  // carries: the first visible new-password field with a value (a sign-up
+  // or change form), else the first visible one with a value.
   function filledPasswordField(form) {
     const inputs = form ? Array.from(form.elements).filter(isInput)
       : Array.from(document.querySelectorAll("input"));
-    return visiblePasswordFields(inputs).find((input) => input.value !== "") || null;
+    const filled = visiblePasswordFields(inputs).filter((input) => input.value !== "");
+    if (filled.length === 0) {
+      return null;
+    }
+    const fresh = newPasswordFields(filled[0]).filter((input) => input.value !== "");
+    return fresh[0] || filled[0];
   }
 
   function snapshot(passwordField, form) {
@@ -379,12 +440,18 @@
       return;
     }
     lastFocused = element;
-    channel.postMessage(JSON.stringify({
+    const fresh = isNewPasswordField(element);
+    const report = {
       kind: "focus",
       field: isPasswordField(element) ? "password" : "username",
       open_menu: openMenu,
       rect: topRect(element),
-    }));
+    };
+    if (fresh) {
+      report.new_password = true;
+      report.rules = fieldRules(element);
+    }
+    channel.postMessage(JSON.stringify(report));
   }
 
   // The user's last real press on a login field: a trusted pointerdown
@@ -491,6 +558,165 @@
         filling = false;
       }
     }
+    return "filled";
+  };
+
+  // The same live check every fill makes: this document, and the top
+  // frame for a subframe, still have the origins wong checked.
+  function originsHold(expectedOrigin, expectedTop) {
+    if (location.origin !== expectedOrigin || self.origin !== expectedOrigin) {
+      return false;
+    }
+    if (window === window.top) {
+      return true;
+    }
+    try {
+      return window.top.location.origin === expectedTop;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Whether `value` fits the field's own pattern and maxlength. A pattern
+  // the engine cannot compile is ignored, as the browser ignores it.
+  function fitsField(field, value) {
+    if (field.maxLength > 0 && value.length > field.maxLength) {
+      return false;
+    }
+    const pattern = field.getAttribute("pattern");
+    if (!pattern) {
+      return true;
+    }
+    for (const flags of ["v", "u"]) {
+      try {
+        return new RegExp(`^(?:${pattern})$`, flags).test(value);
+      } catch (_) {
+        // Try the older flag, then give up on the pattern.
+      }
+    }
+    return true;
+  }
+
+  // Called by wong with a password it generated for the new-password field
+  // the user clicked: fills that field and the form's other new-password
+  // fields (the confirmation), visible ones only. Nothing is filled when a
+  // field's own pattern or length refuses the password.
+  window.wongPasswordsFillGenerated = (expectedOrigin, expectedTop, password) => {
+    if (!originsHold(expectedOrigin, expectedTop)) {
+      return "origin changed";
+    }
+    if (!lastFocused || !lastFocused.isConnected || !isNewPasswordField(lastFocused)) {
+      return "no field";
+    }
+    const targets = newPasswordFields(lastFocused).filter(isFillable);
+    if (targets.length === 0) {
+      return "no field";
+    }
+    if (!targets.every((field) => fitsField(field, password))) {
+      return "pattern";
+    }
+    for (const field of targets) {
+      setValue(field, password);
+    }
+    return "filled";
+  };
+
+  // Auto-fill (decision 80, 3A, opt-in per login; ADR 0048 "Phase 2:
+  // auto-fill"). Only the main frame reports a login form, once, after
+  // the page has loaded; wong decides whether to fill.
+  const IS_TOP = window === window.top;
+  const LATE_FORM_CHECKS_MS = [1000, 3000];
+  let loginFormReported = false;
+
+  function originOf(address) {
+    try {
+      return new URL(address, location.href).origin;
+    } catch (_) {
+      return "null";
+    }
+  }
+
+  function formActionOf(field) {
+    const form = field.form;
+    return form && form.getAttribute("action") ? form.action : "";
+  }
+
+  // The login form auto-fill would use: the first fillable password field
+  // that does not take a new password, and its user name field.
+  function loginFormTarget() {
+    const inputs = Array.from(document.querySelectorAll("input"));
+    const password = fillablePasswordFields(inputs).find((input) => !isNewPasswordField(input));
+    return password ? { password, username: usernameFor(password, true) } : null;
+  }
+
+  function reportLoginForm() {
+    if (loginFormReported || !CAPTURE_ENABLED || !IS_TOP) {
+      return;
+    }
+    const target = loginFormTarget();
+    if (!target) {
+      return;
+    }
+    loginFormReported = true;
+    channel.postMessage(JSON.stringify({ kind: "login_form", action: formActionOf(target.password) }));
+  }
+
+  if (IS_TOP && CAPTURE_ENABLED) {
+    window.addEventListener("load", () => {
+      reportLoginForm();
+      for (const delay of LATE_FORM_CHECKS_MS) {
+        setTimeout(reportLoginForm, delay);
+      }
+    }, true);
+  }
+
+  // After an auto-fill, the password is taken back out of the field if
+  // the form is pointed at another origin before it is sent: its action
+  // changing, or a submit button with a formaction elsewhere.
+  function guardAutoFilled(field) {
+    const form = field.form;
+    if (!form) {
+      return;
+    }
+    const clearIfElsewhere = (submitter) => {
+      const action = submitter && submitter.hasAttribute && submitter.hasAttribute("formaction")
+        ? submitter.formAction : formActionOf(field);
+      if (action !== "" && originOf(action) !== location.origin) {
+        setValue(field, "");
+      }
+    };
+    new MutationObserver(() => clearIfElsewhere(null))
+      .observe(form, { attributes: true, attributeFilter: ["action"] });
+    // The submit event comes before the form's data is collected.
+    form.addEventListener("submit", (event) => clearIfElsewhere(event.submitter), true);
+  }
+
+  // Called by wong, in the main frame only, with the one login it chose to
+  // auto-fill. Checks again, live: the top document's origin, the form
+  // posting to this origin, and the fields still empty (or the user name
+  // already the same), so nothing the user typed is overwritten.
+  window.wongPasswordsAutoFill = (expectedOrigin, username, password) => {
+    if (!IS_TOP || !originsHold(expectedOrigin, expectedOrigin)) {
+      return "origin changed";
+    }
+    const target = loginFormTarget();
+    if (!target) {
+      return "no field";
+    }
+    const action = formActionOf(target.password);
+    if (action !== "" && originOf(action) !== location.origin) {
+      return "form posts elsewhere";
+    }
+    const typedName = target.username && target.username.value !== "" &&
+      target.username.value !== username;
+    if (target.password.value !== "" || typedName) {
+      return "already typed";
+    }
+    if (target.username && username !== "" && isFillable(target.username)) {
+      setValue(target.username, username);
+    }
+    setValue(target.password, password);
+    guardAutoFilled(target.password);
     return "filled";
   };
 })();

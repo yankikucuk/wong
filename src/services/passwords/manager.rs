@@ -1,10 +1,17 @@
 //! The one password manager of the app: the store, the lock gate and the
 //! settings the rules need, behind a small API for the interface (ADR
 //! 0048, "Data flow").
+//!
+//! Phase 2 adds the generator (no unlock: it reveals nothing), the
+//! password read for an auto-fill (only when already unlocked, never a
+//! prompt), the weak and reused check (after an unlock, in memory only)
+//! and the export (a fresh unlock every time).
 
 use std::cell::{OnceCell, RefCell};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use crate::model::passwords::export;
+use crate::model::passwords::generator::{self, Generated, GeneratorSettings, SiteRules};
 use crate::model::passwords::import::{self, ImportPlan, ImportTarget, ParsedImport};
 use crate::model::passwords::lock::{Authenticator, Clock, LockGate, LockTimeout};
 use crate::model::passwords::login::{LoginId, LoginMetadata, Place};
@@ -12,13 +19,19 @@ use crate::model::passwords::matching;
 use crate::model::passwords::never_list::{NeverEntry, NeverList};
 use crate::model::passwords::origin::Origin;
 use crate::model::passwords::save_offer::{self, Offer, Submission};
-use crate::model::passwords::secret::Secret;
+use crate::model::passwords::secret::{Secret, wipe_string};
 use crate::model::passwords::store::{Listing, LoginStore, StoreError};
+use crate::model::passwords::strength::{self, SecurityReport};
 use crate::services::change_notices::{self, Change};
 use crate::services::settings;
 
 use super::authenticator;
 use super::keychain::KeychainStore;
+use super::random::{EphemeralKey, SystemRandom};
+
+/// How long a weak and reused check is shown when the lock asks every
+/// time (otherwise it lasts as long as the unlock).
+const REPORT_LIFETIME_EVERY_TIME: Duration = Duration::from_secs(60);
 
 /// Monotonic time for the lock: it never jumps with the wall clock.
 pub struct MonotonicClock;
@@ -41,6 +54,33 @@ pub struct PasswordManager {
     /// (attributes changed outside wong, security review M5): never filled
     /// or shown, marked in Settings. In memory only.
     damaged: RefCell<std::collections::HashSet<LoginId>>,
+    /// The last weak and reused check and when it was made. Login ids
+    /// and reasons only, never a password or a hash; dropped when the
+    /// manager locks, the unlock runs out, or a login changes.
+    security: RefCell<Option<(SecurityReport, Instant)>>,
+}
+
+/// An export ready to be written: the CSV text (every password in it),
+/// wiped when dropped.
+pub struct ExportText {
+    text: String,
+    /// Logins in the file.
+    pub exported: usize,
+    /// Logins left out because their item is damaged or unreadable.
+    pub left_out: usize,
+}
+
+impl ExportText {
+    /// The text, for the one write to the file the user chose.
+    pub fn bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+}
+
+impl Drop for ExportText {
+    fn drop(&mut self) {
+        wipe_string(&mut self.text);
+    }
 }
 
 thread_local! {
@@ -67,6 +107,7 @@ pub fn lock_now() {
     let locked = MANAGER.with(|cell| {
         cell.get().map(|manager| {
             manager.gate.lock();
+            manager.security.borrow_mut().take();
         })
     });
     if locked.is_some() {
@@ -82,6 +123,7 @@ impl PasswordManager {
             gate: LockGate::new(MonotonicClock, authenticator, timeout),
             listing: RefCell::new(None),
             damaged: RefCell::new(std::collections::HashSet::new()),
+            security: RefCell::new(None),
         }
     }
 
@@ -126,16 +168,22 @@ impl PasswordManager {
     }
 
     /// Saves `submission` as a new login in `place` (never a private
-    /// window).
-    pub fn save(&self, submission: &Submission, place: &Place) -> Result<LoginId, StoreError> {
+    /// window), with auto-fill on when the bar's option asked for it.
+    pub fn save(
+        &self,
+        submission: &Submission,
+        place: &Place,
+        auto_fill: bool,
+    ) -> Result<LoginId, StoreError> {
         let container = place.container_key().ok_or(StoreError::Unavailable(0))?;
-        let login = LoginMetadata::new(
+        let mut login = LoginMetadata::new(
             new_login_id()?,
             submission.origin.clone(),
             &submission.username,
             container,
             now_seconds(),
         );
+        login.auto_fill = auto_fill;
         self.store.add(&login, &submission.password)?;
         self.changed();
         crate::services::crash_journal::note("password saved");
@@ -237,6 +285,110 @@ impl PasswordManager {
         self.damaged.borrow().contains(id)
     }
 
+    /// The password of `id` for an auto-fill: only when the gate is open
+    /// already, never asking (a page load must not prompt). `None` when
+    /// locked, unreadable or damaged.
+    pub fn password_if_unlocked(&self, id: &LoginId) -> Option<Secret> {
+        let mut password = None;
+        self.gate.if_unlocked(|open| {
+            if open {
+                password = self.read_password(id);
+            }
+        });
+        password
+    }
+
+    /// The generator's settings (Settings > Passwords).
+    pub fn generator_settings(&self) -> GeneratorSettings {
+        settings::password_generator()
+    }
+
+    pub fn set_generator_settings(&self, generator: GeneratorSettings) {
+        settings::set_password_generator(generator.clamped());
+    }
+
+    /// A new password for a field with `site` rules. Needs no unlock: it
+    /// reveals nothing saved. `None` when the site's limits contradict
+    /// each other or the system's random source failed.
+    pub fn generate(&self, site: &SiteRules) -> Option<Generated> {
+        generator::generate_for(self.generator_settings(), site, &mut SystemRandom)
+    }
+
+    /// The last weak and reused check, while it is still valid: the
+    /// manager has not locked since, the unlock has not run out (a minute
+    /// with "every time"), and no login changed.
+    pub fn security_report(&self) -> Option<SecurityReport> {
+        let lifetime = self
+            .gate
+            .timeout()
+            .duration()
+            .unwrap_or(REPORT_LIFETIME_EVERY_TIME);
+        let mut security = self.security.borrow_mut();
+        let expired = security
+            .as_ref()
+            .is_some_and(|(_, made)| made.elapsed() >= lifetime);
+        if expired {
+            security.take();
+        }
+        security.as_ref().map(|(report, _)| report.clone())
+    }
+
+    /// Checks every login for weak and reused passwords after the gate
+    /// lets it through; `then` gets whether a report was made. Each
+    /// password is read once, judged, hashed under a key made for this
+    /// check alone, and wiped; only ids and reasons are kept, in memory.
+    pub fn check_security(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
+        self.gate.with_access(reason, move |allowed| {
+            let made = allowed && with(|manager| manager.make_security_report());
+            then(made);
+        });
+    }
+
+    fn make_security_report(&self) -> bool {
+        let Ok(key) = EphemeralKey::new() else {
+            return false;
+        };
+        let checks: Vec<_> = self
+            .logins()
+            .into_iter()
+            .filter_map(|login| {
+                let password = self.read_password(&login.id)?;
+                let weakness = strength::weakness(password.expose());
+                let fingerprint = key.hash(password.expose().as_bytes());
+                Some((login.id, weakness, fingerprint))
+            })
+            .collect();
+        let report = SecurityReport::from_checks(checks);
+        *self.security.borrow_mut() = Some((report, Instant::now()));
+        true
+    }
+
+    /// Reads every login for an export, after a fresh unlock (asked even
+    /// inside the unlock window, decision 80, 8A); `then` gets the CSV
+    /// text, or `None` when the gate refused. Damaged and unreadable
+    /// items are left out and counted. Nothing of it is logged.
+    pub fn export(&self, reason: &str, then: impl FnOnce(Option<ExportText>) + 'static) {
+        self.gate.with_fresh_access(reason, move |allowed| {
+            let text = allowed.then(|| with(|manager| manager.export_text()));
+            then(text);
+        });
+    }
+
+    fn export_text(&self) -> ExportText {
+        let logins = self.logins();
+        let read: Vec<(LoginMetadata, Secret)> = logins
+            .iter()
+            .filter_map(|login| Some((login.clone(), self.read_password(&login.id)?)))
+            .collect();
+        let text = export::bitwarden_csv(read.iter().map(|(login, password)| (login, password)));
+        crate::services::crash_journal::note("passwords exported");
+        ExportText {
+            text,
+            exported: read.len(),
+            left_out: logins.len() - read.len(),
+        }
+    }
+
     /// Asks the lock gate for an operation that needs no single password
     /// (an import).
     pub fn unlock(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
@@ -300,9 +452,11 @@ impl PasswordManager {
         (saved, first_error)
     }
 
-    /// Drops the cached listing and tells the interface.
+    /// Drops the cached listing and the weak and reused check, and tells
+    /// the interface.
     fn changed(&self) {
         self.listing.borrow_mut().take();
+        self.security.borrow_mut().take();
         change_notices::post(Change::Passwords);
     }
 }
@@ -310,19 +464,8 @@ impl PasswordManager {
 /// A new random login id, from the system's secure random source.
 fn new_login_id() -> Result<LoginId, StoreError> {
     let mut bytes = [0u8; 16];
-    // SAFETY: `bytes` is a valid buffer of the given length.
-    let status = unsafe {
-        objc2_security::SecRandomCopyBytes(
-            std::ptr::null(),
-            bytes.len(),
-            std::ptr::NonNull::from(&mut bytes).cast(),
-        )
-    };
-    if status == 0 {
-        Ok(LoginId::from_random_bytes(bytes))
-    } else {
-        Err(StoreError::Unavailable(status))
-    }
+    super::random::fill(&mut bytes).map_err(StoreError::Unavailable)?;
+    Ok(LoginId::from_random_bytes(bytes))
 }
 
 /// Seconds since 1970.
@@ -354,6 +497,7 @@ mod tests {
             username: "alice".to_string(),
             password: Secret::new(password.to_string()),
             action: None,
+            generated: false,
         }
     }
 
@@ -369,11 +513,12 @@ mod tests {
             ),
             listing: RefCell::new(None),
             damaged: RefCell::new(std::collections::HashSet::new()),
+            security: RefCell::new(None),
         };
         let place = Place::Shared;
         let first = submission("fake-one");
         assert_eq!(manager.offer(&first, &place), Offer::Save);
-        let id = manager.save(&first, &place).unwrap();
+        let id = manager.save(&first, &place, false).unwrap();
         assert_eq!(
             manager.offer(&submission("fake-one"), &place),
             Offer::Nothing(save_offer::Quiet::AlreadySaved)
@@ -399,7 +544,11 @@ mod tests {
                 .len(),
             1
         );
-        assert!(manager.save(&submission("fake"), &Place::Private).is_err());
+        assert!(
+            manager
+                .save(&submission("fake"), &Place::Private, false)
+                .is_err()
+        );
     }
 
     #[test]

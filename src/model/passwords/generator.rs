@@ -27,6 +27,7 @@
 use std::collections::BTreeSet;
 
 use super::password_rules::{PasswordRules, PatternRule};
+use super::secret::Secret;
 
 /// Consonants of the readable groups: no `l` (reads as `1` or `I`) and no
 /// `y` (a vowel in some languages, which spoils the rhythm).
@@ -128,6 +129,45 @@ impl GeneratorSettings {
                 .clamp(Self::MINIMUM_LENGTH, Self::MAXIMUM_LENGTH),
             ..self
         }
+    }
+}
+
+impl GeneratorSettings {
+    /// The setting's stored text: `length:groups:symbols`, the switches
+    /// as 1 or 0 (`24:1:0`).
+    pub fn code(self) -> String {
+        format!(
+            "{}:{}:{}",
+            self.length,
+            u8::from(self.groups),
+            u8::from(self.symbols)
+        )
+    }
+
+    /// A stored text read back; `None` for anything [`Self::code`] does not
+    /// write, and the caller uses [`Self::DEFAULT`]. The length is kept
+    /// inside the allowed range.
+    pub fn from_code(code: &str) -> Option<GeneratorSettings> {
+        let mut parts = code.split(':');
+        let length = parts.next()?.parse().ok()?;
+        let switch = |part: Option<&str>| match part {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        };
+        let groups = switch(parts.next())?;
+        let symbols = switch(parts.next())?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(
+            GeneratorSettings {
+                length,
+                groups,
+                symbols,
+            }
+            .clamped(),
+        )
     }
 }
 
@@ -428,6 +468,49 @@ fn random_entropy_bits(length: usize, alphabet: &CharacterSet, required: &[Chara
     if count < 1.0 { 0.0 } else { count.log2() }
 }
 
+/// A password made for a field, with what the user should know about it.
+#[derive(Debug)]
+pub struct Generated {
+    pub password: Secret,
+    /// Its entropy ([`Recipe::entropy_bits`]).
+    pub bits: f64,
+    pub note: Option<PlanNote>,
+}
+
+/// A new password for a field with `site` rules, from `settings`, drawn
+/// from `source`. When the planned recipe cannot be drawn (rules that
+/// looked possible but no draw passed them), the rules are left out as in
+/// [`length_only_plan`]. `None` when the site's limits contradict each
+/// other or the random source failed.
+pub fn generate_for(
+    settings: GeneratorSettings,
+    site: &SiteRules,
+    source: &mut dyn RandomSource,
+) -> Option<Generated> {
+    let Plan::Generate { recipe, note } = plan(settings, site) else {
+        return None;
+    };
+    match recipe.generate(source) {
+        Ok(password) => Some(Generated {
+            password: Secret::new(password),
+            bits: recipe.entropy_bits(),
+            note,
+        }),
+        Err(GenerateError::Random) => None,
+        Err(GenerateError::Impossible) => {
+            let Plan::Generate { recipe, note } = length_only_plan(settings, site) else {
+                return None;
+            };
+            let password = recipe.generate(source).ok()?;
+            Some(Generated {
+                password: Secret::new(password),
+                bits: recipe.entropy_bits(),
+                note: note.or(Some(PlanNote::RulesIgnored)),
+            })
+        }
+    }
+}
+
 /// A site's limits on a new password, as its field states them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SiteRules {
@@ -485,6 +568,13 @@ pub enum PlanNote {
 ///    out and the user is told ([`PlanNote::RulesIgnored`]).
 pub fn plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
     let settings = settings.clamped();
+    if *site == SiteRules::default() {
+        // A field without limits gets the user's recipe as it is.
+        return Plan::Generate {
+            recipe: Recipe::from_settings(settings),
+            note: None,
+        };
+    }
     let rules = site.password_rules.as_ref();
     let pattern = site.pattern.as_ref();
     let Some((minimum, maximum)) = length_bounds(site, rules, pattern) else {
@@ -829,6 +919,24 @@ pub mod tests {
     }
 
     #[test]
+    fn settings_codes_round_trip() {
+        let settings = GeneratorSettings {
+            length: 40,
+            groups: false,
+            symbols: true,
+        };
+        assert_eq!(settings.code(), "40:0:1");
+        assert_eq!(GeneratorSettings::from_code("40:0:1"), Some(settings));
+        assert_eq!(
+            GeneratorSettings::from_code("400:1:0").map(|read| read.length),
+            Some(64)
+        );
+        for broken in ["", "24", "24:1", "24:1:2", "x:1:0", "24:1:0:1"] {
+            assert_eq!(GeneratorSettings::from_code(broken), None, "{broken}");
+        }
+    }
+
+    #[test]
     fn lengths_are_kept_between_12_and_64() {
         for (asked, expected) in [(5, 12), (12, 12), (40, 40), (100, 64)] {
             let recipe = Recipe::from_settings(GeneratorSettings {
@@ -995,6 +1103,68 @@ pub mod tests {
             generate(&recipe, 11)
                 .chars()
                 .any(|character| character.is_ascii_uppercase())
+        );
+    }
+
+    #[test]
+    fn generating_for_a_site_reports_strength_and_notes() {
+        let plain = generate_for(
+            GeneratorSettings::DEFAULT,
+            &SiteRules::default(),
+            &mut TestSource(21),
+        )
+        .unwrap();
+        assert_eq!(plain.password.expose().len(), 27);
+        assert!(plain.bits > 81.0);
+        assert_eq!(plain.note, None);
+        let contradicting = SiteRules {
+            min_length: Some(9),
+            max_length: Some(3),
+            ..SiteRules::default()
+        };
+        assert!(
+            generate_for(
+                GeneratorSettings::DEFAULT,
+                &contradicting,
+                &mut TestSource(1)
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn rules_no_draw_can_meet_fall_back_with_a_note() {
+        // Three characters at most, but four sets to meet (lower case and
+        // a, b, c each): the rules cannot be met.
+        let rules = password_rules::parse(
+            "required: [a]; required: [b]; required: [c]; max-consecutive: 1; maxlength: 3;",
+        );
+        let site = SiteRules {
+            max_length: Some(20),
+            password_rules: Some(rules),
+            ..SiteRules::default()
+        };
+        let generated =
+            generate_for(GeneratorSettings::DEFAULT, &site, &mut TestSource(5)).unwrap();
+        assert!(generated.password.expose().len() <= 20);
+        assert!(generated.note.is_some());
+    }
+
+    #[test]
+    fn a_failing_random_source_generates_nothing() {
+        struct Broken;
+        impl RandomSource for Broken {
+            fn fill(&mut self, _bytes: &mut [u8]) -> Result<(), GenerateError> {
+                Err(GenerateError::Random)
+            }
+        }
+        assert!(
+            generate_for(
+                GeneratorSettings::DEFAULT,
+                &SiteRules::default(),
+                &mut Broken
+            )
+            .is_none()
         );
     }
 

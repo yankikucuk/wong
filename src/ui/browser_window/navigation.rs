@@ -76,6 +76,9 @@ impl BrowserWindowController {
     pub fn protection_ready() {
         let held = HELD_LOADS.with_borrow_mut(std::mem::take);
         for (web_view, request) in held {
+            if let Some(url) = request.URL() {
+                super::password_fill::note_own_load(&web_view, &url);
+            }
             unsafe { web_view.loadRequest(&request) };
         }
         Self::library_did_change();

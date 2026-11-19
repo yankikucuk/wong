@@ -11,7 +11,6 @@
 
 use serde::Deserialize;
 
-use super::csv_exports::CsvFormat;
 use super::{ImportError, ParsedImport};
 use crate::model::passwords::secret::wipe_string;
 
@@ -105,10 +104,12 @@ fn add_json_item(item: Item, result: &mut ParsedImport) {
 
 /// The logins of a Bitwarden CSV export (and only of one). `text` is
 /// wiped afterwards. The columns are read by `import::csv_exports`,
-/// which knows the other browsers' exports too.
+/// which knows the other browsers' exports too. The interface uses that
+/// module directly; this one is for the tests of the Bitwarden format.
+#[cfg(test)]
 pub fn parse_csv(text: String) -> Result<ParsedImport, ImportError> {
     match super::csv_exports::parse(text)? {
-        (CsvFormat::Bitwarden, parsed) => Ok(parsed),
+        (super::csv_exports::CsvFormat::Bitwarden, parsed) => Ok(parsed),
         _ => Err(ImportError::UnknownFormat),
     }
 }

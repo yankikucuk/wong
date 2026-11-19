@@ -11,8 +11,10 @@
 
 pub mod authenticator;
 pub mod clipboard;
+pub mod export_file;
 pub mod keychain;
 pub mod lock_events;
 mod manager;
+pub mod random;
 
-pub use manager::{lock_now, with};
+pub use manager::{ExportText, lock_now, with};

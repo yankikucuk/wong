@@ -6,12 +6,16 @@
 //! ╭──────────────────────────────────────────────────────────────────╮
 //! │ (key)  Save password for example.com?           (Never) [Save] ✕ │
 //! │        alice · kept in the Keychain on this Mac                  │
+//! │        (o ) Auto-fill on this site                               │
 //! ╰──────────────────────────────────────────────────────────────────╯
 //! ```
 //!
 //! The bar only shows and hides; what it offers and what its buttons do
 //! is decided by the window (`password_fill`). Its buttons send
-//! `savePassword:`, `neverSavePassword:` and `dismissPasswordBar:`.
+//! `savePassword:`, `neverSavePassword:` and `dismissPasswordBar:`. The
+//! option "Auto-fill on this site" (phase 2, decision 80 3A) shows only
+//! when a new login is offered, is off each time the bar appears, and is
+//! read by the window when Save is pressed.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -25,6 +29,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 use crate::localization::{Text, text};
 use crate::ui::design::buttons::{self, ButtonStyle};
 use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::dialog;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{palette, radius, space, symbol_size, type_size};
 
@@ -33,6 +38,9 @@ use crate::ui::design::{palette, radius, space, symbol_size, type_size};
 const BAR_RADIUS: f64 = radius::FLOATING_SIDEBAR;
 /// From the bar's edge to its content.
 const BAR_INSET: f64 = space::MEDIUM;
+/// The height of the auto-fill option's line: the switch with room above
+/// and below it.
+const OPTION_ROW_HEIGHT: f64 = 22.0;
 /// The widest the bar grows; a long host name is cut in the middle.
 const MAXIMUM_WIDTH: f64 = 640.0;
 
@@ -44,6 +52,9 @@ pub struct PasswordBar {
     confirm: Retained<NSButton>,
     never: Retained<NSButton>,
     close: Retained<NSButton>,
+    /// "Auto-fill on this site", with its row (hidden for an update).
+    auto_fill_row: Retained<NSView>,
+    auto_fill: Retained<NSButton>,
 }
 
 impl PasswordBar {
@@ -71,6 +82,23 @@ impl PasswordBar {
         words.setSpacing(space::HAIRLINE);
         words.addArrangedSubview(&title);
         words.addArrangedSubview(&detail);
+        let (auto_fill_row, auto_fill) =
+            dialog::switch_row(text(Text::PasswordBarAutoFill), false, mtm);
+        words.addArrangedSubview(&auto_fill_row);
+        words.setCustomSpacing_afterView(space::SMALL, &detail);
+        // The option's row is a stack of its own whose height the outer
+        // stack does not learn from its parts: it is given the switch's
+        // line height, so the bar makes room for it.
+        auto_fill_row
+            .heightAnchor()
+            .constraintGreaterThanOrEqualToConstant(OPTION_ROW_HEIGHT)
+            .setActive(true);
+        // Three lines with the option: the bar grows to hold them rather
+        // than squeezing them against its edges.
+        words.setContentCompressionResistancePriority_forOrientation(
+            objc2_app_kit::NSLayoutPriorityRequired,
+            objc2_app_kit::NSLayoutConstraintOrientation::Vertical,
+        );
 
         let (never_capsule, never) = transient::capsule_button(
             text(Text::PasswordBarNever),
@@ -137,6 +165,8 @@ impl PasswordBar {
             confirm,
             never,
             close,
+            auto_fill_row,
+            auto_fill,
         }
     }
 
@@ -159,8 +189,22 @@ impl PasswordBar {
     }
 
     /// Shows the bar asking `question`, with `detail` under it and
-    /// `confirm` (Save or Update) as its primary button.
-    pub fn show(&self, question: &str, detail: &str, confirm: Text) {
+    /// `confirm` (Save or Update) as its primary button; `offer_auto_fill`
+    /// shows the auto-fill option, switched off.
+    pub fn show(&self, question: &str, detail: &str, confirm: Text, offer_auto_fill: bool) {
+        self.auto_fill_row.setHidden(!offer_auto_fill);
+        self.auto_fill
+            .setState(objc2_app_kit::NSControlStateValueOff);
+        let option = NSString::from_str(text(Text::PasswordBarAutoFill));
+        self.auto_fill.setAccessibilityLabel(Some(&option));
+        if let Some(label) = self
+            .auto_fill_row
+            .subviews()
+            .iter()
+            .find_map(|view| view.downcast::<NSTextField>().ok())
+        {
+            label.setStringValue(&option);
+        }
         self.title.setStringValue(&NSString::from_str(question));
         self.detail.setStringValue(&NSString::from_str(detail));
         // Titles and spoken labels follow the language and the offer.
@@ -182,5 +226,11 @@ impl PasswordBar {
 
     pub fn hide(&self) {
         self.root.setHidden(true);
+    }
+
+    /// Whether the auto-fill option is shown and on.
+    pub fn auto_fill_chosen(&self) -> bool {
+        !self.auto_fill_row.isHidden()
+            && self.auto_fill.state() == objc2_app_kit::NSControlStateValueOn
     }
 }

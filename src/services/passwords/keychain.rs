@@ -413,6 +413,27 @@ mod tests {
             "the binding follows an edit made through wong"
         );
 
+        // Another program turns auto-fill on in the listed attributes: the
+        // secret says off, so the item is damaged and never auto-filled.
+        let mut filling = login.clone();
+        filling.auto_fill = true;
+        let generic = CFData::from_bytes(&keychain_record::encode(&filling));
+        let changes = dictionary(&[(unsafe { kSecAttrGeneric }, generic.as_ref())]);
+        store.update(&login.id, &changes).unwrap();
+        assert!(store.list().unwrap().logins[0].auto_fill);
+        assert_eq!(store.password(&login.id).err(), Some(StoreError::Damaged));
+        // Put back as wong wrote it, then turned on through wong.
+        let generic = CFData::from_bytes(&keychain_record::encode(&login));
+        let changes = dictionary(&[(unsafe { kSecAttrGeneric }, generic.as_ref())]);
+        store.update(&login.id, &changes).unwrap();
+        store.update_metadata(&filling).unwrap();
+        assert_eq!(
+            store.password(&login.id).unwrap().expose(),
+            "fake-password-2",
+            "auto-fill turned on through wong is bound"
+        );
+        login.auto_fill = true;
+
         // Another program changes the listed origin: the item is damaged.
         let mut tampered = login.clone();
         tampered.origin = Origin::parse("https://evil.example").unwrap();

@@ -10,6 +10,8 @@
 
 use serde::Deserialize;
 
+use super::generator::SiteRules;
+use super::password_rules::{self, RULES_LIMIT};
 use super::secret::{Secret, wipe_string};
 
 /// The largest message read; a login form's report is far smaller.
@@ -43,11 +45,54 @@ pub enum PageMessage {
     /// the script could not place it (a frame it cannot see out of).
     /// `open_menu` is set only for the user's own click or arrow key on
     /// the field (trusted events, security review M1); a plain focus
-    /// only records the field for ⌘\.
+    /// only records the field for ⌘\. `new_password` is set for a
+    /// password field of a sign-up or change form, with the field's
+    /// limits: the menu then offers a generated password.
     Focus {
         rect: Option<FieldRect>,
         open_menu: bool,
+        new_password: Option<FieldRules>,
     },
+    /// The main frame's page has a login form, once after it loaded: a
+    /// chance for auto-fill (`auto_fill::decide` says whether). `action`
+    /// is where the form posts, as the page states it.
+    LoginForm { action: Option<String> },
+}
+
+/// What a new-password field says about the password it takes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FieldRules {
+    /// `maxlength` and `minlength`, when set and sensible.
+    pub max_length: Option<usize>,
+    pub min_length: Option<usize>,
+    /// The `pattern` attribute, when it has one (cut at [`RULES_LIMIT`]
+    /// characters; a longer one is kept as "unreadable").
+    pub pattern: Option<String>,
+    /// The `passwordrules` attribute, when it has one.
+    pub password_rules: Option<String>,
+}
+
+impl FieldRules {
+    /// The rules for the generator: the length limits, the parsed
+    /// `passwordrules`, and the pattern when it is a simple one (else
+    /// marked unreadable, so the script checks it before filling).
+    pub fn site_rules(&self) -> SiteRules {
+        let pattern = self
+            .pattern
+            .as_deref()
+            .and_then(password_rules::parse_pattern);
+        SiteRules {
+            min_length: self.min_length,
+            max_length: self.max_length,
+            password_rules: self
+                .password_rules
+                .as_deref()
+                .map(password_rules::parse)
+                .filter(|rules| !rules.is_empty()),
+            pattern_unreadable: self.pattern.is_some() && pattern.is_none(),
+            pattern,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -66,6 +111,23 @@ struct RawMessage {
     rect: Option<RawRect>,
     #[serde(default)]
     open_menu: bool,
+    #[serde(default)]
+    new_password: bool,
+    #[serde(default)]
+    rules: Option<RawRules>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRules {
+    #[serde(default)]
+    maxlength: Option<i64>,
+    #[serde(default)]
+    minlength: Option<i64>,
+    #[serde(default)]
+    pattern: Option<String>,
+    #[serde(default)]
+    passwordrules: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +152,7 @@ pub fn parse(mut body: String) -> Option<PageMessage> {
     let message = match raw.kind.as_str() {
         "capture" => capture(&mut raw),
         "focus" => focus(&raw),
+        "login_form" => login_form(&raw),
         _ => None,
     };
     if let Some(password) = raw.password.as_mut() {
@@ -143,10 +206,61 @@ fn focus(raw: &RawMessage) -> Option<PageMessage> {
             height: rect.height,
         })
     });
+    // Only a password field can take a new password, and its limits come
+    // only with it.
+    let is_password = raw.field.as_deref() == Some("password");
+    if raw.rules.is_some() && !(raw.new_password && is_password) {
+        return None;
+    }
+    let new_password = (raw.new_password && is_password)
+        .then(|| raw.rules.as_ref().map(field_rules).unwrap_or_default());
     Some(PageMessage::Focus {
         rect,
         open_menu: raw.open_menu,
+        new_password,
     })
+}
+
+/// The limits a field states, each kept only when it makes sense.
+fn field_rules(raw: &RawRules) -> FieldRules {
+    let length = |value: Option<i64>| {
+        value
+            .and_then(|value| usize::try_from(value).ok())
+            .filter(|value| (1..=PASSWORD_LIMIT).contains(value))
+    };
+    let text = |value: &Option<String>| {
+        value
+            .as_ref()
+            .filter(|text| !text.is_empty())
+            .map(|text| text.chars().take(RULES_LIMIT + 1).collect::<String>())
+    };
+    FieldRules {
+        max_length: length(raw.maxlength),
+        min_length: length(raw.minlength),
+        pattern: text(&raw.pattern),
+        password_rules: text(&raw.passwordrules),
+    }
+}
+
+fn login_form(raw: &RawMessage) -> Option<PageMessage> {
+    let carries_more = raw.username.is_some()
+        || raw.password.is_some()
+        || raw.field.is_some()
+        || raw.rect.is_some()
+        || raw.rules.is_some()
+        || raw.open_menu
+        || raw.new_password;
+    if carries_more {
+        return None;
+    }
+    let action = raw.action.clone().filter(|action| !action.is_empty());
+    if action
+        .as_ref()
+        .is_some_and(|action| action.len() > ACTION_LIMIT)
+    {
+        return None;
+    }
+    Some(PageMessage::LoginForm { action })
 }
 
 #[cfg(test)]
@@ -178,10 +292,16 @@ mod tests {
             r#"{"kind":"focus","field":"password","rect":{"x":10,"y":20.5,"width":200,"height":30}}"#
                 .to_string(),
         );
-        let Some(PageMessage::Focus { rect, open_menu }) = message else {
+        let Some(PageMessage::Focus {
+            rect,
+            open_menu,
+            new_password,
+        }) = message
+        else {
             panic!("a focus report");
         };
         assert!(!open_menu, "a focus alone opens no menu");
+        assert_eq!(new_password, None);
         assert_eq!(
             rect,
             Some(FieldRect {
@@ -254,8 +374,80 @@ mod tests {
             message,
             Some(PageMessage::Focus {
                 rect: None,
-                open_menu: false
+                open_menu: false,
+                ..
             })
         ));
+    }
+
+    #[test]
+    fn a_new_password_field_brings_its_limits() {
+        let message = parse(
+            r#"{"kind":"focus","field":"password","open_menu":true,"new_password":true,
+                "rules":{"maxlength":20,"minlength":-1,"pattern":"[a-z]{8,20}","passwordrules":"required: digit;"}}"#
+                .to_string(),
+        );
+        let Some(PageMessage::Focus {
+            new_password: Some(rules),
+            ..
+        }) = message
+        else {
+            panic!("a new-password focus");
+        };
+        assert_eq!(rules.max_length, Some(20));
+        assert_eq!(rules.min_length, None);
+        let site = rules.site_rules();
+        assert_eq!(site.max_length, Some(20));
+        assert!(site.pattern.is_some() && !site.pattern_unreadable);
+        assert_eq!(site.password_rules.unwrap().required.len(), 1);
+    }
+
+    #[test]
+    fn an_unreadable_pattern_is_marked_for_the_script() {
+        let rules = FieldRules {
+            pattern: Some("(?=.*\\d).{8,}".to_string()),
+            ..FieldRules::default()
+        };
+        let site = rules.site_rules();
+        assert!(site.pattern.is_none() && site.pattern_unreadable);
+    }
+
+    #[test]
+    fn only_password_fields_take_new_passwords() {
+        for body in [
+            r#"{"kind":"focus","field":"username","new_password":true,"rules":{}}"#,
+            r#"{"kind":"focus","field":"password","rules":{"maxlength":9}}"#,
+            r#"{"kind":"focus","field":"password","new_password":true,"rules":{"colour":"red"}}"#,
+        ] {
+            assert!(parse(body.to_string()).is_none(), "{body}");
+        }
+        let username =
+            parse(r#"{"kind":"focus","field":"username","new_password":true}"#.to_string());
+        assert!(matches!(
+            username,
+            Some(PageMessage::Focus {
+                new_password: None,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_login_form_report_carries_only_its_action() {
+        assert!(matches!(
+            parse(r#"{"kind":"login_form","action":"https://a.example/s"}"#.to_string()),
+            Some(PageMessage::LoginForm { action: Some(_) })
+        ));
+        assert!(matches!(
+            parse(r#"{"kind":"login_form","action":""}"#.to_string()),
+            Some(PageMessage::LoginForm { action: None })
+        ));
+        for body in [
+            r#"{"kind":"login_form","password":"fake"}"#,
+            r#"{"kind":"login_form","field":"password"}"#,
+            r#"{"kind":"login_form","open_menu":true}"#,
+        ] {
+            assert!(parse(body.to_string()).is_none(), "{body}");
+        }
     }
 }
