@@ -311,7 +311,7 @@ fn welcome_and_layout_page(target: &AnyObject, mtm: MainThreadMarker) -> Retaine
         mtm,
     );
     page(
-        Some(("hand.wave.fill", 0)),
+        ("hand.wave.fill", 0),
         Text::WelcomeTitle,
         Text::WelcomeIntro,
         vec![
@@ -365,7 +365,7 @@ fn bring_over_page(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView
         mtm,
     );
     page(
-        Some(("square.and.arrow.down", 5)),
+        ("square.and.arrow.down", 5),
         Text::WelcomeBringTitle,
         Text::WelcomeBringBody,
         vec![card],
@@ -400,7 +400,7 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
     })
     .collect();
     page(
-        Some(("lightbulb.fill", 11)),
+        ("lightbulb.fill", 11),
         Text::WelcomeTipsTitle,
         Text::WelcomeTipsBody,
         vec![grouped::card(rows, CONTENT_WIDTH, mtm)],
@@ -412,7 +412,7 @@ fn tips_page(mtm: MainThreadMarker) -> Retained<NSView> {
 /// three pages walk the ramp from orchid to gold), title, text and extra
 /// views, centred.
 fn page(
-    tile: Option<(&str, usize)>,
+    (symbol, step): (&str, usize),
     title: Text,
     body: Text,
     extras: Vec<Retained<NSView>>,
@@ -422,11 +422,9 @@ fn page(
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(objc2_app_kit::NSLayoutAttribute::CenterX);
     stack.setSpacing(space::SMALL);
-    if let Some((symbol, step)) = tile {
-        let hero = hero_tile(symbol, step, mtm);
-        stack.addArrangedSubview(&hero);
-        stack.setCustomSpacing_afterView(space::LARGE, &hero);
-    }
+    let hero = hero_tile(symbol, step, mtm);
+    stack.addArrangedSubview(&hero);
+    stack.setCustomSpacing_afterView(space::LARGE, &hero);
     let heading = controls::label(text(title), type_size::LARGE_TITLE, Weight::Bold, mtm);
     heading.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
     stack.addArrangedSubview(&heading);
