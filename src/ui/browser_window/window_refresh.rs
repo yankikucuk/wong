@@ -199,7 +199,10 @@ impl BrowserWindowController {
             } else {
                 Vec::new()
             });
-        let multi_count = self.multi_selected_indices().len();
+        // Asked once: per tab it went over the whole tab list for every
+        // tab, at each refresh.
+        let multi_selected = self.multi_selected_indices();
+        let shown = self.shown_web_views();
         self.tidy_folders();
         let folder_summaries = self.folder_summaries();
         // Folders are drawn by the sidebar list only.
@@ -218,14 +221,15 @@ impl BrowserWindowController {
                         .and_then(|url| url.host())
                         .map(|host| host.to_string());
                     let folder_id = self.folder_id_of(web_view);
+                    let in_shown = shown.iter().any(|pane| ptr::eq(&**pane, &**web_view));
                     TabSummary {
                         folder: folder_summaries.get(&folder_id).cloned(),
                         folder_choices: folder_choices
                             .as_ref()
                             .filter(|_| !tabs.is_pinned(index))
                             .map(std::rc::Rc::clone),
-                        selection_count: if self.is_multi_selected(web_view) {
-                            multi_count
+                        selection_count: if multi_selected.contains(&index) {
+                            multi_selected.len()
                         } else {
                             0
                         },
@@ -233,8 +237,11 @@ impl BrowserWindowController {
                         badge: tab_views::pinned_badge(host.as_deref(), &title),
                         title,
                         // Every pane of a shown split view looks selected.
-                        is_selected: Some(index) == selected || self.is_in_shown_split(web_view),
-                        can_split: self.can_split_with(index),
+                        is_selected: Some(index) == selected || (shown.len() > 1 && in_shown),
+                        // `can_split_with`, with what is shown asked once.
+                        can_split: selected.is_some_and(|selected| selected != index)
+                            && shown.len() < split_view::MAXIMUM_PANES
+                            && !in_shown,
                         can_move_to_new_window: self.can_move_to_new_window(index),
                         is_pinned: tabs.is_pinned(index),
                         is_essential: self.is_essential(web_view),

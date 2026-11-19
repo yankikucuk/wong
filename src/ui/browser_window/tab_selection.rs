@@ -83,15 +83,6 @@ impl BrowserWindowController {
         }
     }
 
-    pub(super) fn is_multi_selected(&self, web_view: &WKWebView) -> bool {
-        self.multi_selected_indices().len() > 1
-            && self
-                .ivars()
-                .multi_selection
-                .borrow()
-                .contains(&page_key(web_view))
-    }
-
     /// Split N Tabs: the first selected tab is shown with the others beside.
     pub(super) fn split_multi_selection(&self) {
         let indices = self.multi_selected_indices();

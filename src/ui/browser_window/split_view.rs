@@ -181,6 +181,8 @@ impl BrowserWindowController {
     fn outline_focused_pane(&self, shown: &[Retained<WKWebView>]) {
         let selected = self.selected_web_view();
         let split = shown.len() > 1;
+        // Read once: the accent comes from the stored workspace list.
+        let accent = self.accent();
         for web_view in shown {
             web_view.setWantsLayer(true);
             let Some(layer) = web_view.layer() else {
@@ -199,7 +201,7 @@ impl BrowserWindowController {
             } else {
                 0.0
             });
-            let outline = colors::resolved_for_view(&self.accent(), web_view);
+            let outline = colors::resolved_for_view(&accent, web_view);
             layer.setBorderColor(Some(&outline.CGColor()));
             layer.setCornerRadius(if split { radius::CARD } else { 0.0 });
             layer.setMasksToBounds(split);
