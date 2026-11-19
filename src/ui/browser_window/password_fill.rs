@@ -220,6 +220,8 @@ fn script_source(private: bool) -> String {
     PASSWORDS_SCRIPT.replace(CAPTURE_PLACEHOLDER, if private { "false" } else { "true" })
 }
 
+/// wong's own content world, where the form script runs and every call
+/// into it goes; the page's scripts cannot reach it.
 pub(super) fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(CONTENT_WORLD_NAME), mtm) }
 }
@@ -867,21 +869,6 @@ impl BrowserWindowController {
         if !frame_still_matches || !login_still_matches || !self.holds_web_view(web_view) {
             return;
         }
-        let keys = [
-            NSString::from_str("expectedOrigin"),
-            NSString::from_str("expectedTop"),
-            NSString::from_str("username"),
-            NSString::from_str("password"),
-        ];
-        let values = [
-            NSString::from_str(&request.origin.serialized()),
-            NSString::from_str(&top.serialized()),
-            NSString::from_str(&login.username),
-            NSString::from_str(password.expose()),
-        ];
-        let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
-        let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
-        let arguments = NSDictionary::from_slices(&key_refs, &value_refs);
         let id = login.id.clone();
         // A private window's fill is not written down anywhere (M4).
         let records_use = place.records_use();
@@ -891,12 +878,18 @@ impl BrowserWindowController {
         let controller = self.retain();
         let page = page_key(web_view);
         let filled_login = login.clone();
-        let completion =
-            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-                // SAFETY: WebKit passes a valid object or null.
-                let filled = unsafe { result.as_ref() }
-                    .and_then(|object| object.downcast_ref::<NSString>())
-                    .is_some_and(|answer| answer.to_string() == FILLED);
+        call_form_script(
+            web_view,
+            "return wongPasswordsFill(expectedOrigin, expectedTop, username, password);",
+            &script_arguments(&[
+                ("expectedOrigin", &request.origin.serialized()),
+                ("expectedTop", &top.serialized()),
+                ("username", &login.username),
+                ("password", password.expose()),
+            ]),
+            request.frame.as_deref(),
+            move |answer| {
+                let filled = answered_filled(answer);
                 if filled {
                     crate::services::crash_journal::note("password filled");
                     if records_use {
@@ -912,18 +905,8 @@ impl BrowserWindowController {
                         permission,
                     );
                 }
-            });
-        unsafe {
-            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(
-                    "return wongPasswordsFill(expectedOrigin, expectedTop, username, password);",
-                ),
-                Some(&arguments),
-                request.frame.as_deref(),
-                &content_world(self.mtm()),
-                Some(&completion),
-            );
-        }
+            },
+        );
     }
 }
 
@@ -987,16 +970,11 @@ impl BrowserWindowController {
         if !frame_still_matches || !self.holds_web_view(&web_view) {
             return;
         }
-        let keys = [
-            NSString::from_str("expectedOrigin"),
-            NSString::from_str("expectedTop"),
-            NSString::from_str("password"),
-        ];
-        let values = [
-            NSString::from_str(&request.origin.serialized()),
-            NSString::from_str(&top.serialized()),
-            NSString::from_str(generated.password.expose()),
-        ];
+        let arguments = script_arguments(&[
+            ("expectedOrigin", &request.origin.serialized()),
+            ("expectedTop", &top.serialized()),
+            ("password", generated.password.expose()),
+        ]);
         if place != Place::Private {
             self.ivars().passwords.borrow_mut().generated = Some(GeneratedFill {
                 page: page_key(&web_view),
@@ -1006,31 +984,21 @@ impl BrowserWindowController {
             });
             self.schedule_generated_expiry();
         }
-        let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
-        let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
-        let arguments = NSDictionary::from_slices(&key_refs, &value_refs);
         let controller = self.retain();
         let page = page_key(&web_view);
-        let completion =
-            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-                // SAFETY: WebKit passes a valid object or null.
-                let answer = unsafe { result.as_ref() }
+        call_form_script(
+            &web_view,
+            "return wongPasswordsFillGenerated(expectedOrigin, expectedTop, password);",
+            &arguments,
+            Some(&frame),
+            move |answer| {
+                let answer = answer
                     .and_then(|object| object.downcast_ref::<NSString>())
                     .map(|answer| answer.to_string())
                     .unwrap_or_default();
                 controller.generated_fill_finished(page, &answer);
-            });
-        unsafe {
-            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(
-                    "return wongPasswordsFillGenerated(expectedOrigin, expectedTop, password);",
-                ),
-                Some(&arguments),
-                Some(&frame),
-                &content_world(self.mtm()),
-                Some(&completion),
-            );
-        }
+            },
+        );
     }
 
     /// The script's answer to a generated fill in tab `page`. Anything but
@@ -1277,45 +1245,26 @@ impl BrowserWindowController {
         password: &Secret,
         place: Option<&Place>,
     ) {
-        let keys = [
-            NSString::from_str("expectedOrigin"),
-            NSString::from_str("username"),
-            NSString::from_str("password"),
-        ];
-        let values = [
-            NSString::from_str(&origin.serialized()),
-            NSString::from_str(&login.username),
-            NSString::from_str(password.expose()),
-        ];
-        let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
-        let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
-        let arguments = NSDictionary::from_slices(&key_refs, &value_refs);
         let id = login.id.clone();
         let records_use = place.is_some_and(Place::records_use);
-        let completion =
-            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-                // SAFETY: WebKit passes a valid object or null.
-                let filled = unsafe { result.as_ref() }
-                    .and_then(|object| object.downcast_ref::<NSString>())
-                    .is_some_and(|answer| answer.to_string() == FILLED);
-                if filled {
+        call_form_script(
+            web_view,
+            "return wongPasswordsAutoFill(expectedOrigin, username, password);",
+            &script_arguments(&[
+                ("expectedOrigin", &origin.serialized()),
+                ("username", &login.username),
+                ("password", password.expose()),
+            ]),
+            None,
+            move |answer| {
+                if answered_filled(answer) {
                     crate::services::crash_journal::note("password auto-filled");
                     if records_use {
                         passwords::with(|manager| manager.mark_used(&id));
                     }
                 }
-            });
-        unsafe {
-            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(
-                    "return wongPasswordsAutoFill(expectedOrigin, username, password);",
-                ),
-                Some(&arguments),
-                None,
-                &content_world(self.mtm()),
-                Some(&completion),
-            );
-        }
+            },
+        );
     }
 }
 
@@ -1380,6 +1329,59 @@ fn enable_after_grace(items: Vec<Retained<NSMenuItem>>) {
         objc2_foundation::NSRunLoop::mainRunLoop()
             .addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
     }
+}
+
+/// The arguments of a call into the form script. The values travel as
+/// arguments, never as script text, so no escaping mistake can turn a
+/// password into code (ADR 0048, "Not chosen").
+pub(super) fn script_arguments(
+    pairs: &[(&str, &str)],
+) -> Retained<NSDictionary<NSString, AnyObject>> {
+    let keys: Vec<Retained<NSString>> = pairs
+        .iter()
+        .map(|(key, _)| NSString::from_str(key))
+        .collect();
+    let values: Vec<Retained<NSString>> = pairs
+        .iter()
+        .map(|(_, value)| NSString::from_str(value))
+        .collect();
+    let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
+    let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
+    NSDictionary::from_slices(&key_refs, &value_refs)
+}
+
+/// Runs `body` in `frame` of `web_view` (the main frame for `None`), in
+/// wong's content world only, with `arguments` (`script_arguments`), and
+/// hands the script's answer to `answered` on the main thread.
+pub(super) fn call_form_script(
+    web_view: &WKWebView,
+    body: &str,
+    arguments: &NSDictionary<NSString, AnyObject>,
+    frame: Option<&WKFrameInfo>,
+    answered: impl Fn(Option<&AnyObject>) + 'static,
+) {
+    let completion = block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+        // SAFETY: WebKit passes a valid object or null.
+        answered(unsafe { result.as_ref() });
+    });
+    let world = content_world(MainThreadMarker::from(web_view));
+    // SAFETY: the script is wong's own text; the values are arguments.
+    unsafe {
+        web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(body),
+            Some(arguments),
+            frame,
+            &world,
+            Some(&completion),
+        );
+    }
+}
+
+/// Whether a fill's answer from the script says it filled.
+pub(super) fn answered_filled(answer: Option<&AnyObject>) -> bool {
+    answer
+        .and_then(|object| object.downcast_ref::<NSString>())
+        .is_some_and(|answer| answer.to_string() == FILLED)
 }
 
 /// The origin of the address `web_view` shows, if it has one.
@@ -1524,6 +1526,7 @@ fn generator_offer(site: SiteRules, place: &Place) -> GeneratorOffer {
     }
 }
 
+/// A menu line that says something and cannot be chosen.
 pub(super) fn disabled_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(

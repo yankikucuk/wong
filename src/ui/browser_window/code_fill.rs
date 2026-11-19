@@ -33,7 +33,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use objc2_app_kit::NSMenuItem;
 use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 
-use super::password_fill::{MenuRequest, content_world, disabled_item, top_origin};
+use super::password_fill::{
+    MenuRequest, answered_filled, call_form_script, disabled_item, script_arguments, top_origin,
+};
 use super::*;
 use crate::model::passwords::codes::access::{AutoCopyFacts, CodeRead, FillTrigger, auto_copy};
 use crate::model::passwords::codes::record::CodeMetadata;
@@ -44,8 +46,6 @@ use crate::model::passwords::matching;
 use crate::services::passwords::{self, CopyPermission, clipboard};
 use crate::ui::dialogs::password_dialogs::shown_username;
 
-/// What the script answers when it filled the field.
-const FILLED: &str = "filled";
 /// How long the "Code copied" note stays in the page bar.
 const NOTE_LIFETIME: Duration = Duration::from_secs(5);
 
@@ -376,40 +376,21 @@ impl BrowserWindowController {
         if !frame_still_matches || !login_still_matches || !self.holds_web_view(web_view) {
             return;
         }
-        let keys = [
-            NSString::from_str("expectedOrigin"),
-            NSString::from_str("expectedTop"),
-            NSString::from_str("code"),
-        ];
-        let values = [
-            NSString::from_str(&request.origin.serialized()),
-            NSString::from_str(&top.serialized()),
-            NSString::from_str(code.code.expose()),
-        ];
-        let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
-        let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
-        let arguments = NSDictionary::from_slices(&key_refs, &value_refs);
-        let completion =
-            block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
-                // SAFETY: WebKit passes a valid object or null.
-                let filled = unsafe { result.as_ref() }
-                    .and_then(|object| object.downcast_ref::<NSString>())
-                    .is_some_and(|answer| answer.to_string() == FILLED);
-                if filled {
+        call_form_script(
+            web_view,
+            "return wongPasswordsFillCode(expectedOrigin, expectedTop, code);",
+            &script_arguments(&[
+                ("expectedOrigin", &request.origin.serialized()),
+                ("expectedTop", &top.serialized()),
+                ("code", code.code.expose()),
+            ]),
+            request.frame.as_deref(),
+            |answer| {
+                if answered_filled(answer) {
                     crate::services::crash_journal::note("verification code filled");
                 }
-            });
-        unsafe {
-            web_view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(
-                    "return wongPasswordsFillCode(expectedOrigin, expectedTop, code);",
-                ),
-                Some(&arguments),
-                request.frame.as_deref(),
-                &content_world(self.mtm()),
-                Some(&completion),
-            );
-        }
+            },
+        );
     }
 
     /// After a password fill the user chose in tab `page`: copies the
