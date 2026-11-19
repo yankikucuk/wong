@@ -1,0 +1,265 @@
+//! Weak and reused passwords (ADR 0048, "Phase 2: weak and reused
+//! passwords"). Local only: nothing here ever reaches the network, and
+//! nothing it finds is written anywhere.
+//!
+//! - [`weakness`] judges one password: too short, too little estimated
+//!   entropy, or one of the most common passwords (or such a word with
+//!   digits and symbols around it, or in "leet" spelling).
+//! - [`SecurityReport`] holds what a check of every login found: which
+//!   are weak and which share a password. It holds login ids and reasons,
+//!   never a password or a hash of one; the service layer finds reuse with
+//!   a keyed hash whose key lives only for the check
+//!   (`services::passwords::manager`), and keeps the report in memory
+//!   until the manager locks or a login changes.
+//!
+//! The common list (`common-passwords.txt`) is the first 3,000 distinct
+//! entries, lower-cased, of `xato-net-10-million-passwords-10000.txt` in
+//! SecLists (MIT licence; the data is Mark Burnett's ten-million-password
+//! set, which he released to the public domain), at commit
+//! 0247dfd46495df842868b2ab6a2cce0c75709215. One entry was left out under
+//! the repository's vocabulary rule.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+use super::login::LoginId;
+
+/// The common passwords, one per line, lower case.
+const COMMON_PASSWORDS: &str = include_str!("common-passwords.txt");
+
+/// Shorter than this is weak, whatever it is made of (NIST SP 800-63B's
+/// minimum for a password a person chose).
+pub const MINIMUM_LENGTH: usize = 8;
+/// Less estimated entropy than this is weak.
+pub const MINIMUM_BITS: f64 = 50.0;
+/// A common word inside a password counts only from this length on, so
+/// "abc" in a long passphrase does not make it weak.
+const CORE_MINIMUM: usize = 4;
+
+/// Why a password is weak.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Weakness {
+    /// Fewer than [`MINIMUM_LENGTH`] characters.
+    Short,
+    /// One of the most common passwords, or one with digits and symbols
+    /// added around it.
+    Common,
+    /// Less estimated entropy than [`MINIMUM_BITS`].
+    Guessable,
+}
+
+fn common_set() -> &'static HashSet<&'static str> {
+    static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    SET.get_or_init(|| {
+        COMMON_PASSWORDS
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect()
+    })
+}
+
+/// Whether `password` is weak, and why. Compared case-insensitively.
+pub fn weakness(password: &str) -> Option<Weakness> {
+    if password.chars().count() < MINIMUM_LENGTH {
+        return Some(Weakness::Short);
+    }
+    if is_common(password) {
+        return Some(Weakness::Common);
+    }
+    (estimated_bits(password) < MINIMUM_BITS).then_some(Weakness::Guessable)
+}
+
+/// Whether `password`, its "leet" reading, or its core without leading and
+/// trailing digits and symbols is on the common list.
+fn is_common(password: &str) -> bool {
+    let lower = password.to_lowercase();
+    let unleet: String = lower.chars().map(unleet).collect();
+    let set = common_set();
+    [lower.as_str(), unleet.as_str()].into_iter().any(|form| {
+        let core = form.trim_matches(|character: char| !character.is_alphabetic());
+        set.contains(form) || (core.chars().count() >= CORE_MINIMUM && set.contains(core))
+    })
+}
+
+/// The letter a "leet" digit or symbol stands for.
+fn unleet(character: char) -> char {
+    match character {
+        '0' => 'o',
+        '1' | '!' => 'i',
+        '3' => 'e',
+        '4' | '@' => 'a',
+        '5' | '$' => 's',
+        '7' => 't',
+        other => other,
+    }
+}
+
+/// A rough estimate of a password's entropy in bits, for a warning only:
+/// each character adds log2 of the pool its classes span (lower case 26,
+/// upper case 26, digits 10, ASCII symbols 33, anything else 100), except
+/// one that repeats the one before or continues a run (`abc`, `321`),
+/// which adds one bit.
+pub fn estimated_bits(password: &str) -> f64 {
+    let characters: Vec<char> = password.chars().collect();
+    let pool = pool_size(&characters) as f64;
+    let mut bits = 0.0;
+    for (index, character) in characters.iter().enumerate() {
+        let predictable = index > 0 && {
+            let previous = characters[index - 1] as i64;
+            let current = *character as i64;
+            (current - previous).abs() <= 1
+        };
+        bits += if predictable { 1.0 } else { pool.log2() };
+    }
+    bits
+}
+
+fn pool_size(characters: &[char]) -> usize {
+    let has = |test: fn(&char) -> bool| characters.iter().any(test);
+    let mut pool = 0;
+    if has(char::is_ascii_lowercase) {
+        pool += 26;
+    }
+    if has(char::is_ascii_uppercase) {
+        pool += 26;
+    }
+    if has(char::is_ascii_digit) {
+        pool += 10;
+    }
+    if has(|character| character.is_ascii_punctuation() || *character == ' ') {
+        pool += 33;
+    }
+    if has(|character| !character.is_ascii()) {
+        pool += 100;
+    }
+    pool.max(1)
+}
+
+/// What a check of every login found. Ids only, in memory only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SecurityReport {
+    /// Logins whose password is weak, and why.
+    pub weak: HashMap<LoginId, Weakness>,
+    /// Logins whose password at least one other login has too.
+    pub reused: HashSet<LoginId>,
+    /// How many logins were checked (damaged ones are not).
+    pub checked: usize,
+}
+
+impl SecurityReport {
+    /// A report from each login's weakness and a fingerprint of its
+    /// password (the service passes a keyed hash; any value that is equal
+    /// exactly when the passwords are equal will do).
+    pub fn from_checks<F: Eq + std::hash::Hash>(
+        checks: impl IntoIterator<Item = (LoginId, Option<Weakness>, F)>,
+    ) -> SecurityReport {
+        let mut report = SecurityReport::default();
+        let mut by_fingerprint: HashMap<F, Vec<LoginId>> = HashMap::new();
+        for (id, weakness, fingerprint) in checks {
+            report.checked += 1;
+            if let Some(weakness) = weakness {
+                report.weak.insert(id.clone(), weakness);
+            }
+            by_fingerprint.entry(fingerprint).or_default().push(id);
+        }
+        for ids in by_fingerprint.into_values().filter(|ids| ids.len() > 1) {
+            report.reused.extend(ids);
+        }
+        report
+    }
+
+    /// Whether the login needs the user's attention.
+    pub fn flags(&self, id: &LoginId) -> bool {
+        self.weak.contains_key(id) || self.reused.contains(id)
+    }
+
+    /// How many logins are weak, reused, or either.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let either = self
+            .weak
+            .keys()
+            .chain(self.reused.iter())
+            .collect::<HashSet<_>>()
+            .len();
+        (self.weak.len(), self.reused.len(), either)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(byte: u8) -> LoginId {
+        LoginId::from_random_bytes([byte; 16])
+    }
+
+    #[test]
+    fn the_list_is_compact_and_lower_case() {
+        let set = common_set();
+        assert_eq!(set.len(), 3000);
+        assert!(set.iter().all(|entry| entry.to_lowercase() == *entry));
+        assert!(set.contains("password") && set.contains("qwerty"));
+    }
+
+    #[test]
+    fn short_passwords_are_weak() {
+        assert_eq!(weakness("kX9#vB2"), Some(Weakness::Short));
+        assert_eq!(weakness(""), Some(Weakness::Short));
+    }
+
+    #[test]
+    fn common_passwords_are_weak_in_any_case_or_dress() {
+        for password in [
+            "password",
+            "PassWord",
+            "P@ssw0rd",
+            "Password123!",
+            "!!qwerty2024",
+            "letmein99",
+        ] {
+            assert_eq!(weakness(password), Some(Weakness::Common), "{password}");
+        }
+    }
+
+    #[test]
+    fn low_entropy_passwords_are_weak() {
+        assert_eq!(weakness("kdjfhwle"), Some(Weakness::Guessable));
+        assert_eq!(weakness("aaaaaaaaaaaaaaaaaaaa"), Some(Weakness::Guessable));
+        assert_eq!(weakness("abcdefghijklmnopqrst"), Some(Weakness::Guessable));
+        assert_eq!(weakness("98765432109876543"), Some(Weakness::Guessable));
+    }
+
+    #[test]
+    fn strong_passwords_pass() {
+        for password in [
+            "qetXa7-mobNa4-kirWu9-tazLe2",
+            "Tq8#mZ2vL9xR",
+            "correct horse battery staple",
+            "gökyüzü-mavi-deniz-yeşil",
+        ] {
+            assert_eq!(weakness(password), None, "{password}");
+        }
+    }
+
+    #[test]
+    fn runs_and_repeats_add_one_bit() {
+        assert!((estimated_bits("aaaa") - (26f64.log2() + 3.0)).abs() < 1e-9);
+        assert!((estimated_bits("Ab") - 52f64.log2() * 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reuse_is_found_from_fingerprints() {
+        let report = SecurityReport::from_checks([
+            (id(1), None, "x"),
+            (id(2), Some(Weakness::Short), "y"),
+            (id(3), None, "x"),
+            (id(4), None, "z"),
+        ]);
+        assert_eq!(report.checked, 4);
+        assert_eq!(report.reused, HashSet::from([id(1), id(3)]));
+        assert_eq!(report.weak.get(&id(2)), Some(&Weakness::Short));
+        assert_eq!(report.counts(), (1, 2, 3));
+        assert!(report.flags(&id(1)) && report.flags(&id(2)) && !report.flags(&id(4)));
+    }
+}
