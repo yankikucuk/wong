@@ -1,0 +1,3 @@
+# The bundled filter lists are kept byte for byte as their maintainers
+# publish them (some use CRLF line ends): they ship unmodified (ADR 0050).
+filter-lists/*.txt -text

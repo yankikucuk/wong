@@ -36,6 +36,12 @@ cp target/release/wong "$APP/Contents/MacOS/wong"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" packaging/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
 cp -R packaging/en.lproj packaging/tr.lproj "$APP/Contents/Resources/"
+# The filter lists are compiled into the binary; their sources, licences
+# and the full licence texts (GPL-3.0 for AdGuard Turkish) ship beside it
+# (ADR 0050). The unmodified lists in the binary are their own source.
+mkdir "$APP/Contents/Resources/FilterLists"
+cp filter-lists/README.md "$APP/Contents/Resources/FilterLists/"
+cp -R filter-lists/LICENSES "$APP/Contents/Resources/FilterLists/"
 
 step "Making AppIcon.icns from assets/app-icon.png"
 WORK=$(mktemp -d)
