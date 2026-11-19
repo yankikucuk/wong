@@ -11,12 +11,34 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Library, LibraryResult, now};
 
+/// A bookmark's or folder's row id in the library database.
 pub type NodeId = i64;
 
+/// Whether a node holds other nodes or an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
     Folder,
     Bookmark,
+}
+
+impl NodeKind {
+    /// The kind stored as `kind` in the `bookmarks` table.
+    fn stored(self) -> &'static str {
+        match self {
+            NodeKind::Folder => "folder",
+            NodeKind::Bookmark => "bookmark",
+        }
+    }
+
+    /// The kind for a stored `kind` value; the table's CHECK allows only
+    /// the two values of [`Self::stored`].
+    fn from_stored(kind: &str) -> NodeKind {
+        if kind == "folder" {
+            NodeKind::Folder
+        } else {
+            NodeKind::Bookmark
+        }
+    }
 }
 
 /// A bookmark or folder with its children (folders only).
@@ -24,9 +46,11 @@ pub enum NodeKind {
 pub struct BookmarkNode {
     pub id: NodeId,
     pub kind: NodeKind,
+    /// The name the user gave it (or the page title when it was added).
     pub title: String,
     /// Set for bookmarks, `None` for folders.
     pub url: Option<String>,
+    /// In display order; always empty for bookmarks.
     pub children: Vec<BookmarkNode>,
 }
 
@@ -46,6 +70,7 @@ impl Library {
         self.insert_node(parent, NodeKind::Folder, title, None)
     }
 
+    /// Gives a bookmark or folder a new name.
     pub fn rename_node(&self, id: NodeId, title: &str) -> LibraryResult<()> {
         self.connection
             .execute(
@@ -224,10 +249,6 @@ impl Library {
         {
             return Err("bookmarks can only be added to folders".to_string());
         }
-        let kind = match kind {
-            NodeKind::Folder => "folder",
-            NodeKind::Bookmark => "bookmark",
-        };
         // The next position comes from the index on (parent, position).
         // Counting the siblings read all of them for every insert, which
         // made importing a large folder quadratic (ADR 0035, F21).
@@ -238,7 +259,9 @@ impl Library {
                      (SELECT COALESCE(MAX(position) + 1, 0) FROM bookmarks WHERE parent_id IS ?1),
                      ?5)",
             )
-            .and_then(|mut statement| statement.execute(params![parent, kind, title, url, now()]))
+            .and_then(|mut statement| {
+                statement.execute(params![parent, kind.stored(), title, url, now()])
+            })
             .map_err(|error| error.to_string())?;
         self.bookmarks_changed();
         Ok(self.connection.last_insert_rowid())
@@ -261,11 +284,7 @@ impl Library {
                 let kind: String = row.get(2)?;
                 let node = BookmarkNode {
                     id: row.get(0)?,
-                    kind: if kind == "folder" {
-                        NodeKind::Folder
-                    } else {
-                        NodeKind::Bookmark
-                    },
+                    kind: NodeKind::from_stored(&kind),
                     title: row.get(3)?,
                     url: row.get(4)?,
                     children: Vec::new(),
@@ -280,6 +299,7 @@ impl Library {
         Ok(assemble_tree(None, &mut children_by_parent))
     }
 
+    /// The children of `parent` (top level for `None`), in position order.
     fn child_ids(&self, parent: Option<NodeId>) -> LibraryResult<Vec<NodeId>> {
         let mut statement = self
             .connection
@@ -293,6 +313,8 @@ impl Library {
         Ok(ids)
     }
 
+    /// The folder holding `id`; `None` at the top level. An unknown id is
+    /// an error.
     fn parent_of(&self, id: NodeId) -> LibraryResult<Option<NodeId>> {
         self.connection
             .query_row(
@@ -303,6 +325,7 @@ impl Library {
             .map_err(|error| error.to_string())
     }
 
+    /// The kind of `id`; `None` for an unknown id.
     fn kind_of(&self, id: NodeId) -> LibraryResult<Option<NodeKind>> {
         let kind: Option<String> = self
             .connection
@@ -313,13 +336,7 @@ impl Library {
             )
             .optional()
             .map_err(|error| error.to_string())?;
-        Ok(kind.map(|kind| {
-            if kind == "folder" {
-                NodeKind::Folder
-            } else {
-                NodeKind::Bookmark
-            }
-        }))
+        Ok(kind.as_deref().map(NodeKind::from_stored))
     }
 
     /// Whether `candidate` lies somewhere inside `ancestor`.
@@ -334,6 +351,8 @@ impl Library {
         Ok(false)
     }
 
+    /// Makes the positions in `parent` dense again (0, 1, 2, …) after a
+    /// node left it.
     fn renumber(&self, parent: Option<NodeId>) -> LibraryResult<()> {
         for (index, id) in self.child_ids(parent)?.into_iter().enumerate() {
             self.connection

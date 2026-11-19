@@ -11,20 +11,27 @@ const REPEAT_VISIT_WINDOW_SECONDS: i64 = 60;
 /// One visit, as shown in the history page and the History menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryEntry {
+    /// The visit's row, for deleting it and for paging (`search_visits_before`).
     pub id: i64,
     pub url: String,
+    /// The page title of this visit; empty when the page had none.
     pub title: String,
+    /// Seconds since 1970.
     pub visited_at: i64,
 }
 
 /// Choices of "Clear History…".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClearRange {
+    /// The last sixty minutes, counted back from now.
     LastHour,
+    /// Since local midnight.
     Today,
+    /// Since yesterday's local midnight, taken as 24 hours before today's.
     TodayAndYesterday,
     /// The last seven days, counted back from now.
     LastWeek,
+    /// Everything ever recorded.
     All,
 }
 
@@ -139,6 +146,7 @@ impl Library {
         )
     }
 
+    /// Removes one visit (the history page's delete button).
     pub fn delete_visit(&self, id: i64) -> LibraryResult<()> {
         self.connection
             .execute("DELETE FROM visits WHERE id = ?1", params![id])
@@ -169,6 +177,7 @@ impl Library {
         Ok(())
     }
 
+    /// Runs a `SELECT id, url, title, visited_at` query.
     fn query_visits(
         &self,
         sql: &str,

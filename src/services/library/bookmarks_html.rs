@@ -16,9 +16,11 @@ use super::{BookmarkNode, NodeKind};
 /// A bookmark or folder read from a file, before it gets library ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportedNode {
+    /// Entities decoded; a bookmark without a name gets its address.
     pub title: String,
     /// `None` for folders.
     pub url: Option<String>,
+    /// A folder's contents in file order; empty for bookmarks.
     pub children: Vec<ImportedNode>,
 }
 
@@ -156,6 +158,7 @@ pub fn render(nodes: &[BookmarkNode]) -> String {
     html
 }
 
+/// Writes the `<DT>` lines of `nodes`, indented for `depth`.
 fn render_list(nodes: &[BookmarkNode], depth: usize, html: &mut String) {
     let indent = "    ".repeat(depth);
     for node in nodes {
@@ -218,6 +221,9 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
     None
 }
 
+/// Whether an imported address is one wong keeps: web and wong://
+/// addresses only, so no bookmark can run script (`javascript:`) or open
+/// a local file.
 fn is_importable(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     ["https://", "http://", "wong://"]
@@ -229,6 +235,8 @@ fn is_importable(url: &str) -> bool {
 /// enough for the named entities wong knows and for numeric ones.
 const LONGEST_ENTITY_BYTES: usize = 10;
 
+/// Decodes the entities bookmark files use (`&amp;`, `&lt;`, `&gt;`,
+/// `&quot;`, `&apos;`, numeric ones); anything else stays as written.
 fn decode_entities(text: &str) -> String {
     let mut decoded = String::with_capacity(text.len());
     let mut rest = text;
@@ -277,6 +285,7 @@ fn decode_entities(text: &str) -> String {
     decoded
 }
 
+/// Escapes text for an attribute value or element content.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
