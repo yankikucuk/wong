@@ -1285,5 +1285,8 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeAddContinue => "Continue",
         Text::PasswordReasonCodeCopyAfterFill => "copy verification codes after filling a password",
         Text::CodeImportShortKey => "short key: {bits} bits, under the 128 recommended",
+        Text::CodeProblemTooLarge => {
+            "The picture is too large to read: at most 8192 by 8192 pixels and 40 MB."
+        }
     }
 }

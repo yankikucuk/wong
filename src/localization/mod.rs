@@ -1114,6 +1114,7 @@ pub enum Text {
     CodeAddContinue,
     PasswordReasonCodeCopyAfterFill,
     CodeImportShortKey,
+    CodeProblemTooLarge,
 }
 
 thread_local! {

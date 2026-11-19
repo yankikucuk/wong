@@ -1302,5 +1302,8 @@ pub fn text(key: Text) -> &'static str {
             "şifre doldurulunca doğrulama kodlarını kopyalamak"
         }
         Text::CodeImportShortKey => "kısa anahtar: {bits} bit, önerilen 128'in altında",
+        Text::CodeProblemTooLarge => {
+            "Resim okunamayacak kadar büyük: en fazla 8192 × 8192 piksel ve 40 MB."
+        }
     }
 }

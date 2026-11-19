@@ -56,18 +56,42 @@ pub fn add_code(login: LoginMetadata, tab: Option<Retained<WKWebView>>, mtm: Mai
     }
 }
 
-/// The QR codes in `image`, then the code they hold.
+/// The QR codes in `image` (searched on a thread of their own), then the
+/// code they hold.
 fn use_picture(login: &LoginMetadata, image: Option<&NSData>, mtm: MainThreadMarker) {
     let Some(image) = image else {
         tell(text(Text::CodeProblemNoPicture), mtm);
         return;
     };
-    let payloads = qr::payloads_in_image(image);
-    if payloads.is_empty() {
-        tell(text(Text::CodeProblemNoQr), mtm);
-        return;
+    let login = login.clone();
+    qr::scan_in_background(image, move |scanned| {
+        if let Some(payloads) = found_payloads(scanned, mtm) {
+            use_texts(&login, payloads, mtm);
+        }
+    });
+}
+
+/// The texts a scan found, or `None` after saying why there are none: the
+/// picture was too large, unreadable, or held no QR code.
+fn found_payloads(
+    scanned: Result<Vec<String>, qr::ImageProblem>,
+    mtm: MainThreadMarker,
+) -> Option<Vec<String>> {
+    match scanned {
+        Err(qr::ImageProblem::TooLarge) => {
+            tell(text(Text::CodeProblemTooLarge), mtm);
+            None
+        }
+        Err(qr::ImageProblem::Unreadable) => {
+            tell(text(Text::CodeProblemNoPicture), mtm);
+            None
+        }
+        Ok(payloads) if payloads.is_empty() => {
+            tell(text(Text::CodeProblemNoQr), mtm);
+            None
+        }
+        Ok(payloads) => Some(payloads),
     }
-    use_texts(login, payloads, mtm);
 }
 
 /// Overwrites every text that held a secret key or link (typed, pasted or
@@ -170,12 +194,12 @@ fn import_from_picture(logins: &[LoginMetadata], image: Option<&NSData>, mtm: Ma
         tell(text(Text::CodeProblemNoPicture), mtm);
         return;
     };
-    let payloads = qr::payloads_in_image(image);
-    if payloads.is_empty() {
-        tell(text(Text::CodeProblemNoQr), mtm);
-        return;
-    }
-    import_from_texts(logins, payloads, mtm);
+    let logins = logins.to_vec();
+    qr::scan_in_background(image, move |scanned| {
+        if let Some(payloads) = found_payloads(scanned, mtm) {
+            import_from_texts(&logins, payloads, mtm);
+        }
+    });
 }
 
 /// The first export among `texts`, mapped and saved.
