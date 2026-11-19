@@ -18,6 +18,12 @@
 //! lock gate (`model::passwords::lock`) asks instead, before wong reads a
 //! password for the user.
 //!
+//! Verification codes (phase 3, ADR 0049) live in the same service, one
+//! item per code with the account `code.<login id>`
+//! (`model::passwords::codes::record`), so the debug service below keeps
+//! test codes away from real ones too. The login listing skips code items;
+//! the code listing reads only them.
+//!
 //! Debug builds keep away from release items (their service name carries
 //! `.dev.` and the executable's name) and switch the Keychain's own
 //! prompts off, so a development build never puts a system dialog on
@@ -36,10 +42,12 @@ use objc2_security::{
     kSecReturnAttributes, kSecReturnData, kSecValueData,
 };
 
+use crate::model::passwords::codes::CodeKey;
+use crate::model::passwords::codes::record::{self as code_record, CodeMetadata};
 use crate::model::passwords::keychain_record::{self, ITEM_DESCRIPTION, SecretFormat, StoredLogin};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
 use crate::model::passwords::secret::{Secret, wipe};
-use crate::model::passwords::store::{Listing, LoginStore, StoreError};
+use crate::model::passwords::store::{CodeListing, Listing, LoginStore, StoreError};
 
 /// The service of a release build's items.
 pub const RELEASE_SERVICE: &str = "com.playerberry.wong.passwords";
@@ -120,32 +128,12 @@ impl Default for KeychainStore {
 
 impl LoginStore for KeychainStore {
     fn list(&self) -> Result<Listing, StoreError> {
-        let yes = CFBoolean::new(true);
-        // SAFETY: Security.framework's constants live for the process.
-        let query = self.query(&[
-            (unsafe { kSecReturnAttributes }, yes.as_ref()),
-            (
-                unsafe { kSecMatchLimit },
-                unsafe { kSecMatchLimitAll }.as_ref(),
-            ),
-        ]);
-        let mut result: *const CFType = ptr::null();
-        // SAFETY: a well-formed query; `result` receives a +1 object.
-        let status = unsafe { SecItemCopyMatching(query.as_opaque(), &mut result) };
-        if status == ITEM_NOT_FOUND {
-            return Ok(Listing::default());
-        }
-        if status != 0 || result.is_null() {
-            return Err(StoreError::Unavailable(status));
-        }
-        // SAFETY: with kSecReturnAttributes and kSecMatchLimitAll the
-        // result is a CFArray of CFDictionary, toll-free bridged to these
-        // Foundation types; we own the +1 reference.
-        let items: Retained<NSArray<NSDictionary<NSString, AnyObject>>> =
-            unsafe { Retained::from_raw(result.cast_mut().cast()) }
-                .ok_or(StoreError::Unavailable(status))?;
         let mut listing = Listing::default();
-        for item in items.iter() {
+        for item in self.all_items()?.iter() {
+            // Code items belong to the code listing, not here.
+            if item_account(&item).is_some_and(|account| code_record::is_code_account(&account)) {
+                continue;
+            }
             match read_item(&item) {
                 Some(stored) => listing.logins.push(stored.metadata),
                 None => listing.unreadable += 1,
@@ -203,12 +191,72 @@ impl LoginStore for KeychainStore {
     }
 
     fn delete(&self, id: &LoginId) -> Result<(), StoreError> {
-        let account = CFString::from_str(id.as_str());
+        self.delete_account(id.as_str())
+    }
+
+    fn list_codes(&self) -> Result<CodeListing, StoreError> {
+        let mut listing = CodeListing::default();
+        for item in self.all_items()?.iter() {
+            let Some(account) = item_account(&item) else {
+                continue;
+            };
+            if !code_record::is_code_account(&account) {
+                continue;
+            }
+            match code_record::decode_metadata(&account, item_generic(&item).as_deref()) {
+                Ok(code) => listing.codes.push(code),
+                Err(_) => listing.unreadable += 1,
+            }
+        }
+        Ok(listing)
+    }
+
+    fn add_code(
+        &self,
+        login: &LoginMetadata,
+        code: &CodeMetadata,
+        key: &CodeKey,
+    ) -> Result<(), StoreError> {
+        if code.login != login.id {
+            return Err(StoreError::Damaged);
+        }
+        let account = CFString::from_str(&code_record::account_for(&login.id));
+        let label = CFString::from_str(&code_record::label(login));
+        let description = CFString::from_str(code_record::ITEM_DESCRIPTION);
+        let generic = CFData::from_bytes(&code_record::encode_metadata(code));
+        let mut bound = code_record::encode_secret(code, login, key);
+        let secret = CFData::from_bytes(&bound);
+        wipe(&mut bound);
         // SAFETY: Security.framework's constants live for the process.
-        let query = self.query(&[(unsafe { kSecAttrAccount }, account.as_ref())]);
-        // SAFETY: a well-formed query naming one item of wong's service.
-        let status = unsafe { SecItemDelete(query.as_opaque()) };
+        let attributes = self.query(&[
+            (unsafe { kSecAttrAccount }, account.as_ref()),
+            (unsafe { kSecAttrLabel }, label.as_ref()),
+            (unsafe { kSecAttrDescription }, description.as_ref()),
+            (unsafe { kSecAttrGeneric }, generic.as_ref()),
+            (unsafe { kSecValueData }, secret.as_ref()),
+        ]);
+        // SAFETY: well-formed attributes; no result is asked for.
+        let status = unsafe { SecItemAdd(attributes.as_opaque(), ptr::null_mut()) };
         status_result(status)
+    }
+
+    /// The code of `login`, attributes and secret in one read, once the
+    /// secret is checked against the attributes and the login.
+    fn code_key(&self, login: &LoginMetadata) -> Result<(CodeMetadata, CodeKey), StoreError> {
+        let account = code_record::account_for(&login.id);
+        let item = self.read_account(&account)?;
+        let code = code_record::decode_metadata(&account, item_generic(&item).as_deref())
+            .map_err(|_| StoreError::Damaged)?;
+        let data = item_data(&item).ok_or(StoreError::Damaged)?;
+        let record = code_record::decode_secret(data).map_err(|_| StoreError::Damaged)?;
+        if !code_record::binding_holds(&code, login, &record) {
+            return Err(StoreError::Damaged);
+        }
+        Ok((code, record.key))
+    }
+
+    fn delete_code(&self, login: &LoginId) -> Result<(), StoreError> {
+        self.delete_account(&code_record::account_for(login))
     }
 }
 
@@ -238,7 +286,19 @@ impl KeychainStore {
 
     /// The attributes and the secret bytes of the item of `id`.
     fn read_full(&self, id: &LoginId) -> Result<(StoredLogin, Vec<u8>), StoreError> {
-        let account = CFString::from_str(id.as_str());
+        let item = self.read_account(id.as_str())?;
+        let stored = read_item(&item).ok_or(StoreError::Damaged)?;
+        let data = item_data(&item).ok_or(StoreError::Damaged)?;
+        Ok((stored, data))
+    }
+
+    /// The item of wong's service with `account`: its attributes and its
+    /// data, in one read.
+    fn read_account(
+        &self,
+        account: &str,
+    ) -> Result<Retained<NSDictionary<NSString, AnyObject>>, StoreError> {
+        let account = CFString::from_str(account);
         let yes = CFBoolean::new(true);
         // SAFETY: Security.framework's constants live for the process.
         let query = self.query(&[
@@ -257,16 +317,47 @@ impl KeychainStore {
         // SAFETY: with kSecReturnData, kSecReturnAttributes and
         // kSecMatchLimitOne the result is one CFDictionary (bridged to
         // NSDictionary) holding the attributes and the data; we own it.
-        let item: Retained<NSDictionary<NSString, AnyObject>> =
-            unsafe { Retained::from_raw(result.cast_mut().cast()) }
-                .ok_or(StoreError::Unavailable(status))?;
-        let stored = read_item(&item).ok_or(StoreError::Damaged)?;
-        let data = item
-            .objectForKey(bridged(unsafe { kSecValueData }))
-            .and_then(|value| value.downcast::<NSData>().ok())
-            .map(|data| data.to_vec())
-            .ok_or(StoreError::Damaged)?;
-        Ok((stored, data))
+        unsafe { Retained::from_raw(result.cast_mut().cast()) }
+            .ok_or(StoreError::Unavailable(status))
+    }
+
+    /// Every item of wong's service, attributes only (logins and codes).
+    fn all_items(
+        &self,
+    ) -> Result<Retained<NSArray<NSDictionary<NSString, AnyObject>>>, StoreError> {
+        let yes = CFBoolean::new(true);
+        // SAFETY: Security.framework's constants live for the process.
+        let query = self.query(&[
+            (unsafe { kSecReturnAttributes }, yes.as_ref()),
+            (
+                unsafe { kSecMatchLimit },
+                unsafe { kSecMatchLimitAll }.as_ref(),
+            ),
+        ]);
+        let mut result: *const CFType = ptr::null();
+        // SAFETY: a well-formed query; `result` receives a +1 object.
+        let status = unsafe { SecItemCopyMatching(query.as_opaque(), &mut result) };
+        if status == ITEM_NOT_FOUND {
+            return Ok(NSArray::new());
+        }
+        if status != 0 || result.is_null() {
+            return Err(StoreError::Unavailable(status));
+        }
+        // SAFETY: with kSecReturnAttributes and kSecMatchLimitAll the
+        // result is a CFArray of CFDictionary, toll-free bridged to these
+        // Foundation types; we own the +1 reference.
+        unsafe { Retained::from_raw(result.cast_mut().cast()) }
+            .ok_or(StoreError::Unavailable(status))
+    }
+
+    /// Deletes the item of wong's service with `account`.
+    fn delete_account(&self, account: &str) -> Result<(), StoreError> {
+        let account = CFString::from_str(account);
+        // SAFETY: Security.framework's constants live for the process.
+        let query = self.query(&[(unsafe { kSecAttrAccount }, account.as_ref())]);
+        // SAFETY: a well-formed query naming one item of wong's service.
+        let status = unsafe { SecItemDelete(query.as_opaque()) };
+        status_result(status)
     }
 
     /// Writes `login`'s attributes and its password bound to it.
@@ -303,17 +394,33 @@ impl KeychainStore {
 /// The login an item's attributes describe, or `None` for one wong cannot
 /// read (left alone).
 fn read_item(item: &NSDictionary<NSString, AnyObject>) -> Option<StoredLogin> {
+    let account = item_account(item)?;
+    keychain_record::decode(&account, item_generic(item).as_deref()).ok()
+}
+
+/// An item's account attribute.
+fn item_account(item: &NSDictionary<NSString, AnyObject>) -> Option<String> {
     // SAFETY: Security.framework's constants live for the process; a
     // CFString key is toll-free bridged to NSString.
-    let account = item
-        .objectForKey(bridged(unsafe { kSecAttrAccount }))
-        .and_then(|value| value.downcast::<NSString>().ok())?
-        .to_string();
-    let generic = item
-        .objectForKey(bridged(unsafe { kSecAttrGeneric }))
+    item.objectForKey(bridged(unsafe { kSecAttrAccount }))
+        .and_then(|value| value.downcast::<NSString>().ok())
+        .map(|account| account.to_string())
+}
+
+/// An item's generic attribute.
+fn item_generic(item: &NSDictionary<NSString, AnyObject>) -> Option<Vec<u8>> {
+    // SAFETY: as above.
+    item.objectForKey(bridged(unsafe { kSecAttrGeneric }))
         .and_then(|value| value.downcast::<NSData>().ok())
-        .map(|data| data.to_vec());
-    keychain_record::decode(&account, generic.as_deref()).ok()
+        .map(|data| data.to_vec())
+}
+
+/// An item's data (its secret), when the query asked for it.
+fn item_data(item: &NSDictionary<NSString, AnyObject>) -> Option<Vec<u8>> {
+    // SAFETY: as above.
+    item.objectForKey(bridged(unsafe { kSecValueData }))
+        .and_then(|value| value.downcast::<NSData>().ok())
+        .map(|data| data.to_vec())
 }
 
 /// A CFString constant as the NSString it is toll-free bridged to.
@@ -479,5 +586,74 @@ mod tests {
         );
         store.delete(&legacy.id).unwrap();
         assert_eq!(store.list().unwrap(), Listing::default());
+        code_items_round_trip(&store);
+    }
+
+    /// The code part of [`keychain_round_trip`]: a code item lives in the
+    /// same service, is listed apart from the logins, reads back checked,
+    /// is damaged by a changed attribute, and goes alone or with its login.
+    fn code_items_round_trip(store: &KeychainStore) {
+        use crate::model::passwords::codes::uri;
+        use crate::model::passwords::origin::Origin;
+        let login = LoginMetadata::new(
+            LoginId::from_random_bytes([0x44; 16]),
+            Origin::parse("https://code-test.example").unwrap(),
+            "fake-user",
+            "",
+            1,
+        );
+        store
+            .add(&login, &Secret::new("fake-password-3".to_string()))
+            .unwrap();
+        // The RFC 6238 SHA-1 seed: a test key, not anyone's secret.
+        let entry = uri::parse(
+            "otpauth://totp/Test:fake-user?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Test",
+        )
+        .unwrap();
+        let mut code = CodeMetadata {
+            login: login.id.clone(),
+            issuer: entry.issuer.clone(),
+            account: entry.account.clone(),
+            parameters: entry.parameters,
+            created: 2,
+        };
+        store.add_code(&login, &code, &entry.key).unwrap();
+        assert_eq!(
+            store.add_code(&login, &code, &entry.key),
+            Err(StoreError::Duplicate)
+        );
+        // Listed apart: the login listing does not count the code item.
+        assert_eq!(store.list().unwrap().logins, vec![login.clone()]);
+        assert_eq!(store.list().unwrap().unreadable, 0);
+        assert_eq!(store.list_codes().unwrap().codes, vec![code.clone()]);
+        let (read, key) = store.code_key(&login).unwrap();
+        assert_eq!(read, code);
+        assert!(key.same_as(&entry.key));
+        // Another login's listing cannot borrow the code.
+        let mut elsewhere = login.clone();
+        elsewhere.origin = Origin::parse("https://evil.example").unwrap();
+        assert_eq!(store.code_key(&elsewhere).err(), Some(StoreError::Damaged));
+        // Another program changes the code's listed period: damaged.
+        code.parameters = crate::model::passwords::codes::CodeParameters::totp(
+            crate::model::passwords::codes::Algorithm::Sha1,
+            6,
+            60,
+        )
+        .unwrap();
+        let generic = CFData::from_bytes(&code_record::encode_metadata(&code));
+        let changes = dictionary(&[(unsafe { kSecAttrGeneric }, generic.as_ref())]);
+        let account = code_record::account_for(&login.id);
+        let account_text = CFString::from_str(&account);
+        let query = store.query(&[(unsafe { kSecAttrAccount }, account_text.as_ref())]);
+        assert_eq!(
+            unsafe { SecItemUpdate(query.as_opaque(), changes.as_opaque()) },
+            0
+        );
+        assert_eq!(store.code_key(&login).err(), Some(StoreError::Damaged));
+        store.delete_code(&login.id).unwrap();
+        assert_eq!(store.delete_code(&login.id), Err(StoreError::NotFound));
+        store.delete(&login.id).unwrap();
+        assert_eq!(store.list().unwrap(), Listing::default());
+        assert_eq!(store.list_codes().unwrap(), CodeListing::default());
     }
 }

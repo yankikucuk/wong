@@ -729,9 +729,17 @@ impl SettingsWindowController {
             return;
         }
         let choices = import_targets();
-        let Some(target) =
-            password_dialogs::ask_import(parsed.logins.len(), &parsed.skipped, &choices, mtm)
-        else {
+        let codes = password_dialogs::ImportedCodes {
+            codes: parsed.codes,
+            short: parsed.short_codes,
+        };
+        let Some(target) = password_dialogs::ask_import(
+            parsed.logins.len(),
+            &parsed.skipped,
+            codes,
+            &choices,
+            mtm,
+        ) else {
             return;
         };
         let controller = self.retain();

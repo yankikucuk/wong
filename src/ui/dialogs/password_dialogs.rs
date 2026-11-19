@@ -127,11 +127,20 @@ pub struct TargetChoice {
     pub name: String,
 }
 
+/// What an export holds besides its logins: how many come with a
+/// verification code, and how many of those codes are under 128 bits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImportedCodes {
+    pub codes: usize,
+    pub short: usize,
+}
+
 /// Says what an export holds and asks where to import it. `choices` are
 /// the places, the first chosen at first. `None` when cancelled.
 pub fn ask_import(
     importable: usize,
     skipped: &SkipCounts,
+    codes: ImportedCodes,
     choices: &[TargetChoice],
     mtm: MainThreadMarker,
 ) -> Option<ImportTarget> {
@@ -144,6 +153,15 @@ pub fn ask_import(
     let accessory =
         form_with_label_width(&[(Text::PasswordImportInto, picker_view)], LABEL_WIDTH, mtm);
     let mut message = text(Text::PasswordImportSummary).replace("{count}", &importable.to_string());
+    for (count, sentence) in [
+        (codes.codes, Text::PasswordImportCodes),
+        (codes.short, Text::PasswordImportShortCodes),
+    ] {
+        if count > 0 {
+            message.push('\n');
+            message.push_str(&text(sentence).replace("{count}", &count.to_string()));
+        }
+    }
     for line in skipped_lines(skipped) {
         message.push('\n');
         message.push_str(&line);
@@ -183,6 +201,7 @@ fn skipped_lines(skipped: &SkipCounts) -> Vec<String> {
             Text::PasswordImportSkippedRepeated,
         ),
         (skipped.bad_username, Text::PasswordImportSkippedBadUsername),
+        (skipped.code_refused, Text::PasswordImportSkippedCode),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -197,6 +216,7 @@ pub fn tell_imported(saved: usize, plan: &ImportPlan, failed: bool, mtm: MainThr
     for (count, sentence) in [
         (plan.already_saved, Text::PasswordImportAlreadySaved),
         (plan.different_password, Text::PasswordImportDifferent),
+        (plan.codes_left_out, Text::PasswordImportCodesLeftOut),
     ] {
         if count > 0 {
             message.push('\n');
@@ -273,6 +293,7 @@ mod tests {
             no_password: 1,
             repeated_in_file: 0,
             bad_username: 0,
+            code_refused: 0,
         });
         assert_eq!(lines.len(), 2);
         assert!(lines.iter().all(|line| !line.contains("{count}")));

@@ -56,6 +56,8 @@ const WELCOME_SHOWN_KEY: &str = "WelcomeShown";
 const PASSWORD_LOCK_TIMEOUT_KEY: &str = "PasswordLockTimeout";
 const PASSWORD_NEVER_SITES_KEY: &str = "PasswordNeverSites";
 const PASSWORD_GENERATOR_KEY: &str = "PasswordGenerator";
+const VERIFICATION_CODE_LOCK_KEY: &str = "VerificationCodeLock";
+const VERIFICATION_CODE_COPY_KEY: &str = "VerificationCodeCopyAfterFill";
 
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -324,6 +326,32 @@ pub fn set_password_generator(generator: crate::model::passwords::generator::Gen
     write_string(
         PASSWORD_GENERATOR_KEY,
         (!is_default).then(|| generator.code()).as_deref(),
+    );
+}
+
+/// The verification code lock (decision 82, 4C): "ask every time"
+/// unless the user chose "same as passwords".
+pub fn verification_code_lock() -> crate::model::passwords::codes::access::CodeLock {
+    use crate::model::passwords::codes::access::CodeLock;
+    read_string(VERIFICATION_CODE_LOCK_KEY)
+        .and_then(|code| CodeLock::from_code(&code))
+        .unwrap_or(CodeLock::DEFAULT)
+}
+
+pub fn set_verification_code_lock(lock: crate::model::passwords::codes::access::CodeLock) {
+    write_string(VERIFICATION_CODE_LOCK_KEY, Some(lock.code()));
+}
+
+/// Whether a password fill copies the login's code (decision 82, 5C); on
+/// unless switched off.
+pub fn verification_code_copy_after_fill() -> bool {
+    read_string(VERIFICATION_CODE_COPY_KEY).is_none_or(|value| value != "off")
+}
+
+pub fn set_verification_code_copy_after_fill(on: bool) {
+    write_string(
+        VERIFICATION_CODE_COPY_KEY,
+        Some(if on { "on" } else { "off" }),
     );
 }
 

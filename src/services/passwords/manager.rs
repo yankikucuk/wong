@@ -6,8 +6,16 @@
 //! password read for an auto-fill (only when already unlocked, never a
 //! prompt), the weak and reused check (after an unlock, in memory only)
 //! and the export (a fresh unlock every time).
+//!
+//! Phase 3 adds verification codes (ADR 0049) in `codes`, a child module
+//! with its own `impl PasswordManager`: listing them, reading one under
+//! the code lock, the copy right after a password fill, adding and
+//! deleting. Deleting a login deletes its code; the export writes codes
+//! into `login_totp`; the import attaches the codes it brings.
 
-use std::cell::{OnceCell, RefCell};
+mod codes;
+
+use std::cell::{Cell, OnceCell, RefCell};
 use std::time::Instant;
 
 use crate::model::passwords::export;
@@ -20,7 +28,7 @@ use crate::model::passwords::never_list::{NeverEntry, NeverList};
 use crate::model::passwords::origin::Origin;
 use crate::model::passwords::save_offer::{self, Offer, Submission};
 use crate::model::passwords::secret::{Secret, wipe_string};
-use crate::model::passwords::store::{Listing, LoginStore, StoreError};
+use crate::model::passwords::store::{CodeListing, Listing, LoginStore, StoreError};
 use crate::model::passwords::strength::{self, SecurityReport};
 use crate::services::change_notices::{self, Change};
 use crate::services::settings;
@@ -54,6 +62,20 @@ pub struct PasswordManager {
     /// and reasons only, never a password or a hash; dropped when the
     /// manager locks, the unlock runs out, or a login changes.
     security: RefCell<Option<(SecurityReport, Instant)>>,
+    /// What the store listed of codes last; dropped on every change.
+    code_listing: RefCell<Option<CodeListing>>,
+    /// Logins whose code item turned out damaged when it was read. In
+    /// memory only, like `damaged`.
+    damaged_codes: RefCell<std::collections::HashSet<LoginId>>,
+    /// Numbers the password fills, so a `FillGrant` names its own.
+    fill_operations: Cell<u64>,
+    /// The code lock and the copy-after-fill switch, read from the
+    /// settings at start and written back when changed.
+    code_lock: Cell<crate::model::passwords::codes::access::CodeLock>,
+    copy_after_fill: Cell<bool>,
+    /// Whether changes go to the settings (not in unit tests, which must
+    /// not write the test binary's defaults).
+    persists_settings: bool,
 }
 
 /// An export ready to be written: the CSV text (every password in it),
@@ -120,6 +142,12 @@ impl PasswordManager {
             listing: RefCell::new(None),
             damaged: RefCell::new(std::collections::HashSet::new()),
             security: RefCell::new(None),
+            code_listing: RefCell::new(None),
+            damaged_codes: RefCell::new(std::collections::HashSet::new()),
+            fill_operations: Cell::new(0),
+            code_lock: Cell::new(settings::verification_code_lock()),
+            copy_after_fill: Cell::new(settings::verification_code_copy_after_fill()),
+            persists_settings: true,
         }
     }
 
@@ -210,7 +238,14 @@ impl PasswordManager {
         }
     }
 
+    /// Deletes a login and its code. The code goes first: if it cannot be
+    /// deleted, the login stays too, so no code is left without its login
+    /// (it would be listed as unreadable and never used).
     pub fn delete(&self, id: &LoginId) -> Result<(), StoreError> {
+        match self.store.delete_code(id) {
+            Ok(()) | Err(StoreError::NotFound) => {}
+            Err(error) => return Err(error),
+        }
         self.store.delete(id)?;
         self.changed();
         crate::services::crash_journal::note("password deleted");
@@ -368,13 +403,22 @@ impl PasswordManager {
         });
     }
 
+    /// The CSV of every readable login, each with its code's URI when it
+    /// has a code wong can read (the export's fresh authentication covers
+    /// the codes too: `codes::access::CodeRead::Export`).
     fn export_text(&self) -> ExportText {
         let logins = self.logins();
-        let read: Vec<(LoginMetadata, Secret)> = logins
+        let read: Vec<(LoginMetadata, Secret, Option<Secret>)> = logins
             .iter()
-            .filter_map(|login| Some((login.clone(), self.read_password(&login.id)?)))
+            .filter_map(|login| {
+                let password = self.read_password(&login.id)?;
+                Some((login.clone(), password, self.code_uri_for_export(login)))
+            })
             .collect();
-        let text = export::bitwarden_csv(read.iter().map(|(login, password)| (login, password)));
+        let text = export::bitwarden_csv(
+            read.iter()
+                .map(|(login, password, code)| (login, password, code.as_ref())),
+        );
         crate::services::crash_journal::note("passwords exported");
         ExportText {
             text,
@@ -409,11 +453,17 @@ impl PasswordManager {
     /// through.
     pub fn import_plan(&self, parsed: &ParsedImport, target: &ImportTarget) -> ImportPlan {
         let logins = self.logins();
-        import::plan(parsed, target, &logins, |login, imported| {
-            self.store
-                .password(&login.id)
-                .is_ok_and(|stored| stored.same_as(imported))
-        })
+        import::plan(
+            parsed,
+            target,
+            &logins,
+            |login, imported| {
+                self.store
+                    .password(&login.id)
+                    .is_ok_and(|stored| stored.same_as(imported))
+            },
+            |id| self.has_code(id),
+        )
     }
 
     /// Adds the logins `plan` chose. Returns how many were saved and the
@@ -432,13 +482,30 @@ impl PasswordManager {
             };
             let result = new_login_id().and_then(|id| {
                 let login = import::metadata_for(imported, target, id, now_seconds());
-                self.store.add(&login, &imported.password)
+                self.store.add(&login, &imported.password)?;
+                match &imported.code {
+                    Some(code) => self.store_code(&login, code),
+                    None => Ok(()),
+                }
             });
             match result {
                 Ok(()) => saved += 1,
                 Err(error) => {
                     first_error.get_or_insert(error);
                 }
+            }
+        }
+        let logins = self.logins();
+        for (index, login_id) in &plan.codes_for_saved {
+            let code = parsed
+                .logins
+                .get(*index)
+                .and_then(|imported| imported.code.as_ref());
+            let login = logins.iter().find(|login| login.id == *login_id);
+            if let (Some(code), Some(login)) = (code, login)
+                && let Err(error) = self.store_code(login, code)
+            {
+                first_error.get_or_insert(error);
             }
         }
         self.changed();
@@ -450,6 +517,7 @@ impl PasswordManager {
     /// the interface.
     fn changed(&self) {
         self.listing.borrow_mut().take();
+        self.code_listing.borrow_mut().take();
         self.security.borrow_mut().take();
         change_notices::post(Change::Passwords);
     }
@@ -471,12 +539,52 @@ fn now_seconds() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::model::passwords::codes::access::CodeLock;
     use crate::model::passwords::store::MemoryStore;
 
     /// Says yes and counts.
-    struct CountingAuthenticator(std::rc::Rc<std::cell::Cell<usize>>);
+    pub(in crate::services::passwords) struct CountingAuthenticator(
+        pub std::rc::Rc<std::cell::Cell<usize>>,
+    );
+
+    /// A manager over `store` that never touches the settings.
+    fn testing(
+        store: Box<dyn LoginStore>,
+        authenticator: Box<dyn Authenticator>,
+        timeout: LockTimeout,
+        code_lock: CodeLock,
+    ) -> PasswordManager {
+        PasswordManager {
+            store,
+            gate: LockGate::new(MonotonicClock, authenticator, timeout),
+            listing: RefCell::new(None),
+            damaged: RefCell::new(std::collections::HashSet::new()),
+            security: RefCell::new(None),
+            code_listing: RefCell::new(None),
+            damaged_codes: RefCell::new(std::collections::HashSet::new()),
+            fill_operations: Cell::new(0),
+            code_lock: Cell::new(code_lock),
+            copy_after_fill: Cell::new(true),
+            persists_settings: false,
+        }
+    }
+
+    /// Makes a test manager the app's manager for this test's thread
+    /// (each test runs on a thread of its own), so the gate's callbacks,
+    /// which reach the manager through [`with`], find it.
+    pub(in crate::services::passwords) fn install_for_test(
+        store: Box<dyn LoginStore>,
+        authenticator: Box<dyn Authenticator>,
+        timeout: LockTimeout,
+        code_lock: CodeLock,
+    ) {
+        let manager = testing(store, authenticator, timeout, code_lock);
+        MANAGER.with(|cell| {
+            assert!(cell.set(manager).is_ok(), "one manager per test thread");
+        });
+    }
 
     impl Authenticator for CountingAuthenticator {
         fn authenticate(&self, _reason: &str, done: Box<dyn FnOnce(bool)>) {
@@ -498,17 +606,12 @@ mod tests {
     #[test]
     fn saving_then_submitting_a_new_password_offers_an_update() {
         let prompts = std::rc::Rc::new(std::cell::Cell::new(0));
-        let manager = PasswordManager {
-            store: Box::new(MemoryStore::new()),
-            gate: LockGate::new(
-                MonotonicClock,
-                Box::new(CountingAuthenticator(prompts.clone())),
-                LockTimeout::DEFAULT,
-            ),
-            listing: RefCell::new(None),
-            damaged: RefCell::new(std::collections::HashSet::new()),
-            security: RefCell::new(None),
-        };
+        let manager = testing(
+            Box::new(MemoryStore::new()),
+            Box::new(CountingAuthenticator(prompts.clone())),
+            LockTimeout::DEFAULT,
+            CodeLock::DEFAULT,
+        );
         let place = Place::Shared;
         let first = submission("fake-one");
         assert_eq!(manager.offer(&first, &place), Offer::Save);

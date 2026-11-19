@@ -49,6 +49,10 @@ struct LoginPart {
     password: Option<String>,
     #[serde(default)]
     uris: Option<Vec<UriPart>>,
+    /// The verification code: an `otpauth` or `steam` URI or a bare
+    /// Base32 secret (ADR 0049).
+    #[serde(default)]
+    totp: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -99,7 +103,9 @@ fn add_json_item(item: Item, result: &mut ParsedImport) {
         .collect();
     let username = login.username.take().unwrap_or_default();
     let password = login.password.take().unwrap_or_default();
-    result.add_login(&addresses, &username, password);
+    let mut totp = login.totp.take().unwrap_or_default();
+    result.add_login(&addresses, &username, password, &totp);
+    wipe_string(&mut totp);
 }
 
 /// The logins of a Bitwarden CSV export (and only of one). `text` is

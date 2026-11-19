@@ -1152,5 +1152,136 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordMenuUnknownPlace => {
             "Passwords are off in this tab: wong cannot tell which container it belongs to"
         }
+        Text::PasswordImportSkippedCode => {
+            "{count} verification codes could not be read or are not supported (HOTP, MD5, a short secret…); their logins are imported without them."
+        }
+        Text::PasswordImportCodes => "{count} of them come with a verification code.",
+        Text::PasswordImportShortCodes => {
+            "{count} codes have a secret under 128 bits: they work, but are weaker than recommended."
+        }
+        Text::PasswordImportCodesLeftOut => {
+            "{count} codes were left out: their login already has a code or is saved with another password."
+        }
+        Text::SettingsCodeTag => "code",
+        Text::SettingsCodeDamaged => "code damaged: changed outside wong, never used",
+        Text::SettingsCodeAdd => "Add Code…",
+        Text::SettingsCodeRowTitle => "Verification code",
+        Text::SettingsCodeCopy => "Copy Code",
+        Text::SettingsCodeReplace => "Replace…",
+        Text::SettingsCodeDelete => "Delete Code…",
+        Text::SettingsCodeSummary => "{digits} digits every {period} s · {algorithm}",
+        Text::SettingsCodeSteam => "Steam Guard · 5 characters every 30 s",
+        Text::SettingsCodesTitle => "Verification codes",
+        Text::SettingsCodeLock => "Verification codes",
+        Text::SettingsCodeLockSubtitle => {
+            "Touch ID or your Mac's password before a code is filled or copied"
+        }
+        Text::CodeLockEveryTime => "Ask every time",
+        Text::CodeLockSameAsPasswords => "Same as passwords",
+        Text::SettingsCodeCopyAfterFill => "Copy the code after filling a password",
+        Text::SettingsCodeCopyAfterFillSubtitle => {
+            "Concealed, on this Mac only, cleared after 60 seconds; never in private windows or on auto-fill"
+        }
+        Text::SettingsCodesNote => {
+            "Keeping a code next to its password means whoever unlocks wong has both. \"Ask every time\" keeps a Touch ID of its own for every code; the copy right after you fill a password is covered by that fill. Keep recovery codes somewhere else."
+        }
+        Text::SettingsCodesImport => "Import Codes…",
+        Text::SettingsCodesUnreadable => "{count} code items could not be read and are left alone.",
+        Text::SettingsPasskeysNote => "Passkeys need an Apple entitlement wong does not have yet.",
+        Text::PasswordReasonCodeFill => "fill your verification code for {host}",
+        Text::PasswordReasonCodeCopy => "copy a verification code",
+        Text::PasswordReasonCodeAdd => "save a verification code",
+        Text::PasswordReasonCodeDelete => "delete a verification code",
+        Text::PasswordReasonCodeLock => "unlock verification codes with your passwords",
+        Text::PasswordReasonCodeImport => "import verification codes",
+        Text::CodeMenuFill => "Verification code for {username}",
+        Text::CodeMenuSecondsLeft => "{host} · {seconds} s left",
+        Text::CodeMenuShownSubtitle => "{username} · {host} · {seconds} s left",
+        Text::CodeMenuAdd => "Add Code for {username}…",
+        Text::CodeMenuNone => "No verification codes for {host}",
+        Text::PasskeyMenuNote => "This field asks for a passkey: wong cannot use passkeys yet",
+        Text::CodeCopiedTitle => "Code copied",
+        Text::CodeCopiedDetail => {
+            "Concealed, on this Mac only; cleared from the clipboard in 60 seconds"
+        }
+        Text::CodeAddTitle => "Add a verification code for {username} on {host}",
+        Text::CodeAddMessage => {
+            "Type the setup key or paste the otpauth:// link the site shows, or read the site's QR code from a picture."
+        }
+        Text::CodeAddSource => "Source:",
+        Text::CodeAddSecret => "Key or link:",
+        Text::CodeSourceTyped => "Typed key or link",
+        Text::CodeSourceFile => "QR image file…",
+        Text::CodeSourceClipboard => "QR image on the clipboard",
+        Text::CodeSourceTab => "QR code in the current tab",
+        Text::CodeSourcePasted => "Pasted link",
+        Text::CodeConfirmTitle => "Save this verification code?",
+        Text::CodeConfirmDetail => {
+            "Issuer: {issuer}\nAccount: {account}\n{summary}\nFor {username} on {host}"
+        }
+        Text::CodeConfirmReplace => "This login already has a code; it will be replaced.",
+        Text::CodeConfirmShort => {
+            "This secret is {bits} bits, under the 128 recommended: it works, but is weaker."
+        }
+        Text::CodeConfirmUnlockNote => "Saving asks for Touch ID or your Mac's password.",
+        Text::CodeUnknownName => "(none)",
+        Text::CodeFailedTitle => "No verification code",
+        Text::CodeProblemNoQr => "No QR code was found in the picture.",
+        Text::CodeProblemNoPicture => {
+            "No picture could be read: the file or the clipboard holds no image."
+        }
+        Text::CodeProblemNoTab => {
+            "There is no tab to read: open the page with the QR code in a standard window."
+        }
+        Text::CodeProblemSeveral => {
+            "More than one verification code was found. Show only one and try again."
+        }
+        Text::CodeReasonHotp => "Counter-based codes (HOTP) are not supported.",
+        Text::CodeReasonMigration => {
+            "This is a Google Authenticator export: use Import Codes… in Settings > Passwords."
+        }
+        Text::CodeReasonUnsupported => {
+            "Only SHA-1, SHA-256 and SHA-512 codes of 6 to 8 digits with a period of 1 to 300 seconds, and Steam Guard codes, are supported."
+        }
+        Text::CodeReasonShort => "The secret key is shorter than 80 bits.",
+        Text::CodeReasonBadSecret => {
+            "The secret key is not valid Base32 (letters A to Z and digits 2 to 7)."
+        }
+        Text::CodeReasonForm => "This is neither an otpauth:// link nor a secret key.",
+        Text::CodeSaveFailed => "The code could not be saved",
+        Text::CodeDeleteTitle => "Delete the verification code of {username} on {host}?",
+        Text::CodeDeleteNote => {
+            "The login stays. Make sure you can still sign in to the site, with another authenticator or a recovery code, before you delete it."
+        }
+        Text::CodeImportTitle => "Import verification codes",
+        Text::CodeImportMessage => {
+            "In Google Authenticator, choose Transfer accounts > Export accounts, then read each QR code here, one at a time: from a picture of it, or as its pasted otpauth-migration:// link."
+        }
+        Text::CodeImportLink => "Link:",
+        Text::CodeImportMapTitle => "Attach the codes to logins",
+        Text::CodeImportMapMessage => {
+            "wong proposes a login when the code's issuer and account point to one. Check every line; a code left on Skip is not saved, and one marked \"choose\" needs your pick."
+        }
+        Text::CodeImportSkip => "Skip",
+        Text::CodeImportChoose => "choose",
+        Text::CodeImportHasCode => "its login has a code",
+        Text::CodeImportBatch => "QR code {index} of {count}",
+        Text::CodeImportSkipped => {
+            "{count} entries are not supported (HOTP, MD5, a short secret…) and were skipped."
+        }
+        Text::CodeImportDoneTitle => "Verification codes imported",
+        Text::CodeImportDone => "{count} codes were saved.",
+        Text::CodeImportLeftOut => {
+            "{count} were left out: the login already has a code or was chosen twice."
+        }
+        Text::CodeImportBroken => {
+            "This is not a Google Authenticator export link, or it is damaged."
+        }
+        Text::CodeImportTooMany => {
+            "This export holds more codes than wong reads at once ({limit})."
+        }
+        Text::CodeImportNoLogins => "There are no saved logins to attach codes to yet.",
+        Text::CodeImportNothing => "This export holds no code wong supports.",
+        Text::CodeAddContinue => "Continue",
     }
 }

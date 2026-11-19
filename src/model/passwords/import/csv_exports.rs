@@ -46,6 +46,8 @@ struct Columns {
     kind: Option<usize>,
     /// Firefox's `httpRealm`.
     http_realm: Option<usize>,
+    /// Bitwarden's `login_totp` (ADR 0049).
+    totp: Option<usize>,
 }
 
 /// The format of an export whose first row is `header`, and its columns.
@@ -62,6 +64,7 @@ fn detect(header: &[String]) -> Option<(CsvFormat, Columns)> {
             password: find(password)?,
             kind: None,
             http_realm: None,
+            totp: None,
         })
     };
     if let (Some(kind), Some(mut found)) = (
@@ -69,6 +72,7 @@ fn detect(header: &[String]) -> Option<(CsvFormat, Columns)> {
         columns("login_uri", "login_username", "login_password"),
     ) {
         found.kind = Some(kind);
+        found.totp = find("login_totp");
         return Some((CsvFormat::Bitwarden, found));
     }
     if let (Some(realm), Some(_), Some(mut found)) = (
@@ -135,6 +139,7 @@ fn read_rows(rows: &[Vec<String>]) -> Result<(CsvFormat, ParsedImport), ImportEr
             &addresses,
             field(columns.username),
             field(columns.password).to_string(),
+            columns.totp.map_or("", field),
         );
     }
     Ok((format, result))

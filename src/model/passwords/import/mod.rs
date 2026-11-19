@@ -10,11 +10,19 @@
 //! the repeats are the same for all. [`plan`] then compares it with what
 //! is already saved, so nothing is written twice and nothing saved is
 //! overwritten without the user seeing it.
+//!
+//! Phase 3 (ADR 0049) reads Bitwarden's `login.totp` (JSON) and
+//! `login_totp` (CSV) too: a code travels with its login, is attached to
+//! the login made from it (or to the same login already saved, when that
+//! one has no code yet), and is never put over a code that is there. A
+//! `totp` value wong cannot read (`codes::uri`) is counted and the login is
+//! imported without it.
 
 pub mod bitwarden;
 pub mod csv;
 pub mod csv_exports;
 
+use super::codes::{self, CodeEntry};
 use super::login::{LoginId, LoginMetadata, Place};
 use super::origin::Origin;
 use super::page_messages::USERNAME_LIMIT;
@@ -26,6 +34,8 @@ pub struct ImportedLogin {
     pub origin: Origin,
     pub username: String,
     pub password: Secret,
+    /// Its verification code, when the export had one wong can read.
+    pub code: Option<CodeEntry>,
 }
 
 /// What an export held that is not imported, by reason.
@@ -42,6 +52,9 @@ pub struct SkipCounts {
     /// User names longer than a capture may be, or with control
     /// characters (security review L7).
     pub bad_username: usize,
+    /// Verification codes wong cannot read or does not support (HOTP,
+    /// MD5, a short secret…): their logins are imported without them.
+    pub code_refused: usize,
 }
 
 /// The most entries (JSON items or CSV rows) an export may have; a
@@ -54,6 +67,10 @@ pub const ENTRY_LIMIT: usize = 100_000;
 pub struct ParsedImport {
     pub logins: Vec<ImportedLogin>,
     pub skipped: SkipCounts,
+    /// Login items that came with a code wong reads, and how many of those
+    /// codes have a secret under 128 bits (said before importing).
+    pub codes: usize,
+    pub short_codes: usize,
     /// The sites and user names already taken from the file, so a repeat
     /// is found in constant time (security review L8).
     pub(super) seen: std::collections::HashSet<(Origin, String)>,
@@ -104,8 +121,15 @@ fn has_other_scheme(address: &str) -> bool {
 
 impl ParsedImport {
     /// Adds one login item of the export: one login per distinct https
-    /// origin of `addresses`, or the reason it is skipped.
-    fn add_login(&mut self, addresses: &[String], username: &str, mut password: String) {
+    /// origin of `addresses`, each with the item's code (`totp`, empty
+    /// when it has none), or the reason it is skipped.
+    fn add_login(
+        &mut self,
+        addresses: &[String],
+        username: &str,
+        mut password: String,
+        totp: &str,
+    ) {
         if password.is_empty() {
             self.skipped.no_password += 1;
             return;
@@ -128,6 +152,7 @@ impl ParsedImport {
             wipe_string(&mut password);
             return;
         }
+        let code = self.read_code(totp);
         for origin in origins {
             if !self.seen.insert((origin.clone(), username.to_string())) {
                 self.skipped.repeated_in_file += 1;
@@ -137,9 +162,31 @@ impl ParsedImport {
                 origin,
                 username: username.to_string(),
                 password: Secret::new(password.clone()),
+                code: code.as_ref().map(CodeEntry::duplicate),
             });
         }
         wipe_string(&mut password);
+    }
+
+    /// The code an item's `totp` holds, counted; `None` when it is empty
+    /// or not a code wong supports (counted as refused).
+    fn read_code(&mut self, totp: &str) -> Option<CodeEntry> {
+        if totp.trim().is_empty() {
+            return None;
+        }
+        match codes::uri::parse(totp) {
+            Ok(code) => {
+                self.codes += 1;
+                if code.key.is_short() {
+                    self.short_codes += 1;
+                }
+                Some(code)
+            }
+            Err(_) => {
+                self.skipped.code_refused += 1;
+                None
+            }
+        }
     }
 }
 
@@ -163,17 +210,24 @@ pub struct ImportPlan {
     /// Saved already with another password: left as it is, never
     /// overwritten by an import.
     pub different_password: usize,
+    /// Codes for logins saved already with the same password and no code
+    /// yet: index into [`ParsedImport::logins`] and the saved login.
+    pub codes_for_saved: Vec<(usize, LoginId)>,
+    /// Codes left out: their login has a code already (never replaced by
+    /// an import) or is saved with another password.
+    pub codes_left_out: usize,
 }
 
 /// Compares `parsed` with the logins saved (`existing`) for `target`.
 /// `same_password` says whether a saved login's password equals an
 /// imported one; it is called only for logins that share site and user
-/// name.
+/// name. `has_code` says whether a saved login has a code already.
 pub fn plan(
     parsed: &ParsedImport,
     target: &ImportTarget,
     existing: &[LoginMetadata],
     mut same_password: impl FnMut(&LoginMetadata, &Secret) -> bool,
+    has_code: impl Fn(&LoginId) -> bool,
 ) -> ImportPlan {
     let mut result = ImportPlan::default();
     for (index, imported) in parsed.logins.iter().enumerate() {
@@ -182,9 +236,22 @@ pub fn plan(
                 && login.username == imported.username
                 && overlaps(login, target)
         });
+        let has_imported_code = imported.code.is_some();
         match saved {
-            Some(login) if same_password(login, &imported.password) => result.already_saved += 1,
-            Some(_) => result.different_password += 1,
+            Some(login) if same_password(login, &imported.password) => {
+                result.already_saved += 1;
+                if has_imported_code && has_code(&login.id) {
+                    result.codes_left_out += 1;
+                } else if has_imported_code {
+                    result.codes_for_saved.push((index, login.id.clone()));
+                }
+            }
+            Some(_) => {
+                result.different_password += 1;
+                if has_imported_code {
+                    result.codes_left_out += 1;
+                }
+            }
             None => result.to_add.push(index),
         }
     }
@@ -231,6 +298,7 @@ mod tests {
             origin: Origin::parse(address).unwrap(),
             username: username.to_string(),
             password: Secret::new(password.to_string()),
+            code: None,
         }
     }
 
@@ -252,6 +320,8 @@ mod tests {
                 imported("https://changed.example", "alice", "fake-3"),
             ],
             skipped: SkipCounts::default(),
+            codes: 0,
+            short_codes: 0,
             seen: Default::default(),
         }
     }
@@ -269,6 +339,7 @@ mod tests {
             |login, password| {
                 login.origin.host() == "same.example" && password.expose() == "fake-2"
             },
+            |_| false,
         );
         assert_eq!(result.to_add, [0]);
         assert_eq!(result.already_saved, 1);
@@ -283,6 +354,7 @@ mod tests {
             &ImportTarget::Container("home".to_string()),
             &existing,
             |_, _| true,
+            |_| false,
         );
         assert_eq!(result.to_add, [0, 1, 2]);
         let everywhere = plan(
@@ -290,9 +362,89 @@ mod tests {
             &ImportTarget::AllContainers,
             &existing,
             |_, _| true,
+            |_| false,
         );
         assert_eq!(everywhere.to_add, [0, 2]);
         assert_eq!(everywhere.already_saved, 1);
+    }
+
+    /// The RFC 6238 SHA-1 seed: a test key, not anyone's secret.
+    const SEED: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+    #[test]
+    fn codes_follow_their_login_and_never_replace_one() {
+        let with_code = |address: &str, password: &str| ImportedLogin {
+            code: Some(codes::uri::parse(SEED).unwrap()),
+            ..imported(address, "alice", password)
+        };
+        let parsed = ParsedImport {
+            logins: vec![
+                with_code("https://new.example", "fake-1"),
+                with_code("https://same.example", "fake-2"),
+                with_code("https://coded.example", "fake-3"),
+                with_code("https://changed.example", "fake-4"),
+            ],
+            ..ParsedImport::default()
+        };
+        let existing = [
+            LoginMetadata {
+                id: LoginId::from_random_bytes([1; 16]),
+                ..saved("https://same.example", "alice", "")
+            },
+            LoginMetadata {
+                id: LoginId::from_random_bytes([2; 16]),
+                ..saved("https://coded.example", "alice", "")
+            },
+            LoginMetadata {
+                id: LoginId::from_random_bytes([3; 16]),
+                ..saved("https://changed.example", "alice", "")
+            },
+        ];
+        let result = plan(
+            &parsed,
+            &ImportTarget::Container(String::new()),
+            &existing,
+            |login, _| login.origin.host() != "changed.example",
+            |id| *id == LoginId::from_random_bytes([2; 16]),
+        );
+        assert_eq!(result.to_add, [0]);
+        assert_eq!(
+            result.codes_for_saved,
+            [(1, LoginId::from_random_bytes([1; 16]))]
+        );
+        assert_eq!(result.codes_left_out, 2);
+    }
+
+    #[test]
+    fn a_totp_value_is_read_counted_or_refused() {
+        let mut parsed = ParsedImport::default();
+        let address = ["https://a.example".to_string()];
+        parsed.add_login(&address, "one", "fake-1".to_string(), SEED);
+        parsed.add_login(
+            &["https://b.example".to_string()],
+            "two",
+            "fake-2".to_string(),
+            "otpauth://hotp/x?secret=AAAAAAAAAAAAAAAA&counter=1",
+        );
+        parsed.add_login(
+            &["https://c.example".to_string()],
+            "three",
+            "fake-3".to_string(),
+            "GEZDGNBVGY3TQOJQ",
+        );
+        parsed.add_login(
+            &["https://d.example".to_string()],
+            "four",
+            "fake-4".to_string(),
+            " ",
+        );
+        assert_eq!(parsed.logins.len(), 4);
+        assert!(parsed.logins[0].code.is_some());
+        assert!(parsed.logins[1].code.is_none());
+        assert!(parsed.logins[2].code.is_some());
+        assert!(parsed.logins[3].code.is_none());
+        assert_eq!((parsed.codes, parsed.short_codes), (2, 1));
+        assert_eq!(parsed.skipped.code_refused, 1);
     }
 
     #[test]

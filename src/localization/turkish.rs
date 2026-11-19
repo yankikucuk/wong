@@ -1169,5 +1169,134 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordMenuUnknownPlace => {
             "Bu sekmede şifreler kapalı: wong sekmenin hangi kapsayıcıya ait olduğunu bilemiyor"
         }
+        Text::PasswordImportSkippedCode => {
+            "{count} doğrulama kodu okunamadı ya da desteklenmiyor (HOTP, MD5, kısa bir gizli anahtar…); girişleri kodsuz içe alınır."
+        }
+        Text::PasswordImportCodes => "Bunların {count} tanesi doğrulama koduyla geliyor.",
+        Text::PasswordImportShortCodes => {
+            "{count} kodun gizli anahtarı 128 bitten kısa: çalışır ama önerilenden zayıftır."
+        }
+        Text::PasswordImportCodesLeftOut => {
+            "{count} kod dışarıda bırakıldı: girişinin zaten bir kodu var ya da başka bir şifreyle kayıtlı."
+        }
+        Text::SettingsCodeTag => "kod",
+        Text::SettingsCodeDamaged => "kod bozuk: wong dışında değiştirilmiş, kullanılmaz",
+        Text::SettingsCodeAdd => "Kod Ekle…",
+        Text::SettingsCodeRowTitle => "Doğrulama kodu",
+        Text::SettingsCodeCopy => "Kodu Kopyala",
+        Text::SettingsCodeReplace => "Değiştir…",
+        Text::SettingsCodeDelete => "Kodu Sil…",
+        Text::SettingsCodeSummary => "{period} sn'de bir {digits} hane · {algorithm}",
+        Text::SettingsCodeSteam => "Steam Guard · 30 sn'de bir 5 karakter",
+        Text::SettingsCodesTitle => "Doğrulama kodları",
+        Text::SettingsCodeLock => "Doğrulama kodları",
+        Text::SettingsCodeLockSubtitle => {
+            "Kod doldurulmadan ya da kopyalanmadan önce Touch ID ya da Mac şifren"
+        }
+        Text::CodeLockEveryTime => "Her seferinde sor",
+        Text::CodeLockSameAsPasswords => "Şifrelerle aynı",
+        Text::SettingsCodeCopyAfterFill => "Şifre doldurulunca kodu kopyala",
+        Text::SettingsCodeCopyAfterFillSubtitle => {
+            "Gizli, yalnızca bu Mac'te, 60 saniye sonra silinir; gizli pencerelerde ve kendiliğinden doldurmada asla"
+        }
+        Text::SettingsCodesNote => {
+            "Kodu şifresinin yanında tutmak, wong'un kilidini açan birinin ikisine birden ulaşması demek. \"Her seferinde sor\" her kod için ayrı bir Touch ID ister; şifreyi doldurduktan hemen sonraki kopyalama o doldurmayla birlikte sayılır. Kurtarma kodlarını başka bir yerde tut."
+        }
+        Text::SettingsCodesImport => "Kodları İçe Aktar…",
+        Text::SettingsCodesUnreadable => "{count} kod kaydı okunamadı ve olduğu gibi bırakıldı.",
+        Text::SettingsPasskeysNote => {
+            "Passkey'ler, wong'un henüz sahip olmadığı bir Apple izni gerektirir."
+        }
+        Text::PasswordReasonCodeFill => "{host} için doğrulama kodunu doldurmak",
+        Text::PasswordReasonCodeCopy => "bir doğrulama kodunu kopyalamak",
+        Text::PasswordReasonCodeAdd => "bir doğrulama kodunu kaydetmek",
+        Text::PasswordReasonCodeDelete => "bir doğrulama kodunu silmek",
+        Text::PasswordReasonCodeLock => "doğrulama kodlarının kilidini şifrelerle birlikte açmak",
+        Text::PasswordReasonCodeImport => "doğrulama kodlarını içe aktarmak",
+        Text::CodeMenuFill => "{username} için doğrulama kodu",
+        Text::CodeMenuSecondsLeft => "{host} · {seconds} sn kaldı",
+        Text::CodeMenuShownSubtitle => "{username} · {host} · {seconds} sn kaldı",
+        Text::CodeMenuAdd => "{username} için Kod Ekle…",
+        Text::CodeMenuNone => "{host} için doğrulama kodu yok",
+        Text::PasskeyMenuNote => "Bu alan passkey istiyor: wong henüz passkey kullanamıyor",
+        Text::CodeCopiedTitle => "Kod kopyalandı",
+        Text::CodeCopiedDetail => "Gizli, yalnızca bu Mac'te; 60 saniye içinde panodan silinir",
+        Text::CodeAddTitle => "{host} üzerindeki {username} için doğrulama kodu ekle",
+        Text::CodeAddMessage => {
+            "Sitenin gösterdiği kurulum anahtarını yaz ya da otpauth:// bağlantısını yapıştır, veya sitenin QR kodunu bir resimden okut."
+        }
+        Text::CodeAddSource => "Kaynak:",
+        Text::CodeAddSecret => "Anahtar:",
+        Text::CodeSourceTyped => "Yazılan anahtar ya da bağlantı",
+        Text::CodeSourceFile => "QR resim dosyası…",
+        Text::CodeSourceClipboard => "Panodaki QR resmi",
+        Text::CodeSourceTab => "Açık sekmedeki QR kodu",
+        Text::CodeSourcePasted => "Yapıştırılan bağlantı",
+        Text::CodeConfirmTitle => "Bu doğrulama kodu kaydedilsin mi?",
+        Text::CodeConfirmDetail => {
+            "Veren: {issuer}\nHesap: {account}\n{summary}\n{host} üzerindeki {username} için"
+        }
+        Text::CodeConfirmReplace => "Bu girişin zaten bir kodu var; yenisiyle değiştirilecek.",
+        Text::CodeConfirmShort => {
+            "Bu gizli anahtar {bits} bit, önerilen 128'in altında: çalışır ama daha zayıftır."
+        }
+        Text::CodeConfirmUnlockNote => "Kaydetmek için Touch ID ya da Mac şifren istenir.",
+        Text::CodeUnknownName => "(yok)",
+        Text::CodeFailedTitle => "Doğrulama kodu yok",
+        Text::CodeProblemNoQr => "Resimde QR kodu bulunamadı.",
+        Text::CodeProblemNoPicture => "Resim okunamadı: dosyada ya da panoda bir görüntü yok.",
+        Text::CodeProblemNoTab => "Okunacak sekme yok: QR kodlu sayfayı normal bir pencerede aç.",
+        Text::CodeProblemSeveral => {
+            "Birden fazla doğrulama kodu bulundu. Yalnızca birini gösterip yeniden dene."
+        }
+        Text::CodeReasonHotp => "Sayaçlı kodlar (HOTP) desteklenmiyor.",
+        Text::CodeReasonMigration => {
+            "Bu bir Google Authenticator dışa aktarımı: Ayarlar > Şifreler'deki Kodları İçe Aktar… ile al."
+        }
+        Text::CodeReasonUnsupported => {
+            "Yalnızca 1 ile 300 saniye arası süreli, 6 ila 8 haneli SHA-1, SHA-256 ve SHA-512 kodları ile Steam Guard kodları destekleniyor."
+        }
+        Text::CodeReasonShort => "Gizli anahtar 80 bitten kısa.",
+        Text::CodeReasonBadSecret => {
+            "Gizli anahtar geçerli bir Base32 değil (A'dan Z'ye harfler ve 2'den 7'ye rakamlar)."
+        }
+        Text::CodeReasonForm => "Bu ne bir otpauth:// bağlantısı ne de bir gizli anahtar.",
+        Text::CodeSaveFailed => "Kod kaydedilemedi",
+        Text::CodeDeleteTitle => {
+            "{host} üzerindeki {username} girişinin doğrulama kodu silinsin mi?"
+        }
+        Text::CodeDeleteNote => {
+            "Giriş kalır. Silmeden önce siteye başka bir doğrulayıcıyla ya da bir kurtarma koduyla girebildiğinden emin ol."
+        }
+        Text::CodeImportTitle => "Doğrulama kodlarını içe aktar",
+        Text::CodeImportMessage => {
+            "Google Authenticator'da Hesapları aktar > Hesapları dışa aktar'ı seç, sonra her QR kodunu burada tek tek okut: bir resminden ya da yapıştırılmış otpauth-migration:// bağlantısından."
+        }
+        Text::CodeImportLink => "Bağlantı:",
+        Text::CodeImportMapTitle => "Kodları girişlere bağla",
+        Text::CodeImportMapMessage => {
+            "Kodun vereni ve hesabı bir girişi gösteriyorsa wong onu önerir. Her satırı kontrol et; Atla'da kalan kod kaydedilmez, \"seç\" yazan satırda seçim senin."
+        }
+        Text::CodeImportSkip => "Atla",
+        Text::CodeImportChoose => "seç",
+        Text::CodeImportHasCode => "girişinin kodu var",
+        Text::CodeImportBatch => "{count} QR kodundan {index}.",
+        Text::CodeImportSkipped => {
+            "{count} kayıt desteklenmiyor (HOTP, MD5, kısa bir gizli anahtar…) ve atlandı."
+        }
+        Text::CodeImportDoneTitle => "Doğrulama kodları içe aktarıldı",
+        Text::CodeImportDone => "{count} kod kaydedildi.",
+        Text::CodeImportLeftOut => {
+            "{count} tanesi dışarıda bırakıldı: girişin zaten bir kodu var ya da iki kez seçildi."
+        }
+        Text::CodeImportBroken => {
+            "Bu bir Google Authenticator dışa aktarım bağlantısı değil ya da bozuk."
+        }
+        Text::CodeImportTooMany => {
+            "Bu dışa aktarım, wong'un bir kerede okuduğundan fazla kod içeriyor ({limit})."
+        }
+        Text::CodeImportNoLogins => "Kodların bağlanacağı kayıtlı bir giriş henüz yok.",
+        Text::CodeImportNothing => "Bu dışa aktarımda wong'un desteklediği bir kod yok.",
+        Text::CodeAddContinue => "Devam",
     }
 }
