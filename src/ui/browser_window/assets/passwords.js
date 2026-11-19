@@ -614,46 +614,11 @@
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  // Called by wong (callAsyncJavaScript in this world and this frame only)
-  // with the login the user chose. Fills nothing unless this frame, and
-  // the top frame for a subframe, still have the origins wong checked.
-  window.wongPasswordsFill = (expectedOrigin, expectedTop, username, password) => {
-    // Both the address's origin and the document's own: a sandboxed or
-    // otherwise opaque document has the address of the site but the
-    // origin "null", and is not the site (security review L5).
-    if (location.origin !== expectedOrigin || self.origin !== expectedOrigin) {
-      return "origin changed";
-    }
-    if (window !== window.top) {
-      try {
-        if (window.top.location.origin !== expectedTop) {
-          return "top origin changed";
-        }
-      } catch (_) {
-        return "top origin unknown";
-      }
-    }
-    const target = fillTarget();
-    if (!target.password && !target.username) {
-      return "no field";
-    }
-    if (target.username && username !== "" && isFillable(target.username)) {
-      setValue(target.username, username);
-    }
-    if (target.password && isFillable(target.password)) {
-      setValue(target.password, password);
-      filling = true;
-      try {
-        target.password.focus();
-      } finally {
-        filling = false;
-      }
-    }
-    return "filled";
-  };
-
-  // The same live check every fill makes: this document, and the top
-  // frame for a subframe, still have the origins wong checked.
+  // The live check every fill makes: this document, and the top frame for
+  // a subframe, still have the origins wong checked. Both the address's
+  // origin and the document's own: a sandboxed or otherwise opaque
+  // document has the address of the site but the origin "null", and is
+  // not the site (security review L5).
   function originsHold(expectedOrigin, expectedTop) {
     if (location.origin !== expectedOrigin || self.origin !== expectedOrigin) {
       return false;
@@ -667,6 +632,33 @@
       return false;
     }
   }
+
+  // Called by wong (callAsyncJavaScript in this world and this frame only)
+  // with the login the user chose. Fills nothing unless the origins hold.
+  // Answers "filled" only when a field was set: wong copies the login's
+  // code and notes its use on that answer alone.
+  window.wongPasswordsFill = (expectedOrigin, expectedTop, username, password) => {
+    if (!originsHold(expectedOrigin, expectedTop)) {
+      return "origin changed";
+    }
+    const target = fillTarget();
+    let filled = false;
+    if (target.username && username !== "" && isFillable(target.username)) {
+      setValue(target.username, username);
+      filled = true;
+    }
+    if (target.password && isFillable(target.password)) {
+      setValue(target.password, password);
+      filled = true;
+      filling = true;
+      try {
+        target.password.focus();
+      } finally {
+        filling = false;
+      }
+    }
+    return filled ? "filled" : "no field";
+  };
 
   // Whether `value` fits the field's own pattern and maxlength. A pattern
   // the engine cannot compile is ignored, as the browser ignores it.
