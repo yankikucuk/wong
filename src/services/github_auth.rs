@@ -13,7 +13,7 @@
 //! Requests go through `own_requests` (no cookies, https only).
 
 use crate::services::change_notices::{self, Change};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -53,16 +53,22 @@ pub enum SignIn {
 /// GitHub's answer to a device code request.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct DeviceCode {
+    /// The secret wong polls with; never shown.
     pub device_code: String,
+    /// The short code the user types at GitHub.
     pub user_code: String,
+    /// Where the user types it.
     pub verification_uri: String,
+    /// Seconds until the codes expire.
     pub expires_in: u64,
+    /// Seconds to wait between polls (at least 5 are waited).
     pub interval: u64,
 }
 
 /// One answer while polling for the token.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Poll {
+    /// Approved: the user token.
     Token(String),
     /// Not approved yet: ask again.
     Pending,
@@ -72,12 +78,14 @@ pub enum Poll {
     Stop,
 }
 
+/// GitHub's token endpoint answer: a token, or an error code.
 #[derive(Deserialize)]
 struct TokenAnswer {
     access_token: Option<String>,
     error: Option<String>,
 }
 
+/// The part of `GET /user` wong reads.
 #[derive(Deserialize)]
 struct User {
     login: String,
@@ -103,6 +111,23 @@ pub fn parse_poll(body: &[u8]) -> Poll {
 
 thread_local! {
     static STATE: RefCell<SignIn> = RefCell::new(initial_state());
+    /// Counts sign-in attempts. A poll carries the attempt it belongs
+    /// to, so one left over from a cancelled attempt neither polls with
+    /// its old code nor signs in after the cancel.
+    static ATTEMPT: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Ends the current attempt, if any, and numbers the next one.
+fn next_attempt() -> u64 {
+    let attempt = ATTEMPT.get() + 1;
+    ATTEMPT.set(attempt);
+    attempt
+}
+
+/// Whether polls of `attempt` should go on: it is the latest attempt and
+/// is still waiting for the user.
+fn is_waiting(attempt: u64) -> bool {
+    ATTEMPT.get() == attempt && matches!(state(), SignIn::Waiting { .. })
 }
 
 /// Whether this build can sign in (the App is registered).
@@ -110,15 +135,18 @@ pub fn is_available() -> bool {
     !CLIENT_ID.is_empty()
 }
 
+/// Where signing in stands now, for Settings.
 pub fn state() -> SignIn {
     STATE.with_borrow(Clone::clone)
 }
 
+/// Changes the state and tells Settings.
 fn set_state(state: SignIn) {
     STATE.with_borrow_mut(|current| *current = state);
     change_notices::post(Change::Account);
 }
 
+/// The state at launch: signed in when a token is stored.
 fn initial_state() -> SignIn {
     match (token(), crate::services::settings::github_login()) {
         (Some(_), Some(login)) => SignIn::SignedIn { login },
@@ -142,12 +170,16 @@ pub fn start_sign_in() {
     if !is_available() {
         return;
     }
+    let attempt = next_attempt();
     let request = Request {
         address: DEVICE_CODE_ADDRESS.to_string(),
         form: Some(format!("client_id={}", form_value(CLIENT_ID))),
         headers: vec![("Accept".to_string(), "application/json".to_string())],
     };
-    own_requests::send(request, |response| {
+    own_requests::send(request, move |response| {
+        if ATTEMPT.get() != attempt {
+            return;
+        }
         let code = response
             .filter(|response| response.is_success())
             .and_then(|response| parse_device_code(&response.body));
@@ -161,6 +193,7 @@ pub fn start_sign_in() {
         });
         let deadline = Instant::now() + Duration::from_secs(code.expires_in);
         schedule_poll(
+            attempt,
             code.device_code,
             Duration::from_secs(code.interval.max(5)),
             deadline,
@@ -171,6 +204,7 @@ pub fn start_sign_in() {
 /// Settings > Cancel while waiting.
 pub fn cancel_sign_in() {
     if matches!(state(), SignIn::Waiting { .. } | SignIn::Failed) {
+        next_attempt();
         set_state(SignIn::SignedOut);
     }
 }
@@ -186,10 +220,10 @@ pub fn sign_out() {
 }
 
 /// Polls for the token after `interval`, until `deadline` or a cancel.
-fn schedule_poll(device_code: String, interval: Duration, deadline: Instant) {
+fn schedule_poll(attempt: u64, device_code: String, interval: Duration, deadline: Instant) {
     let tick = block2::RcBlock::new(
         move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
-            poll(device_code.clone(), interval, deadline);
+            poll(attempt, device_code.clone(), interval, deadline);
         },
     );
     let timer = unsafe {
@@ -206,9 +240,11 @@ fn schedule_poll(device_code: String, interval: Duration, deadline: Instant) {
     }
 }
 
-fn poll(device_code: String, interval: Duration, deadline: Instant) {
-    if !matches!(state(), SignIn::Waiting { .. }) {
-        // Cancelled.
+/// Asks GitHub once whether the user approved `device_code`, and goes on
+/// as the answer says.
+fn poll(attempt: u64, device_code: String, interval: Duration, deadline: Instant) {
+    if !is_waiting(attempt) {
+        // Cancelled, or replaced by a newer attempt.
         return;
     }
     if Instant::now() > deadline {
@@ -226,13 +262,18 @@ fn poll(device_code: String, interval: Duration, deadline: Instant) {
         headers: vec![("Accept".to_string(), "application/json".to_string())],
     };
     own_requests::send(request, move |response| {
+        if !is_waiting(attempt) {
+            // Cancelled while the request was on its way.
+            return;
+        }
         let answer = response
             .filter(|response| response.is_success())
             .map_or(Poll::Stop, |response| parse_poll(&response.body));
         match answer {
             Poll::Token(token) => finish_sign_in(token),
-            Poll::Pending => schedule_poll(device_code.clone(), interval, deadline),
+            Poll::Pending => schedule_poll(attempt, device_code.clone(), interval, deadline),
             Poll::SlowDown => schedule_poll(
+                attempt,
                 device_code.clone(),
                 interval + Duration::from_secs(5),
                 deadline,
