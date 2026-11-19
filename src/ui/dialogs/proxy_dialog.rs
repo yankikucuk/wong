@@ -17,11 +17,9 @@ use crate::localization::{Text, text};
 use crate::model::proxies::{ProxyDraft, ProxyKind, ProxyProblem};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, popup};
-use crate::ui::dialogs::library_dialogs::form_with_label_width;
-
-/// How wide the fields are (`library_dialogs::form` gives every control
-/// of a form this width).
-const FIELD_WIDTH: f64 = 260.0;
+use crate::ui::dialogs::library_dialogs::{
+    DIALOG_CONTROL_WIDTH as FIELD_WIDTH, form_with_label_width,
+};
 
 /// Room for the longest label, Turkish "Kullanıcı adı:".
 const LABEL_WIDTH: f64 = 100.0;

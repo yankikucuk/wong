@@ -17,7 +17,10 @@ use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
 
-const DIALOG_CONTROL_WIDTH: f64 = 260.0;
+/// How wide every control of a [`form`] is, unless the dialog asks for
+/// another width ([`form_with_widths`]).
+pub(crate) const DIALOG_CONTROL_WIDTH: f64 = 260.0;
+/// The narrowest a form's label column is; it grows for longer labels.
 const DIALOG_LABEL_WIDTH: f64 = 70.0;
 
 /// Shows the "Add Bookmark" sheet on `window`, prefilled with the page title,
