@@ -58,11 +58,10 @@ pub fn update(menu: &NSMenu, mtm: MainThreadMarker) {
         return;
     }
     remember_as_built(menu, change_count);
+    remove_generated_items(menu);
     if is_history {
-        remove_generated_items(menu);
         append_recent_pages(menu, mtm);
     } else {
-        remove_generated_items(menu);
         let tree = with_library(Library::bookmark_tree).unwrap_or_default();
         if tree.is_empty() {
             let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);

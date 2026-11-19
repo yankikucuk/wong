@@ -6,10 +6,10 @@
 //! and puts the user's choice on the item. Items the user did not change
 //! are never rewritten: macOS adapts built-in shortcuts to the keyboard
 //! layout (⌘, reads ⌘Ö on a Turkish keyboard), and writing the adapted key
-//! back would adapt it twice. Shortcuts the user recorded are exact keys of
-//! their keyboard, so adaptation is turned off for them. Because every keyboard command
-//! in wong is a menu item, changing the item's key equivalent is all it
-//! takes; AppKit handles the key.
+//! back would adapt it twice. Shortcuts the user recorded are exact keys
+//! of their keyboard, so adaptation is turned off for them. Because every
+//! keyboard command in wong is a menu item, changing the item's key
+//! equivalent is all it takes; AppKit handles the key.
 //!
 //! Commands that cannot be edited: separators, submenus, hidden alternates,
 //! the generated History and Bookmarks entries and AppKit's window list.
@@ -40,11 +40,14 @@ thread_local! {
 
 /// One editable command, for the Settings list.
 pub struct Entry {
+    /// The stable key the user's choice is stored under
+    /// (`shortcuts::command_key`: the action, and the tag when it matters).
     pub command: String,
     /// The top menu it is in ("File").
     pub menu: String,
     /// Its title inside that menu ("Language › English").
     pub title: String,
+    /// The shortcut the item has now, the user's or the built-in one.
     pub current: Option<Shortcut>,
     /// Extra shortcuts that run it too.
     pub extras: Vec<Shortcut>,
@@ -58,7 +61,7 @@ pub struct Entry {
 /// other keyboard layouts: on Turkish Q (PC) it would turn Fill Password's
 /// ⌘\ into ⌘,, the key of Settings (decision 80, ADR 0048).
 fn keeps_its_keys(item: &NSMenuItem) -> bool {
-    item.action() == Some(objc2::sel!(fillPassword:))
+    item.action() == Some(sel!(fillPassword:))
 }
 
 /// Remembers the built-in shortcuts of `menu_bar` and applies the user's.
@@ -177,7 +180,7 @@ pub fn perform(command: &str, mtm: MainThreadMarker) -> bool {
     let Some(menu_bar) = NSApplication::sharedApplication(mtm).mainMenu() else {
         return false;
     };
-    let mut found: Option<(objc2::rc::Retained<NSMenu>, isize)> = None;
+    let mut found: Option<(Retained<NSMenu>, isize)> = None;
     visit_menus(&menu_bar, &mut |menu, index, item| {
         if found.is_none() && is_editable(item) && command_of(item) == command {
             found = Some((menu.retain(), index));
@@ -278,20 +281,15 @@ fn reapply(mtm: MainThreadMarker) {
 fn visit(menu: &NSMenu, path: &str, action: &mut dyn FnMut(&NSMenuItem, &str)) {
     for item in menu.itemArray().iter() {
         let title = item.title().to_string();
+        // Nested menus add their name to the path.
+        let full = if path.is_empty() {
+            title
+        } else {
+            format!("{path} › {title}")
+        };
         if let Some(submenu) = item.submenu() {
-            // Nested menus add their name to the path.
-            let nested = if path.is_empty() {
-                title
-            } else {
-                format!("{path} › {title}")
-            };
-            visit(&submenu, &nested, action);
+            visit(&submenu, &full, action);
         } else if is_editable(&item) {
-            let full = if path.is_empty() {
-                title
-            } else {
-                format!("{path} › {title}")
-            };
             action(&item, &full);
         }
     }
