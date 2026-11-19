@@ -1,0 +1,438 @@
+//! The verification codes' dialogs (phase 3, ADR 0049, "Adding codes" and
+//! "Imports"): where a new code comes from, what it is before it is saved,
+//! deleting one, and how the codes of a Google Authenticator export map to
+//! logins.
+//!
+//! Like the password dialogs they only ask; `ui::verification_codes` and
+//! Settings > Passwords decide and store.
+
+use objc2::rc::Retained;
+use objc2_app_kit::{NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation, NSView};
+use objc2_foundation::{MainThreadMarker, NSString};
+
+use crate::localization::{Text, text};
+use crate::model::passwords::codes::mapping::{Choice, Proposal};
+use crate::model::passwords::codes::uri::CodeProblem;
+use crate::model::passwords::codes::{CodeEntry, CodeKind, CodeParameters};
+use crate::model::passwords::login::{LoginId, LoginMetadata};
+use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::dialog_window::{Dialog, DialogIcon};
+use crate::ui::design::{dialog, palette, popup, space, type_size};
+use crate::ui::dialogs::library_dialogs::form_with_label_width;
+
+/// How wide the fields are.
+const FIELD_WIDTH: f64 = 320.0;
+/// Room for the longest label.
+const LABEL_WIDTH: f64 = 90.0;
+
+/// Where a code is read from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeSource {
+    /// The key or link typed (or pasted) into the dialog.
+    Typed,
+    /// A picture file with the QR code.
+    ImageFile,
+    /// A picture on the pasteboard.
+    Clipboard,
+    /// The tab on screen.
+    CurrentTab,
+}
+
+impl CodeSource {
+    fn name(self, typed: Text) -> &'static str {
+        match self {
+            CodeSource::Typed => text(typed),
+            CodeSource::ImageFile => text(Text::CodeSourceFile),
+            CodeSource::Clipboard => text(Text::CodeSourceClipboard),
+            CodeSource::CurrentTab => text(Text::CodeSourceTab),
+        }
+    }
+}
+
+/// The user name as dialogs show it.
+fn shown_name(login: &LoginMetadata) -> String {
+    if login.username.is_empty() {
+        text(Text::PasswordNoUsername).to_string()
+    } else {
+        login.username.clone()
+    }
+}
+
+/// Asks where `login`'s new code comes from: the typed key or link, a
+/// picture file, the clipboard, or (when `tab_available`) the current tab.
+/// Returns the source and the text typed, or `None` when cancelled.
+pub fn ask_source(
+    login: &LoginMetadata,
+    tab_available: bool,
+    mtm: MainThreadMarker,
+) -> Option<(CodeSource, String)> {
+    let mut sources = vec![
+        CodeSource::Typed,
+        CodeSource::ImageFile,
+        CodeSource::Clipboard,
+    ];
+    if tab_available {
+        sources.push(CodeSource::CurrentTab);
+    }
+    let title = text(Text::CodeAddTitle)
+        .replace("{username}", &shown_name(login))
+        .replace("{host}", &login.origin.display_host());
+    let (picker, typed) = source_form(&sources, Text::CodeSourceTyped, Text::CodeAddSecret, mtm);
+    let confirmed = Dialog::new(&title)
+        .icon(DialogIcon::Symbol("timer"))
+        .message(text(Text::CodeAddMessage))
+        .accessory(&picker.0)
+        .focus(&typed.input)
+        .confirm(text(Text::CodeAddContinue))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
+    let answer = typed.input.stringValue().to_string();
+    // The field keeps its text until AppKit frees it; clear what can be.
+    typed.input.setStringValue(&NSString::new());
+    confirmed.then(|| (chosen_source(&picker.1, &sources), answer))
+}
+
+/// Asks where a Google Authenticator export comes from: its pasted link,
+/// a picture file, or the clipboard. `None` when cancelled.
+pub fn ask_import_source(mtm: MainThreadMarker) -> Option<(CodeSource, String)> {
+    let sources = [
+        CodeSource::Typed,
+        CodeSource::ImageFile,
+        CodeSource::Clipboard,
+    ];
+    let (picker, typed) = source_form(&sources, Text::CodeSourcePasted, Text::CodeImportLink, mtm);
+    let confirmed = Dialog::new(text(Text::CodeImportTitle))
+        .icon(DialogIcon::Symbol("square.and.arrow.down"))
+        .message(text(Text::CodeImportMessage))
+        .accessory(&picker.0)
+        .focus(&picker.1)
+        .confirm(text(Text::ShareImport))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
+    let answer = typed.input.stringValue().to_string();
+    typed.input.setStringValue(&NSString::new());
+    confirmed.then(|| (chosen_source(&picker.1, &sources), answer))
+}
+
+/// The form of a source pop-up and a text field: the form view with the
+/// pop-up, and the field.
+fn source_form(
+    sources: &[CodeSource],
+    typed_name: Text,
+    field_label: Text,
+    mtm: MainThreadMarker,
+) -> (
+    (Retained<NSView>, Retained<NSPopUpButton>),
+    dialog::DialogField<objc2_app_kit::NSTextField>,
+) {
+    let picker = popup::fitting_popup(mtm);
+    for source in sources {
+        picker.addItemWithTitle(&NSString::from_str(source.name(typed_name)));
+    }
+    picker.selectItemAtIndex(0);
+    let typed = dialog::text_field("", None, FIELD_WIDTH, mtm);
+    let form = form_with_label_width(
+        &[
+            (
+                Text::CodeAddSource,
+                dialog::popup(&picker, FIELD_WIDTH, mtm),
+            ),
+            (field_label, typed.surface.clone()),
+        ],
+        LABEL_WIDTH,
+        mtm,
+    );
+    ((form, picker), typed)
+}
+
+fn chosen_source(picker: &NSPopUpButton, sources: &[CodeSource]) -> CodeSource {
+    usize::try_from(picker.indexOfSelectedItem())
+        .ok()
+        .and_then(|index| sources.get(index).copied())
+        .unwrap_or(CodeSource::Typed)
+}
+
+/// "6 digits every 30 s · SHA-1", or Steam's line.
+pub fn summary(parameters: &CodeParameters) -> String {
+    match parameters.kind() {
+        CodeKind::Steam => text(Text::SettingsCodeSteam).to_string(),
+        CodeKind::Totp => text(Text::SettingsCodeSummary)
+            .replace("{digits}", &parameters.digits().to_string())
+            .replace("{period}", &parameters.period().to_string())
+            .replace("{algorithm}", parameters.algorithm().display_name()),
+    }
+}
+
+/// Shows what `entry` is (issuer, account, how it is computed, for which
+/// login) and asks before it is saved; says when it replaces `login`'s
+/// code and when its secret is under 128 bits. `true` to save.
+pub fn confirm_code(
+    login: &LoginMetadata,
+    entry: &CodeEntry,
+    replacing: bool,
+    mtm: MainThreadMarker,
+) -> bool {
+    let none = text(Text::CodeUnknownName);
+    let or_none = |name: &str| {
+        if name.is_empty() {
+            none.to_string()
+        } else {
+            name.to_string()
+        }
+    };
+    let mut message = text(Text::CodeConfirmDetail)
+        .replace("{issuer}", &or_none(&entry.issuer))
+        .replace("{account}", &or_none(&entry.account))
+        .replace("{summary}", &summary(&entry.parameters))
+        .replace("{username}", &shown_name(login))
+        .replace("{host}", &login.origin.display_host());
+    if entry.key.is_short() {
+        message.push_str("\n\n");
+        message.push_str(
+            &text(Text::CodeConfirmShort).replace("{bits}", &entry.key.bits().to_string()),
+        );
+    }
+    if replacing {
+        message.push_str("\n\n");
+        message.push_str(text(Text::CodeConfirmReplace));
+    }
+    message.push_str("\n\n");
+    message.push_str(text(Text::CodeConfirmUnlockNote));
+    Dialog::new(text(Text::CodeConfirmTitle))
+        .icon(DialogIcon::Symbol("timer"))
+        .message(&message)
+        .confirm(text(Text::DialogSave))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
+}
+
+/// Asks before `login`'s code is deleted. `true` to delete.
+pub fn confirm_delete_code(login: &LoginMetadata, mtm: MainThreadMarker) -> bool {
+    Dialog::new(
+        &text(Text::CodeDeleteTitle)
+            .replace("{username}", &shown_name(login))
+            .replace("{host}", &login.origin.display_host()),
+    )
+    .icon(DialogIcon::Danger("trash"))
+    .message(text(Text::CodeDeleteNote))
+    .destructive(text(Text::PageDelete))
+    .cancel()
+    .run_modal(mtm)
+    .is_confirmed()
+}
+
+/// One login as a pop-up shows it: `host · user name`.
+fn login_line(login: &LoginMetadata) -> String {
+    format!("{} · {}", login.origin.display_host(), shown_name(login))
+}
+
+/// The sentence for a code text that could not be used.
+pub fn problem_sentence(problem: CodeProblem) -> &'static str {
+    match problem {
+        CodeProblem::Hotp => text(Text::CodeReasonHotp),
+        CodeProblem::Migration => text(Text::CodeReasonMigration),
+        CodeProblem::UnsupportedAlgorithm
+        | CodeProblem::UnsupportedDigits
+        | CodeProblem::UnsupportedPeriod => text(Text::CodeReasonUnsupported),
+        CodeProblem::ShortSecret => text(Text::CodeReasonShort),
+        CodeProblem::BadSecret | CodeProblem::MissingSecret | CodeProblem::LongSecret => {
+            text(Text::CodeReasonBadSecret)
+        }
+        CodeProblem::Empty
+        | CodeProblem::TooLong
+        | CodeProblem::UnknownForm
+        | CodeProblem::Malformed
+        | CodeProblem::RepeatedParameter
+        | CodeProblem::BadName => text(Text::CodeReasonForm),
+    }
+}
+
+/// One code of an export in the mapping dialog.
+pub struct MappingLine<'a> {
+    pub entry: &'a CodeEntry,
+    pub proposal: &'a Proposal,
+    pub choice: Choice,
+}
+
+/// Shows every code of an export with a pop-up of the logins it can be
+/// attached to ("Skip" first, then `logins`), each starting at its
+/// proposal: the proposed login for a match, Skip for everything else,
+/// with "choose" beside an ambiguous one and a note beside one whose login
+/// has a code. `heading` goes above the lines (which QR code this is, and
+/// what was skipped). Returns the choices, or `None` when cancelled.
+pub fn ask_mapping(
+    lines: &[MappingLine<'_>],
+    logins: &[LoginMetadata],
+    heading: &str,
+    mtm: MainThreadMarker,
+) -> Option<Vec<Choice>> {
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
+    stack.setSpacing(space::SMALL);
+    let mut pickers = Vec::new();
+    for line in lines {
+        let label = controls::label(&mapping_label(line), type_size::BODY, Weight::Medium, mtm);
+        label.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+        stack.addArrangedSubview(&label);
+        let picker = popup::fitting_popup(mtm);
+        picker.addItemWithTitle(&NSString::from_str(text(Text::CodeImportSkip)));
+        for login in logins {
+            picker.addItemWithTitle(&NSString::from_str(&login_line(login)));
+        }
+        let selected = line
+            .choice
+            .as_ref()
+            .and_then(|id| logins.iter().position(|login| login.id == *id))
+            .map_or(0, |position| position + 1);
+        picker.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
+        stack.addArrangedSubview(&dialog::popup(&picker, FIELD_WIDTH + LABEL_WIDTH, mtm));
+        pickers.push(picker);
+    }
+    let mut message = text(Text::CodeImportMapMessage).to_string();
+    if !heading.is_empty() {
+        message = format!("{heading}\n\n{message}");
+    }
+    let confirmed = Dialog::new(text(Text::CodeImportMapTitle))
+        .icon(DialogIcon::Symbol("timer"))
+        .message(&message)
+        .accessory(&stack)
+        .confirm(text(Text::ShareImport))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed();
+    if !confirmed {
+        return None;
+    }
+    Some(
+        pickers
+            .iter()
+            .map(|picker| chosen_login(picker, logins))
+            .collect(),
+    )
+}
+
+/// The login a mapping pop-up shows, `None` for Skip.
+fn chosen_login(picker: &NSPopUpButton, logins: &[LoginMetadata]) -> Option<LoginId> {
+    let index = usize::try_from(picker.indexOfSelectedItem()).ok()?;
+    index
+        .checked_sub(1)
+        .and_then(|position| logins.get(position))
+        .map(|login| login.id.clone())
+}
+
+/// "Issuer · account", with what the proposal needs from the user.
+fn mapping_label(line: &MappingLine<'_>) -> String {
+    let none = text(Text::CodeUnknownName);
+    let issuer = if line.entry.issuer.is_empty() {
+        none
+    } else {
+        &line.entry.issuer
+    };
+    let account = if line.entry.account.is_empty() {
+        none
+    } else {
+        &line.entry.account
+    };
+    let mut label = format!("{issuer} · {account}");
+    match line.proposal {
+        Proposal::Ambiguous(_) => {
+            label.push_str(" — ");
+            label.push_str(text(Text::CodeImportChoose));
+        }
+        Proposal::HasCode(_) => {
+            label.push_str(" — ");
+            label.push_str(text(Text::CodeImportHasCode));
+        }
+        Proposal::Match(_) | Proposal::Unmatched => {}
+    }
+    label
+}
+
+/// What an import of codes did.
+pub fn tell_imported(saved: usize, left_out: usize, failed: bool, mtm: MainThreadMarker) {
+    let mut message = text(Text::CodeImportDone).replace("{count}", &saved.to_string());
+    if left_out > 0 {
+        message.push('\n');
+        message.push_str(&text(Text::CodeImportLeftOut).replace("{count}", &left_out.to_string()));
+    }
+    if failed {
+        message.push('\n');
+        message.push_str(text(Text::PasswordSaveFailedNote));
+    }
+    Dialog::new(text(Text::CodeImportDoneTitle))
+        .icon(DialogIcon::Symbol("checkmark.circle"))
+        .message(&message)
+        .run_modal(mtm);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::passwords::codes::{Algorithm, CodeKey};
+
+    #[test]
+    fn every_problem_has_a_sentence() {
+        for problem in [
+            CodeProblem::Empty,
+            CodeProblem::TooLong,
+            CodeProblem::Hotp,
+            CodeProblem::Migration,
+            CodeProblem::UnknownForm,
+            CodeProblem::Malformed,
+            CodeProblem::RepeatedParameter,
+            CodeProblem::MissingSecret,
+            CodeProblem::BadSecret,
+            CodeProblem::ShortSecret,
+            CodeProblem::LongSecret,
+            CodeProblem::UnsupportedAlgorithm,
+            CodeProblem::UnsupportedDigits,
+            CodeProblem::UnsupportedPeriod,
+            CodeProblem::BadName,
+        ] {
+            assert!(!problem_sentence(problem).is_empty(), "{problem:?}");
+        }
+    }
+
+    #[test]
+    fn the_summary_says_how_a_code_is_made() {
+        let totp = CodeParameters::totp(Algorithm::Sha256, 8, 60).unwrap();
+        let line = summary(&totp);
+        assert!(
+            line.contains('8') && line.contains("60") && line.contains("SHA-256"),
+            "{line}"
+        );
+        assert!(summary(&CodeParameters::STEAM).contains("Steam"));
+    }
+
+    #[test]
+    fn mapping_labels_say_what_is_needed() {
+        let entry = CodeEntry {
+            issuer: "GitHub".to_string(),
+            account: String::new(),
+            parameters: CodeParameters::STEAM,
+            key: CodeKey::new(vec![1; 20]).unwrap(),
+        };
+        let id = LoginId::from_random_bytes([1; 16]);
+        let ambiguous = Proposal::Ambiguous(vec![id.clone()]);
+        let label = mapping_label(&MappingLine {
+            entry: &entry,
+            proposal: &ambiguous,
+            choice: None,
+        });
+        assert!(label.starts_with("GitHub · "));
+        assert!(label.ends_with(text(Text::CodeImportChoose)));
+        let matched = Proposal::Match(id);
+        assert_eq!(
+            mapping_label(&MappingLine {
+                entry: &entry,
+                proposal: &matched,
+                choice: None,
+            }),
+            format!("GitHub · {}", text(Text::CodeUnknownName))
+        );
+    }
+}

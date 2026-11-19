@@ -16,6 +16,7 @@ pub mod hmac;
 pub mod keychain;
 pub mod lock_events;
 mod manager;
+pub mod qr;
 pub mod random;
 
 pub use manager::{ExportText, lock_now, with};

@@ -1,12 +1,16 @@
 //! Settings > Passwords (project decision 80, phases 1 and 2; ADR 0048,
 //! "Settings > Passwords" and "Phase 2").
 //!
-//! Five sections (ADR 0040):
+//! Six sections (ADR 0040):
 //!
 //! - **Saved Passwords**, with Import Passwords… and Export Passwords…
 //!   in its header: a search field, then one row per login (site, user
-//!   name, container, and tags: auto-fill, weak, reused; Show/Hide, Copy,
-//!   Edit…, Delete…). Show, Copy and Edit ask the lock gate first. A shown
+//!   name, container, and tags: auto-fill, weak, reused, code; Show/Hide,
+//!   Copy, Edit…, Delete…, and Add Code… for a login without a code). A
+//!   login with a verification code has a second row under it: the code's
+//!   issuer, account and kind, with Copy Code, Replace… and Delete Code…
+//!   (phase 3, ADR 0049). Show, Copy and Edit ask the lock gate first;
+//!   Copy Code asks the code lock (by default a fresh Touch ID). A shown
 //!   password stays in its row for [`REVEAL_SECONDS`], until Hide, another
 //!   pane, or the manager locks; a copied one is cleared from the
 //!   pasteboard after a minute. Export asks for a fresh unlock, every
@@ -16,6 +20,9 @@
 //! - **Password Generator**: length, readable groups, symbols, and an
 //!   example with its strength.
 //! - **Lock**: how long the manager stays unlocked.
+//! - **Verification codes**: the code lock ("Ask every time" or "Same as
+//!   passwords"), the copy after a password fill, Import Codes… (Google
+//!   Authenticator), and the passkey notice (decision 82, 1C).
 //! - **Never Saved**: the sites answered "Never", per container, each
 //!   with Remove.
 //!
@@ -24,6 +31,8 @@
 
 use super::form::{empty_row, note_row};
 use super::*;
+use crate::model::passwords::codes::access::{CodeLock, CodeRead};
+use crate::model::passwords::codes::record::CodeMetadata;
 use crate::model::passwords::generator::{GeneratorSettings, SiteRules};
 use crate::model::passwords::import::{self, ImportError, ImportTarget, ParsedImport};
 use crate::model::passwords::lock::LockTimeout;
@@ -113,8 +122,65 @@ impl SettingsWindowController {
             note_row(Text::SettingsPasswordsLockNote, mtm),
         ]);
 
+        content.section(text(Text::SettingsCodesTitle));
+        content.card(self.code_settings_rows(mtm));
+
         content.section(text(Text::SettingsPasswordsNeverTitle));
         content.card(self.never_rows(mtm));
+    }
+
+    /// The verification codes' card: the code lock, the copy after a
+    /// password fill, Import Codes…, what to know, and the passkey notice.
+    fn code_settings_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+        let (lock, copies, unreadable) = passwords::with(|manager| {
+            (
+                manager.code_lock(),
+                manager.copies_code_after_fill(),
+                manager
+                    .code_listing()
+                    .map(|listing| listing.unreadable)
+                    .unwrap_or_default(),
+            )
+        });
+        let titles: Vec<&str> = CodeLock::CHOICES
+            .iter()
+            .map(|choice| text(code_lock_name(*choice)))
+            .collect();
+        let selected = CodeLock::CHOICES
+            .iter()
+            .position(|choice| *choice == lock)
+            .unwrap_or(0);
+        let popup = self.popup(&titles, selected, sel!(codeLockChanged:), mtm);
+        let (import_fill, _) =
+            self.row_button(text(Text::SettingsCodesImport), sel!(importCodes:), mtm);
+        let mut rows = vec![
+            self.popup_row(
+                Text::SettingsCodeLock,
+                Some(Text::SettingsCodeLockSubtitle),
+                popup,
+                mtm,
+            ),
+            self.switch_row(
+                text(Text::SettingsCodeCopyAfterFill),
+                Some(Text::SettingsCodeCopyAfterFillSubtitle),
+                copies,
+                sel!(codeCopyAfterFillToggled:),
+                mtm,
+            ),
+            Row::new(text(Text::CodeImportTitle))
+                .with_trailing(import_fill)
+                .build(CONTENT_WIDTH, mtm),
+        ];
+        if unreadable > 0 {
+            rows.push(grouped::text_row(
+                &text(Text::SettingsCodesUnreadable).replace("{count}", &unreadable.to_string()),
+                CONTENT_WIDTH,
+                mtm,
+            ));
+        }
+        rows.push(note_row(Text::SettingsCodesNote, mtm));
+        rows.push(note_row(Text::SettingsPasskeysNote, mtm));
+        rows
     }
 
     /// The search field over the list.
@@ -176,11 +242,67 @@ impl SettingsWindowController {
         if shown.is_empty() {
             return vec![empty_row(Text::SettingsPasswordsNoMatch, mtm)];
         }
-        shown
-            .iter()
-            .enumerate()
-            .map(|(position, login)| self.login_row(login, position, report, mtm))
-            .collect()
+        let codes = passwords::with(|manager| manager.code_listing())
+            .map(|listing| listing.codes)
+            .unwrap_or_default();
+        let mut rows = Vec::new();
+        for (position, login) in shown.iter().enumerate() {
+            let code = codes.iter().find(|code| code.login == login.id);
+            rows.push(self.login_row(login, position, report, code.is_some(), mtm));
+            if let Some(code) = code {
+                rows.push(self.code_row(login, code, position, mtm));
+            }
+        }
+        rows
+    }
+
+    /// The row of a login's verification code, under the login's: the
+    /// issuer and account, how the code is made, and its buttons.
+    fn code_row(
+        &self,
+        login: &LoginMetadata,
+        code: &CodeMetadata,
+        position: usize,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSView> {
+        let none = text(Text::CodeUnknownName);
+        let issuer = if code.issuer.is_empty() {
+            none
+        } else {
+            &code.issuer
+        };
+        let account = if code.account.is_empty() {
+            none
+        } else {
+            &code.account
+        };
+        let mut subtitle = format!(
+            "{issuer} · {account} · {}",
+            crate::ui::dialogs::code_dialogs::summary(&code.parameters)
+        );
+        if passwords::with(|manager| manager.is_code_damaged(&login.id)) {
+            subtitle = format!("{subtitle} · {}", text(Text::SettingsCodeDamaged));
+        }
+        let host = login.origin.display_host();
+        let tag = isize::try_from(position).unwrap_or(isize::MAX);
+        let mut row = Row::new(text(Text::SettingsCodeRowTitle)).with_subtitle(&subtitle);
+        for (title, action) in [
+            (Text::SettingsCodeCopy, sel!(copyVerificationCode:)),
+            (Text::SettingsCodeReplace, sel!(addVerificationCode:)),
+        ] {
+            let (fill, button) = self.row_button(text(title), action, mtm);
+            button.setTag(tag);
+            name_row_button(&button, title, &host);
+            row = row.with_trailing(fill);
+        }
+        let (delete, button) = self.destructive_button(
+            text(Text::SettingsCodeDelete),
+            sel!(deleteVerificationCode:),
+            mtm,
+        );
+        button.setTag(tag);
+        name_row_button(&button, Text::SettingsCodeDelete, &host);
+        row.with_trailing(delete).build(CONTENT_WIDTH, mtm)
     }
 
     /// One login: the site, under it the user name and where it applies
@@ -190,6 +312,7 @@ impl SettingsWindowController {
         login: &LoginMetadata,
         position: usize,
         report: Option<&SecurityReport>,
+        has_code: bool,
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
         let revealed = self.ivars().revealed.borrow();
@@ -204,6 +327,9 @@ impl SettingsWindowController {
         }
         for tag in security_tags(login, report) {
             subtitle = format!("{subtitle} · {}", text(tag));
+        }
+        if has_code {
+            subtitle = format!("{subtitle} · {}", text(Text::SettingsCodeTag));
         }
         let mut row = Row::new(&host)
             .with_title_weight(Weight::Medium)
@@ -233,6 +359,13 @@ impl SettingsWindowController {
             name_row_button(&button, title, &host);
             row = row.with_trailing(fill);
         }
+        if !has_code {
+            let (add, button) =
+                self.row_button(text(Text::SettingsCodeAdd), sel!(addVerificationCode:), mtm);
+            button.setTag(tag);
+            name_row_button(&button, Text::SettingsCodeAdd, &host);
+            row = row.with_trailing(add);
+        }
         let (delete, button) = self.destructive_button(
             text(Text::SettingsPasswordDelete),
             sel!(deleteSavedPassword:),
@@ -241,6 +374,94 @@ impl SettingsWindowController {
         button.setTag(tag);
         name_row_button(&button, Text::SettingsPasswordDelete, &host);
         row.with_trailing(delete).build(CONTENT_WIDTH, mtm)
+    }
+
+    /// Add Code… (or Replace…) for the login of the row with `tag`: the
+    /// source, the code read from it, the confirmation, the lock gate
+    /// (`ui::verification_codes`). "The current tab" is the tab on screen
+    /// in the front standard window, never a private one.
+    pub(super) fn add_code_for_row(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        let tab = crate::ui::browser_window::BrowserWindowController::front_standard_tab();
+        crate::ui::verification_codes::add_code(login, tab, self.mtm());
+    }
+
+    /// Copy Code for the login of the row with `tag`: the code lock asks
+    /// (by default a fresh Touch ID), then the code goes to the pasteboard,
+    /// concealed and for this Mac only, for a minute.
+    pub(super) fn copy_code_for_row(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        passwords::with(|manager| {
+            manager.with_code(
+                &login,
+                CodeRead::Copy,
+                text(Text::PasswordReasonCodeCopy),
+                |code| {
+                    if let Some(code) = code {
+                        clipboard::copy_concealed(&code.code);
+                        crate::services::crash_journal::note("verification code copied");
+                    }
+                },
+            );
+        });
+    }
+
+    /// Delete Code… for the login of the row with `tag`, after asking and
+    /// the lock gate. The login stays.
+    pub(super) fn delete_code_for_row(&self, tag: isize) {
+        let Some(login) = self.login_for_tag(tag) else {
+            return;
+        };
+        let mtm = self.mtm();
+        if !crate::ui::dialogs::code_dialogs::confirm_delete_code(&login, mtm) {
+            return;
+        }
+        passwords::with(|manager| {
+            manager.delete_code(
+                &login.id,
+                text(Text::PasswordReasonCodeDelete),
+                move |result| {
+                    if result.is_err() {
+                        password_dialogs::tell(
+                            Text::PasswordDeleteFailed,
+                            text(Text::PasswordSaveFailedNote),
+                            mtm,
+                        );
+                    }
+                },
+            );
+        });
+    }
+
+    /// The code lock pop-up chose the item at `index`. Weakening it asks
+    /// for a fresh unlock; refused, the pop-up goes back.
+    pub(super) fn change_code_lock(&self, index: isize) {
+        let Some(choice) = usize::try_from(index)
+            .ok()
+            .and_then(|index| CodeLock::CHOICES.get(index).copied())
+        else {
+            return;
+        };
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.set_code_lock(choice, text(Text::PasswordReasonCodeLock), move |_| {
+                controller.rebuild();
+            });
+        });
+    }
+
+    /// The "Copy the code after filling a password" switch.
+    pub(super) fn change_code_copy_after_fill(&self, on: bool) {
+        passwords::with(|manager| manager.set_copies_code_after_fill(on));
+    }
+
+    /// Import Codes…: a Google Authenticator export.
+    pub(super) fn import_codes(&self) {
+        crate::ui::verification_codes::import_codes(self.mtm());
     }
 
     /// The Security card: Check Passwords until a check was made (it
@@ -864,6 +1085,13 @@ fn container_name(id: &str) -> String {
         )
 }
 
+fn code_lock_name(choice: CodeLock) -> Text {
+    match choice {
+        CodeLock::AskEveryTime => Text::CodeLockEveryTime,
+        CodeLock::SameAsPasswords => Text::CodeLockSameAsPasswords,
+    }
+}
+
 fn lock_timeout_name(choice: LockTimeout) -> Text {
     match choice {
         LockTimeout::EveryTime => Text::PasswordLockEveryTime,
@@ -951,7 +1179,7 @@ const TEST_PANEL_ARGUMENT: &str = "--wong-test-panel-answer=";
 /// wong cannot reach, so a test run could not otherwise pick its fake
 /// fixtures. `None` when the argument is not given (the panel shows).
 #[cfg(debug_assertions)]
-fn test_panel_answer() -> Option<Option<std::path::PathBuf>> {
+pub(crate) fn test_panel_answer() -> Option<Option<std::path::PathBuf>> {
     let file = std::env::args().find_map(|argument| {
         argument
             .strip_prefix(TEST_PANEL_ARGUMENT)

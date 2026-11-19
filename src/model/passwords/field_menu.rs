@@ -92,6 +92,56 @@ impl GeneratorChoice {
     }
 }
 
+/// What a verification code item of the menu does (phase 3, ADR 0049).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeAction {
+    /// Fill the login's code into the code field.
+    Fill,
+    /// Add a code to the login (a login on this site without one).
+    Add,
+}
+
+/// What a code item stands for: its request's generation, what it does,
+/// and the login. It follows the same rules as a login's [`Choice`]: the
+/// current request, the tab on screen, after the grace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeChoice {
+    pub generation: u64,
+    pub action: CodeAction,
+    pub login: LoginId,
+}
+
+impl CodeChoice {
+    /// The text kept in the item: `generation:fill:id` or
+    /// `generation:add:id`.
+    pub fn encode(&self) -> String {
+        let action = match self.action {
+            CodeAction::Fill => "fill",
+            CodeAction::Add => "add",
+        };
+        format!("{}:{action}:{}", self.generation, self.login.as_str())
+    }
+
+    pub fn decode(text: &str) -> Option<CodeChoice> {
+        let mut parts = text.split(':');
+        let generation = parts.next()?.parse().ok()?;
+        let action = match parts.next()? {
+            "fill" => CodeAction::Fill,
+            "add" => CodeAction::Add,
+            _ => return None,
+        };
+        let login = LoginId::parse(parts.next()?)?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Some(CodeChoice {
+            generation,
+            action,
+            login,
+        })
+    }
+}
+
 /// The menu's state in one window.
 #[derive(Clone, Debug, Default)]
 pub struct FieldMenuState {
@@ -228,6 +278,40 @@ mod tests {
             !state.accept_generation(generation, 3, true, at(start, 900)),
             "only once"
         );
+    }
+
+    #[test]
+    fn code_choices_round_trip_and_refuse_anything_else() {
+        for action in [CodeAction::Fill, CodeAction::Add] {
+            let choice = CodeChoice {
+                generation: 12,
+                action,
+                login: login(),
+            };
+            assert_eq!(CodeChoice::decode(&choice.encode()), Some(choice));
+        }
+        let id = login();
+        for text in [
+            format!("12:copy:{}", id.as_str()),
+            format!("x:fill:{}", id.as_str()),
+            "12:fill:not-an-id".to_string(),
+            format!("12:fill:{}:more", id.as_str()),
+            format!("12:{}", id.as_str()),
+        ] {
+            assert_eq!(CodeChoice::decode(&text), None, "{text}");
+        }
+        // A login's choice is not a code's, and the other way round.
+        let fill = Choice {
+            generation: 12,
+            login: id.clone(),
+        };
+        assert_eq!(CodeChoice::decode(&fill.encode()), None);
+        let code = CodeChoice {
+            generation: 12,
+            action: CodeAction::Fill,
+            login: id,
+        };
+        assert_eq!(Choice::decode(&code.encode()), None);
     }
 
     #[test]

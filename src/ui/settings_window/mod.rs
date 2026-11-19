@@ -31,6 +31,8 @@ mod layout;
 mod new_tab_pane;
 pub mod panes;
 mod passwords_pane;
+#[cfg(debug_assertions)]
+pub(crate) use passwords_pane::test_panel_answer;
 mod privacy_pane;
 mod search_pane;
 mod shortcuts_pane;
@@ -180,6 +182,44 @@ define_class!(
         #[unsafe(method(deleteSavedPassword:))]
         fn delete_saved_password_action(&self, sender: &NSButton) {
             self.delete_saved_password(sender.tag());
+        }
+
+        /// Add Code… (or Replace…) beside a saved login (ADR 0049).
+        #[unsafe(method(addVerificationCode:))]
+        fn add_verification_code_action(&self, sender: &NSButton) {
+            self.add_code_for_row(sender.tag());
+        }
+
+        /// Copy Code beside a login's code.
+        #[unsafe(method(copyVerificationCode:))]
+        fn copy_verification_code_action(&self, sender: &NSButton) {
+            self.copy_code_for_row(sender.tag());
+        }
+
+        /// Delete Code… beside a login's code.
+        #[unsafe(method(deleteVerificationCode:))]
+        fn delete_verification_code_action(&self, sender: &NSButton) {
+            self.delete_code_for_row(sender.tag());
+        }
+
+        /// The verification code lock pop-up.
+        #[unsafe(method(codeLockChanged:))]
+        fn code_lock_changed(&self, sender: &NSPopUpButton) {
+            self.change_code_lock(sender.indexOfSelectedItem());
+        }
+
+        /// "Copy the code after filling a password".
+        #[unsafe(method(codeCopyAfterFillToggled:))]
+        fn code_copy_after_fill_toggled(&self, sender: &NSButton) {
+            self.change_code_copy_after_fill(
+                sender.state() == objc2_app_kit::NSControlStateValueOn,
+            );
+        }
+
+        /// Import Codes… (Google Authenticator).
+        #[unsafe(method(importCodes:))]
+        fn import_codes_action(&self, _sender: Option<&AnyObject>) {
+            self.import_codes();
         }
 
         /// The lock timeout pop-up.

@@ -47,11 +47,16 @@ pub enum PageMessage {
     /// the field (trusted events, security review M1); a plain focus
     /// only records the field for ⌘\. `new_password` is set for a
     /// password field of a sign-up or change form, with the field's
-    /// limits: the menu then offers a generated password.
+    /// limits: the menu then offers a generated password. `code_field` is
+    /// set for a one-time-code field (phase 3: the menu offers codes), and
+    /// `passkey` when the field's `autocomplete` asks for a passkey
+    /// (`webauthn`), which wong cannot answer yet (decision 82, 1C).
     Focus {
         rect: Option<FieldRect>,
         open_menu: bool,
         new_password: Option<FieldRules>,
+        code_field: bool,
+        passkey: bool,
     },
     /// The main frame's page has a login form, once after it loaded: a
     /// chance for auto-fill (`auto_fill::decide` says whether). `action`
@@ -115,6 +120,8 @@ struct RawMessage {
     new_password: bool,
     #[serde(default)]
     rules: Option<RawRules>,
+    #[serde(default)]
+    passkey: bool,
 }
 
 #[derive(Deserialize)]
@@ -186,7 +193,7 @@ fn capture(raw: &mut RawMessage) -> Option<PageMessage> {
 fn focus(raw: &RawMessage) -> Option<PageMessage> {
     // The script says which kind of field it was; anything else is not
     // a message of wong's script.
-    if !matches!(raw.field.as_deref(), Some("username" | "password")) {
+    if !matches!(raw.field.as_deref(), Some("username" | "password" | "code")) {
         return None;
     }
     if raw.password.is_some() || raw.username.is_some() {
@@ -218,6 +225,8 @@ fn focus(raw: &RawMessage) -> Option<PageMessage> {
         rect,
         open_menu: raw.open_menu,
         new_password,
+        code_field: raw.field.as_deref() == Some("code"),
+        passkey: raw.passkey,
     })
 }
 
@@ -249,7 +258,8 @@ fn login_form(raw: &RawMessage) -> Option<PageMessage> {
         || raw.rect.is_some()
         || raw.rules.is_some()
         || raw.open_menu
-        || raw.new_password;
+        || raw.new_password
+        || raw.passkey;
     if carries_more {
         return None;
     }
@@ -296,12 +306,15 @@ mod tests {
             rect,
             open_menu,
             new_password,
+            code_field,
+            passkey,
         }) = message
         else {
             panic!("a focus report");
         };
         assert!(!open_menu, "a focus alone opens no menu");
         assert_eq!(new_password, None);
+        assert!(!code_field && !passkey);
         assert_eq!(
             rect,
             Some(FieldRect {
@@ -323,6 +336,36 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_code_field_and_a_passkey_hint_are_read() {
+        let code = parse(r#"{"kind":"focus","field":"code","open_menu":true}"#.to_string());
+        assert!(matches!(
+            code,
+            Some(PageMessage::Focus {
+                code_field: true,
+                passkey: false,
+                new_password: None,
+                ..
+            })
+        ));
+        let passkey = parse(r#"{"kind":"focus","field":"username","passkey":true}"#.to_string());
+        assert!(matches!(
+            passkey,
+            Some(PageMessage::Focus {
+                code_field: false,
+                passkey: true,
+                ..
+            })
+        ));
+        // A code field takes no new password and no rules.
+        assert!(
+            parse(r#"{"kind":"focus","field":"code","new_password":true,"rules":{}}"#.to_string())
+                .is_none()
+        );
+        assert!(parse(r#"{"kind":"login_form","passkey":true}"#.to_string()).is_none());
+        assert!(parse(r#"{"kind":"focus","field":"code","code":"123456"}"#.to_string()).is_none());
     }
 
     #[test]

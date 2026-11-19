@@ -298,6 +298,13 @@ impl BrowserWindowController {
         })
     }
 
+    /// The tab on screen in the front standard window: where Settings
+    /// reads a QR code from "the current tab" (ADR 0049). Private windows
+    /// are never used for it.
+    pub fn front_standard_tab() -> Option<Retained<WKWebView>> {
+        Self::front_standard_window()?.selected_web_view()
+    }
+
     /// The key standard window, or the last opened one.
     pub fn front_standard_window() -> Option<Retained<BrowserWindowController>> {
         let windows = Self::standard_windows();

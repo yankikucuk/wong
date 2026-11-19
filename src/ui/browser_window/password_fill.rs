@@ -20,6 +20,10 @@
 //!    loaded, may be auto-filled, only under every rule of
 //!    `model::passwords::auto_fill` (opt-in per login, never a prompt).
 //!
+//! Phase 3 (ADR 0049): a one-time-code field gets the code menu
+//! (`code_fill`), under the same rules; a password fill the user chose
+//! copies the login's code afterwards (decision 83's `FillGrant`).
+//!
 //! Choosing a login asks the lock gate, reads the password and calls
 //! `wongPasswordsFill` in that frame and that world only, with the values
 //! as arguments. Before the call wong compares the web view's *current*
@@ -42,8 +46,10 @@ use objc2_web_kit::{
     WKUserScriptInjectionTime,
 };
 
+use super::code_fill::CodeMenu;
 use super::*;
 use crate::model::passwords::auto_fill::{self, FormAction, Initiator, NavigationTrail};
+use crate::model::passwords::codes::access::FillGrant;
 use crate::model::passwords::field_menu::{
     Choice, FieldMenuState, GeneratorAction, GeneratorChoice,
 };
@@ -209,7 +215,7 @@ fn script_source(private: bool) -> String {
     PASSWORDS_SCRIPT.replace(CAPTURE_PLACEHOLDER, if private { "false" } else { "true" })
 }
 
-fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
+pub(super) fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(CONTENT_WORLD_NAME), mtm) }
 }
 
@@ -229,6 +235,10 @@ pub struct FocusedField {
     rect: Option<FieldRect>,
     /// The field's rules when it takes a new password.
     new_password: Option<SiteRules>,
+    /// A one-time-code field: ⌘\ shows the code menu.
+    code_field: bool,
+    /// The field asks for a passkey (`autocomplete="webauthn"`).
+    passkey: bool,
 }
 
 /// The generator's part of a field menu.
@@ -281,15 +291,20 @@ impl Default for TabNavigation {
 pub struct MenuRequest {
     /// Set by `request_password_menu`; each item carries it, and only
     /// the current one fills (security review M2).
-    generation: u64,
-    web_view: Retained<WKWebView>,
+    pub(super) generation: u64,
+    pub(super) web_view: Retained<WKWebView>,
     /// `None` fills the main frame (⌘\ before any field had focus).
-    frame: Option<Retained<WKFrameInfo>>,
-    origin: Origin,
-    rect: Option<FieldRect>,
-    logins: Vec<LoginMetadata>,
+    pub(super) frame: Option<Retained<WKFrameInfo>>,
+    pub(super) origin: Origin,
+    pub(super) rect: Option<FieldRect>,
+    pub(super) logins: Vec<LoginMetadata>,
     /// Set for a field that takes a new password.
     generator: Option<GeneratorOffer>,
+    /// Set for a one-time-code field: the codes to offer instead of
+    /// logins (phase 3).
+    pub(super) codes: Option<CodeMenu>,
+    /// The field asks for a passkey: the menu says wong cannot answer.
+    pub(super) passkey: bool,
 }
 
 /// What the password state of a window keeps per tab.
@@ -347,6 +362,8 @@ impl BrowserWindowController {
                 rect,
                 open_menu,
                 new_password,
+                code_field,
+                passkey,
             } => {
                 let new_password = new_password.map(|rules| rules.site_rules());
                 // A tab that is not on screen cannot have the user's
@@ -361,6 +378,8 @@ impl BrowserWindowController {
                         origin: origin.clone(),
                         rect,
                         new_password: new_password.clone(),
+                        code_field,
+                        passkey,
                     },
                 );
                 let Some(place) = self.password_place(web_view) else {
@@ -378,7 +397,10 @@ impl BrowserWindowController {
                     return;
                 }
                 let logins = passwords::with(|manager| manager.matching(&origin, &place));
+                let codes = code_field.then(|| CodeMenu::for_logins(&logins, &place));
                 let generator = new_password.map(|site| generator_offer(site, &place));
+                // A code field without a login on this site, like a login
+                // field without one, opens nothing.
                 if !logins.is_empty() || generator.is_some() {
                     self.request_password_menu(MenuRequest {
                         generation: 0,
@@ -388,6 +410,8 @@ impl BrowserWindowController {
                         rect,
                         logins,
                         generator,
+                        codes,
+                        passkey,
                     });
                 }
             }
@@ -397,7 +421,11 @@ impl BrowserWindowController {
     /// The origin of `frame` when the password manager may use it: an
     /// https frame that is the main frame or of the main frame's origin
     /// (`model::passwords::frames`). Facts from WebKit only.
-    fn usable_frame_origin(&self, web_view: &WKWebView, frame: &WKFrameInfo) -> Option<Origin> {
+    pub(super) fn usable_frame_origin(
+        &self,
+        web_view: &WKWebView,
+        frame: &WKFrameInfo,
+    ) -> Option<Origin> {
         let security = unsafe { frame.securityOrigin() };
         let facts = FrameFacts {
             scheme: unsafe { security.protocol() }.to_string(),
@@ -417,7 +445,7 @@ impl BrowserWindowController {
     /// container has. `None` when the store is any other (a tab still on
     /// another container's store, a store that could not be made): such a
     /// tab is neither filled nor saved from (security review L4).
-    fn password_place(&self, web_view: &WKWebView) -> Option<Place> {
+    pub(super) fn password_place(&self, web_view: &WKWebView) -> Option<Place> {
         let tab_store = unsafe { web_view.configuration().websiteDataStore() };
         let container = self.workspace_container(None);
         let expected_store = if container.is_empty() {
@@ -618,19 +646,20 @@ impl BrowserWindowController {
                     field.origin.clone(),
                     field.rect,
                     field.new_password.clone(),
+                    (field.code_field, field.passkey),
                 )
             })
         };
-        let (frame, origin, rect, new_password) = match focused {
+        let (frame, origin, rect, new_password, (code_field, passkey)) = match focused {
             // The field's frame must still be usable (the page may have
             // moved on since it reported).
-            Some((frame, origin, rect, new_password))
+            Some((frame, origin, rect, new_password, kind))
                 if self.usable_frame_origin(&web_view, &frame).as_ref() == Some(&origin) =>
             {
-                (Some(frame), origin, rect, new_password)
+                (Some(frame), origin, rect, new_password, kind)
             }
             _ => match top_origin(&web_view).filter(Origin::is_https) {
-                Some(origin) => (None, origin, None, None),
+                Some(origin) => (None, origin, None, None, (false, false)),
                 None => {
                     self.show_password_menu_note(&web_view, text(Text::PasswordMenuNotHere));
                     return;
@@ -642,6 +671,8 @@ impl BrowserWindowController {
             return;
         };
         let logins = passwords::with(|manager| manager.matching(&origin, &place));
+        // ⌘\ in a code field offers its codes (ADR 0049).
+        let codes = code_field.then(|| CodeMenu::for_logins(&logins, &place));
         let generator = new_password.map(|site| generator_offer(site, &place));
         self.request_password_menu(MenuRequest {
             generation: 0,
@@ -651,13 +682,15 @@ impl BrowserWindowController {
             rect,
             logins,
             generator,
+            codes,
+            passkey,
         });
     }
 
     /// Keeps `request` and shows its menu on the next pass of the run
     /// loop: a menu tracks the mouse in a loop of its own, which must not
     /// run inside WebKit's message delivery.
-    fn request_password_menu(&self, mut request: MenuRequest) {
+    pub(super) fn request_password_menu(&self, mut request: MenuRequest) {
         {
             let mut state = self.ivars().passwords.borrow_mut();
             request.generation = state.menu_state.request(page_key(&request.web_view));
@@ -711,6 +744,7 @@ impl BrowserWindowController {
             .filter(|item| {
                 item.action() == Some(sel!(fillChosenLogin:))
                     || item.action() == Some(sel!(generatorItemChosen:))
+                    || item.action() == Some(sel!(codeItemChosen:))
             })
             .cloned()
             .collect();
@@ -723,7 +757,10 @@ impl BrowserWindowController {
             .borrow_mut()
             .menu_state
             .shown(Instant::now());
+        // The codes' countdown runs while the menu is open.
+        let countdown = super::code_fill::start_countdown(&items);
         let chosen = pop_up_over(&menu, &web_view, point);
+        super::code_fill::end_countdown(countdown);
         if !chosen {
             // Dismissed: the page cannot push it back at once (M1).
             self.ivars()
@@ -736,7 +773,7 @@ impl BrowserWindowController {
 
     /// Whether `web_view` is on screen in this window: the selected tab
     /// or a pane of its split view.
-    fn web_view_is_shown(&self, web_view: &WKWebView) -> bool {
+    pub(super) fn web_view_is_shown(&self, web_view: &WKWebView) -> bool {
         self.shown_web_views()
             .iter()
             .any(|shown| ptr::eq(&**shown, web_view))
@@ -788,9 +825,9 @@ impl BrowserWindowController {
             text(Text::PasswordReasonFill).replace("{host}", &request.origin.display_host());
         let controller = self.retain();
         passwords::with(|manager| {
-            manager.with_password(&login.id.clone(), &reason, move |password| {
-                if let Some(password) = password {
-                    controller.send_login_to_frame(&request, &login, &password);
+            manager.with_password_for_fill(&login.id.clone(), &reason, move |read| {
+                if let Some((password, grant)) = read {
+                    controller.send_login_to_frame(&request, &login, &password, grant);
                 }
                 // The password read for this fill is wiped here.
             });
@@ -801,12 +838,15 @@ impl BrowserWindowController {
     /// address must still have the matched origin, and the login must
     /// still match the tab's place; the frame's own origin is the
     /// snapshot of its last report, so the live check that the frame is
-    /// still that site is the script's (`wongPasswordsFill`).
+    /// still that site is the script's (`wongPasswordsFill`). Once the
+    /// script answers that it filled, `grant` lets the login's code be
+    /// copied without a second prompt (decision 83, `code_fill`).
     fn send_login_to_frame(
         &self,
         request: &MenuRequest,
         login: &LoginMetadata,
         password: &crate::model::passwords::secret::Secret,
+        grant: FillGrant,
     ) {
         let web_view = &request.web_view;
         let Some(top) = top_origin(web_view) else {
@@ -844,6 +884,12 @@ impl BrowserWindowController {
         let id = login.id.clone();
         // A private window's fill is not written down anywhere (M4).
         let records_use = place.records_use();
+        // The completion block may be called once; the grant is moved out
+        // of it then, so it can never be used twice.
+        let grant = Cell::new(Some(grant));
+        let controller = self.retain();
+        let page = page_key(web_view);
+        let filled_login = login.clone();
         let completion =
             block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                 // SAFETY: WebKit passes a valid object or null.
@@ -855,6 +901,9 @@ impl BrowserWindowController {
                     if records_use {
                         passwords::with(|manager| manager.mark_used(&id));
                     }
+                }
+                if let Some(grant) = grant.take() {
+                    controller.copy_code_after_fill(page, &filled_login, &place, filled, grant);
                 }
             });
         unsafe {
@@ -1327,7 +1376,7 @@ fn enable_after_grace(items: Vec<Retained<NSMenuItem>>) {
 }
 
 /// The origin of the address `web_view` shows, if it has one.
-fn top_origin(web_view: &WKWebView) -> Option<Origin> {
+pub(super) fn top_origin(web_view: &WKWebView) -> Option<Origin> {
     let address = unsafe { web_view.URL() }?.absoluteString()?.to_string();
     Origin::parse(&address)
 }
@@ -1339,6 +1388,16 @@ fn menu_items(
     mtm: MainThreadMarker,
 ) -> Vec<Retained<NSMenuItem>> {
     let mut items = Vec::new();
+    if request.passkey {
+        items.push(disabled_item(text(Text::PasskeyMenuNote), mtm));
+        items.push(NSMenuItem::separatorItem(mtm));
+    }
+    if let Some(codes) = &request.codes {
+        items.extend(super::code_fill::code_items(request, codes, target, mtm));
+        items.push(NSMenuItem::separatorItem(mtm));
+        items.push(manage_item(target, mtm));
+        return items;
+    }
     if let Some(generator) = &request.generator {
         items.extend(generator_items(request.generation, generator, target, mtm));
         if !request.logins.is_empty() {
@@ -1462,7 +1521,7 @@ fn generator_offer(site: SiteRules, place: &Place) -> GeneratorOffer {
     }
 }
 
-fn disabled_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+pub(super) fn disabled_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),

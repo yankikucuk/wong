@@ -6,14 +6,16 @@
 // It never says which site it runs on: wong reads that from WebKit's
 // frame info. It reports
 //   {kind: "capture", username, password, action}  after a login submit,
-//   {kind: "focus", field, rect, open_menu,        when a login field gets
-//    new_password, rules}                          focus or a click,
+//   {kind: "focus", field, rect, open_menu,        when a login or one-time-
+//    new_password, rules, passkey}                 code field gets focus or a
+//                                                   click (field "code" for a
+//                                                   code field, ADR 0049),
 //   {kind: "login_form", action}                   once, in the main frame,
 //                                                   when a page has a login
 //                                                   form (for auto-fill),
-// and offers wongPasswordsFill(...), wongPasswordsFillGenerated(...) and
-// wongPasswordsAutoFill(...) for wong to call in this world and this
-// frame only. It fills nothing by itself.
+// and offers wongPasswordsFill(...), wongPasswordsFillGenerated(...),
+// wongPasswordsAutoFill(...) and wongPasswordsFillCode(...) for wong to
+// call in this world and this frame only. It fills nothing by itself.
 //
 // The capture switch (CAPTURE_ENABLED) is written in by wong before
 // injection: false in private windows, which never report captures
@@ -137,6 +139,67 @@
 
   function autocompleteOf(element) {
     return (element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+  }
+
+  // One-time-code fields (decision 82, 5C; ADR 0049, "Code fields"). A
+  // field is a code field when:
+  //  1. its autocomplete says one-time-code (text, tel, number, or a
+  //     password-type field so marked); or
+  //  2. by a bounded guess: a text, tel or number field with no other
+  //     autocomplete purpose, a maxlength unset or from 5 to 10 (one
+  //     whole code, not one of six one-digit boxes), whose name or id
+  //     names a code (otp, totp, mfa, 2fa, one-time code, verification
+  //     code, authentication code, security code, two-factor, dogrulama),
+  //     and with no visible password field in its form (that is a login
+  //     form, whose text field is a user name).
+  // Nothing else is guessed: split boxes, fields named only "code" or
+  // "token", and fields the page labels some other way get no code menu.
+  const CODE_TYPES = new Set(["text", "tel", "number", ""]);
+  const CODE_LENGTH_MIN = 5;
+  const CODE_LENGTH_MAX = 10;
+  const CODE_HINTS = /(^|_)(otp|totp|mfa|2fa|one_?time_?(code|password|pin)|verification_?code|auth(entication)?_?code|security_?code|two_?factor|dogrulama(_?kodu)?)(_|$)/;
+
+  // `name id` in lower case with words joined by "_": "loginOTP" and
+  // "login-otp" both read "login_otp".
+  function codeWords(element) {
+    return `${element.name} ${element.id}`
+      .replace(/([a-z])([A-Z])/g, "$1_$2")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((word) => word !== "")
+      .join("_");
+  }
+
+  function isCodeField(element) {
+    if (!isInput(element)) {
+      return false;
+    }
+    const hints = autocompleteOf(element);
+    if (hints.includes("one-time-code")) {
+      return CODE_TYPES.has(element.type) || element.type === "password";
+    }
+    if (!CODE_TYPES.has(element.type)) {
+      return false;
+    }
+    if (hints.some((hint) => hint !== "" && hint !== "on" && hint !== "off")) {
+      return false;
+    }
+    const length = element.maxLength;
+    if (length > 0 && (length < CODE_LENGTH_MIN || length > CODE_LENGTH_MAX)) {
+      return false;
+    }
+    if (!CODE_HINTS.test(codeWords(element))) {
+      return false;
+    }
+    return visiblePasswordFields(scopeInputs(element)).length === 0;
+  }
+
+  // A field that asks the browser for a passkey (`autocomplete` with
+  // "webauthn", the conditional-mediation hint). wong cannot answer
+  // WebAuthn without Apple's entitlement (decision 82, 1C); the menu says
+  // so. Read from the DOM only: navigator.credentials is never touched.
+  function asksForPasskey(element) {
+    return isInput(element) && autocompleteOf(element).includes("webauthn");
   }
 
   function looksLikeUsername(element) {
@@ -459,20 +522,23 @@
     if (filling) {
       return;
     }
-    if (!isLoginField(element) || !isVisible(element)) {
+    const code = isCodeField(element);
+    if (!(code || isLoginField(element)) || !isVisible(element)) {
       return;
     }
     lastFocused = element;
-    const fresh = isNewPasswordField(element);
     const report = {
       kind: "focus",
-      field: isPasswordField(element) ? "password" : "username",
+      field: code ? "code" : (isPasswordField(element) ? "password" : "username"),
       open_menu: openMenu,
       rect: topRect(element),
     };
-    if (fresh) {
+    if (!code && isNewPasswordField(element)) {
       report.new_password = true;
       report.rules = fieldRules(element);
+    }
+    if (asksForPasskey(element)) {
+      report.passkey = true;
     }
     channel.postMessage(JSON.stringify(report));
   }
@@ -523,9 +589,11 @@
   window.addEventListener("pagehide", onPageHide, true);
 
   // The form to fill: the one of the login field focused last, or the
-  // first visible password field's.
+  // first visible password field's. A code field focused last is never
+  // taken for a user name field.
   function fillTarget() {
-    if (lastFocused && lastFocused.isConnected && isFillable(lastFocused)) {
+    if (lastFocused && lastFocused.isConnected && !isCodeField(lastFocused) &&
+        isFillable(lastFocused)) {
       const inputs = scopeInputs(lastFocused);
       const password = isPasswordField(lastFocused) ? lastFocused
         : fillablePasswordFields(inputs)[0] || null;
@@ -641,6 +709,25 @@
     for (const field of targets) {
       setValue(field, password);
     }
+    return "filled";
+  };
+
+  // Called by wong with the verification code the user chose for the code
+  // field focused last (ADR 0049). The same live origin check as every
+  // fill; the field must still be a visible, fillable code field, and the
+  // code must fit its maxlength.
+  window.wongPasswordsFillCode = (expectedOrigin, expectedTop, code) => {
+    if (!originsHold(expectedOrigin, expectedTop)) {
+      return "origin changed";
+    }
+    const field = lastFocused;
+    if (!field || !field.isConnected || !isCodeField(field) || !isFillable(field)) {
+      return "no field";
+    }
+    if (field.maxLength > 0 && code.length > field.maxLength) {
+      return "too long";
+    }
+    setValue(field, code);
     return "filled";
   };
 

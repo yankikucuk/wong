@@ -16,6 +16,10 @@
 //! option "Auto-fill on this site" (phase 2, decision 80 3A) shows only
 //! when a new login is offered, is off each time the bar appears, and is
 //! read by the window when Save is pressed.
+//!
+//! The same bar carries a short note with only its close button (phase 3,
+//! ADR 0049): "Code copied" after a password fill copied the login's
+//! verification code ([`PasswordBar::show_note`]).
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -51,6 +55,8 @@ pub struct PasswordBar {
     detail: Retained<NSTextField>,
     confirm: Retained<NSButton>,
     never: Retained<NSButton>,
+    /// The two answer buttons' surfaces, hidden for a note.
+    answers: [Retained<NSView>; 2],
     close: Retained<NSButton>,
     /// "Auto-fill on this site", with its row (hidden for an update).
     auto_fill_row: Retained<NSView>,
@@ -164,6 +170,7 @@ impl PasswordBar {
             detail,
             confirm,
             never,
+            answers: [never_capsule, confirm_fill],
             close,
             auto_fill_row,
             auto_fill,
@@ -192,6 +199,9 @@ impl PasswordBar {
     /// `confirm` (Save or Update) as its primary button; `offer_auto_fill`
     /// shows the auto-fill option, switched off.
     pub fn show(&self, question: &str, detail: &str, confirm: Text, offer_auto_fill: bool) {
+        for answer in &self.answers {
+            answer.setHidden(false);
+        }
         self.auto_fill_row.setHidden(!offer_auto_fill);
         self.auto_fill
             .setState(objc2_app_kit::NSControlStateValueOff);
@@ -222,6 +232,28 @@ impl PasswordBar {
         self.root
             .setAccessibilityLabel(Some(&NSString::from_str(question)));
         self.root.setHidden(false);
+    }
+
+    /// Shows a note: `title` with `detail` under it and the close button
+    /// only. The window hides it again after a few seconds.
+    pub fn show_note(&self, title: &str, detail: &str) {
+        for answer in &self.answers {
+            answer.setHidden(true);
+        }
+        self.auto_fill_row.setHidden(true);
+        self.title.setStringValue(&NSString::from_str(title));
+        self.detail.setStringValue(&NSString::from_str(detail));
+        let close = NSString::from_str(text(Text::SettingsPasswordHide));
+        self.close.setToolTip(Some(&close));
+        self.close.setAccessibilityLabel(Some(&close));
+        self.root
+            .setAccessibilityLabel(Some(&NSString::from_str(title)));
+        self.root.setHidden(false);
+    }
+
+    /// Whether the bar shows a note rather than a question.
+    pub fn shows_note(&self) -> bool {
+        !self.root.isHidden() && self.answers.iter().all(|answer| answer.isHidden())
     }
 
     pub fn hide(&self) {

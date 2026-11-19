@@ -56,6 +56,7 @@ mod address_field;
 mod address_palette;
 mod address_suggestions;
 mod certificate_panel;
+mod code_fill;
 mod developer_tools;
 mod download_animation;
 mod downloads_panel;
@@ -2317,6 +2318,19 @@ define_class!(
                 .map(|text| text.to_string());
             if let Some(choice) = choice {
                 self.choose_generator_item(&choice);
+            }
+        }
+
+        /// A verification code item of the field menu: fill a code or add
+        /// one (`field_menu::CodeChoice`, ADR 0049).
+        #[unsafe(method(codeItemChosen:))]
+        fn code_item_chosen(&self, sender: &NSMenuItem) {
+            let choice = sender
+                .representedObject()
+                .and_then(|object| object.downcast::<NSString>().ok())
+                .map(|text| text.to_string());
+            if let Some(choice) = choice {
+                self.choose_code_item(&choice);
             }
         }
 
