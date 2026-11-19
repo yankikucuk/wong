@@ -89,7 +89,10 @@ const ICON_SIZE: f64 = 18.0;
 thread_local! {
     static CONTROLLER: OnceCell<Retained<WKWebExtensionController>> = const { OnceCell::new() };
     static HOST: OnceCell<Retained<ExtensionHost>> = const { OnceCell::new() };
-    /// Loaded contexts by extension id, in registry order.
+    /// Loaded contexts by extension id, in the order they finished
+    /// loading. WebKit reads extensions asynchronously, so at launch this
+    /// is not always registry order, and one turned off and on again
+    /// comes last.
     static CONTEXTS: RefCell<Vec<(String, Retained<WKWebExtensionContext>)>> = const { RefCell::new(Vec::new()) };
     /// One tab object per open web view, keyed by the web view's address.
     static TABS: RefCell<HashMap<usize, Retained<ExtensionTab>>> = RefCell::new(HashMap::new());
@@ -547,7 +550,8 @@ fn has_loaded_extensions() -> bool {
     CONTEXTS.with_borrow(|contexts| !contexts.is_empty())
 }
 
-/// Offers a key to every loaded extension's commands, in install order.
+/// Offers a key to every loaded extension's commands, in load order
+/// (`CONTEXTS`).
 /// Returns whether one of them ran a command for it (`commands`).
 fn perform_command_for_event(event: &objc2_app_kit::NSEvent) -> bool {
     let contexts: Vec<Retained<WKWebExtensionContext>> = CONTEXTS.with_borrow(|contexts| {
