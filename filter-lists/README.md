@@ -49,9 +49,9 @@ shows under "Filter lists".
   Public License version 3
   (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE). The
   full licence text is in [`LICENSES/GPL-3.0.txt`](LICENSES/GPL-3.0.txt)
-  and ships in `wong.app/Contents/Resources/FilterLists/` (with this
-  file). The list is distributed unmodified, so the list itself is its
-  source.
+  and ships in `wong.app/Contents/Resources/FilterLists/` with this file
+  and an unmodified copy of `adguard-turkish.txt`. The list is distributed
+  unmodified, so the list itself is its source.
 
 The conversion to WebKit rules happens at run time and is not
 distributed.

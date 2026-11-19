@@ -275,9 +275,10 @@ Both are `#[cfg(debug_assertions)]`, absent from release builds.
   every Fanboy-maintained list both).
 - AdGuard Turkish: GPL-3.0. The licence text is
   `filter-lists/LICENSES/GPL-3.0.txt`; `scripts/bundle.sh` copies it, with
-  `filter-lists/README.md`, into `wong.app/Contents/Resources/FilterLists/`.
-  The list is distributed unmodified inside the binary, so the list is its
-  own source.
+  `filter-lists/README.md` and the unmodified `adguard-turkish.txt`, into
+  `wong.app/Contents/Resources/FilterLists/`, so the list, which is its
+  own source, sits next to its licence (security review L8); the binary
+  carries the same text.
 - Settings > Privacy > Filter lists names every list with its maintainer,
   licence and homepage.
 
