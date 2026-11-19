@@ -47,10 +47,7 @@ pub fn rebuild(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
-    for old in stack.arrangedSubviews().iter() {
-        stack.removeArrangedSubview(&old);
-        old.removeFromSuperview();
-    }
+    clear_arranged(stack);
     if orientation != NSUserInterfaceLayoutOrientation::Horizontal {
         rebuild_sidebar_list(stack, tabs, first_index, target, mtm);
         return;

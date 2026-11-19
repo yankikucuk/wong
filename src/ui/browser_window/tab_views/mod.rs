@@ -249,6 +249,15 @@ fn faded(icon: &NSImage, opacity: f64) -> Retained<NSImage> {
     NSImage::imageWithSize_flipped_drawingHandler(icon.size(), false, &draw)
 }
 
+/// Takes every arranged view out of `stack` (and off the screen), before
+/// the stack is filled again.
+pub(in crate::ui::browser_window) fn clear_arranged(stack: &NSStackView) {
+    for old in stack.arrangedSubviews().iter() {
+        stack.removeArrangedSubview(&old);
+        old.removeFromSuperview();
+    }
+}
+
 fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {
     for constraint in constraints {
         constraint.setActive(true);

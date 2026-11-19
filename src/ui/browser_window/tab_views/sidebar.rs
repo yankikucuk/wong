@@ -806,10 +806,7 @@ pub fn rebuild_workspaces(
     mtm: MainThreadMarker,
 ) {
     let switcher = &sidebar.workspace_switcher;
-    for old in switcher.arrangedSubviews().iter() {
-        switcher.removeArrangedSubview(&old);
-        old.removeFromSuperview();
-    }
+    clear_arranged(switcher);
     if let Some(old) = sidebar.rail_private_label.borrow_mut().take() {
         old.removeFromSuperview();
     }
@@ -1013,10 +1010,7 @@ pub fn rebuild_bookmarks(
     mtm: MainThreadMarker,
 ) {
     let stack = &sidebar.bookmarks_stack;
-    for old in stack.arrangedSubviews().iter() {
-        stack.removeArrangedSubview(&old);
-        old.removeFromSuperview();
-    }
+    clear_arranged(stack);
     // The icon rail shows tabs only.
     let hidden = nodes.is_empty() || sidebar.rail.get();
     sidebar.bookmarks_divider.setHidden(hidden);
@@ -1104,8 +1098,8 @@ pub(super) fn rebuild_sidebar_list(
     }
 }
 
-/// The icon rail's list: every tab as an icon tile, folders flattened
-/// (there is no room for their headers).
+/// Replaces the icon rail's list in `stack`: every tab as an icon tile,
+/// folders flattened (there is no room for their headers).
 pub fn rebuild_rail_list(
     stack: &NSStackView,
     tabs: &[TabSummary],
@@ -1113,6 +1107,7 @@ pub fn rebuild_rail_list(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
+    clear_arranged(stack);
     for (offset, tab) in tabs.iter().enumerate() {
         let tile = make_pill(
             tab,
@@ -1139,10 +1134,7 @@ pub fn rebuild_pinned_grid(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) {
-    for old in grid.arrangedSubviews().iter() {
-        grid.removeArrangedSubview(&old);
-        old.removeFromSuperview();
-    }
+    clear_arranged(grid);
     grid.setHidden(tabs.is_empty());
     let columns = columns.max(1);
     for (row_number, row_tabs) in tabs.chunks(columns).enumerate() {

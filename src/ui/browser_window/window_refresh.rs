@@ -329,10 +329,6 @@ impl BrowserWindowController {
                         );
                     }
                     if rail {
-                        for old in sidebar.stack.arrangedSubviews().iter() {
-                            sidebar.stack.removeArrangedSubview(&old);
-                            old.removeFromSuperview();
-                        }
                         tab_views::rebuild_rail_list(
                             &sidebar.stack,
                             unpinned,

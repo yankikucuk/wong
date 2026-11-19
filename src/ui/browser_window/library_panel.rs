@@ -177,10 +177,7 @@ impl BrowserWindowController {
             return;
         };
         let mtm = self.mtm();
-        for old in open.list.arrangedSubviews().iter() {
-            open.list.removeArrangedSubview(&old);
-            old.removeFromSuperview();
-        }
+        tab_views::clear_arranged(&open.list);
         let rows = match open.section.get() {
             Section::Downloads => download_rows(self.download_list(), self, mtm),
             Section::History => self.history_rows(&open.search.stringValue().to_string()),

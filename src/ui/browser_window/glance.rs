@@ -27,8 +27,8 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
-use super::page_card::fill;
 use super::BrowserWindowController;
+use super::page_card::fill;
 use crate::localization::{Text, text};
 use crate::ui::design::colors::{self, Token};
 use crate::ui::design::controls::{self};
