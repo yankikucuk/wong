@@ -571,7 +571,11 @@ pub fn install_with_panel(mtm: MainThreadMarker) {
     let folder = registry::extensions_folder().join(&id);
     let file_name = match registry::copy_into(&source, &folder) {
         Ok(name) => name,
-        Err(error) => return show_failure(&error.to_string(), mtm),
+        Err(error) => {
+            // A copy that failed half way leaves a folder no entry names.
+            let _ = std::fs::remove_dir_all(&folder);
+            return show_failure(&error.to_string(), mtm);
+        }
     };
     let copied = folder.join(&file_name);
     let copied_for_comparison = copied.clone();
