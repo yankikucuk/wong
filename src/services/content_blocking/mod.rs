@@ -368,6 +368,29 @@ fn overall_state(protection_enabled: bool, enabled: &[CategoryStatus]) -> Protec
     }
 }
 
+/// The categories that are on and whose lists are loaded: what blocks
+/// on pages now (the site panel lists them).
+pub fn working_categories() -> Vec<Category> {
+    settings::blocking_categories()
+        .into_iter()
+        .filter(|category| is_working(&category_status(*category)))
+        .collect()
+}
+
+/// Whether a category in `status` blocks on pages now.
+fn is_working(status: &CategoryStatus) -> bool {
+    matches!(status, CategoryStatus::Ready { .. })
+}
+
+/// Whether a category that is on could not be used while protection
+/// runs with the others: the shield says so (security review L3).
+pub fn some_categories_unavailable() -> bool {
+    settings::protection_enabled()
+        && settings::blocking_categories()
+            .into_iter()
+            .any(|category| matches!(category_status(category), CategoryStatus::Unavailable(_)))
+}
+
 /// The category that is on and that pages wait for now, if any: what the
 /// "Getting protection ready" note names.
 pub fn preparing_category() -> Option<Category> {
@@ -1222,6 +1245,19 @@ mod tests {
             overall_state(true, &[CategoryStatus::Unavailable(Unavailable::NoStore)]),
             ProtectionState::Failed
         );
+    }
+
+    /// Security review L3: the site panel names only categories that
+    /// block, not ones still preparing or that failed.
+    #[test]
+    fn only_loaded_categories_count_as_working() {
+        assert!(is_working(&CategoryStatus::Ready { updating: false }));
+        assert!(is_working(&CategoryStatus::Ready { updating: true }));
+        assert!(!is_working(&CategoryStatus::Preparing));
+        assert!(!is_working(&CategoryStatus::NotLoaded));
+        assert!(!is_working(&CategoryStatus::Unavailable(
+            Unavailable::NoStore
+        )));
     }
 
     #[test]

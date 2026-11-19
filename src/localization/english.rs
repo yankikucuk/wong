@@ -79,6 +79,9 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ToolbarProtection => "Protection",
         Text::ProtectionOn => "Content blocking is on",
+        Text::ProtectionPartlyUnavailable => {
+            "Content blocking is on; some categories could not be used"
+        }
         Text::ProtectionOffForSite => "Protection is off for this site",
         Text::ProtectionStarting => "Protection is starting…",
         Text::ProtectionUnavailable => "Protection could not start",

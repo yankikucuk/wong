@@ -115,9 +115,10 @@ impl BrowserWindowController {
             .iter()
             .map(|line| status_row(line, target, mtm))
             .collect();
-        // Which blocking categories apply here (decision 87), under the
-        // trackers line.
-        let categories: Vec<&str> = settings::blocking_categories()
+        // Which blocking categories work here (decision 87), under the
+        // trackers line: only those whose lists are loaded (security
+        // review L3).
+        let categories: Vec<&str> = crate::services::content_blocking::working_categories()
             .into_iter()
             .map(|category| text(category.name()))
             .collect();

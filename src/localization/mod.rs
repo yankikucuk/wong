@@ -148,6 +148,7 @@ pub enum Text {
     // Protection (tracker and ad blocking)
     ToolbarProtection,
     ProtectionOn,
+    ProtectionPartlyUnavailable,
     ProtectionOffForSite,
     ProtectionStarting,
     ProtectionUnavailable,

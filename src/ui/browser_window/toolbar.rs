@@ -100,6 +100,8 @@ pub fn item_identifiers(
 /// What the protection item shows for the selected tab.
 pub struct ProtectionStatus {
     pub state: crate::services::content_blocking::ProtectionState,
+    /// Some category that is on could not be used; the others work.
+    pub partly_unavailable: bool,
     /// Settings key of the selected tab's site, if it shows a page.
     pub site: Option<String>,
     pub disabled_for_site: bool,
@@ -128,6 +130,9 @@ pub fn protection_look(
         ProtectionState::Failed => ("exclamationmark.shield", Text::ProtectionUnavailable),
         ProtectionState::Ready if status.disabled_for_site => {
             ("shield.slash", Text::ProtectionOffForSite)
+        }
+        ProtectionState::Ready if status.partly_unavailable => {
+            ("exclamationmark.shield", Text::ProtectionPartlyUnavailable)
         }
         ProtectionState::Ready => ("checkmark.shield", Text::ProtectionOn),
     };

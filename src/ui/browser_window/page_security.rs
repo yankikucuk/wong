@@ -180,6 +180,7 @@ impl BrowserWindowController {
             .and_then(|web_view| site_of(&web_view));
         toolbar::ProtectionStatus {
             state: content_blocking::state(),
+            partly_unavailable: content_blocking::some_categories_unavailable(),
             disabled_for_site: site
                 .as_deref()
                 .is_some_and(settings::is_protection_disabled_for),

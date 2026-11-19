@@ -80,6 +80,9 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ToolbarProtection => "Koruma",
         Text::ProtectionOn => "İçerik engelleme açık",
+        Text::ProtectionPartlyUnavailable => {
+            "İçerik engelleme açık; bazı kategoriler kullanılamadı"
+        }
         Text::ProtectionOffForSite => "Bu sitede koruma kapalı",
         Text::ProtectionStarting => "Koruma başlatılıyor…",
         Text::ProtectionUnavailable => "Koruma başlatılamadı",

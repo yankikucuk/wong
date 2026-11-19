@@ -144,8 +144,10 @@ short by a crash is recognised as incomplete and compiled again.
   refused, or it was turned on while its update ran) is loaded from its
   current texts, so held pages are always released (security review M1).
 - **Failures.** A category that cannot be used (refused, or not compiled)
-  is left out and Settings says why; the others keep working, and the
-  shield says protection could not start only when every category that is
+  is left out and Settings says why; the others keep working. The shield
+  then says that some categories could not be used, and the site panel
+  lists only the categories that block (security review L3); it says
+  protection could not start only when every category that is
   on failed.
 
 ### Migration
