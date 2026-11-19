@@ -28,7 +28,7 @@
 //! `WKUserContentController` before each main-frame navigation, depending
 //! on the destination site. What a controller has attached is remembered
 //! on the controller itself, so a navigation that wants what is already
-//! there changes nothing (`configure_for_host`).
+//! there changes nothing (`configure_for_page`).
 //!
 //! No page loads unprotected: while a category that is on has no lists
 //! yet, [`state`] is [`ProtectionState::Starting`] and the window holds
@@ -49,7 +49,7 @@ use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSString};
+use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSString, NSURL};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
 pub use self::catalog::Category;
@@ -998,8 +998,14 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 // MARK: Attaching to pages
 
 /// Attaches or removes the rule lists on a tab's content controller for a
-/// navigation to `host`. Call before the main frame loads, and after the
-/// lists in use change.
+/// navigation to `url` (`None` for a tab with no page yet). Call before
+/// the main frame loads, and after the lists in use change.
+///
+/// Only web pages (`http`, `https`) and local files, which may load from
+/// the web, get lists. wong's own pages (`wong://`) and extension pages
+/// never do: filter lists
+/// are written for websites, and a list could hide or block part of a
+/// page wong itself shows (security review, "wong's own pages").
 ///
 /// Only the difference is applied: lists the controller has and still
 /// wants stay attached, others are removed or added one by one. Taking
@@ -1007,9 +1013,13 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 /// ADR 0035 F05, and on each category switch or update, security review
 /// M3) took the element hiding away from a page that stays. With
 /// protection off, in Settings or for the site, every list goes.
-pub fn configure_for_host(controller: &WKUserContentController, host: Option<&str>) {
-    let disabled_for_site =
-        host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
+pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSURL>) {
+    let scheme = url
+        .and_then(|url| url.scheme())
+        .map(|scheme| scheme.to_string().to_ascii_lowercase());
+    let host = url.and_then(|url| url.host()).map(|host| host.to_string());
+    let disabled_for_site = !scheme_takes_lists(scheme.as_deref())
+        || host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(&host)));
     let wanted: Vec<Retained<WKContentRuleList>> = if lists_apply(state(), disabled_for_site) {
         lists_in_use()
     } else {
@@ -1057,6 +1067,13 @@ fn lists_in_use() -> Vec<Retained<WKContentRuleList>> {
     })
 }
 
+/// Whether a page with this scheme may get lists: web pages, local
+/// files, and a tab with no page yet (its first page is configured when
+/// it loads).
+fn scheme_takes_lists(scheme: Option<&str>) -> bool {
+    matches!(scheme, None | Some("http" | "https" | "file"))
+}
+
 /// Whether a page gets any list: not while protection is off in
 /// Settings or for its site.
 fn lists_apply(state: ProtectionState, disabled_for_site: bool) -> bool {
@@ -1082,7 +1099,7 @@ fn attachment_changes(attached: &[String], wanted: &[String]) -> (Vec<usize>, Ve
     (remove, add)
 }
 
-/// The lists `configure_for_host` last attached to `controller`; `None`
+/// The lists `configure_for_page` last attached to `controller`; `None`
 /// for a controller it has not seen. They live on the controller (an
 /// associated array, which also keeps them alive for removing later), so
 /// they cannot outlive it or be mistaken for another controller's, as an
@@ -1141,6 +1158,17 @@ pub fn site_key(host: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_pages_take_lists() {
+        assert!(scheme_takes_lists(Some("https")));
+        assert!(scheme_takes_lists(Some("http")));
+        assert!(scheme_takes_lists(Some("file")));
+        assert!(scheme_takes_lists(None));
+        for own in ["wong", "webkit-extension", "about", "data"] {
+            assert!(!scheme_takes_lists(Some(own)), "{own}");
+        }
+    }
 
     #[test]
     fn lists_apply_unless_protection_is_off_anywhere() {

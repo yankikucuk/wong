@@ -739,12 +739,8 @@ impl BrowserWindowController {
             // returns above, a ⌘-click, a previewed link or a download
             // switched the rules of the page that stays to the other
             // site's setting (ADR 0035, F05).
-            let host = destination
-                .as_ref()
-                .and_then(|url| url.host())
-                .map(|host| host.to_string());
             let controller = unsafe { web_view.configuration().userContentController() };
-            content_blocking::configure_for_host(&controller, host.as_deref());
+            content_blocking::configure_for_page(&controller, destination.as_deref());
             // Whether the site's scripts may open windows by themselves
             // (decision 57), likewise before its page loads.
             self.apply_window_rule(web_view, destination.as_deref());

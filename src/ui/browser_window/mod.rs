@@ -2699,11 +2699,9 @@ fn origin_of_url(url: &NSURL) -> Option<String> {
 /// now: after protection was switched, and after a navigation that set
 /// the rules for another site did not happen after all.
 fn apply_blocking_for_shown_page(web_view: &WKWebView) {
-    let host = unsafe { web_view.URL() }
-        .and_then(|url| url.host())
-        .map(|host| host.to_string());
+    let url = unsafe { web_view.URL() };
     let content_controller = unsafe { web_view.configuration().userContentController() };
-    content_blocking::configure_for_host(&content_controller, host.as_deref());
+    content_blocking::configure_for_page(&content_controller, url.as_deref());
 }
 
 /// A navigation of the tab's top-level page (not an iframe).

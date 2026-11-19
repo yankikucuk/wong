@@ -45,13 +45,13 @@ impl BrowserWindowController {
         // WebKit gives a pop-up its opener's configuration, and the copy
         // keeps the opener's own content controller object. Blocking rules
         // are switched per site on that controller
-        // (`content_blocking::configure_for_host`), so sharing it would let
+        // (`content_blocking::configure_for_page`), so sharing it would let
         // the pop-up's site turn blocking off in the opener (decision 46
         // audit). The pop-up gets a controller of its own with the same
         // scripts.
         let controller = unsafe { WKUserContentController::new(self.mtm()) };
         unsafe { configuration.setUserContentController(&controller) };
-        content_blocking::configure_for_host(&controller, None);
+        content_blocking::configure_for_page(&controller, None);
         self.install_page_scripts(configuration);
         self.make_web_view(configuration)
     }

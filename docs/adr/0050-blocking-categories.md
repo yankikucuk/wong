@@ -135,6 +135,10 @@ short by a crash is recognised as incomplete and compiled again.
   (decision 28, `ProtectionEnabled`) and the per-site switch
   (`ProtectionDisabledSites`) keep their meaning: off attaches nothing,
   whatever the categories say.
+- **Only web pages.** Lists are attached for `http`, `https` and local
+  file pages only; wong's own `wong://` pages and extension pages get none,
+  so no filter list can hide or block part of a page wong itself shows
+  (security review, "wong's own pages").
 - **AdGuard syntax.** AdGuard Turkish uses extended CSS (`#$?#`) and
   HTML filtering (`$$`, `##^`) that the converter did not recognise as
   element hiding; read as network filters, its 50 `#$?#` lines became
