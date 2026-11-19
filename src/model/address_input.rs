@@ -74,9 +74,19 @@ fn resolve_with_home(input: &str, engines: &SearchEngines, home: Option<&str>) -
     Some(engines.plan(trimmed).url)
 }
 
+/// Whether `input` is typed as a local path: `/path` or `~/path`. A
+/// leading `//` is not a path (it is searched), so the address field must
+/// not call it one either.
+fn is_local_path(input: &str) -> bool {
+    input.starts_with("~/") || (input.starts_with('/') && !input.starts_with("//"))
+}
+
 /// The absolute path a typed `/path` or `~/path` means, if it is one.
 fn local_path(input: &str, home: Option<&str>) -> Option<String> {
-    if input.starts_with('/') && !input.starts_with("//") {
+    if !is_local_path(input) {
+        return None;
+    }
+    if input.starts_with('/') {
         return Some(input.to_string());
     }
     let rest = input.strip_prefix("~/")?;
@@ -104,7 +114,7 @@ pub fn file_address(path: &str) -> String {
 /// suggestions for addresses.
 pub fn looks_like_address(input: &str) -> bool {
     let trimmed = input.trim();
-    if trimmed.starts_with('/') || trimmed.starts_with("~/") {
+    if is_local_path(trimmed) {
         return true;
     }
     if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
@@ -467,5 +477,16 @@ mod tests {
         assert!(!looks_like_address("new tab"));
         assert!(!looks_like_address("settings"));
         assert!(!looks_like_address("   "));
+    }
+
+    #[test]
+    fn a_double_slash_is_a_search_in_both_rules() {
+        let engines = SearchEngines::default();
+        let resolved = resolve_with_home("//rust", &engines, Some("/Users/someone")).unwrap();
+        assert!(
+            resolved.starts_with("https://duckduckgo.com/"),
+            "{resolved}"
+        );
+        assert!(!looks_like_address("//rust"));
     }
 }
