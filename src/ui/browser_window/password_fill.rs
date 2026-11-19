@@ -1393,7 +1393,7 @@ fn generator_items(
     use_item.setSubtitle(Some(&NSString::from_str(&subtitle)));
     let mut items = vec![use_item];
     match generated.note {
-        Some(PlanNote::ShortenedBySite(length)) => items.push(disabled_item(
+        Some(PlanNote::Weak(length)) => items.push(disabled_item(
             &text(Text::PasswordGeneratorShortened).replace("{count}", &length.to_string()),
             mtm,
         )),

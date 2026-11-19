@@ -1086,9 +1086,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordBarAutoFill => "Auto-fill on this site",
         Text::PasswordGeneratorUse => "Use Strong Password",
         Text::PasswordGeneratorStrength => "{password} · {bits} bits",
-        Text::PasswordGeneratorShortened => {
-            "This site allows only {count} characters: a weaker password"
-        }
+        Text::PasswordGeneratorShortened => "A weaker password: {count} characters, under 80 bits",
         Text::PasswordGeneratorRulesIgnored => {
             "The site's password rules could not all be met: check that it accepts this one"
         }
@@ -1108,7 +1106,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SettingsPasswordsGeneratorGroups => "Readable groups",
         Text::SettingsPasswordsGeneratorGroupsSubtitle => {
-            "Groups of six joined by dashes, easy to read out"
+            "Groups of six joined by dashes; used from 24 characters, where they reach 80 bits"
         }
         Text::SettingsPasswordsGeneratorSymbols => "Symbols",
         Text::SettingsPasswordsGeneratorSymbolsSubtitle => "Adds !#$%&*+.:=?@_~",

@@ -567,12 +567,14 @@ item until phase 2 is installed again.
   cannot read is checked by the script against the real `RegExp` before
   anything is filled, and a refused password is not filled (a dialog
   says so). `generator::plan` keeps the readable groups when the site
-  allows everything they hold and every required set is sure to be met;
-  otherwise it draws a random run from the user's classes that the site
+  allows everything they hold, every required set is sure to be met and
+  they still reach 80 bits (`STRONG_BITS`; security review L2: with
+  `maxlength=16` they would carry about 47, random letters and digits
+  95); otherwise it draws a random run from the user's classes that the site
   allows, adding each set the site requires. Every length read from
   `passwordrules` or a pattern is cut to 128 (`LENGTH_LIMIT`), and
-  without any maximum the longer of the minimum and the user's length is
-  the maximum, so a hostile `minlength: 999999999999999999` can neither
+  without any maximum the longer of the minimum and the user's length
+  (with the dashes of readable groups) is the maximum, so a hostile `minlength: 999999999999999999` can neither
   overflow an allocation (which would abort wong inside an Objective-C
   callback) nor make the generator draw for minutes (security review
   M2).
@@ -580,8 +582,11 @@ item until phase 2 is installed again.
   length cannot hold, a single allowed character with `max-consecutive:
   1`, no draw in 1,000 passing) are left out, keeping only the field's
   own length limits; the menu says "The site's password rules could not
-  all be met: check that it accepts this one". A `maxlength` under 12
-  gives a shorter password and the menu says so. A minimum above the
+  all be met: check that it accepts this one". Whenever the password
+  has less than 80 bits (a short `maxlength`, or a short length chosen in
+  Settings), the menu says "A weaker password: N characters, under 80
+  bits". The readable groups are used only from 24 characters, where
+  they reach 80 bits; shorter lengths get random letters and digits. A minimum above the
   maximum offers nothing and says so.
 - **Offer.** The field menu of a new-password field (`autocomplete=
   "new-password"`; else all password fields of the form but those marked

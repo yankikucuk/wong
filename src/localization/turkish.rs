@@ -1098,7 +1098,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordGeneratorUse => "Güçlü Şifreyi Kullan",
         Text::PasswordGeneratorStrength => "{password} · {bits} bit",
         Text::PasswordGeneratorShortened => {
-            "Bu site yalnızca {count} karaktere izin veriyor: daha zayıf bir şifre"
+            "Daha zayıf bir şifre: {count} karakter, 80 bitin altında"
         }
         Text::PasswordGeneratorRulesIgnored => {
             "Sitenin şifre kurallarının hepsi karşılanamadı: bu şifreyi kabul ettiğini kontrol et"
@@ -1119,7 +1119,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SettingsPasswordsGeneratorGroups => "Okunabilir gruplar",
         Text::SettingsPasswordsGeneratorGroupsSubtitle => {
-            "Tirelerle birleşen altılı gruplar, okuması kolay"
+            "Tirelerle birleşen altılı gruplar; 80 bite ulaştıkları 24 karakterden itibaren"
         }
         Text::SettingsPasswordsGeneratorSymbols => "Simgeler",
         Text::SettingsPasswordsGeneratorSymbolsSubtitle => "!#$%&*+.:=?@_~ ekler",

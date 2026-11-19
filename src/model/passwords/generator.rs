@@ -49,6 +49,11 @@ pub const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
 pub const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 pub const DIGITS: &str = "0123456789";
 
+/// The entropy a generated password should have: readable groups are kept
+/// only while they reach it, and the menu says so when a password falls
+/// under it (security review L2).
+pub const STRONG_BITS: f64 = 80.0;
+
 /// How many times a random recipe is drawn again before its rules are
 /// taken to be impossible.
 const ATTEMPTS: usize = 1000;
@@ -237,11 +242,15 @@ pub fn uniform_index(source: &mut dyn RandomSource, bound: usize) -> Result<usiz
 }
 
 impl Recipe {
-    /// The recipe of `settings` with no site rules.
+    /// The recipe of `settings` with no site rules. Readable groups only
+    /// while they reach [`STRONG_BITS`] (from 24 characters); a shorter
+    /// length gets random letters and digits, which carry more per
+    /// character.
     pub fn from_settings(settings: GeneratorSettings) -> Recipe {
         let settings = settings.clamped();
-        if settings.groups {
-            Recipe::Template(grouped_template(settings.length, settings.symbols))
+        let grouped = Recipe::Template(grouped_template(settings.length, settings.symbols));
+        if settings.groups && grouped.entropy_bits() >= STRONG_BITS {
+            grouped
         } else {
             let (alphabet, required) = default_classes(settings.symbols);
             Recipe::Random {
@@ -543,9 +552,10 @@ pub enum Plan {
 /// What the menu tells the user about a generated password.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlanNote {
-    /// The site allows only this many characters: shorter than wong's
-    /// shortest, so weaker.
-    ShortenedBySite(usize),
+    /// The password, of this many characters, has less than
+    /// [`STRONG_BITS`]: the site's limits or the chosen length keep it
+    /// short.
+    Weak(usize),
     /// The site's `passwordrules` or `pattern` could not be met together;
     /// they were left out, only its length limits are kept. The site may
     /// refuse the password.
@@ -559,9 +569,8 @@ pub enum PlanNote {
 ///    are combined; a minimum above the maximum makes the plan
 ///    [`Plan::Unavailable`].
 /// 2. The readable groups are kept when everything they can hold is
-///    allowed, every required set is sure to be met, and the dashes still
-///    fit the maximum with at least [`GeneratorSettings::MINIMUM_LENGTH`]
-///    letters and digits.
+///    allowed, every required set is sure to be met, the dashes still fit
+///    the maximum, and they reach [`STRONG_BITS`].
 /// 3. Otherwise a random recipe draws from the user's classes that the
 ///    site allows, adding each required set the site insists on.
 /// 4. When that cannot be met, the rules (not the length limits) are left
@@ -570,10 +579,9 @@ pub fn plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
     let settings = settings.clamped();
     if *site == SiteRules::default() {
         // A field without limits gets the user's recipe as it is.
-        return Plan::Generate {
-            recipe: Recipe::from_settings(settings),
-            note: None,
-        };
+        let recipe = Recipe::from_settings(settings);
+        let note = strength_note(&recipe);
+        return Plan::Generate { recipe, note };
     }
     let rules = site.password_rules.as_ref();
     let pattern = site.pattern.as_ref();
@@ -589,7 +597,8 @@ pub fn plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
         && let Some(recipe) =
             grouped_recipe(settings, minimum, maximum, allowed.as_ref(), &required)
     {
-        return Plan::Generate { recipe, note: None };
+        let note = strength_note(&recipe);
+        return Plan::Generate { recipe, note };
     }
     let recipe = random_recipe(
         settings,
@@ -601,8 +610,7 @@ pub fn plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
     );
     match recipe {
         Some(recipe) if recipe.is_possible() => {
-            let note = (recipe.length() < GeneratorSettings::MINIMUM_LENGTH)
-                .then_some(PlanNote::ShortenedBySite(recipe.length()));
+            let note = strength_note(&recipe);
             Plan::Generate { recipe, note }
         }
         _ => length_only_plan(settings, site),
@@ -635,8 +643,7 @@ pub fn length_only_plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
     };
     match random_recipe(settings, minimum, maximum, None, &[], None) {
         Some(recipe) if recipe.is_possible() => {
-            let note = (recipe.length() < GeneratorSettings::MINIMUM_LENGTH)
-                .then_some(PlanNote::ShortenedBySite(recipe.length()));
+            let note = strength_note(&recipe);
             Plan::Generate { recipe, note }
         }
         _ => Plan::Unavailable,
@@ -646,7 +653,8 @@ pub fn length_only_plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
 /// The shortest and longest password every limit allows, or `None` when
 /// they contradict each other. Both are cut to [`LENGTH_LIMIT`] (security
 /// review M2); without any maximum, the longer of the minimum and the
-/// user's length is the maximum, never an unbounded one.
+/// user's length (with the dashes of readable groups) is the maximum,
+/// never an unbounded one.
 fn length_bounds(
     settings: GeneratorSettings,
     site: &SiteRules,
@@ -671,7 +679,8 @@ fn length_bounds(
     .into_iter()
     .flatten()
     .min()
-    .unwrap_or_else(|| minimum.max(settings.length))
+    // The user's length with room for the dashes of readable groups.
+    .unwrap_or_else(|| minimum.max(grouped_length(settings.length)))
     .min(LENGTH_LIMIT);
     (minimum <= maximum).then_some((minimum, maximum))
 }
@@ -689,7 +698,13 @@ fn allowed_alphabet(
     }
 }
 
-/// The readable groups, when the site allows them.
+/// [`PlanNote::Weak`] when `recipe` has less than [`STRONG_BITS`].
+fn strength_note(recipe: &Recipe) -> Option<PlanNote> {
+    (recipe.entropy_bits() < STRONG_BITS).then_some(PlanNote::Weak(recipe.length()))
+}
+
+/// The readable groups, when the site allows them and they reach
+/// [`STRONG_BITS`].
 fn grouped_recipe(
     settings: GeneratorSettings,
     minimum: usize,
@@ -716,7 +731,9 @@ fn grouped_recipe(
     let requirements_met = required
         .iter()
         .all(|set| slots.iter().any(|slot| set.contains_all(slot)));
-    (everything_allowed && requirements_met).then_some(Recipe::Template(slots))
+    let recipe = Recipe::Template(slots);
+    let strong = recipe.entropy_bits() >= STRONG_BITS;
+    (everything_allowed && requirements_met && strong).then_some(recipe)
 }
 
 /// A random recipe within the site's limits: the user's classes the site
@@ -951,26 +968,69 @@ pub mod tests {
             assert_eq!(generate(&recipe, 9).len(), expected);
         }
         let grouped = Recipe::from_settings(GeneratorSettings {
-            length: 13,
+            length: 28,
             ..GeneratorSettings::DEFAULT
         });
         let password = generate(&grouped, 4);
         let sizes: Vec<usize> = password.split('-').map(str::len).collect();
-        assert_eq!(sizes, [5, 4, 4]);
+        assert_eq!(sizes, [6, 6, 6, 5, 5]);
     }
 
     #[test]
-    fn a_max_length_shortens_the_groups() {
+    fn groups_under_80_bits_give_way_to_random_characters() {
+        for length in [12, 16, 20, 23] {
+            let recipe = Recipe::from_settings(GeneratorSettings {
+                length,
+                ..GeneratorSettings::DEFAULT
+            });
+            assert!(matches!(recipe, Recipe::Random { .. }), "{length}");
+            let note = plan(
+                GeneratorSettings {
+                    length,
+                    ..GeneratorSettings::DEFAULT
+                },
+                &SiteRules::default(),
+            );
+            let expected_weak = recipe.entropy_bits() < STRONG_BITS;
+            assert!(
+                matches!(
+                    note,
+                    Plan::Generate {
+                        note: Some(PlanNote::Weak(_)),
+                        ..
+                    }
+                ) == expected_weak,
+                "{length}"
+            );
+        }
+        let default = Recipe::from_settings(GeneratorSettings::DEFAULT);
+        assert!(matches!(default, Recipe::Template(_)));
+        assert!(default.entropy_bits() >= STRONG_BITS);
+    }
+
+    #[test]
+    fn a_max_length_too_short_for_strong_groups_gives_random_characters() {
+        // With maxlength 16 the readable groups would carry about 47 bits;
+        // 16 random letters and digits carry 95.
         let site = SiteRules {
-            max_length: Some(20),
+            max_length: Some(16),
             ..SiteRules::default()
         };
         let Plan::Generate { recipe, note } = plan(GeneratorSettings::DEFAULT, &site) else {
             panic!("a plan");
         };
-        assert!(recipe.length() <= 20);
+        assert_eq!(recipe.length(), 16);
+        assert!(!generate(&recipe, 5).contains('-'));
+        assert!(recipe.entropy_bits() > 90.0);
         assert_eq!(note, None);
-        assert!(generate(&recipe, 5).contains('-'));
+        let roomy = SiteRules {
+            max_length: Some(30),
+            ..SiteRules::default()
+        };
+        let Plan::Generate { recipe, .. } = plan(GeneratorSettings::DEFAULT, &roomy) else {
+            panic!("a plan");
+        };
+        assert!(generate(&recipe, 5).contains('-'), "groups when they fit");
     }
 
     #[test]
@@ -983,7 +1043,7 @@ pub mod tests {
             panic!("a plan");
         };
         assert_eq!(generate(&recipe, 6).len(), 8);
-        assert_eq!(note, Some(PlanNote::ShortenedBySite(8)));
+        assert_eq!(note, Some(PlanNote::Weak(8)));
     }
 
     #[test]
