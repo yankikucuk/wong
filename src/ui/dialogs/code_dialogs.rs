@@ -21,6 +21,7 @@ use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
 use crate::ui::dialogs::library_dialogs::form_with_label_width;
+use crate::ui::dialogs::password_dialogs::shown_username;
 
 /// How wide the fields are.
 const FIELD_WIDTH: f64 = 320.0;
@@ -51,15 +52,6 @@ impl CodeSource {
     }
 }
 
-/// The user name as dialogs show it.
-fn shown_name(login: &LoginMetadata) -> String {
-    if login.username.is_empty() {
-        text(Text::PasswordNoUsername).to_string()
-    } else {
-        login.username.clone()
-    }
-}
-
 /// Asks where `login`'s new code comes from: the typed key or link, a
 /// picture file, the clipboard, or (when `tab_available`) the current tab.
 /// Returns the source and the text typed, or `None` when cancelled.
@@ -77,7 +69,7 @@ pub fn ask_source(
         sources.push(CodeSource::CurrentTab);
     }
     let title = text(Text::CodeAddTitle)
-        .replace("{username}", &shown_name(login))
+        .replace("{username}", &shown_username(&login.username))
         .replace("{host}", &login.origin.display_host());
     let (picker, typed) = source_form(&sources, Text::CodeSourceTyped, Text::CodeAddSecret, mtm);
     let confirmed = Dialog::new(&title)
@@ -204,7 +196,7 @@ pub fn confirm_code(
         .replace("{issuer}", &or_none(&entry.issuer))
         .replace("{account}", &or_none(&entry.account))
         .replace("{summary}", &summary(&entry.parameters))
-        .replace("{username}", &shown_name(login))
+        .replace("{username}", &shown_username(&login.username))
         .replace("{host}", &login.origin.display_host());
     let check = check_site(login, &entry.issuer, tab.map(|tab| tab.origin.as_ref()));
     let warnings = site_lines(login, entry, tab, check);
@@ -280,7 +272,7 @@ fn site_lines(
 pub fn confirm_delete_code(login: &LoginMetadata, mtm: MainThreadMarker) -> bool {
     Dialog::new(
         &text(Text::CodeDeleteTitle)
-            .replace("{username}", &shown_name(login))
+            .replace("{username}", &shown_username(&login.username))
             .replace("{host}", &login.origin.display_host()),
     )
     .icon(DialogIcon::Danger("trash"))
@@ -293,7 +285,11 @@ pub fn confirm_delete_code(login: &LoginMetadata, mtm: MainThreadMarker) -> bool
 
 /// One login as a pop-up shows it: `host · user name`.
 fn login_line(login: &LoginMetadata) -> String {
-    format!("{} · {}", login.origin.display_host(), shown_name(login))
+    format!(
+        "{} · {}",
+        login.origin.display_host(),
+        shown_username(&login.username)
+    )
 }
 
 /// The sentence for a code text that could not be used.

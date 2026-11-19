@@ -61,6 +61,7 @@ use crate::model::passwords::save_offer::{Offer, Submission};
 use crate::model::passwords::secret::Secret;
 use crate::services::passwords;
 use crate::services::passwords::CopyPermission;
+use crate::ui::dialogs::password_dialogs::shown_username;
 
 /// The form script (see its header).
 const PASSWORDS_SCRIPT: &str = include_str!("assets/passwords.js");
@@ -511,11 +512,7 @@ impl BrowserWindowController {
             return;
         }
         let host = pending.submission.origin.display_host();
-        let username = if pending.submission.username.is_empty() {
-            text(Text::PasswordNoUsername).to_string()
-        } else {
-            pending.submission.username.clone()
-        };
+        let username = shown_username(&pending.submission.username);
         match pending.offer {
             Offer::Update(_) => bar.show(
                 text(Text::PasswordBarUpdateTitle),
@@ -1421,11 +1418,7 @@ fn menu_items(
         ));
     }
     for login in &request.logins {
-        let name = if login.username.is_empty() {
-            text(Text::PasswordNoUsername).to_string()
-        } else {
-            login.username.clone()
-        };
+        let name = shown_username(&login.username);
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(mtm),

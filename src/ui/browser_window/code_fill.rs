@@ -42,6 +42,7 @@ use crate::model::passwords::field_menu::{CodeAction, CodeChoice};
 use crate::model::passwords::login::{LoginMetadata, Place};
 use crate::model::passwords::matching;
 use crate::services::passwords::{self, CopyPermission, clipboard};
+use crate::ui::dialogs::password_dialogs::shown_username;
 
 /// What the script answers when it filled the field.
 const FILLED: &str = "filled";
@@ -98,15 +99,6 @@ fn unix_seconds() -> u64 {
         .unwrap_or_default()
 }
 
-/// The user name as the menu shows it.
-fn shown_name(login: &LoginMetadata) -> String {
-    if login.username.is_empty() {
-        text(Text::PasswordNoUsername).to_string()
-    } else {
-        login.username.clone()
-    }
-}
-
 /// The code items for `request`: a code per login that has one, then "Add
 /// Code for …" per login without; a note when there is neither.
 pub fn code_items(
@@ -160,7 +152,7 @@ pub fn code_items(
             target,
             mtm,
         );
-        let title = text(Text::CodeMenuAdd).replace("{username}", &shown_name(login));
+        let title = text(Text::CodeMenuAdd).replace("{username}", &shown_username(&login.username));
         item.setTitle(&NSString::from_str(&title));
         item.setSubtitle(Some(&NSString::from_str(&host)));
         items.push(item);
@@ -211,7 +203,7 @@ fn label_code_item(
     shown: Option<&CurrentCode>,
     seconds_left: u32,
 ) {
-    let name = shown_name(login);
+    let name = shown_username(&login.username);
     let (title, subtitle) = match shown {
         Some(code) => (
             totp::grouped(code.code.expose()),
@@ -278,7 +270,7 @@ fn refresh_countdown(countdown: &Countdown) {
     if countdown.shows_code && !renewed {
         // Keep the code in the title; only the seconds change.
         let subtitle = text(Text::CodeMenuShownSubtitle)
-            .replace("{username}", &shown_name(&countdown.login))
+            .replace("{username}", &shown_username(&countdown.login.username))
             .replace("{host}", &host)
             .replace("{seconds}", &left.to_string());
         countdown

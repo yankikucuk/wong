@@ -1113,11 +1113,7 @@ fn security_tags(login: &LoginMetadata, report: Option<&SecurityReport>) -> Vec<
 
 /// The user name and where the login applies, for its row.
 fn login_subtitle(login: &LoginMetadata) -> String {
-    let name = if login.username.is_empty() {
-        text(Text::PasswordNoUsername).to_string()
-    } else {
-        login.username.clone()
-    };
+    let name = password_dialogs::shown_username(&login.username);
     let place = if login.all_containers {
         text(Text::PasswordAllContainers).to_string()
     } else {

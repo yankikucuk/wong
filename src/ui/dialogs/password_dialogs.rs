@@ -102,16 +102,21 @@ pub fn edit(
     })
 }
 
-/// Asks before a login is deleted. `true` to delete.
-pub fn confirm_delete(login: &LoginMetadata, mtm: MainThreadMarker) -> bool {
-    let name = if login.username.is_empty() {
+/// A user name as wong's menus, bars and dialogs show it: "no user name"
+/// for a login saved without one, which some sites have.
+pub fn shown_username(username: &str) -> String {
+    if username.is_empty() {
         text(Text::PasswordNoUsername).to_string()
     } else {
-        login.username.clone()
-    };
+        username.to_string()
+    }
+}
+
+/// Asks before a login is deleted. `true` to delete.
+pub fn confirm_delete(login: &LoginMetadata, mtm: MainThreadMarker) -> bool {
     Dialog::new(
         &text(Text::PasswordDeleteTitle)
-            .replace("{username}", &name)
+            .replace("{username}", &shown_username(&login.username))
             .replace("{host}", &login.origin.display_host()),
     )
     .icon(DialogIcon::Danger("trash"))
