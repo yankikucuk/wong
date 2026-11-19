@@ -50,6 +50,10 @@ thread_local! {
     /// Emptied whenever files are removed.
     static READ_ICONS: RefCell<HashMap<String, Option<Retained<NSImage>>>> =
         RefCell::new(HashMap::new());
+    /// [`host_needs_light_plate`]'s answers this run, by host: working
+    /// one out draws the icon, and wong's pages ask for every bookmark
+    /// each time they read their data. Emptied with `READ_ICONS`.
+    static LIGHT_PLATES: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
     /// Whether an icon was written since the folder was last pruned. A
     /// tab that opened and closed between two saves of the session leaves
     /// the session unchanged but its icon behind; this asks for the prune
@@ -97,7 +101,21 @@ pub fn icon(host: &str) -> Option<Retained<NSImage>> {
 /// surface (`model::icon_contrast`), for wong's own pages, which draw the
 /// plate themselves. `false` when no icon is kept for `host`.
 pub fn host_needs_light_plate(host: &str) -> bool {
-    icon(host).is_some_and(|image| needs_light_plate(&image))
+    let Some(key) = rules::normalized_host(host) else {
+        return false;
+    };
+    if let Some(known) = LIGHT_PLATES.with_borrow(|plates| plates.get(&key).copied()) {
+        return known;
+    }
+    let needs_plate = icon(host).is_some_and(|image| needs_light_plate(&image));
+    LIGHT_PLATES.with_borrow_mut(|plates| plates.insert(key, needs_plate));
+    needs_plate
+}
+
+/// Drops what was read from the folder this run, after files changed.
+fn forget_read_icons() {
+    READ_ICONS.with_borrow_mut(HashMap::clear);
+    LIGHT_PLATES.with_borrow_mut(HashMap::clear);
 }
 
 /// Whether `image`, a site's icon, needs a light plate under it on a
@@ -152,6 +170,7 @@ pub fn keep(host: &str, image: &NSImage, cacheable: &BTreeSet<String>) {
             // The next lookup reads the new file.
             if let Some(host) = rules::normalized_host(host) {
                 READ_ICONS.with_borrow_mut(|icons| icons.remove(&host));
+                LIGHT_PLATES.with_borrow_mut(|plates| plates.remove(&host));
             }
         }
         Err(error) => eprintln!("wong: could not keep a site icon: {error}"),
@@ -169,7 +188,7 @@ pub fn prune_to(cacheable: &BTreeSet<String>) {
     WROTE_SINCE_PRUNE.set(false);
     match prune(&default_folder(), cacheable) {
         Ok(0) => {}
-        Ok(_) => READ_ICONS.with_borrow_mut(HashMap::clear),
+        Ok(_) => forget_read_icons(),
         Err(error) => eprintln!("wong: could not tidy the site icons: {error}"),
     }
 }
@@ -181,7 +200,7 @@ pub fn forget_hosts<'a>(hosts: impl IntoIterator<Item = &'a str>) {
         // A host without a file is the usual case.
         let _ = std::fs::remove_file(folder.join(name));
     }
-    READ_ICONS.with_borrow_mut(HashMap::clear);
+    forget_read_icons();
     super::change_notices::post(super::change_notices::Change::SiteIconsRemoved);
 }
 
@@ -190,7 +209,7 @@ pub fn forget_all() {
     if let Err(error) = prune(&default_folder(), &BTreeSet::new()) {
         eprintln!("wong: could not remove the site icons: {error}");
     }
-    READ_ICONS.with_borrow_mut(HashMap::clear);
+    forget_read_icons();
     super::change_notices::post(super::change_notices::Change::SiteIconsRemoved);
 }
 
