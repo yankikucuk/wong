@@ -468,8 +468,10 @@ impl PasswordManager {
         )
     }
 
-    /// Adds the logins `plan` chose. Returns how many were saved and the
-    /// first error, if any stopped one.
+    /// Adds the logins `plan` chose. Returns how many logins were saved and
+    /// the first error, if any stopped a login or its code. A login whose
+    /// code could not be stored is still saved, and counted (the error
+    /// says that something was left out).
     pub fn import(
         &self,
         parsed: &ParsedImport,
@@ -482,19 +484,22 @@ impl PasswordManager {
             let Some(imported) = parsed.logins.get(*index) else {
                 continue;
             };
-            let result = new_login_id().and_then(|id| {
+            let added = new_login_id().and_then(|id| {
                 let login = import::metadata_for(imported, target, id, now_seconds());
-                self.store.add(&login, &imported.password)?;
-                match &imported.code {
-                    Some(code) => self.store_code(&login, code),
-                    None => Ok(()),
-                }
+                self.store.add(&login, &imported.password).map(|()| login)
             });
-            match result {
-                Ok(()) => saved += 1,
+            let login = match added {
+                Ok(login) => login,
                 Err(error) => {
                     first_error.get_or_insert(error);
+                    continue;
                 }
+            };
+            saved += 1;
+            if let Some(code) = &imported.code
+                && let Err(error) = self.store_code(&login, code)
+            {
+                first_error.get_or_insert(error);
             }
         }
         let logins = self.logins();
@@ -654,6 +659,85 @@ pub(super) mod tests {
                 .save(&submission("fake"), &Place::Private, false)
                 .is_err()
         );
+    }
+
+    /// A store whose code writes always fail, as a refused Keychain write
+    /// would; everything else goes to a `MemoryStore`.
+    struct CodeWritesFail(MemoryStore);
+
+    impl LoginStore for CodeWritesFail {
+        fn list(&self) -> Result<Listing, StoreError> {
+            self.0.list()
+        }
+        fn add(&self, login: &LoginMetadata, password: &Secret) -> Result<(), StoreError> {
+            self.0.add(login, password)
+        }
+        fn update_metadata(&self, login: &LoginMetadata) -> Result<(), StoreError> {
+            self.0.update_metadata(login)
+        }
+        fn update_password(&self, id: &LoginId, password: &Secret) -> Result<(), StoreError> {
+            self.0.update_password(id, password)
+        }
+        fn password(&self, id: &LoginId) -> Result<Secret, StoreError> {
+            self.0.password(id)
+        }
+        fn delete(&self, id: &LoginId) -> Result<(), StoreError> {
+            self.0.delete(id)
+        }
+        fn list_codes(&self) -> Result<CodeListing, StoreError> {
+            self.0.list_codes()
+        }
+        fn add_code(
+            &self,
+            _login: &LoginMetadata,
+            _code: &crate::model::passwords::codes::record::CodeMetadata,
+            _key: &crate::model::passwords::codes::CodeKey,
+        ) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable(-1))
+        }
+        fn code_key(
+            &self,
+            login: &LoginMetadata,
+        ) -> Result<
+            (
+                crate::model::passwords::codes::record::CodeMetadata,
+                crate::model::passwords::codes::CodeKey,
+            ),
+            StoreError,
+        > {
+            self.0.code_key(login)
+        }
+        fn delete_code(&self, login: &LoginId) -> Result<(), StoreError> {
+            self.0.delete_code(login)
+        }
+    }
+
+    #[test]
+    fn an_imported_login_whose_code_fails_is_still_counted() {
+        let manager = testing(
+            Box::new(CodeWritesFail(MemoryStore::new())),
+            Box::new(CountingAuthenticator(std::rc::Rc::default())),
+            LockTimeout::DEFAULT,
+            CodeLock::DEFAULT,
+        );
+        let code = crate::model::passwords::codes::uri::parse("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+            .expect("a valid fake key");
+        let mut parsed = ParsedImport::default();
+        parsed.logins.push(import::ImportedLogin {
+            origin: Origin::parse("https://example.com").unwrap(),
+            username: "alice".to_string(),
+            password: Secret::new("fake".to_string()),
+            code: Some(code),
+        });
+        let plan = ImportPlan {
+            to_add: vec![0],
+            ..ImportPlan::default()
+        };
+        let target = ImportTarget::Container(String::new());
+        let (saved, error) = manager.import(&parsed, &plan, &target);
+        assert_eq!(saved, 1, "the login itself was written");
+        assert_eq!(manager.logins().len(), 1);
+        assert_eq!(error, Some(StoreError::Unavailable(-1)));
     }
 
     #[test]
