@@ -457,10 +457,23 @@ define_class!(
             }
         }
 
-        /// The list is placed for the old size; close it.
+        /// The list is placed for the old size; close it. A size set in
+        /// one step (zoom, an extension) is stored now; one dragged by
+        /// the user is stored once, when the drag ends
+        /// (`windowDidEndLiveResize:`), not for every frame of it.
         #[unsafe(method(windowDidResize:))]
         fn window_did_resize(&self, _notification: &NSNotification) {
             self.hide_suggestions();
+            let dragging = self.ivars().window.get().is_some_and(|window| window.inLiveResize());
+            if !dragging {
+                self.remember_window_size();
+            }
+        }
+
+        /// The user let go of the window's edge: its size is the one to
+        /// open the next window at.
+        #[unsafe(method(windowDidEndLiveResize:))]
+        fn window_did_end_live_resize(&self, _notification: &NSNotification) {
             self.remember_window_size();
         }
 
