@@ -509,8 +509,18 @@ impl SettingsWindowController {
     }
 
     /// A key press while a shortcut is being recorded. Returns whether it
-    /// was used (and must not reach the window).
+    /// was used (and must not reach the window). Only keys typed in the
+    /// Settings window count: the monitor sees every window's keys, and
+    /// ⌘W in a browser window must close its tab, not become a shortcut.
     pub(super) fn record_key(&self, event: &objc2_app_kit::NSEvent) -> bool {
+        let in_settings = self
+            .ivars()
+            .window
+            .get()
+            .is_some_and(|window| window.isKeyWindow());
+        if !in_settings {
+            return false;
+        }
         let Some((command, extra)) = self
             .ivars()
             .recording

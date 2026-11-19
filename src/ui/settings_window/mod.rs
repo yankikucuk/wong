@@ -86,11 +86,14 @@ define_class!(
 
     unsafe impl NSWindowDelegate for SettingsWindowController {
         /// A password shown in Settings > Passwords does not outlive the
-        /// window being closed (security review L9); the window itself is
-        /// kept for the next time.
+        /// window being closed (security review L9), and neither does a
+        /// shortcut being recorded; the window itself is kept for the
+        /// next time.
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &objc2_foundation::NSNotification) {
             self.hide_revealed_password();
+            self.ivars().recording.borrow_mut().take();
+            self.ivars().shortcut_conflict.borrow_mut().take();
         }
     }
 
