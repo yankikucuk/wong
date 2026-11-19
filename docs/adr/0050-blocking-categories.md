@@ -134,6 +134,10 @@ short by a crash is recognised as incomplete and compiled again.
   HTML filtering (`$$`, `##^`) that the converter did not recognise as
   element hiding; read as network filters, its 50 `#$?#` lines became
   block rules. They are skipped now, like the other extended syntaxes.
+- **Nothing waits forever.** When the queue runs empty, a category that
+  is on but has no lists, no job and no failure (its first update was
+  refused, or it was turned on while its update ran) is loaded from its
+  current texts, so held pages are always released (security review M1).
 - **Failures.** A category that cannot be used (refused, or not compiled)
   is left out and Settings says why; the others keep working, and the
   shield says protection could not start only when every category that is

@@ -374,13 +374,21 @@ fn enqueue(job: Job) {
     run_next_job();
 }
 
-/// Starts the next job unless one runs. When the queue is empty, removes
-/// lists no category uses any more and tells the window code.
+/// Starts the next job unless one runs. When the queue is empty, first
+/// queues a load of any category that is on but has neither lists, a job
+/// nor a failure (an update of it was refused, or it was turned on while
+/// its update ran): pages wait while such a category exists, so it must
+/// never be left alone (security review M1). Then removes lists no
+/// category uses any more and tells the window code.
 fn run_next_job() {
     if BUSY.get() {
         return;
     }
     let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else {
+        if queue_categories_left_without_lists() {
+            run_next_job();
+            return;
+        }
         remove_stale_lists();
         notify();
         return;
@@ -394,6 +402,30 @@ fn run_next_job() {
             done,
         } => run_try(category, texts, done),
     }
+}
+
+/// Queues a load of every category that is on and
+/// [`left_without_lists`]; whether there was one.
+fn queue_categories_left_without_lists() -> bool {
+    if !settings::protection_enabled() {
+        return false;
+    }
+    let left: Vec<Category> = settings::blocking_categories()
+        .into_iter()
+        .filter(|category| RUNTIME.with_borrow(|runtime| left_without_lists(runtime.get(category))))
+        .collect();
+    for category in &left {
+        RUNTIME.with_borrow_mut(|runtime| runtime.entry(*category).or_default().busy = true);
+        QUEUE.with_borrow_mut(|queue| queue.push_back(Job::Prepare(*category)));
+    }
+    !left.is_empty()
+}
+
+/// Whether a category has no lists, no job and no failure: nothing will
+/// ever load it unless it is queued. A failed category is not: retrying
+/// it by itself would loop; turning it on again retries it.
+fn left_without_lists(entry: Option<&CategoryRuntime>) -> bool {
+    entry.is_none_or(|entry| !entry.ready && !entry.busy && entry.failure.is_none())
 }
 
 /// Ends the running job and starts the next.
@@ -1058,6 +1090,41 @@ mod tests {
         // Protection on with every category off blocks nothing, and
         // nothing is waited for.
         assert_eq!(overall_state(true, &[]), ProtectionState::Ready);
+    }
+
+    /// Security review M1: an update of a category that is on but not
+    /// loaded yet was refused, which left it with no lists, no job and no
+    /// failure, and pages waited for it until wong quit. Such a category
+    /// is queued again when the queue runs empty.
+    #[test]
+    fn a_category_left_without_lists_is_loaded_again() {
+        assert!(left_without_lists(None));
+        let refused_update = CategoryRuntime::default();
+        assert!(left_without_lists(Some(&refused_update)));
+        let loaded = CategoryRuntime {
+            ready: true,
+            ..CategoryRuntime::default()
+        };
+        assert!(!left_without_lists(Some(&loaded)));
+        let queued = CategoryRuntime {
+            busy: true,
+            ..CategoryRuntime::default()
+        };
+        assert!(!left_without_lists(Some(&queued)));
+        let failed = CategoryRuntime {
+            failure: Some(Unavailable::NoStore),
+            ..CategoryRuntime::default()
+        };
+        assert!(!left_without_lists(Some(&failed)));
+        // While it is left, pages wait; once failed, they no longer do.
+        assert_eq!(
+            overall_state(true, &[CategoryStatus::NotLoaded]),
+            ProtectionState::Starting
+        );
+        assert_eq!(
+            overall_state(true, &[CategoryStatus::Unavailable(Unavailable::NoStore)]),
+            ProtectionState::Failed
+        );
     }
 
     #[test]
