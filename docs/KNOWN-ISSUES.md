@@ -1043,3 +1043,18 @@ Performance:
 - **One QR code at a time.** A Google Authenticator export of several QR
   codes is imported one code picture or link at a time; the mapping
   dialog says which one of how many it is.
+- **The Google mapping knows few two-part suffixes.** Without a public
+  suffix list, only a short built-in list (`co.uk`, `com.tr`, `com.au`
+  and the like) is known; under any other two-part suffix a code is not
+  proposed firmly and the user picks its login.
+- **Tab snapshots are taken at one pixel per point.** A very small QR
+  code drawn in a page may then be too coarse to read; a picture file or
+  the clipboard reads it at full size. Once, the first tab read after
+  launch found no QR code where later reads did.
+- **Pictures over 8,192 pixels a side are refused**, and the clipboard's
+  picture is read before its size can be checked (the pasteboard has no
+  size query).
+- **Orphan codes stay until removed.** A code whose login was deleted
+  outside this version of wong is listed in Settings with Remove; wong
+  never removes it on its own.
+- **M1 of the phase 3 security review** waits for the owner's decision.
