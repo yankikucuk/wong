@@ -180,15 +180,17 @@ impl WelcomeController {
         window.setTitlebarAppearsTransparent(true);
         // The redesign's window ground, as in the Settings window.
         window.setBackgroundColor(Some(&palette::WINDOW.color()));
-        window.setTitle(&NSString::from_str(text(Text::WelcomeWindowTitle)));
         let _ = this.ivars().window.set(window);
         this
     }
 
+    /// Builds the current page into the window. The title is set here
+    /// too, so it follows a language changed since the window was made.
     fn show_page(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
+        window.setTitle(&NSString::from_str(text(Text::WelcomeWindowTitle)));
         let mtm = self.mtm();
         let page = self.ivars().page.get();
         let body = match page {
