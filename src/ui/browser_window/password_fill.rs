@@ -948,6 +948,7 @@ impl BrowserWindowController {
                 password: generated.password,
                 since: Instant::now(),
             });
+            self.schedule_generated_expiry();
         }
         let key_refs: Vec<&NSString> = keys.iter().map(|key| &**key).collect();
         let value_refs: Vec<&AnyObject> = values.iter().map(|value| value.as_ref()).collect();
@@ -1000,6 +1001,42 @@ impl BrowserWindowController {
                 self.mtm(),
             );
         }
+    }
+
+    /// Drops the pending generated password once its lifetime has passed,
+    /// whether or not its form was sent: a timer in the common run loop
+    /// modes, so it also fires while a menu or a dialog is open.
+    fn schedule_generated_expiry(&self) {
+        // A weak reference: the timer does not keep a closed window's
+        // controller alive for half an hour.
+        let controller = objc2::rc::Weak::from_retained(&self.retain());
+        let expire = block2::RcBlock::new(
+            move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+                if let Some(controller) = controller.load() {
+                    controller.expire_generated_password();
+                }
+            },
+        );
+        // SAFETY: a one-shot timer on the main run loop, where the window
+        // controller lives.
+        unsafe {
+            let timer = objc2_foundation::NSTimer::timerWithTimeInterval_repeats_block(
+                GENERATED_LIFETIME.as_secs_f64() + 1.0,
+                false,
+                &expire,
+            );
+            objc2_foundation::NSRunLoop::mainRunLoop()
+                .addTimer_forMode(&timer, objc2_foundation::NSRunLoopCommonModes);
+        }
+    }
+
+    /// Drops the pending generated password (wiped as it drops) when it is
+    /// older than [`GENERATED_LIFETIME`].
+    fn expire_generated_password(&self) {
+        let mut state = self.ivars().passwords.borrow_mut();
+        state
+            .generated
+            .take_if(|generated| generated.since.elapsed() >= GENERATED_LIFETIME);
     }
 
     /// Whether `password`, just captured in `web_view` on `origin`, is the

@@ -601,7 +601,8 @@ item until phase 2 is installed again.
   other new-password fields (the confirmation), fillable ones only,
   after the same live origin check as any fill.
 - **Pending offer.** Outside private windows the filled password is kept
-  for its tab (30 minutes at most). When the form is sent, the capture
+  for its tab (30 minutes at most: a timer drops and wipes it then, also
+  when the form is never sent). When the form is sent, the capture
   with the same origin and password is marked `generated`, and the normal
   save or update bar shows, even on a site answered "Never" (the user
   asked for a new password there; without the bar it would be lost).
