@@ -87,6 +87,11 @@ const PLAIN_FILTER_RESOURCE_TYPES: [&str; 11] = [
     "websocket",
 ];
 
+/// The separators of the extended element hiding syntaxes (snippets,
+/// procedural and CSS-injecting filters, and their exceptions). WebKit
+/// has nothing like them, so every such line is skipped.
+const EXTENDED_COSMETIC_MARKERS: [&str; 5] = ["#?#", "#$#", "#%#", "#@$#", "#@?#"];
+
 /// Selector features WebKit does not understand (or that only exist in
 /// extended ad blocker syntax). One invalid selector would invalidate a
 /// whole combined rule, so such selectors are skipped.
@@ -287,7 +292,7 @@ impl Collector {
     // MARK: Element hiding
 
     fn add_cosmetic(&mut self, line: &str) -> bool {
-        if ["#?#", "#$#", "#%#", "#@$#", "#@?#"]
+        if EXTENDED_COSMETIC_MARKERS
             .iter()
             .any(|marker| line.contains(marker))
         {
@@ -439,12 +444,17 @@ impl Collector {
     }
 }
 
+/// Whether `line` is an element hiding filter (of any syntax) rather
+/// than a network filter. The extended exceptions `#@$#` and `#@?#`
+/// contain none of the other markers, so they are listed too: read as
+/// network filters they became block rules for addresses containing the
+/// filter's text.
 fn is_cosmetic(line: &str) -> bool {
     line.contains("##")
         || line.contains("#@#")
-        || line.contains("#?#")
-        || line.contains("#$#")
-        || line.contains("#%#")
+        || EXTENDED_COSMETIC_MARKERS
+            .iter()
+            .any(|marker| line.contains(marker))
 }
 
 fn is_supported_selector(selector: &str) -> bool {
@@ -801,7 +811,9 @@ pub fn pattern_to_url_filter(pattern: &str) -> Option<String> {
             _ => filter.push(character),
         }
     }
-    if anchored_end && !filter.ends_with('$') {
+    // A final `^` already wrote its own end anchor. Checking the filter's
+    // last character instead would take an escaped `\$` for that anchor.
+    if anchored_end && !body.ends_with('^') {
         filter.push('$');
     }
     Some(filter)
@@ -831,6 +843,12 @@ mod tests {
         );
         assert_eq!(pattern_to_url_filter("swf|").unwrap(), "swf$");
         assert_eq!(pattern_to_url_filter("*/ads.js*").unwrap(), "/ads\\.js");
+        assert_eq!(
+            pattern_to_url_filter("||ads.com^|").unwrap(),
+            "^[^:]+://+([^/:]*\\.)?ads\\.com([^a-zA-Z0-9_.%-].*)?$"
+        );
+        // An escaped dollar sign before the end anchor is literal text.
+        assert_eq!(pattern_to_url_filter("/pay$|").unwrap(), "/pay\\$$");
     }
 
     #[test]
@@ -936,12 +954,14 @@ mod tests {
             "example.com##div:-abp-has(.ad)",
             "example.com#?#div:has-text(Sponsored)",
             "example.com##+js(abort-on-property-read, ads)",
+            "example.com#@$#.banner { color: red; }",
+            "example.com#@?#div:has-text(Sponsored)",
             "/^https?:\\/\\/ad/",
             "! comment",
             "[Adblock Plus 2.0]",
         ]);
         assert!(rules.network.is_empty() && rules.cosmetic.is_empty());
-        assert_eq!(rules.skipped, 4);
+        assert_eq!(rules.skipped, 6);
     }
 
     #[test]
