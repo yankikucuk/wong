@@ -1,10 +1,12 @@
 /**
  * Helpers shared by wong:// pages.
  *
- * Pages talk to the browser through two same-origin endpoints served by the
- * app (src/internal_pages/routes.rs):
+ * Pages talk to the browser through same-origin endpoints served by the
+ * app (src/services/internal_pages/routes.rs), which answer wong:// pages
+ * only:
  *   GET  api/data    the page's strings and data as JSON
  *   POST api/action  a change, described by query parameters
+ *   GET  api/icon    a site's cached icon (host=…), linked from the data
  */
 
 "use strict";
