@@ -219,8 +219,10 @@ pub fn apply_proxy_settings(mtm: MainThreadMarker) {
     }
 }
 
-/// Every persistent store wong uses: the shared one and each container's,
-/// for clearing website data everywhere.
+/// The persistent stores of browsing: the shared one and each
+/// container's, for clearing website data everywhere. A container's store
+/// not used yet this run is made here. The extension pages' store is not
+/// among them.
 pub fn all_persistent_data_stores(mtm: MainThreadMarker) -> Vec<Retained<WKWebsiteDataStore>> {
     let mut stores = vec![unsafe { WKWebsiteDataStore::defaultDataStore(mtm) }];
     stores.extend(
@@ -257,6 +259,7 @@ pub fn remove_deleted_container_stores(mtm: MainThreadMarker) {
     }
 }
 
+/// The `NSUUID` for a container id; `None` unless `id` is a UUID.
 fn uuid_from(id: &str) -> Option<Retained<objc2_foundation::NSUUID>> {
     if !crate::model::containers::is_uuid(id) {
         return None;
@@ -325,11 +328,11 @@ pub fn make_configuration(
             .setElementFullscreenEnabled(true);
     }
 
-    // Tracker and ad blocking rules; adjusted per site before each page
-    // load by the window controller.
-    // wong://history and wong://bookmarks.
+    // wong:// pages: history, bookmarks, the new tab page, page source.
     crate::services::internal_pages::register(&configuration, mtm);
 
+    // Tracker and ad blocking rules; adjusted per site before each page
+    // load by the window controller.
     let content_controller = unsafe { configuration.userContentController() };
     crate::services::content_blocking::configure_for_host(&content_controller, None);
 

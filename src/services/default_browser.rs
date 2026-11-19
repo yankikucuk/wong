@@ -23,6 +23,7 @@ const WEB_SCHEMES: [&str; 2] = ["http", "https"];
 /// The app macOS opens a scheme with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Handler {
+    /// `None` when the app's bundle could not be read.
     pub bundle_identifier: Option<String>,
     /// The app's name as Finder shows it ("Safari").
     pub name: String,
