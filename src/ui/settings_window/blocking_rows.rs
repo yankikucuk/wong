@@ -44,6 +44,10 @@ impl SettingsWindowController {
                     .dimmed(!enabled)
                     .build(CONTENT_WIDTH, mtm),
             );
+            if category == Category::YouTubeAds {
+                // Honest that it can break (decision 88, ADR 0051).
+                rows.push(note_row(Text::SettingsYouTubeAdsNote, mtm));
+            }
         }
         rows.push(note_row(Text::SettingsBlockingCategoriesNote, mtm));
         rows
@@ -107,6 +111,14 @@ impl SettingsWindowController {
             row.setToolTip(Some(&NSString::from_str(fact.list.address)));
             rows.push(row);
         }
+        // wong's own YouTube rules have no address and no update of their
+        // own; they come with wong releases (ADR 0051).
+        rows.push(self.item_row(
+            text(Text::ListYouTubeAdsName),
+            Some(text(Text::ListUpdatedWithWong)),
+            Vec::new(),
+            mtm,
+        ));
         let any_updated = facts.iter().any(|fact| fact.updated);
         let (bundled_button, bundled) = self.row_button(
             text(Text::SettingsUseBundledLists),
