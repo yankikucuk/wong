@@ -19,11 +19,11 @@ impl SettingsWindowController {
     fn extensions_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
         let mut rows: Vec<Retained<NSView>> = Vec::new();
         for extension in crate::ui::extensions::installed() {
-            let background = crate::ui::extensions::background_status(&extension.id);
+            let background = &extension.background;
             let mut row = Row::new(&extension.name).with_leading(
                 crate::ui::design::icon_tiles::grey_circle("puzzlepiece.extension.fill", mtm),
             );
-            if let Some(note) = background_note(&background) {
+            if let Some(note) = background_note(background) {
                 row = row.with_subtitle(&note);
             }
             if extension.has_options {
@@ -48,7 +48,7 @@ impl SettingsWindowController {
                 mtm,
             ));
             rows.push(row.build(CONTENT_WIDTH, mtm));
-            if let BackgroundStatus::Prepared { on } = background {
+            if let BackgroundStatus::Prepared { on } = *background {
                 rows.push(self.background_switch_row(&extension.id, &extension.name, on, mtm));
             }
         }

@@ -328,62 +328,84 @@ fn unload_context(id: &str) -> Option<String> {
 
 // MARK: What windows and Settings show
 
-/// A loaded extension as the toolbar and Settings show it.
+/// A loaded extension as the toolbar shows it.
 pub struct LoadedExtension {
+    /// The registry id, also the toolbar item's identifier suffix.
     pub id: String,
+    /// The manifest's display name, or the id when it has none.
     pub name: String,
+    /// The extension's own icon at toolbar size, when it has one.
     pub icon: Option<Retained<NSImage>>,
 }
 
-/// Loaded extensions in install order.
+/// Loaded extensions in the order they finished loading (see
+/// `CONTEXTS`).
 pub fn loaded() -> Vec<LoadedExtension> {
     CONTEXTS.with_borrow(|contexts| {
         contexts
             .iter()
-            .map(|(id, context)| {
-                let extension = unsafe { context.webExtension() };
-                LoadedExtension {
-                    id: id.clone(),
-                    name: unsafe { extension.displayName() }
-                        .map(|name| name.to_string())
-                        .unwrap_or_else(|| id.clone()),
-                    icon: unsafe {
-                        extension.iconForSize(objc2_foundation::NSSize::new(ICON_SIZE, ICON_SIZE))
-                    },
-                }
+            .map(|(id, context)| LoadedExtension {
+                id: id.clone(),
+                name: display_name(id, context),
+                icon: unsafe {
+                    context
+                        .webExtension()
+                        .iconForSize(objc2_foundation::NSSize::new(ICON_SIZE, ICON_SIZE))
+                },
             })
             .collect()
     })
 }
 
+/// The name a loaded extension's manifest gives, or `id` without one.
+fn display_name(id: &str, context: &WKWebExtensionContext) -> String {
+    unsafe { context.webExtension().displayName() }
+        .map_or_else(|| id.to_string(), |name| name.to_string())
+}
+
 /// An installed extension as Settings lists it (loaded or not).
 pub struct InstalledExtension {
+    /// The registry id; Settings' buttons carry it as their identifier.
     pub id: String,
+    /// The manifest's name while loaded; the installed file's name when
+    /// the extension is off (its manifest is not read then).
     pub name: String,
+    /// Whether the user has it turned on.
     pub enabled: bool,
     /// Whether the loaded extension declares an options page
     /// (`options_ui` or `options_page` in its manifest).
     pub has_options: bool,
+    /// What the service-worker-as-page workaround did for it (ADR 0047).
+    pub background: page_background::Status,
 }
 
+/// Every installed extension in registry (install) order, read from the
+/// registry once.
 pub fn installed() -> Vec<InstalledExtension> {
-    let loaded = loaded();
+    let folder = registry::extensions_folder();
     registry::load(&registry::registry_path())
         .entries
         .into_iter()
-        .map(|entry| InstalledExtension {
-            name: loaded
-                .iter()
-                .find(|extension| extension.id == entry.id)
-                .map(|extension| extension.name.clone())
-                .unwrap_or_else(|| entry.file_name.clone()),
-            has_options: entry.enabled && options_page_url(&entry.id).is_some(),
-            id: entry.id,
-            enabled: entry.enabled,
+        .map(|entry| {
+            let context = context_for(&entry.id);
+            InstalledExtension {
+                name: context.as_ref().map_or_else(
+                    || entry.file_name.clone(),
+                    |context| display_name(&entry.id, context),
+                ),
+                has_options: entry.enabled
+                    && context
+                        .as_ref()
+                        .is_some_and(|context| unsafe { context.optionsPageURL() }.is_some()),
+                background: page_background::status(&entry, &folder),
+                id: entry.id,
+                enabled: entry.enabled,
+            }
         })
         .collect()
 }
 
+/// The loaded context of extension `id`, if it is loaded.
 fn context_for(id: &str) -> Option<Retained<WKWebExtensionContext>> {
     CONTEXTS.with_borrow(|contexts| {
         contexts
@@ -391,11 +413,6 @@ fn context_for(id: &str) -> Option<Retained<WKWebExtensionContext>> {
             .find(|(existing, _)| existing == id)
             .map(|(_, context)| context.clone())
     })
-}
-
-/// The `webkit-extension://` address of a loaded extension's options page.
-fn options_page_url(id: &str) -> Option<Retained<NSURL>> {
-    context_for(id).and_then(|context| unsafe { context.optionsPageURL() })
 }
 
 /// The error handed back when wong declines an extension's request.
@@ -682,14 +699,6 @@ pub fn set_background_as_page(id: &str, on: bool, mtm: MainThreadMarker) {
     }
     unload_context(id);
     load_entry(entry, mtm);
-}
-
-/// How Settings describes `id`'s background (ADR 0047).
-pub fn background_status(id: &str) -> page_background::Status {
-    registry::load(&registry::registry_path())
-        .get(id)
-        .map(|entry| page_background::status(entry, &registry::extensions_folder()))
-        .unwrap_or(page_background::Status::NotApplicable)
 }
 
 /// Uninstalls an extension: deletes its files, its extension storage and
