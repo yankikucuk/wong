@@ -709,7 +709,13 @@ pub fn remove(id: &str) {
     };
     let mtm = controller.mtm();
     data_removal::remove_extension_storage(&controller, id, mtm);
-    if let Some(host) = loaded_host.or(entry.last_origin_host) {
+    // The fixed origin (`base_url_for`) is the fallback: an extension that
+    // never loaded in this session, or failed to, still has its pages'
+    // data there from earlier launches.
+    let host = loaded_host
+        .or(entry.last_origin_host)
+        .or_else(|| data_removal::origin_host(&base_url_for(id)));
+    if let Some(host) = host {
         let store = unsafe { controller.configuration().defaultWebsiteDataStore() }
             .unwrap_or_else(|| unsafe { objc2_web_kit::WKWebsiteDataStore::defaultDataStore(mtm) });
         data_removal::remove_page_data(&store, &host, mtm);
