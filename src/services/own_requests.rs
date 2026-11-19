@@ -1,15 +1,19 @@
-//! Requests wong makes by itself (project decisions 39 and 42): live
-//! folders and signing in to GitHub. Pages' own requests never come here.
+//! Requests wong makes by itself (project decisions 39, 42 and 87): live
+//! folders, signing in to GitHub, and the user's "Update Lists" button
+//! (ADR 0050). Pages' own requests never come here.
 //!
 //! All of them go through one ephemeral `NSURLSession` with no cookie
 //! store, no cache and no credential store, so nothing from the user's
 //! browsing is sent and nothing is written to disk. Only `https` addresses
 //! are requested, and redirects are followed only to `https` on the same
 //! host, so a header such as GitHub's `Authorization` never reaches another
-//! server. Bodies are read as they arrive and the request is cancelled once
-//! it passes `MAXIMUM_RESPONSE_BYTES`, so a huge answer is never held in
-//! memory (decision 46 audit). The User-Agent is just "wong". Callbacks
-//! arrive on the main queue.
+//! server ([`redirect_allowed`]). Bodies are read as they arrive and the
+//! request is cancelled once it passes its size limit
+//! (`MAXIMUM_RESPONSE_BYTES` unless the caller sets another), so a huge
+//! answer is never held in memory (decision 46 audit). Without a cache
+//! nothing is revalidated, so no `If-None-Match` or `If-Modified-Since`
+//! (which would carry an earlier answer's tag) is ever sent. The
+//! User-Agent is just "wong". Callbacks arrive on the main queue.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,12 +24,14 @@ use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, Message, define_class, msg_send};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSOperationQueue, NSString, NSURL,
-    NSURLRequest, NSURLResponse, NSURLSession, NSURLSessionConfiguration, NSURLSessionDataDelegate,
+    NSURLAuthenticationChallenge, NSURLCredential, NSURLRequest, NSURLResponse, NSURLSession,
+    NSURLSessionAuthChallengeDisposition, NSURLSessionConfiguration, NSURLSessionDataDelegate,
     NSURLSessionDataTask, NSURLSessionDelegate, NSURLSessionResponseDisposition, NSURLSessionTask,
     NSURLSessionTaskDelegate,
 };
 
-/// Largest response read (bytes).
+/// Largest response read (bytes) unless the caller sets another limit
+/// ([`send_with_limit`]).
 pub const MAXIMUM_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 /// How long one request may take.
 const REQUEST_TIMEOUT_SECONDS: f64 = 20.0;
@@ -40,11 +46,13 @@ thread_local! {
 /// A request in flight: what to call at the end and what arrived so far.
 struct Pending {
     /// The caller's completion, called once by [`finish`].
-    done: Box<dyn Fn(Option<Response>)>,
+    done: Box<dyn Fn(Result<Response, Failure>)>,
     /// The final response's head, once it arrived.
     response: Option<Retained<NSURLResponse>>,
-    /// The body so far, never more than [`MAXIMUM_RESPONSE_BYTES`].
+    /// The body so far, never more than `limit`.
     body: Vec<u8>,
+    /// The largest body accepted (bytes).
+    limit: usize,
     /// The answer passed the size cap; the request is cancelled.
     too_large: bool,
 }
@@ -91,15 +99,39 @@ impl Response {
     }
 }
 
+/// Why a request has no response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The address is not `https`, or not an address.
+    Refused,
+    /// The body was larger than the limit; the request was cancelled.
+    TooLarge,
+    /// No answer, a broken connection, or a final answer not over
+    /// `https` (a redirect wong did not follow ends here too).
+    NoAnswer,
+}
+
 /// Sends `request`; `done` gets the response, or `None` when it failed or
 /// broke a rule (not `https`, too large, no answer).
 pub fn send(request: Request, done: impl Fn(Option<Response>) + 'static) {
+    send_with_limit(request, MAXIMUM_RESPONSE_BYTES, move |result| {
+        done(result.ok())
+    });
+}
+
+/// Sends `request` reading at most `limit` bytes of body; `done` gets the
+/// response or why there is none.
+pub fn send_with_limit(
+    request: Request,
+    limit: usize,
+    done: impl Fn(Result<Response, Failure>) + 'static,
+) {
     if !request.address.starts_with("https://") {
-        done(None);
+        done(Err(Failure::Refused));
         return;
     }
     let Some(url) = NSURL::URLWithString(&NSString::from_str(&request.address)) else {
-        done(None);
+        done(Err(Failure::Refused));
         return;
     };
     let native = NSMutableURLRequest::requestWithURL(&url);
@@ -132,6 +164,7 @@ pub fn send(request: Request, done: impl Fn(Option<Response>) + 'static) {
                 done: Box::new(done),
                 response: None,
                 body: Vec::new(),
+                limit,
                 too_large: false,
             },
         )
@@ -145,10 +178,12 @@ fn finish(task: &NSURLSessionTask, failed: bool) {
     else {
         return;
     };
-    let result = if failed || pending.too_large {
-        None
+    let result = if pending.too_large {
+        Err(Failure::TooLarge)
+    } else if failed {
+        Err(Failure::NoAnswer)
     } else {
-        read_response(pending.response.as_deref(), pending.body)
+        read_response(pending.response.as_deref(), pending.body).ok_or(Failure::NoAnswer)
     };
     (pending.done)(result);
 }
@@ -179,13 +214,15 @@ define_class!(
             let original_host = task
                 .originalRequest()
                 .and_then(|original| original.URL())
-                .and_then(|url| url.host());
+                .and_then(|url| url.host())
+                .map(|host| host.to_string());
             let target = request.URL();
             let allowed = target.as_ref().is_some_and(|target| {
-                target
-                    .scheme()
-                    .is_some_and(|scheme| scheme.to_string() == "https")
-                    && target.host() == original_host
+                redirect_allowed(
+                    original_host.as_deref(),
+                    target.scheme().map(|scheme| scheme.to_string()).as_deref(),
+                    target.host().map(|host| host.to_string()).as_deref(),
+                )
             });
             if allowed {
                 // The handler copies the request it is given; `request` is
@@ -197,6 +234,35 @@ define_class!(
                 // and it is not a success.
                 completion_handler.call((std::ptr::null_mut(),));
             }
+        }
+
+        /// The system's own answer to every server certificate, except
+        /// in a debug build started with a test certificate, which also
+        /// accepts that one certificate from a local test server
+        /// (`test_certificate`; the updater's tests, ADR 0050).
+        #[unsafe(method(URLSession:task:didReceiveChallenge:completionHandler:))]
+        fn did_receive_challenge(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionTask,
+            challenge: &NSURLAuthenticationChallenge,
+            completion_handler: &DynBlock<
+                dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+            >,
+        ) {
+            #[cfg(debug_assertions)]
+            if let Some(credential) = crate::services::test_certificate::credential_for(challenge) {
+                completion_handler.call((
+                    NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential).cast_mut(),
+                ));
+                return;
+            }
+            let _ = challenge;
+            completion_handler.call((
+                NSURLSessionAuthChallengeDisposition::PerformDefaultHandling,
+                std::ptr::null_mut(),
+            ));
         }
 
         #[unsafe(method(URLSession:task:didCompleteWithError:))]
@@ -220,12 +286,13 @@ define_class!(
             completion_handler: &DynBlock<dyn Fn(NSURLSessionResponseDisposition)>,
         ) {
             let announced = response.expectedContentLength();
-            let too_large = announced > MAXIMUM_RESPONSE_BYTES as i64;
-            PENDING.with_borrow_mut(|pending| {
-                if let Some(entry) = pending.get_mut(&task.taskIdentifier()) {
-                    entry.response = Some(response.retain());
-                    entry.too_large = too_large;
-                }
+            let too_large = PENDING.with_borrow_mut(|pending| {
+                let Some(entry) = pending.get_mut(&task.taskIdentifier()) else {
+                    return false;
+                };
+                entry.response = Some(response.retain());
+                entry.too_large = announced > entry.limit as i64;
+                entry.too_large
             });
             completion_handler.call((if too_large {
                 NSURLSessionResponseDisposition::Cancel
@@ -245,7 +312,7 @@ define_class!(
                 let Some(entry) = pending.get_mut(&task.taskIdentifier()) else {
                     return false;
                 };
-                if entry.body.len() + data.len() > MAXIMUM_RESPONSE_BYTES {
+                if entry.body.len() + data.len() > entry.limit {
                     entry.too_large = true;
                     entry.body = Vec::new();
                     return true;
@@ -279,6 +346,19 @@ fn read_response(response: Option<&NSURLResponse>, body: Vec<u8>) -> Option<Resp
         .downcast_ref::<NSHTTPURLResponse>()
         .map(|http| http.statusCode())?;
     Some(Response { status, body })
+}
+
+/// Whether a redirect may be followed: only to `https` on the host the
+/// request was sent to, so no answer ever comes from a server the caller
+/// did not name (and no header the caller set reaches another one).
+pub fn redirect_allowed(
+    original_host: Option<&str>,
+    target_scheme: Option<&str>,
+    target_host: Option<&str>,
+) -> bool {
+    target_scheme == Some("https")
+        && original_host.is_some()
+        && target_host.map(str::to_ascii_lowercase) == original_host.map(str::to_ascii_lowercase)
 }
 
 /// Percent-encodes a form value (RFC 3986 unreserved characters stay).
@@ -324,6 +404,26 @@ fn session() -> Retained<NSURLSession> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_stay_on_the_same_https_host() {
+        let host = Some("easylist.to");
+        assert!(redirect_allowed(host, Some("https"), Some("easylist.to")));
+        assert!(redirect_allowed(host, Some("https"), Some("EasyList.to")));
+        assert!(!redirect_allowed(host, Some("http"), Some("easylist.to")));
+        assert!(!redirect_allowed(
+            host,
+            Some("https"),
+            Some("mirror.example")
+        ));
+        assert!(!redirect_allowed(
+            host,
+            Some("https"),
+            Some("cdn.easylist.to")
+        ));
+        assert!(!redirect_allowed(None, Some("https"), Some("easylist.to")));
+        assert!(!redirect_allowed(host, Some("https"), None));
+    }
 
     #[test]
     fn form_values_are_percent_encoded() {
