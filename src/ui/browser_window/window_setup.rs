@@ -435,8 +435,7 @@ impl BrowserWindowController {
                 window.setTitlebarAppearsTransparent(false);
                 window
                     .setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::Automatic);
-                let toolbar =
-                    toolbar::make_toolbar(layout, ProtocolObject::from_ref(self), self.mtm());
+                let toolbar = toolbar::make_toolbar(ProtocolObject::from_ref(self), self.mtm());
                 window.setToolbar(Some(&toolbar));
             }
             TabLayout::Sidebar => {

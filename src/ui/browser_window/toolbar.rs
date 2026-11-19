@@ -1,9 +1,11 @@
-//! The window toolbar: which items it shows in each tab layout and how each
-//! item is built.
+//! The window toolbar of the top layout: which items it shows and how each
+//! item is built. The sidebar layout has no toolbar; its controls are in
+//! the sidebar (`sidebar_controls`).
 //!
-//! The toolbar is rebuilt whenever the tab layout or the language changes,
-//! because the sidebar layout adds the system sidebar toggle and labels are
-//! localized. The address field itself is created once per window and reused.
+//! The toolbar is rebuilt whenever the layout or the language changes,
+//! because its labels are localized and its downloads and extension
+//! buttons come and go. The address field itself is created once per
+//! window and reused.
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -12,13 +14,11 @@ use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
     NSButton, NSButtonCell, NSImage, NSMenu, NSMenuItem, NSToolbar, NSToolbarDelegate,
     NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
-    NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
-    NSToolbarToggleSidebarItemIdentifier, NSView,
+    NSToolbarSpaceItemIdentifier, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
 
 use crate::localization::{Text, text};
-use crate::services::settings::TabLayout;
 use crate::ui::design::{colors, controls};
 
 /// Identifiers of wong's own toolbar items. AppKit compares them by value.
@@ -32,20 +32,20 @@ pub const DOWNLOADS: &str = "wong.toolbar.downloads";
 /// The "Private" label of a private window (decision 55).
 pub const PRIVATE: &str = "wong.toolbar.private";
 
-/// Creates a toolbar for `layout` whose items are supplied by `delegate`.
+/// The toolbar's own identifier. AppKit shares item configuration
+/// between toolbars with the same identifier.
+const TOOLBAR_IDENTIFIER: &str = "wong.browser.top-tabs";
+
+/// Creates the top layout's toolbar, whose items are supplied by
+/// `delegate`.
 pub fn make_toolbar(
-    layout: TabLayout,
     delegate: &ProtocolObject<dyn NSToolbarDelegate>,
     mtm: MainThreadMarker,
 ) -> Retained<NSToolbar> {
-    // Distinct identifiers per layout: AppKit shares item configuration
-    // between toolbars with the same identifier.
-    let identifier = match layout {
-        TabLayout::Top => "wong.browser.top-tabs",
-        TabLayout::Sidebar => "wong.browser.sidebar-tabs",
-    };
-    let toolbar =
-        NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str(identifier));
+    let toolbar = NSToolbar::initWithIdentifier(
+        NSToolbar::alloc(mtm),
+        &NSString::from_str(TOOLBAR_IDENTIFIER),
+    );
     toolbar.setDelegate(Some(delegate));
     toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
     toolbar.setAllowsUserCustomization(false);
@@ -53,24 +53,18 @@ pub fn make_toolbar(
     toolbar
 }
 
-/// Item identifiers from left to right for `layout`. The downloads button
-/// only appears once something was downloaded this session.
-/// `extension_ids` adds one button per loaded web extension before the
-/// shield. A private window (`is_private`) has its "Private" label after
-/// the navigation buttons, in a capsule of its own.
+/// Item identifiers from left to right. The downloads button only
+/// appears once something was downloaded this session. `extension_ids`
+/// adds one button per loaded web extension before New Tab. A private
+/// window (`is_private`) has its "Private" label after the navigation
+/// buttons, in a capsule of its own.
 pub fn item_identifiers(
-    layout: TabLayout,
     show_downloads: bool,
     extension_ids: &[String],
     is_private: bool,
 ) -> Retained<NSArray<NSString>> {
     let flexible_space = unsafe { NSToolbarFlexibleSpaceItemIdentifier }.copy();
     let mut identifiers = Vec::new();
-    if layout == TabLayout::Sidebar {
-        identifiers.push(unsafe { NSToolbarToggleSidebarItemIdentifier }.copy());
-        // Keeps the following items to the right of the sidebar edge.
-        identifiers.push(unsafe { NSToolbarSidebarTrackingSeparatorItemIdentifier }.copy());
-    }
     identifiers.extend([
         NSString::from_str(BACK),
         NSString::from_str(FORWARD),
@@ -208,7 +202,7 @@ pub fn make_downloads_item(
 }
 
 /// Builds one of wong's own items. Returns `None` for identifiers AppKit
-/// provides itself (spaces, sidebar toggle).
+/// provides itself (spaces).
 pub fn make_item(
     identifier: &NSString,
     target: &AnyObject,

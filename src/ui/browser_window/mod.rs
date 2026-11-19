@@ -484,12 +484,12 @@ define_class!(
 
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids(), self.is_private())
+            toolbar::item_identifiers(self.shows_downloads(), &self.extension_ids(), self.is_private())
         }
 
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
-            toolbar::item_identifiers(self.ivars().layout.get(), self.shows_downloads(), &self.extension_ids(), self.is_private())
+            toolbar::item_identifiers(self.shows_downloads(), &self.extension_ids(), self.is_private())
         }
     }
 
