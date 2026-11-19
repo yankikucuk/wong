@@ -35,7 +35,10 @@ const SCRIPT: &str = r#"(() => {
     element instanceof Element && element.clientHeight > window.innerHeight * 0.5;
   const report = (event) => {
     const target = event && event.target;
-    const inner = isMainScroller(target) && target.scrollTop > 0;
+    // A small box scrolling says nothing about the page: answering for
+    // it took the shade away while a web app's main scroller was down.
+    if (target instanceof Element && !isMainScroller(target)) return;
+    const inner = target instanceof Element && target.scrollTop > 0;
     const now = window.scrollY > 0 || inner;
     if (now === scrolled) return;
     scrolled = now;
