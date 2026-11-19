@@ -92,11 +92,12 @@ function makePage(address) {
     get responseType() {
       return "";
     }
+    // `fakeBody`, when a check sets it, stands for the server's answer.
     get response() {
-      return JSON.stringify(sampleBody());
+      return this.fakeBody ?? JSON.stringify(sampleBody());
     }
     get responseText() {
-      return JSON.stringify(sampleBody());
+      return this.fakeBody ?? JSON.stringify(sampleBody());
     }
   }
   context.XMLHttpRequest = FakeXMLHttpRequest;
@@ -183,6 +184,25 @@ function snapshot(context) {
     context,
   );
   check("XMLHttpRequest of another endpoint: untouched", otherXhr.includes('"adPlacements"'));
+
+  // One object reused for a second request must answer with the second
+  // body, not the one cleaned for the first (review M1).
+  const reused = vm.runInContext(
+    `(() => {
+      const xhr = new XMLHttpRequest();
+      xhr.fakeBody = JSON.stringify({ request: 1, adPlacements: [1] });
+      xhr.open("POST", "/youtubei/v1/next");
+      const first = xhr.responseText;
+      xhr.fakeBody = JSON.stringify({ request: 2, adPlacements: [1] });
+      xhr.open("POST", "/youtubei/v1/next");
+      return [first, xhr.responseText];
+    })()`,
+    context,
+  );
+  check(
+    "XMLHttpRequest reused: each request gets its own cleaned body",
+    JSON.parse(reused[0]).request === 1 && JSON.parse(reused[1]).request === 2 && !reused[1].includes("adPlacements"),
+  );
 
   check("no cookies or storage read", record.cookieReads === 0 && record.storageReads === 0);
 }

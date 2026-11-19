@@ -91,8 +91,10 @@ player's data before the player reads it, and changes nothing else:
    from a clone, cleaned and returned as a new `Response` with the same
    status, headers, `url` and `redirected`. Any other answer is returned
    untouched and never read.
-3. **`XMLHttpRequest`.** `open` notes the address; the `response` and
-   `responseText` getters return the cleaned body for the same paths.
+3. **`XMLHttpRequest`.** `open` notes the address and forgets any body
+   cleaned for an earlier request of the same object (a page may reuse
+   one; review M1); the `response` and `responseText` getters return the
+   cleaned body for the same paths.
 4. **`JSON.parse`.** The last line, for data parsed from strings the page
    already holds; only strings that mention an ad field are walked.
 

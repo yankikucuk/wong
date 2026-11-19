@@ -300,10 +300,13 @@
   });
 
   // 3. XMLHttpRequest: `open` only notes the address (the request itself
-  //    is not changed); the body is cleaned when the page reads it.
+  //    is not changed); the body is cleaned when the page reads it. A page
+  //    may reuse one object for several requests, so `open` also forgets
+  //    the body cleaned for the previous one.
   const xhrAddresses = new WeakMap();
   const xhrCleanedBodies = new WeakMap();
   XMLHttpRequest.prototype.open = wrapFunction(originalXhrOpen, (target, thisArgument, argumentList) => {
+    xhrCleanedBodies.delete(thisArgument);
     xhrAddresses.set(thisArgument, String(argumentList[1]));
     return reflectApply(target, thisArgument, argumentList);
   });
