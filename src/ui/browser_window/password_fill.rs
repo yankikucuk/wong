@@ -112,10 +112,14 @@ pub fn note_own_load(web_view: &WKWebView, url: &NSURL) {
     let origin = url
         .absoluteString()
         .and_then(|address| Origin::parse(&address.to_string()));
+    let page = page_key(web_view);
     OWN_LOADS.with_borrow_mut(|loads| {
-        loads.retain(|load| load.page != page_key(web_view));
+        // One note per tab; notes past their lifetime would be refused
+        // anyway, and dropping them keeps loads that never came (or tabs
+        // closed since) from piling up.
+        loads.retain(|load| load.page != page && load.at.elapsed() < OWN_LOAD_LIFETIME);
         loads.push(OwnLoad {
-            page: page_key(web_view),
+            page,
             origin,
             at: Instant::now(),
         });
