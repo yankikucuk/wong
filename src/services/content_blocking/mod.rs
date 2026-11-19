@@ -1,70 +1,181 @@
-//! Built-in tracker and ad blocking (project decision 5).
+//! Built-in content blocking by category (project decisions 5, 28 and
+//! 87; ADR 0004 and ADR 0050).
 //!
-//! EasyList and EasyPrivacy ship inside the app (`filter-lists/`), so the
-//! browser never downloads anything on its own; new lists arrive with app
-//! updates. At launch they are converted to WebKit content rules
+//! The filter lists ship inside the app (`filter-lists/`, described in
+//! `catalog`), so the browser never downloads anything on its own; the
+//! user's "Update Lists" button in Settings (`updater`) is the only other
+//! way a list changes. Each category the user has on (ads, trackers,
+//! cookie notices, …) is converted to WebKit content rules
 //! (`filter_converter`) and compiled by WebKit's `WKContentRuleListStore`,
 //! which caches the compiled form on disk. Later launches only look the
-//! cached lists up, keyed by a hash of the list text and converter version.
+//! cached lists up, found by a hash of the category's list text, the
+//! whole-site exceptions of every category, and the converter version.
+//!
+//! One category is one network list and one element hiding list (more
+//! when a category is longer than WebKit's limit; see
+//! `filter_converter::LayeredRules`). Turning a category on or off only
+//! attaches or detaches its lists: nothing else is compiled again.
 //!
 //! WebKit applies the compiled lists inside the web content process, before
 //! a request is sent. It does not report what it blocked, so wong shows
 //! whether protection is on, not a count.
 //!
-//! Protection can be turned off entirely in Settings (project decision 28).
-//! While it is off the lists are not compiled at all, so turning it off
-//! also skips the one-time compile; turning it back on starts it.
+//! Protection can be turned off entirely in Settings (decision 28). While
+//! it is off nothing is compiled at all; turning it back on loads the
+//! categories that are on. Protection can also be turned off per site.
+//! Rule lists are attached to or removed from a tab's
+//! `WKUserContentController` before each main-frame navigation, depending
+//! on the destination site. What a controller has attached is remembered
+//! on the controller itself, so a navigation that wants what is already
+//! there changes nothing (`configure_for_host`).
 //!
-//! Protection can also be turned off per site. Rule lists are attached to or
-//! removed from a tab's `WKUserContentController` before each main-frame
-//! navigation, depending on the destination site. What a controller has
-//! attached is remembered on the controller itself, so a navigation that
-//! wants what is already there changes nothing (`configure_for_host`).
+//! No page loads unprotected: while a category that is on has no lists
+//! yet, [`state`] is [`ProtectionState::Starting`] and the window holds
+//! main-frame loads back; [`preparing_category`] names the category the
+//! "Getting protection ready" note waits for. Work on the lists (lookups,
+//! conversions, compiles, trying an update) runs as one queue of jobs,
+//! one at a time, so only one list is ever in WebKit's compiler.
 
+pub mod catalog;
 pub mod filter_converter;
+pub mod list_store;
+pub mod updater;
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
+use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSNumber, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
+pub use self::catalog::Category;
+use self::catalog::FilterList;
+use self::filter_converter::TooManyRules;
 use crate::services::settings;
 
-/// The bundled EasyList (ads). See `filter-lists/README.md` for sources
-/// and licences; `scripts/update-filter-lists.sh` refreshes the files.
-pub const EASYLIST: &str = include_str!("../../../filter-lists/easylist.txt");
-/// The bundled EasyPrivacy (trackers), from the same source as [`EASYLIST`].
-pub const EASYPRIVACY: &str = include_str!("../../../filter-lists/easyprivacy.txt");
-
-/// Prefix of every rule list identifier wong stores, used to clean up lists
-/// compiled from older list versions.
+/// Prefix of every rule list identifier wong stores, used to clean up
+/// lists compiled from older list versions.
 const IDENTIFIER_PREFIX: &str = "wong.";
 
-/// Whether blocking could be set up at launch.
+/// Where protection stands as a whole: what the shield shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtectionState {
     /// The user turned blocking off in Settings.
     Off,
-    /// Still compiling (first launch or after an update).
+    /// A category that is on is still being loaded or compiled; page
+    /// loads wait.
     Starting,
-    /// The lists are loaded and attached to every protected page.
+    /// Every category that is on is loaded (or could not be used while
+    /// others are), and attached to every protected page.
     Ready,
-    /// WebKit rejected the rules; pages load unprotected and the toolbar
-    /// says so.
+    /// No category that is on could be used; pages load unprotected and
+    /// the toolbar says so.
     Failed,
 }
 
+/// Why a category could not be used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    /// Its rules do not fit the lists wong may make of them
+    /// (`filter_converter::MAXIMUM_PARTS`).
+    TooManyRules(TooManyRules),
+    /// WebKit refused to compile them, with WebKit's message.
+    Compile(String),
+    /// WebKit's rule list store could not be opened.
+    NoStore,
+}
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Unavailable::TooManyRules(too_many) => too_many.fmt(formatter),
+            Unavailable::Compile(message) => write!(formatter, "WebKit: {message}"),
+            Unavailable::NoStore => formatter.write_str("no rule list store"),
+        }
+    }
+}
+
+/// Where one category stands, for Settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CategoryStatus {
+    /// Not loaded in this run (it is off, or protection is off).
+    NotLoaded,
+    /// Being looked up or compiled for the first time; pages wait while
+    /// the category is on.
+    Preparing,
+    /// Loaded; `updating` while a newer version compiles beside it.
+    Ready { updating: bool },
+    /// Could not be used, and why.
+    Unavailable(Unavailable),
+}
+
+/// The text a list is used with now: the bundled copy, or a copy the
+/// user's update brought (`list_store`).
+#[derive(Clone, Debug)]
+pub enum ListText {
+    Bundled(&'static str),
+    Updated(Rc<str>),
+}
+
+impl ListText {
+    /// The list's text.
+    pub fn as_str(&self) -> &str {
+        match self {
+            ListText::Bundled(text) => text,
+            ListText::Updated(text) => text,
+        }
+    }
+}
+
+/// What wong holds for one category in this run.
+#[derive(Default)]
+struct CategoryRuntime {
+    /// A set of lists is loaded (it may be empty: a category whose rules
+    /// all had to be skipped).
+    ready: bool,
+    lists: Vec<Retained<WKContentRuleList>>,
+    /// The hash the loaded lists were made from.
+    hash: Option<u64>,
+    /// A job for the category is queued or running.
+    busy: bool,
+    /// Why the last attempt failed, until one succeeds.
+    failure: Option<Unavailable>,
+}
+
+/// Work on the lists, done one at a time.
+enum Job {
+    /// Load (or compile) the category's lists from the current texts,
+    /// unless they are loaded already.
+    Prepare(Category),
+    /// Try new texts for some of a category's lists (an update). They
+    /// become the current texts only when WebKit compiled them; `done`
+    /// gets the outcome either way.
+    Try {
+        category: Category,
+        texts: Vec<(&'static FilterList, Rc<str>)>,
+        done: Box<dyn FnOnce(Result<(), Unavailable>)>,
+    },
+}
+
 thread_local! {
-    /// Set while `prepare` runs, so turning protection on twice does not
-    /// compile twice.
-    static PREPARING: Cell<bool> = const { Cell::new(false) };
-    static STATE: Cell<ProtectionState> = const { Cell::new(ProtectionState::Starting) };
-    static COMPILED_LISTS: RefCell<Vec<Retained<WKContentRuleList>>> = const { RefCell::new(Vec::new()) };
-    /// Counts the changes of `COMPILED_LISTS`, starting at 1. A content
+    static RUNTIME: RefCell<BTreeMap<Category, CategoryRuntime>> = const { RefCell::new(BTreeMap::new()) };
+    /// The text each list is used with, by list id; bundled when absent.
+    static TEXTS: RefCell<BTreeMap<&'static str, ListText>> = const { RefCell::new(BTreeMap::new()) };
+    /// What [`current_whole_site_exceptions`] and [`current_hash`] worked
+    /// out from `TEXTS`; cleared whenever `TEXTS` changes.
+    static CURRENT_SHARED: RefCell<Option<Rc<Vec<String>>>> = const { RefCell::new(None) };
+    static CURRENT_HASHES: RefCell<BTreeMap<Category, u64>> = const { RefCell::new(BTreeMap::new()) };
+    static QUEUE: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
+    /// A job is running.
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+    /// Called whenever the queue runs empty, and when the lists to
+    /// attach change: releases held page loads and refreshes shields and
+    /// Settings.
+    static ON_CHANGE: Cell<Option<fn()>> = const { Cell::new(None) };
+    /// Counts the changes of what is attached, starting at 1. A content
     /// controller remembers the count its lists were attached at, so
     /// lists attached before a change are replaced at its next use.
     static LISTS_GENERATION: Cell<u64> = const { Cell::new(1) };
@@ -77,269 +188,697 @@ const NOTHING_ATTACHED: u64 = 0;
 /// the list generation attached to it. Only its address is used.
 static ATTACHED_GENERATION_KEY: u8 = 0;
 
-/// Changes the loaded lists and counts the change.
-fn change_compiled_lists(change: impl FnOnce(&mut Vec<Retained<WKContentRuleList>>)) {
-    COMPILED_LISTS.with_borrow_mut(change);
+/// Counts a change of what should be attached.
+fn bump_generation() {
     LISTS_GENERATION.set(LISTS_GENERATION.get() + 1);
 }
+
+/// Tells the window code that something changed (see [`ON_CHANGE`]).
+fn notify() {
+    if let Some(on_change) = ON_CHANGE.get() {
+        on_change();
+    }
+}
+
+// MARK: Starting and switching
+
+/// Starts protection at launch: reads updated lists (`list_store`) and,
+/// when protection is on, loads every category that is on. `on_change`
+/// runs whenever loading settles, and at once when there is nothing to
+/// load: a page may already be held back by then (a link that launched
+/// wong opens its window before this runs), and with protection off
+/// nothing else would ever release it (ADR 0035, F12).
+pub fn start(on_change: fn()) {
+    ON_CHANGE.set(Some(on_change));
+    load_updated_texts();
+    if settings::protection_enabled() {
+        prepare_enabled_categories();
+    }
+    if !BUSY.get() {
+        notify();
+    }
+}
+
+/// Reads the copies the user's last updates brought. A copy that is
+/// missing, unreadable or not the list it claims to be is ignored and
+/// the bundled one used (`list_store::ListStore::text`).
+fn load_updated_texts() {
+    let Some(store) = list_store::ListStore::default_location() else {
+        return;
+    };
+    TEXTS.with_borrow_mut(|texts| {
+        texts.clear();
+        for list in &catalog::LISTS {
+            if let Some(text) = store.text(list) {
+                texts.insert(list.id, ListText::Updated(Rc::from(text)));
+            }
+        }
+    });
+    texts_changed();
+}
+
+/// Queues a load of every category that is on and has nothing loaded.
+fn prepare_enabled_categories() {
+    for category in settings::blocking_categories() {
+        let needs_lists = RUNTIME.with_borrow(|runtime| {
+            runtime
+                .get(&category)
+                .is_none_or(|entry| !entry.ready && !entry.busy)
+        });
+        if needs_lists {
+            enqueue(Job::Prepare(category));
+        }
+    }
+}
+
+/// Turns protection on or off everywhere (decision 28) and saves the
+/// choice. Turning it on loads the categories that are on, unless they
+/// are loaded already.
+pub fn set_enabled(enabled: bool) {
+    settings::set_protection_enabled(enabled);
+    if enabled {
+        prepare_enabled_categories();
+    }
+    if !BUSY.get() {
+        notify();
+    }
+}
+
+/// Turns one category on or off and saves the choice. A category that
+/// is loaded is only attached or detached; one turned on for the first
+/// time is compiled in the background while pages wait for it.
+pub fn set_category_enabled(category: Category, enabled: bool) {
+    settings::set_blocking_category(category, enabled);
+    bump_generation();
+    if enabled && settings::protection_enabled() {
+        prepare_enabled_categories();
+    }
+    if !BUSY.get() {
+        notify();
+    }
+}
+
+// MARK: Where things stand
 
 /// Where protection stands now. The window code holds page loads back
 /// while it is [`ProtectionState::Starting`].
 pub fn state() -> ProtectionState {
-    STATE.get()
+    let statuses: Vec<CategoryStatus> = settings::blocking_categories()
+        .into_iter()
+        .map(category_status)
+        .collect();
+    overall_state(settings::protection_enabled(), &statuses)
 }
 
-/// The two compiled lists wong keeps (WebKit caps one list at 150 000
-/// rules).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RuleListKind {
-    Network,
-    Cosmetic,
+/// Where `category` stands.
+pub fn category_status(category: Category) -> CategoryStatus {
+    let queued = QUEUE.with_borrow(|queue| {
+        queue.iter().any(|job| match job {
+            Job::Prepare(queued) => *queued == category,
+            Job::Try { .. } => false,
+        })
+    });
+    RUNTIME.with_borrow(|runtime| {
+        let entry = runtime.get(&category);
+        let ready = entry.is_some_and(|entry| entry.ready);
+        let busy = entry.is_some_and(|entry| entry.busy) || queued;
+        if ready {
+            CategoryStatus::Ready { updating: busy }
+        } else if busy {
+            CategoryStatus::Preparing
+        } else if let Some(failure) = entry.and_then(|entry| entry.failure.clone()) {
+            CategoryStatus::Unavailable(failure)
+        } else {
+            CategoryStatus::NotLoaded
+        }
+    })
 }
 
-impl RuleListKind {
-    const ALL: [RuleListKind; 2] = [RuleListKind::Network, RuleListKind::Cosmetic];
-
-    fn identifier(self, content_hash: u64) -> String {
-        let name = match self {
-            RuleListKind::Network => "network",
-            RuleListKind::Cosmetic => "cosmetic",
-        };
-        format!("{IDENTIFIER_PREFIX}{name}.{content_hash:016x}")
+/// The overall state from the protection switch and the status of each
+/// category that is on. A category not loaded yet counts as starting: it
+/// is about to be, and pages must wait for it.
+fn overall_state(protection_enabled: bool, enabled: &[CategoryStatus]) -> ProtectionState {
+    if !protection_enabled {
+        return ProtectionState::Off;
     }
-}
-
-/// Shared between the asynchronous WebKit callbacks of one `prepare` call.
-struct Preparation {
-    store: Retained<WKContentRuleListStore>,
-    /// The lists' identifiers are made from this hash of their text.
-    content_hash: u64,
-    /// Lists not yet looked up or compiled.
-    pending: Cell<usize>,
-    /// Lists WebKit has not answered the lookup for yet.
-    lookups_pending: Cell<usize>,
-    failed: Cell<bool>,
-    /// The lists WebKit has no compiled form of.
-    missing: RefCell<Vec<RuleListKind>>,
-    /// The JSON text of the missing lists that are not handed to WebKit
-    /// yet. Each text leaves here, and is dropped, when its compile
-    /// starts; WebKit compiles one list at a time.
-    waiting: RefCell<VecDeque<(RuleListKind, String)>>,
-    on_ready: RefCell<Option<Box<dyn FnOnce()>>>,
-}
-
-/// Starts protection at launch if the user has it on; otherwise records
-/// that it is off and compiles nothing. `on_ready` runs once the lists are
-/// ready, or at once when protection is off: a page may already be held
-/// back by then (a link that launched wong opens its window before this
-/// runs), and with protection off nothing else would ever release it
-/// (ADR 0035, F12).
-pub fn start(mtm: MainThreadMarker, on_ready: fn()) {
-    if settings::protection_enabled() {
-        prepare(mtm, on_ready);
+    let waiting = enabled.iter().any(|status| {
+        matches!(
+            status,
+            CategoryStatus::Preparing | CategoryStatus::NotLoaded
+        )
+    });
+    if waiting {
+        return ProtectionState::Starting;
+    }
+    let all_unavailable = !enabled.is_empty()
+        && enabled
+            .iter()
+            .all(|status| matches!(status, CategoryStatus::Unavailable(_)));
+    if all_unavailable {
+        ProtectionState::Failed
     } else {
-        STATE.set(ProtectionState::Off);
-        on_ready();
+        ProtectionState::Ready
     }
 }
 
-/// Turns protection on or off from Settings and saves the choice. Turning it
-/// on loads (or compiles) the lists unless they are already loaded;
-/// `on_ready` runs when they are.
-pub fn set_enabled(enabled: bool, mtm: MainThreadMarker, on_ready: fn()) {
-    settings::set_protection_enabled(enabled);
-    if !enabled {
-        STATE.set(ProtectionState::Off);
+/// The category that is on and that pages wait for now, if any: what the
+/// "Getting protection ready" note names.
+pub fn preparing_category() -> Option<Category> {
+    if !settings::protection_enabled() {
+        return None;
+    }
+    settings::blocking_categories()
+        .into_iter()
+        .find(|category| {
+            matches!(
+                category_status(*category),
+                CategoryStatus::Preparing | CategoryStatus::NotLoaded
+            )
+        })
+}
+
+/// The text `list` is used with now.
+pub fn current_text(list: &'static FilterList) -> ListText {
+    TEXTS
+        .with_borrow(|texts| texts.get(list.id).cloned())
+        .unwrap_or(ListText::Bundled(list.bundled))
+}
+
+// MARK: The job queue
+
+fn enqueue(job: Job) {
+    if let Job::Prepare(category) = &job {
+        RUNTIME.with_borrow_mut(|runtime| runtime.entry(*category).or_default().busy = true);
+    }
+    QUEUE.with_borrow_mut(|queue| queue.push_back(job));
+    run_next_job();
+}
+
+/// Starts the next job unless one runs. When the queue is empty, removes
+/// lists no category uses any more and tells the window code.
+fn run_next_job() {
+    if BUSY.get() {
         return;
     }
-    let loaded = COMPILED_LISTS.with_borrow(|lists| !lists.is_empty());
-    if loaded {
-        STATE.set(ProtectionState::Ready);
-        on_ready();
-    } else if !PREPARING.get() {
-        STATE.set(ProtectionState::Starting);
-        prepare(mtm, on_ready);
-    } else {
-        STATE.set(ProtectionState::Starting);
-    }
-}
-
-/// Loads (or compiles on first use) the rule lists, then calls `on_ready`
-/// on the main thread. `on_ready` runs even if compiling fails. Until then
-/// `state()` is `Starting` and the window controller holds page loads back.
-fn prepare(mtm: MainThreadMarker, on_ready: impl FnOnce() + 'static) {
-    PREPARING.set(true);
-    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
-        // Nothing is being prepared any more; with the flag left set, a
-        // later `set_enabled(true)` waited for a result that never came
-        // and every page load was held.
-        PREPARING.set(false);
-        STATE.set(ProtectionState::Failed);
-        on_ready();
+    let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else {
+        remove_stale_lists();
+        notify();
         return;
     };
-    let preparation = Rc::new(Preparation {
-        store,
-        content_hash: content_hash(),
-        pending: Cell::new(RuleListKind::ALL.len()),
-        lookups_pending: Cell::new(RuleListKind::ALL.len()),
-        failed: Cell::new(false),
-        missing: RefCell::new(Vec::new()),
-        waiting: RefCell::new(VecDeque::new()),
-        on_ready: RefCell::new(Some(Box::new(on_ready))),
-    });
+    BUSY.set(true);
+    match job {
+        Job::Prepare(category) => run_prepare(category),
+        Job::Try {
+            category,
+            texts,
+            done,
+        } => run_try(category, texts, done),
+    }
+}
 
-    for kind in RuleListKind::ALL {
-        let identifier = NSString::from_str(&kind.identifier(preparation.content_hash));
-        let answered = preparation.clone();
-        let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _error: *mut NSError| {
-            // SAFETY: WebKit passes a valid list or null.
-            match unsafe { Retained::retain(list) } {
-                Some(list) => finish_one(&answered, Some(list), None),
-                None => answered.missing.borrow_mut().push(kind),
+/// Ends the running job and starts the next.
+fn job_finished() {
+    BUSY.set(false);
+    run_next_job();
+}
+
+fn run_prepare(category: Category) {
+    let texts = texts_of(category, &[]);
+    let shared = current_whole_site_exceptions();
+    let hash = current_hash(category);
+    let loaded_hash = RUNTIME.with_borrow(|runtime| {
+        runtime
+            .get(&category)
+            .filter(|entry| entry.ready)
+            .and_then(|entry| entry.hash)
+    });
+    if loaded_hash == Some(hash) {
+        mark_idle(category);
+        job_finished();
+        return;
+    }
+    Attempt::begin(
+        category,
+        hash,
+        texts,
+        shared,
+        Box::new(move |result| {
+            match result {
+                Ok(lists) => install(category, hash, lists),
+                Err(failure) => {
+                    eprintln!(
+                        "wong: content blocking: {} unavailable: {failure}",
+                        category.code()
+                    );
+                    RUNTIME.with_borrow_mut(|runtime| {
+                        let entry = runtime.entry(category).or_default();
+                        entry.busy = false;
+                        // Lists loaded before (an older version) stay in
+                        // use; a first attempt leaves the category out.
+                        if !entry.ready {
+                            entry.failure = Some(failure);
+                        }
+                    });
+                }
             }
-            let lookups_pending = answered.lookups_pending.get() - 1;
-            answered.lookups_pending.set(lookups_pending);
-            // Compiling starts once every lookup has answered, so the
-            // lists are converted once and only the missing ones kept.
-            if lookups_pending == 0 {
-                convert_missing(&answered);
-                compile_next(&answered);
+            job_finished();
+        }),
+    );
+}
+
+fn run_try(
+    category: Category,
+    candidates: Vec<(&'static FilterList, Rc<str>)>,
+    done: Box<dyn FnOnce(Result<(), Unavailable>)>,
+) {
+    let replaced: Vec<(&'static str, ListText)> = candidates
+        .iter()
+        .map(|(list, text)| (list.id, ListText::Updated(text.clone())))
+        .collect();
+    let texts = texts_of(category, &replaced);
+    let shared = whole_site_exceptions(&replaced);
+    let shared_changed = shared != current_whole_site_exceptions();
+    let hash = content_hash(category, &texts, &shared);
+    RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = true);
+    Attempt::begin(
+        category,
+        hash,
+        texts,
+        shared,
+        Box::new(move |result| {
+            match result {
+                Ok(lists) => {
+                    TEXTS.with_borrow_mut(|texts| {
+                        for (id, text) in replaced {
+                            texts.insert(id, text);
+                        }
+                    });
+                    texts_changed();
+                    let was_loaded = RUNTIME
+                        .with_borrow(|runtime| runtime.get(&category).is_some_and(|e| e.ready));
+                    if was_loaded || settings::blocking_categories().contains(&category) {
+                        install(category, hash, lists);
+                    } else {
+                        // Compiled only to check it; the category is off.
+                        mark_idle(category);
+                    }
+                    if shared_changed {
+                        // Every other category carries the whole-site
+                        // exceptions, so those that are loaded get
+                        // them too (their old lists stay until then).
+                        refresh_loaded_categories(Some(category));
+                    }
+                    done(Ok(()));
+                }
+                Err(failure) => {
+                    mark_idle(category);
+                    done(Err(failure));
+                }
+            }
+            job_finished();
+        }),
+    );
+}
+
+/// Makes `lists` the category's loaded lists.
+fn install(category: Category, hash: u64, lists: Vec<Retained<WKContentRuleList>>) {
+    RUNTIME.with_borrow_mut(|runtime| {
+        let entry = runtime.entry(category).or_default();
+        entry.ready = true;
+        entry.lists = lists;
+        entry.hash = Some(hash);
+        entry.busy = false;
+        entry.failure = None;
+    });
+    bump_generation();
+}
+
+fn mark_idle(category: Category) {
+    RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = false);
+}
+
+/// Queues a reload of every loaded category (except `except`) from the
+/// current texts; each keeps its lists until the new ones are ready.
+fn refresh_loaded_categories(except: Option<Category>) {
+    let loaded: Vec<Category> = RUNTIME.with_borrow(|runtime| {
+        runtime
+            .iter()
+            .filter(|(category, entry)| entry.ready && Some(**category) != except)
+            .map(|(category, _)| *category)
+            .collect()
+    });
+    for category in loaded {
+        QUEUE.with_borrow_mut(|queue| queue.push_back(Job::Prepare(category)));
+        RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = true);
+    }
+}
+
+/// Queues an update attempt (see [`Job::Try`]); used by `updater`.
+pub(crate) fn try_texts(
+    category: Category,
+    texts: Vec<(&'static FilterList, Rc<str>)>,
+    done: impl FnOnce(Result<(), Unavailable>) + 'static,
+) {
+    enqueue(Job::Try {
+        category,
+        texts,
+        done: Box::new(done),
+    });
+}
+
+/// Goes back to the bundled copy of every list ("Use Bundled Lists"):
+/// forgets the updated texts and reloads every loaded category, each
+/// keeping its lists until the bundled ones are ready.
+pub(crate) fn use_bundled_texts() {
+    TEXTS.with_borrow_mut(BTreeMap::clear);
+    texts_changed();
+    refresh_loaded_categories(None);
+    run_next_job();
+}
+
+/// The texts of `category`'s lists, with `replaced` (list id, text)
+/// taking the place of the current ones.
+fn texts_of(
+    category: Category,
+    replaced: &[(&'static str, ListText)],
+) -> Vec<(&'static FilterList, ListText)> {
+    category
+        .lists()
+        .into_iter()
+        .map(|list| {
+            let text = replaced
+                .iter()
+                .find(|(id, _)| *id == list.id)
+                .map(|(_, text)| text.clone())
+                .unwrap_or_else(|| current_text(list));
+            (list, text)
+        })
+        .collect()
+}
+
+/// The whole-site exceptions of every list as they are used now,
+/// worked out once per change of the texts (reading every list takes a
+/// few milliseconds).
+fn current_whole_site_exceptions() -> Rc<Vec<String>> {
+    if let Some(shared) = CURRENT_SHARED.with_borrow(Clone::clone) {
+        return shared;
+    }
+    let shared = whole_site_exceptions(&[]);
+    CURRENT_SHARED.set(Some(shared.clone()));
+    shared
+}
+
+/// The hash of `category`'s lists as they are used now (see
+/// [`content_hash`]), worked out once per change of the texts.
+fn current_hash(category: Category) -> u64 {
+    if let Some(hash) = CURRENT_HASHES.with_borrow(|hashes| hashes.get(&category).copied()) {
+        return hash;
+    }
+    let hash = content_hash(
+        category,
+        &texts_of(category, &[]),
+        &current_whole_site_exceptions(),
+    );
+    CURRENT_HASHES.with_borrow_mut(|hashes| hashes.insert(category, hash));
+    hash
+}
+
+/// Forgets what was worked out from the texts, after they changed.
+fn texts_changed() {
+    CURRENT_SHARED.set(None);
+    CURRENT_HASHES.with_borrow_mut(BTreeMap::clear);
+}
+
+/// The whole-site exceptions of every list, with `replaced` taking the
+/// place of the current texts. Every category's lists carry them.
+fn whole_site_exceptions(replaced: &[(&'static str, ListText)]) -> Rc<Vec<String>> {
+    let mut sites: Vec<String> = catalog::LISTS
+        .iter()
+        .flat_map(|list| {
+            let text = replaced
+                .iter()
+                .find(|(id, _)| *id == list.id)
+                .map(|(_, text)| text.clone())
+                .unwrap_or_else(|| current_text(list));
+            filter_converter::whole_site_exceptions(text.as_str())
+        })
+        .collect();
+    sites.sort();
+    sites.dedup();
+    Rc::new(sites)
+}
+
+// MARK: Loading or compiling one category
+
+/// Callback of an [`Attempt`]: the lists in order, or why there are none.
+type AttemptDone = Box<dyn FnOnce(Result<Vec<Retained<WKContentRuleList>>, Unavailable>)>;
+
+/// One load-or-compile of a category's lists from given texts, shared by
+/// WebKit's asynchronous callbacks.
+struct Attempt {
+    category: Category,
+    hash: u64,
+    store: Retained<WKContentRuleListStore>,
+    texts: RefCell<Vec<(&'static FilterList, ListText)>>,
+    shared: Rc<Vec<String>>,
+    /// The lists found or compiled, by position.
+    lists: RefCell<Vec<Option<Retained<WKContentRuleList>>>>,
+    /// Lookups not answered yet.
+    lookups_pending: Cell<usize>,
+    /// JSON texts not yet handed to WebKit, with their position. Each
+    /// text leaves here, and is dropped, when its compile starts.
+    waiting: RefCell<VecDeque<(usize, String)>>,
+    /// Identifiers this attempt compiled, removed again if it fails.
+    compiled: RefCell<Vec<String>>,
+    failure: RefCell<Option<Unavailable>>,
+    done: RefCell<Option<AttemptDone>>,
+    /// When the attempt began, for the log line that says how long a
+    /// category took.
+    started: Instant,
+}
+
+impl Attempt {
+    /// Looks up a complete set of lists for `hash` in WebKit's store;
+    /// compiles them when there is none.
+    fn begin(
+        category: Category,
+        hash: u64,
+        texts: Vec<(&'static FilterList, ListText)>,
+        shared: Rc<Vec<String>>,
+        done: AttemptDone,
+    ) {
+        let Some(store) = rule_list_store() else {
+            done(Err(Unavailable::NoStore));
+            return;
+        };
+        let attempt = Rc::new(Attempt {
+            category,
+            hash,
+            store,
+            texts: RefCell::new(texts),
+            shared,
+            lists: RefCell::new(Vec::new()),
+            lookups_pending: Cell::new(0),
+            waiting: RefCell::new(VecDeque::new()),
+            compiled: RefCell::new(Vec::new()),
+            failure: RefCell::new(None),
+            done: RefCell::new(Some(done)),
+            started: Instant::now(),
+        });
+        let listed_attempt = attempt.clone();
+        let listed = RcBlock::new(move |identifiers: *mut NSArray<NSString>| {
+            // SAFETY: WebKit passes a valid array or null.
+            let names: Vec<String> = unsafe { Retained::retain(identifiers) }
+                .map(|identifiers| identifiers.iter().map(|name| name.to_string()).collect())
+                .unwrap_or_default();
+            let prefix = identifier_prefix(listed_attempt.category, listed_attempt.hash);
+            match complete_set(&names, &prefix) {
+                Some(total) => listed_attempt.look_up(total),
+                None => listed_attempt.compile(),
             }
         });
         unsafe {
-            preparation
+            attempt
                 .store
-                .lookUpContentRuleListForIdentifier_completionHandler(
-                    Some(&identifier),
-                    Some(&looked_up),
-                )
+                .getAvailableContentRuleListIdentifiers(Some(&listed))
         };
     }
-}
 
-/// Converts the bundled lists and keeps the JSON text of the lists WebKit
-/// has to compile. Nothing is converted when every list was found.
-///
-/// What is alive afterwards is the text alone (about 13.5 MB for the
-/// network list and 1.2 MB for element hiding): the converter writes each
-/// rule into its list's text as it goes and builds no tree of values
-/// (`filter_converter::RuleList`).
-fn convert_missing(preparation: &Preparation) {
-    let missing = preparation.missing.take();
-    if missing.is_empty() {
-        return;
-    }
-    let rules = filter_converter::convert(&[EASYLIST, EASYPRIVACY]);
-    eprintln!(
-        "wong: converted filter lists: {} network rules, {} element hiding rules, {} filters skipped, {} bytes of rule text",
-        rules.network.len(),
-        rules.cosmetic.len(),
-        rules.skipped,
-        rules.network.text_bytes() + rules.cosmetic.text_bytes()
-    );
-    let filter_converter::ConvertedRules {
-        network, cosmetic, ..
-    } = rules;
-    let mut texts = [
-        (RuleListKind::Network, Some(network)),
-        (RuleListKind::Cosmetic, Some(cosmetic)),
-    ];
-    let mut waiting = preparation.waiting.borrow_mut();
-    for kind in missing {
-        let list = texts
-            .iter_mut()
-            .find(|(candidate, _)| *candidate == kind)
-            .and_then(|(_, list)| list.take());
-        if let Some(list) = list {
-            waiting.push_back((kind, list.into_json()));
+    /// Looks up the `total` stored lists of this hash.
+    fn look_up(self: &Rc<Self>, total: usize) {
+        *self.lists.borrow_mut() = vec![None; total];
+        self.lookups_pending.set(total);
+        for index in 0..total {
+            let identifier =
+                NSString::from_str(&identifier(self.category, self.hash, index, total));
+            let answered = self.clone();
+            let looked_up = RcBlock::new(move |list: *mut WKContentRuleList, _: *mut NSError| {
+                // SAFETY: WebKit passes a valid list or null.
+                answered.lists.borrow_mut()[index] = unsafe { Retained::retain(list) };
+                let pending = answered.lookups_pending.get() - 1;
+                answered.lookups_pending.set(pending);
+                if pending > 0 {
+                    return;
+                }
+                let complete = answered.lists.borrow().iter().all(Option::is_some);
+                if complete {
+                    answered.finish();
+                } else {
+                    answered.compile();
+                }
+            });
+            unsafe {
+                self.store
+                    .lookUpContentRuleListForIdentifier_completionHandler(
+                        Some(&identifier),
+                        Some(&looked_up),
+                    )
+            };
         }
     }
-    // A list that was found compiled is dropped here with `texts`.
+
+    /// Converts the texts and hands the lists to WebKit one at a time.
+    ///
+    /// What is alive afterwards is the JSON text alone (about 7 MB for
+    /// the largest category): the converter writes each rule into its
+    /// list's text as it goes (`filter_converter::RuleList`).
+    fn compile(self: &Rc<Self>) {
+        let texts = std::mem::take(&mut *self.texts.borrow_mut());
+        let sources: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
+        let rules = filter_converter::convert_with_whole_site_exceptions(&sources, &self.shared);
+        drop(sources);
+        drop(texts);
+        eprintln!(
+            "wong: converted {}: {} network rules, {} element hiding rules, {} filters skipped",
+            self.category.code(),
+            rules.network.len(),
+            rules.cosmetic.len(),
+            rules.skipped,
+        );
+        let limit = filter_converter::WEBKIT_RULE_LIMIT;
+        let filter_converter::ConvertedRules {
+            network, cosmetic, ..
+        } = rules;
+        let json = network.into_webkit_lists(limit).and_then(|mut network| {
+            network.extend(cosmetic.into_webkit_lists(limit)?);
+            Ok(network)
+        });
+        let json = match json {
+            Ok(json) => json,
+            Err(too_many) => {
+                *self.failure.borrow_mut() = Some(Unavailable::TooManyRules(too_many));
+                self.finish();
+                return;
+            }
+        };
+        *self.lists.borrow_mut() = vec![None; json.len()];
+        let total = json.len();
+        *self.waiting.borrow_mut() = json.into_iter().enumerate().collect();
+        if total == 0 {
+            self.finish();
+            return;
+        }
+        self.compile_next(total);
+    }
+
+    /// Hands the next waiting list to WebKit; the following one starts
+    /// when this one is done.
+    fn compile_next(self: &Rc<Self>, total: usize) {
+        let Some((index, text)) = self.waiting.borrow_mut().pop_front() else {
+            self.finish();
+            return;
+        };
+        let name = identifier(self.category, self.hash, index, total);
+        let identifier = NSString::from_str(&name);
+        let encoded = NSString::from_str(&text);
+        // WebKit has its own copy from here on.
+        drop(text);
+        let compiled = self.clone();
+        let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+            // SAFETY: WebKit passes a valid list or error, or null.
+            let list = unsafe { Retained::retain(list) };
+            let error = unsafe { Retained::retain(error) }
+                .map(|error| error.localizedDescription().to_string());
+            match list {
+                Some(list) => {
+                    compiled.lists.borrow_mut()[index] = Some(list);
+                    compiled.compiled.borrow_mut().push(name.clone());
+                    compiled.compile_next(total);
+                }
+                None => {
+                    *compiled.failure.borrow_mut() =
+                        Some(Unavailable::Compile(error.unwrap_or_default()));
+                    compiled.waiting.borrow_mut().clear();
+                    compiled.finish();
+                }
+            }
+        });
+        unsafe {
+            self.store
+                .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                    Some(&identifier),
+                    Some(&encoded),
+                    Some(&done),
+                );
+        }
+    }
+
+    /// Hands the result to the job. A failed attempt removes what it
+    /// compiled, so a half-compiled set is never found later.
+    fn finish(self: &Rc<Self>) {
+        let Some(done) = self.done.borrow_mut().take() else {
+            return;
+        };
+        if let Some(failure) = self.failure.borrow_mut().take() {
+            for name in self.compiled.borrow_mut().drain(..) {
+                remove_list(&self.store, &name);
+            }
+            done(Err(failure));
+            return;
+        }
+        let lists: Vec<Retained<WKContentRuleList>> =
+            self.lists.borrow_mut().drain(..).flatten().collect();
+        eprintln!(
+            "wong: content blocking: {} ready, {} lists {} in {} ms",
+            self.category.code(),
+            lists.len(),
+            if self.compiled.borrow().is_empty() {
+                "found"
+            } else {
+                "compiled"
+            },
+            self.started.elapsed().as_millis()
+        );
+        done(Ok(lists));
+    }
 }
 
-/// Hands the next missing list to WebKit, if one waits. The following
-/// one starts when this one is done, so only one list's text is in
-/// WebKit's hands (and compiler) at a time.
-fn compile_next(preparation: &Rc<Preparation>) {
-    let Some((kind, text)) = preparation.waiting.borrow_mut().pop_front() else {
+/// WebKit's default rule list store.
+fn rule_list_store() -> Option<Retained<WKContentRuleListStore>> {
+    let mtm = MainThreadMarker::new()?;
+    unsafe { WKContentRuleListStore::defaultStore(mtm) }
+}
+
+fn remove_list(store: &WKContentRuleListStore, name: &str) {
+    let ignore = RcBlock::new(|_error: *mut NSError| {});
+    unsafe {
+        store.removeContentRuleListForIdentifier_completionHandler(
+            Some(&NSString::from_str(name)),
+            Some(&ignore),
+        );
+    }
+}
+
+/// Deletes compiled lists no category's current texts would use: older
+/// list versions, older converters, and attempts that lost. A category
+/// that is off keeps its current lists, so turning it on again is quick.
+fn remove_stale_lists() {
+    let Some(store) = rule_list_store() else {
         return;
     };
-    let identifier = NSString::from_str(&kind.identifier(preparation.content_hash));
-    let encoded = NSString::from_str(&text);
-    // WebKit has its own copy from here on; wong's goes now rather than
-    // when this function returns.
-    drop(text);
-    let compiled = preparation.clone();
-    let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
-        // SAFETY: WebKit passes a valid list or error, or null.
-        let list = unsafe { Retained::retain(list) };
-        let error = unsafe { Retained::retain(error) }
-            .map(|error| error.localizedDescription().to_string());
-        // The next list starts before this one is reported: the report
-        // of the last list ends the preparation.
-        compile_next(&compiled);
-        finish_one(&compiled, list, error);
-    });
-    unsafe {
-        preparation
-            .store
-            .compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
-                Some(&identifier),
-                Some(&encoded),
-                Some(&done),
-            );
-    }
-}
-
-fn finish_one(
-    preparation: &Preparation,
-    list: Option<Retained<WKContentRuleList>>,
-    error: Option<String>,
-) {
-    match list {
-        Some(list) => change_compiled_lists(|lists| lists.push(list)),
-        None => {
-            eprintln!(
-                "wong: content blocking unavailable: {}",
-                error.unwrap_or_default()
-            );
-            preparation.failed.set(true);
-        }
-    }
-    let remaining = preparation.pending.get() - 1;
-    preparation.pending.set(remaining);
-    if remaining > 0 {
-        return;
-    }
-
-    PREPARING.set(false);
-    if preparation.failed.get() {
-        change_compiled_lists(Vec::clear);
-        STATE.set(ProtectionState::Failed);
-    } else {
-        STATE.set(ProtectionState::Ready);
-        remove_stale_lists(&preparation.store, preparation.content_hash);
-    }
-    // The user may have turned protection off while the lists compiled.
-    if !settings::protection_enabled() {
-        STATE.set(ProtectionState::Off);
-    }
-    // Every text was handed to WebKit and dropped by now; after a
-    // failure nothing is left waiting either.
-    preparation.waiting.borrow_mut().clear();
-    if let Some(on_ready) = preparation.on_ready.borrow_mut().take() {
-        on_ready();
-    }
-}
-
-/// Deletes compiled lists left behind by older list versions from
-/// `store`. `hash` is the current lists' [`content_hash`], passed in
-/// because computing it reads all 3.6 MB of list text on the main thread.
-fn remove_stale_lists(store: &Retained<WKContentRuleListStore>, hash: u64) {
-    let current: Vec<String> = RuleListKind::ALL
-        .iter()
-        .map(|kind| kind.identifier(hash))
+    let current: Vec<String> = Category::ALL
+        .into_iter()
+        .map(|category| identifier_prefix(category, current_hash(category)))
         .collect();
     let store_for_removal = store.clone();
     let listed = RcBlock::new(move |identifiers: *mut NSArray<NSString>| {
@@ -349,19 +888,83 @@ fn remove_stale_lists(store: &Retained<WKContentRuleListStore>, hash: u64) {
         };
         for identifier in identifiers.iter() {
             let name = identifier.to_string();
-            if name.starts_with(IDENTIFIER_PREFIX) && !current.contains(&name) {
-                let ignore = RcBlock::new(|_error: *mut NSError| {});
-                unsafe {
-                    store_for_removal.removeContentRuleListForIdentifier_completionHandler(
-                        Some(&identifier),
-                        Some(&ignore),
-                    );
-                }
+            if is_stale(&name, &current) {
+                remove_list(&store_for_removal, &name);
             }
         }
     });
     unsafe { store.getAvailableContentRuleListIdentifiers(Some(&listed)) };
 }
+
+/// Whether the stored list `name` is wong's and none of the `current`
+/// identifier prefixes.
+fn is_stale(name: &str, current: &[String]) -> bool {
+    name.starts_with(IDENTIFIER_PREFIX) && !current.iter().any(|prefix| name.starts_with(prefix))
+}
+
+// MARK: Identifiers
+
+/// `wong.<category>.<hash>.`: the start of every list identifier of one
+/// version of a category.
+fn identifier_prefix(category: Category, hash: u64) -> String {
+    format!("{IDENTIFIER_PREFIX}{}.{hash:016x}.", category.code())
+}
+
+/// `wong.<category>.<hash>.<index>-<total>`: one list of a category's
+/// set. The total in every name tells whether a stored set is complete
+/// (a compile cut short leaves an incomplete one).
+fn identifier(category: Category, hash: u64, index: usize, total: usize) -> String {
+    format!("{}{index}-{total}", identifier_prefix(category, hash))
+}
+
+/// The size of the complete set of lists starting with `prefix` among
+/// `names`, or `None` when there is no complete set.
+fn complete_set(names: &[String], prefix: &str) -> Option<usize> {
+    let parts: Vec<(usize, usize)> = names
+        .iter()
+        .filter_map(|name| name.strip_prefix(prefix))
+        .filter_map(|rest| {
+            let (index, total) = rest.split_once('-')?;
+            Some((index.parse().ok()?, total.parse().ok()?))
+        })
+        .collect();
+    let total = parts.first()?.1;
+    let complete = total > 0
+        && parts.iter().all(|(_, other)| *other == total)
+        && (0..total).all(|index| parts.iter().any(|(found, _)| *found == index));
+    complete.then_some(total)
+}
+
+/// FNV-1a over the category's list texts, the whole-site exceptions and
+/// the converter version. Stable across Rust versions, unlike
+/// `DefaultHasher`, so cached lists survive toolchain updates.
+fn content_hash(
+    category: Category,
+    texts: &[(&'static FilterList, ListText)],
+    whole_site_exceptions: &[String],
+) -> u64 {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let add = |hash: u64, bytes: &[u8]| {
+        bytes.iter().fold(hash, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
+        })
+    };
+    let mut hash = add(OFFSET_BASIS, category.code().as_bytes());
+    for (list, text) in texts {
+        hash = add(hash, list.id.as_bytes());
+        hash = add(hash, &[0]);
+        hash = add(hash, text.as_str().as_bytes());
+        hash = add(hash, &[0]);
+    }
+    for site in whole_site_exceptions {
+        hash = add(hash, site.as_bytes());
+        hash = add(hash, &[0]);
+    }
+    add(hash, &filter_converter::CONVERTER_VERSION.to_le_bytes())
+}
+
+// MARK: Attaching to pages
 
 /// Attaches or removes the rule lists on a tab's content controller for a
 /// navigation to `host`. Call before the main frame loads.
@@ -380,9 +983,15 @@ pub fn configure_for_host(controller: &WKUserContentController, host: Option<&st
     }
     unsafe { controller.removeAllContentRuleLists() };
     if wanted != NOTHING_ATTACHED {
-        COMPILED_LISTS.with_borrow(|lists| {
-            for list in lists {
-                unsafe { controller.addContentRuleList(list) };
+        let enabled = settings::blocking_categories();
+        RUNTIME.with_borrow(|runtime| {
+            for category in enabled {
+                let Some(entry) = runtime.get(&category).filter(|entry| entry.ready) else {
+                    continue;
+                };
+                for list in &entry.lists {
+                    unsafe { controller.addContentRuleList(list) };
+                }
             }
         });
     }
@@ -450,21 +1059,6 @@ pub fn site_key(host: &str) -> String {
         .unwrap_or(host)
 }
 
-/// FNV-1a over the list text and converter version. Stable across Rust
-/// versions, unlike `DefaultHasher`, so cached lists survive toolchain
-/// updates.
-fn content_hash() -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let version = filter_converter::CONVERTER_VERSION.to_le_bytes();
-    [EASYLIST.as_bytes(), EASYPRIVACY.as_bytes(), &version]
-        .into_iter()
-        .flatten()
-        .fold(OFFSET_BASIS, |hash, byte| {
-            (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,5 +1090,69 @@ mod tests {
     fn site_keys_ignore_www_and_case() {
         assert_eq!(site_key("www.Example.com"), "example.com");
         assert_eq!(site_key("news.example.com."), "news.example.com");
+    }
+
+    #[test]
+    fn pages_wait_for_every_category_that_is_on() {
+        use CategoryStatus::*;
+        let ready = Ready { updating: false };
+        let broken = Unavailable(super::Unavailable::NoStore);
+        assert_eq!(overall_state(false, &[Preparing]), ProtectionState::Off);
+        assert_eq!(
+            overall_state(true, &[ready.clone(), Preparing]),
+            ProtectionState::Starting
+        );
+        assert_eq!(overall_state(true, &[NotLoaded]), ProtectionState::Starting);
+        // An update compiling beside loaded lists holds nothing back.
+        assert_eq!(
+            overall_state(true, &[Ready { updating: true }]),
+            ProtectionState::Ready
+        );
+        // One category that failed leaves the others working.
+        assert_eq!(
+            overall_state(true, &[ready.clone(), broken.clone()]),
+            ProtectionState::Ready
+        );
+        assert_eq!(overall_state(true, &[broken]), ProtectionState::Failed);
+        // Protection on with every category off blocks nothing, and
+        // nothing is waited for.
+        assert_eq!(overall_state(true, &[]), ProtectionState::Ready);
+    }
+
+    #[test]
+    fn a_stored_set_is_used_only_when_complete() {
+        let prefix = identifier_prefix(Category::Ads, 0xab);
+        let name = |index, total| identifier(Category::Ads, 0xab, index, total);
+        assert_eq!(prefix, "wong.ads.00000000000000ab.");
+        assert_eq!(name(1, 2), "wong.ads.00000000000000ab.1-2");
+        let names = vec![name(0, 2), name(1, 2), "wong.trackers.x.0-1".to_string()];
+        assert_eq!(complete_set(&names, &prefix), Some(2));
+        assert_eq!(complete_set(&[name(0, 2)], &prefix), None);
+        assert_eq!(complete_set(&[name(0, 2), name(1, 3)], &prefix), None);
+        assert_eq!(complete_set(&[], &prefix), None);
+    }
+
+    #[test]
+    fn stale_lists_are_wong_lists_of_no_current_version() {
+        let current = vec![identifier_prefix(Category::Ads, 1)];
+        assert!(!is_stale("wong.ads.0000000000000001.0-2", &current));
+        assert!(is_stale("wong.ads.0000000000000002.0-2", &current));
+        // The single pair of lists from before categories.
+        assert!(is_stale("wong.network.00000000000000ff", &current));
+        assert!(!is_stale("someone.else", &current));
+    }
+
+    #[test]
+    fn the_hash_follows_texts_exceptions_and_category() {
+        let list = &catalog::LISTS[0];
+        let text = |content: &str| vec![(list, ListText::Updated(Rc::from(content)))];
+        let base = content_hash(Category::Ads, &text("a"), &[]);
+        assert_ne!(base, content_hash(Category::Ads, &text("b"), &[]));
+        assert_ne!(
+            base,
+            content_hash(Category::Ads, &text("a"), &["bank.example".to_string()])
+        );
+        assert_ne!(base, content_hash(Category::Trackers, &text("a"), &[]));
+        assert_eq!(base, content_hash(Category::Ads, &text("a"), &[]));
     }
 }

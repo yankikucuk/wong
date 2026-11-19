@@ -1,6 +1,7 @@
-//! The note a tab shows while its page waits for tracker and ad blocking.
+//! The note a tab shows while its page waits for content blocking.
 //!
-//! On the first launch after the filter lists change, WebKit compiles the
+//! On the first launch after the filter lists change, or when a blocking
+//! category is used for the first time (ADR 0050), WebKit compiles the
 //! blocking rules for up to about 40 seconds, and wong holds page loads back
 //! until they are ready (ADR 0004). Instead of a blank page, the tab shows
 //! this native view on top of its web view: a spinner, a short title and
@@ -99,10 +100,17 @@ impl WaitingView {
         }
     }
 
-    /// Re-reads the texts in the active language.
+    /// Re-reads the texts in the active language. The title names the
+    /// category pages wait for ("Getting “Cookie notices” ready"; ADR
+    /// 0050), or protection as a whole when none is known.
     pub fn update_texts(&self) {
-        self.title
-            .setStringValue(&NSString::from_str(text(Text::ProtectionStartingTitle)));
+        let title = match crate::services::content_blocking::preparing_category() {
+            Some(category) => {
+                text(Text::ProtectionPreparingCategory).replace("{category}", text(category.name()))
+            }
+            None => text(Text::ProtectionStartingTitle).to_string(),
+        };
+        self.title.setStringValue(&NSString::from_str(&title));
         self.detail
             .setStringValue(&NSString::from_str(text(Text::ProtectionStartingDetail)));
     }

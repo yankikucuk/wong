@@ -13,12 +13,14 @@ use crate::model::new_tab_page::{ClockFormat, NewTabSections};
 use crate::model::search_engine::SearchEngines;
 use crate::model::search_shortcuts::{SearchShortcuts, WindowScope};
 use crate::model::site_permissions::{self, Capability, Decision};
+use crate::services::content_blocking::catalog::{self, Category};
 
 const TAB_LAYOUT_KEY: &str = "TabLayout";
 const LANGUAGE_KEY: &str = "Language";
 const PROTECTION_DISABLED_SITES_KEY: &str = "ProtectionDisabledSites";
 const HISTORY_RETENTION_KEY: &str = "HistoryRetention";
 const PROTECTION_ENABLED_KEY: &str = "ProtectionEnabled";
+const BLOCKING_CATEGORIES_KEY: &str = "BlockingCategories";
 const PAGE_ZOOM_KEY: &str = "PageZoom";
 const MEDIA_PERMISSIONS_KEY: &str = "MediaPermissions";
 const LOCATION_REQUESTS_KEY: &str = "LocationRequests";
@@ -194,10 +196,16 @@ pub fn set_history_retention(retention: HistoryRetention) {
     write_string(HISTORY_RETENTION_KEY, Some(&retention.code()));
 }
 
-/// Whether tracker and ad blocking is on (decision 28). On unless the user
-/// turned it off in Settings: privacy first.
+/// Whether content blocking is on at all (decision 28): the switch above
+/// the categories. On unless the user turned it off in Settings: privacy
+/// first. Its meaning did not change with categories (decision 87).
 pub fn protection_enabled() -> bool {
-    read_string(PROTECTION_ENABLED_KEY).is_none_or(|value| value != "off")
+    protection_enabled_from(read_string(PROTECTION_ENABLED_KEY).as_deref())
+}
+
+/// The blocking switch from its stored value: off only when it says so.
+fn protection_enabled_from(stored: Option<&str>) -> bool {
+    stored.is_none_or(|value| value != "off")
 }
 
 /// Saves the blocking switch. `content_blocking::set_enabled` calls this
@@ -206,6 +214,28 @@ pub fn set_protection_enabled(enabled: bool) {
     write_string(
         PROTECTION_ENABLED_KEY,
         Some(if enabled { "on" } else { "off" }),
+    );
+}
+
+/// The blocking categories that are on (decision 87). Nothing stored
+/// means ads and trackers, which keeps what earlier versions blocked
+/// (`catalog::categories_from_stored`).
+pub fn blocking_categories() -> Vec<Category> {
+    catalog::categories_from_stored(read_string(BLOCKING_CATEGORIES_KEY).as_deref())
+}
+
+/// Turns one blocking category on or off.
+/// `content_blocking::set_category_enabled` calls this and also attaches
+/// or loads the lists.
+pub fn set_blocking_category(category: Category, enabled: bool) {
+    let mut categories = blocking_categories();
+    categories.retain(|other| *other != category);
+    if enabled {
+        categories.push(category);
+    }
+    write_string(
+        BLOCKING_CATEGORIES_KEY,
+        Some(&catalog::stored_categories(&categories)),
     );
 }
 
@@ -891,6 +921,19 @@ fn write_string(key: &str, value: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new install, and anyone who never touched the switches, blocks
+    /// with ads and trackers on (decisions 28 and 87/2A).
+    #[test]
+    fn blocking_defaults_to_on_with_ads_and_trackers() {
+        assert!(protection_enabled_from(None));
+        assert!(protection_enabled_from(Some("on")));
+        assert!(!protection_enabled_from(Some("off")));
+        assert_eq!(
+            catalog::categories_from_stored(None),
+            vec![Category::Ads, Category::Trackers]
+        );
+    }
 
     #[test]
     fn history_retention_codes_round_trip() {

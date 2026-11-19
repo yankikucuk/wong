@@ -79,7 +79,7 @@ define_class!(
             // Deleted containers' data goes now, before any tab could be
             // using their stores (decision 38).
             crate::services::web_view_configuration::remove_deleted_container_stores(mtm);
-            content_blocking::start(mtm, BrowserWindowController::protection_ready);
+            content_blocking::start(BrowserWindowController::protection_ready);
             crate::ui::extensions::start(mtm);
             start_session_autosave();
             start_tab_sleep_checks();

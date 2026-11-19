@@ -73,34 +73,60 @@ fn web_origin_text(url: &NSURL) -> String {
 }
 
 impl BrowserWindowController {
-    /// Called once the blocking rules are ready (or failed): loads the pages
-    /// held back meanwhile and refreshes every shield.
+    /// Called whenever the blocking rules settle (loaded, compiled, failed,
+    /// updated; `content_blocking::start`): gives every tab the lists of
+    /// the categories now in use, loads the pages held back meanwhile
+    /// unless a category they wait for is still being prepared, and
+    /// refreshes every shield and Settings.
     pub fn protection_ready() {
-        let held = HELD_LOADS.with_borrow_mut(std::mem::take);
-        for (web_view, request) in held {
-            unsafe { web_view.loadRequest(&request) };
+        Self::apply_blocking_to_every_tab();
+        if content_blocking::state() != content_blocking::ProtectionState::Starting {
+            let held = HELD_LOADS.with_borrow_mut(std::mem::take);
+            for (web_view, request) in held {
+                unsafe { web_view.loadRequest(&request) };
+            }
+        }
+        Self::library_did_change();
+        crate::ui::settings_window::refresh_if_created();
+    }
+
+    /// Turns content blocking on or off everywhere (Settings, shield
+    /// menu). Every open tab gets the new rules at once; pages held back
+    /// while protection started are released.
+    pub fn set_protection_enabled(enabled: bool) {
+        content_blocking::set_enabled(enabled);
+        Self::blocking_changed();
+    }
+
+    /// Turns one blocking category on or off (Settings > Privacy). Its
+    /// lists are attached to or taken off every tab; a category used for
+    /// the first time compiles first, while new page loads wait for it.
+    pub fn set_blocking_category_enabled(category: content_blocking::Category, enabled: bool) {
+        content_blocking::set_category_enabled(category, enabled);
+        Self::blocking_changed();
+    }
+
+    /// After a switch changed: every tab gets the lists now in use, and
+    /// held pages load at once unless a category is still being prepared
+    /// (`protection_ready` follows when it is).
+    fn blocking_changed() {
+        Self::apply_blocking_to_every_tab();
+        if content_blocking::state() != content_blocking::ProtectionState::Starting {
+            Self::protection_ready();
         }
         Self::library_did_change();
     }
 
-    /// Turns tracker and ad blocking on or off everywhere (Settings, shield
-    /// menu). Every open tab gets the new rules for its next page load;
-    /// pages held back while protection started are released.
-    pub fn set_protection_enabled(enabled: bool, mtm: MainThreadMarker) {
-        content_blocking::set_enabled(enabled, mtm, Self::protection_ready);
+    /// Attaches the lists now in use to every tab's page, also the tabs
+    /// waiting in workspaces that are not shown: they kept the old rules
+    /// until their next navigation.
+    fn apply_blocking_to_every_tab() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in &windows {
-            // Also the tabs waiting in workspaces that are not shown:
-            // they kept the old rules until their next navigation.
             for web_view in controller.every_web_view() {
                 apply_blocking_for_shown_page(&web_view);
             }
         }
-        if !enabled {
-            // Nothing to wait for any more.
-            Self::protection_ready();
-        }
-        Self::library_did_change();
     }
 
     /// The address a tab is waiting to load while protection starts.

@@ -1,5 +1,6 @@
-//! Converts Adblock Plus filter lists (EasyList, EasyPrivacy) into WebKit
-//! content blocker rules.
+//! Converts Adblock Plus filter lists (EasyList, EasyPrivacy and the
+//! other bundled lists, ADR 0050) into WebKit content blocker rules. Each
+//! blocking category is converted on its own.
 //!
 //! WebKit's format is JSON: each rule has a `trigger` (a URL regular
 //! expression plus conditions) and an `action` (`block`,
@@ -25,14 +26,22 @@
 //!    for pop-ups ([`page_load_exemptions`]),
 //! 4. blocks that name `$document` or `$popup`,
 //! 5. exceptions that name `$popup`,
-//! 6. sites where blocking is off altogether (`@@||site^$document`).
+//! 6. sites where blocking is off altogether (`@@||site^$document`),
+//!    from this category's lists and from every other category's
+//!    ([`convert_with_whole_site_exceptions`]).
+//!
+//! A WebKit list holds at most [`WEBKIT_RULE_LIMIT`] rules. The output is
+//! kept as runs of acting rules and of exceptions ([`LayeredRules`]), so
+//! a category that is too long for one list is split into several, each
+//! with every exception, or refused as a whole; it is never cut (ADR
+//! 0050, "The rule limit").
 //!
 //! Only syntax that maps exactly is converted. Anything else (regex filters,
 //! scriptlets, `$redirect`, `$csp`, procedural cosmetics such as
 //! `:-abp-has`) is skipped: a skipped rule lets an ad through, while a
 //! wrongly converted one can break a site.
 //!
-//! Memory. The bundled lists become about 115,000 rules. Kept as a tree
+//! Memory. The two default categories become about 115,000 rules. Kept as a tree
 //! of JSON values they took about 250 MB (1.2 million small allocations)
 //! for as long as WebKit compiled, and left the allocator's pages dirty
 //! afterwards. Each rule is therefore written into its list's text the
@@ -51,7 +60,9 @@ use serde_json::{Value, json};
 ///
 /// 2: plain filters no longer block pages and pop-ups; `$document` and
 /// `$popup` blocks are converted (ADR 0035, F25).
-pub const CONVERTER_VERSION: u32 = 2;
+/// 3: one set of lists per category, whole-site exceptions of every
+/// category in each, long lists split instead of cut (ADR 0050).
+pub const CONVERTER_VERSION: u32 = 3;
 
 /// WebKit refuses lists with more rules than this.
 pub const WEBKIT_RULE_LIMIT: usize = 150_000;
@@ -116,21 +127,29 @@ const UNSUPPORTED_SELECTOR_MARKERS: [&str; 12] = [
 ];
 
 /// Roughly how many bytes of rule text one byte of filter list becomes.
-/// The bundled lists (3.6 MB) become 13.5 MB of network rules; the
-/// buffer for those is sized once from this, so it does not grow (and
-/// copy itself) while the lists are read. A test keeps the estimate
-/// above what the bundled lists need.
-const RULE_TEXT_BYTES_PER_LIST_BYTE: usize = 4;
+/// EasyPrivacy (1.5 MB) becomes 7 MB of network rules; the buffer for
+/// those is sized once from this, so it does not grow (and copy itself)
+/// while the lists are read. A test keeps the estimate above what every
+/// bundled category needs.
+const RULE_TEXT_BYTES_PER_LIST_BYTE: usize = 5;
 
 /// One WebKit rule list as JSON text. A rule is serialised when it is
 /// added and its value dropped at once, so a list of a hundred thousand
 /// rules is one buffer rather than a tree of values.
+///
+/// Nothing is ever left out here: how many rules may go into one WebKit
+/// list is decided once the whole category is converted
+/// ([`LayeredRules::into_webkit_lists`]), so a long list is split or
+/// refused as a whole and never cut at its end, where its exceptions are
+/// (ADR 0050).
 #[derive(Debug)]
 pub struct RuleList {
     /// The opening bracket and the rules, separated by commas. The
     /// closing bracket is added when the text is handed out.
     text: Vec<u8>,
-    count: usize,
+    /// Where each rule starts in `text`, so a run of rules can be copied
+    /// into another list without reading them back as values.
+    starts: Vec<usize>,
 }
 
 impl Default for RuleList {
@@ -146,58 +165,75 @@ impl RuleList {
         // never makes the buffer grow.
         let mut text = Vec::with_capacity(bytes + 2);
         text.push(b'[');
-        RuleList { text, count: 0 }
+        RuleList {
+            text,
+            starts: Vec::new(),
+        }
     }
 
-    /// Adds `rule` at the end. A rule past [`WEBKIT_RULE_LIMIT`] is left
-    /// out: a unit test keeps the bundled lists under the limit, and the
-    /// cut is a guard so an oversized list degrades instead of failing to
-    /// compile.
-    fn push(&mut self, rule: &Value) {
-        if self.count >= WEBKIT_RULE_LIMIT {
-            return;
+    /// A list of `rules`, in order.
+    fn from_values(rules: impl IntoIterator<Item = Value>) -> RuleList {
+        let mut list = RuleList::default();
+        for rule in rules {
+            list.push(&rule);
         }
-        if self.count > 0 {
+        list
+    }
+
+    /// Adds `rule` at the end.
+    fn push(&mut self, rule: &Value) {
+        if !self.starts.is_empty() {
             self.text.push(b',');
         }
+        self.starts.push(self.text.len());
         // Writing into a vector cannot fail, and a value built by `json!`
         // always serialises.
         serde_json::to_writer(&mut self.text, rule).expect("a JSON value serialises");
-        self.count += 1;
     }
 
-    /// Moves the rules of `other` to the end of this list, up to the
-    /// limit as in [`Self::push`].
+    /// Moves the rules of `other` to the end of this list.
     fn append(&mut self, other: RuleList) {
-        if other.count == 0 {
+        self.copy_rules(&other, 0..other.len());
+    }
+
+    /// Copies the rules at `range` of `other` (positions, not bytes) to
+    /// the end of this list.
+    fn copy_rules(&mut self, other: &RuleList, range: std::ops::Range<usize>) {
+        if range.is_empty() {
             return;
         }
-        if self.count + other.count > WEBKIT_RULE_LIMIT {
-            // Rare enough to take the slow way: rule by rule.
-            for rule in other.rules() {
-                self.push(&rule);
-            }
-            return;
-        }
-        if self.count > 0 {
+        let first_byte = other.starts[range.start];
+        // A rule ends where the comma before the next one is, or where
+        // the text ends.
+        let end_byte = other
+            .starts
+            .get(range.end)
+            .map_or(other.text.len(), |next| next - 1);
+        if !self.starts.is_empty() {
             self.text.push(b',');
         }
-        // Without the other list's opening bracket.
-        self.text.extend_from_slice(&other.text[1..]);
-        self.count += other.count;
+        let base = self.text.len();
+        self.starts.extend(
+            other.starts[range]
+                .iter()
+                .map(|start| start - first_byte + base),
+        );
+        self.text
+            .extend_from_slice(&other.text[first_byte..end_byte]);
     }
 
     /// How many rules the list holds.
     pub fn len(&self) -> usize {
-        self.count
+        self.starts.len()
     }
 
     /// Whether the list holds no rule.
     pub fn is_empty(&self) -> bool {
-        self.count == 0
+        self.starts.is_empty()
     }
 
     /// How many bytes the list's JSON text has.
+    #[cfg(test)]
     pub fn text_bytes(&self) -> usize {
         self.text.len() + 1
     }
@@ -212,7 +248,8 @@ impl RuleList {
     }
 
     /// The rules as values again, for code that reads single rules (the
-    /// unit tests, and the limit's slow path).
+    /// unit tests).
+    #[cfg(test)]
     pub fn rules(&self) -> Vec<Value> {
         let mut array = self.text.clone();
         array.push(b']');
@@ -220,12 +257,200 @@ impl RuleList {
     }
 }
 
-/// The converted rules, split into two WebKit lists to stay under the rule
-/// limit: network requests and element hiding.
+/// The most WebKit lists one kind of one category may be split into
+/// before wong refuses the category instead. Four lists hold up to
+/// 600,000 rules, four times the largest list measured in the research
+/// for decision 87; every bundled category needs one.
+pub const MAXIMUM_PARTS: usize = 4;
+
+/// One kind of rules (network or element hiding) of a category, in the
+/// order WebKit applies them, kept as runs ("layers") of rules that act
+/// (`block`, `css-display-none`) and runs of exceptions
+/// (`ignore-previous-rules`).
+///
+/// The runs matter when the rules do not fit one WebKit list. An
+/// exception only cancels rules before it *in its own list*, so a split
+/// that put the exceptions in one part would leave the other parts
+/// blocking what the exceptions allow. [`Self::into_webkit_lists`]
+/// therefore shares out only the acting rules and gives every part every
+/// exception, at the same place relative to the acting rules as in the
+/// whole list. A load is blocked by the parts together exactly when the
+/// whole list would block it: in both, it is blocked when some matching
+/// acting rule has no matching exception after it, and each acting rule
+/// has the same exceptions after it in its part as in the whole list.
+#[derive(Debug, Default)]
+pub struct LayeredRules {
+    layers: Vec<Layer>,
+}
+
+/// A run of rules of one sort.
+#[derive(Debug)]
+struct Layer {
+    /// The rules are exceptions (`ignore-previous-rules`).
+    exceptions: bool,
+    rules: RuleList,
+}
+
+/// A category's rules of one kind do not fit [`MAXIMUM_PARTS`] WebKit
+/// lists, or its exceptions alone fill a list. The category is refused
+/// rather than cut (ADR 0050).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TooManyRules {
+    /// Every rule of the kind.
+    pub rules: usize,
+    /// The exceptions among them, which every part would have to repeat.
+    pub exceptions: usize,
+}
+
+impl std::fmt::Display for TooManyRules {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} rules ({} of them exceptions) do not fit {MAXIMUM_PARTS} lists of {WEBKIT_RULE_LIMIT}",
+            self.rules, self.exceptions
+        )
+    }
+}
+
+impl LayeredRules {
+    /// Adds `rules` after everything else, joining the last run when it
+    /// is of the same sort. Empty runs are dropped.
+    fn push(&mut self, exceptions: bool, rules: RuleList) {
+        if rules.is_empty() {
+            return;
+        }
+        match self.layers.last_mut() {
+            Some(last) if last.exceptions == exceptions => last.rules.append(rules),
+            _ => self.layers.push(Layer { exceptions, rules }),
+        }
+    }
+
+    /// Whether there is no rule at all (tests).
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.layers.is_empty()
+    }
+
+    /// Every rule, exceptions included.
+    pub fn len(&self) -> usize {
+        self.layers.iter().map(|layer| layer.rules.len()).sum()
+    }
+
+    /// The exceptions (`ignore-previous-rules`).
+    pub fn exception_count(&self) -> usize {
+        self.layers
+            .iter()
+            .filter(|layer| layer.exceptions)
+            .map(|layer| layer.rules.len())
+            .sum()
+    }
+
+    /// The rules that block or hide.
+    pub fn acting_count(&self) -> usize {
+        self.len() - self.exception_count()
+    }
+
+    /// How many bytes of JSON text the rules have together.
+    #[cfg(test)]
+    pub fn text_bytes(&self) -> usize {
+        self.layers
+            .iter()
+            .map(|layer| layer.rules.text_bytes())
+            .sum()
+    }
+
+    /// The rules as JSON arrays for WebKit, each at most `limit` rules
+    /// (WebKit's own limit is [`WEBKIT_RULE_LIMIT`]; tests pass smaller
+    /// ones).
+    ///
+    /// - Nothing that blocks or hides: no list at all (exceptions alone
+    ///   would cancel nothing).
+    /// - Everything fits: one list, the rules in order.
+    /// - Too many: the acting rules are shared out in order and every
+    ///   part repeats every exception (see the type's documentation),
+    ///   so no rule is ever dropped.
+    /// - More than [`MAXIMUM_PARTS`] parts, or exceptions that leave no
+    ///   room: [`TooManyRules`].
+    pub fn into_webkit_lists(self, limit: usize) -> Result<Vec<String>, TooManyRules> {
+        let acting = self.acting_count();
+        let exceptions = self.exception_count();
+        if acting == 0 {
+            return Ok(Vec::new());
+        }
+        if acting + exceptions <= limit {
+            return Ok(vec![self.into_one_list().into_json()]);
+        }
+        let too_many = TooManyRules {
+            rules: acting + exceptions,
+            exceptions,
+        };
+        let room = limit.checked_sub(exceptions).filter(|room| *room > 0);
+        let Some(room) = room else {
+            return Err(too_many);
+        };
+        let parts = acting.div_ceil(room);
+        if parts > MAXIMUM_PARTS {
+            return Err(too_many);
+        }
+        Ok((0..parts)
+            .map(|part| {
+                let share = part * room..((part + 1) * room).min(acting);
+                self.part(share).into_json()
+            })
+            .collect())
+    }
+
+    /// All rules in one list, reusing the first run's buffer (the
+    /// largest, sized for the whole list when it was made).
+    fn into_one_list(self) -> RuleList {
+        let mut layers = self.layers.into_iter();
+        let mut list = layers.next().map(|layer| layer.rules).unwrap_or_default();
+        for layer in layers {
+            list.append(layer.rules);
+        }
+        list
+    }
+
+    /// One part of a split: the acting rules at positions `share` (counted
+    /// over every acting run in order) and every exception.
+    fn part(&self, share: std::ops::Range<usize>) -> RuleList {
+        let mut list = RuleList::default();
+        let mut acting_before = 0;
+        for layer in &self.layers {
+            if layer.exceptions {
+                list.copy_rules(&layer.rules, 0..layer.rules.len());
+                continue;
+            }
+            let layer_range = acting_before..acting_before + layer.rules.len();
+            acting_before = layer_range.end;
+            let start = share.start.max(layer_range.start);
+            let end = share.end.min(layer_range.end);
+            if start < end {
+                list.copy_rules(
+                    &layer.rules,
+                    start - layer_range.start..end - layer_range.start,
+                );
+            }
+        }
+        list
+    }
+
+    /// Every rule in order, as values (unit tests).
+    #[cfg(test)]
+    pub fn rules(&self) -> Vec<Value> {
+        self.layers
+            .iter()
+            .flat_map(|layer| layer.rules.rules())
+            .collect()
+    }
+}
+
+/// The converted rules of one category, split by kind because a WebKit
+/// list holds either sort well: network requests and element hiding.
 #[derive(Debug, Default)]
 pub struct ConvertedRules {
-    pub network: RuleList,
-    pub cosmetic: RuleList,
+    pub network: LayeredRules,
+    pub cosmetic: LayeredRules,
     /// Filter lines that were understood but could not be expressed.
     pub skipped: usize,
 }
@@ -264,8 +489,22 @@ enum DomainCondition {
     Except(Vec<String>),
 }
 
-/// Converts the given filter lists (their full text) into WebKit rules.
+/// Converts the given filter lists (their full text) into WebKit rules
+/// (tests; wong itself always passes the whole-site exceptions).
+#[cfg(test)]
 pub fn convert(lists: &[&str]) -> ConvertedRules {
+    convert_with_whole_site_exceptions(lists, &[])
+}
+
+/// Converts `lists` like [`convert`], and also lifts every rule on the
+/// sites in `whole_site_exceptions` (from [`whole_site_exceptions`] of
+/// other lists): a whole-site exception (`@@||site^$document`) of any
+/// category turns every category off on that site, as one exception does
+/// for every subscribed list in Adblock Plus (ADR 0050).
+pub fn convert_with_whole_site_exceptions(
+    lists: &[&str],
+    whole_site_exceptions: &[String],
+) -> ConvertedRules {
     let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
     let mut collector = Collector {
         network_blocks: RuleList::with_capacity(list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE),
@@ -276,7 +515,33 @@ pub fn convert(lists: &[&str]) -> ConvertedRules {
             collector.add_line(line.trim());
         }
     }
+    for site in whole_site_exceptions {
+        collector.document_exceptions.push(site.clone());
+        collector.element_hiding_exceptions.push(site.clone());
+    }
     collector.finish()
+}
+
+/// The sites `list` turns all blocking off for (`@@||site^$document`),
+/// lowercase, sorted, each once. Only lines that could be such a filter
+/// are parsed, so this reads a whole list in a few milliseconds.
+pub fn whole_site_exceptions(list: &str) -> Vec<String> {
+    let mut sites: Vec<String> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("@@||") && line.contains("doc"))
+        .filter_map(|line| {
+            let (pattern, options) = split_options(&line[2..]);
+            let options = parse_options(options)?;
+            options
+                .document
+                .then(|| plain_site_pattern(pattern))
+                .flatten()
+        })
+        .collect();
+    sites.sort();
+    sites.dedup();
+    sites
 }
 
 impl Collector {
@@ -392,25 +657,25 @@ impl Collector {
 
     fn finish(self) -> ConvertedRules {
         // The order is explained in the module documentation.
-        let mut network = self.network_blocks;
-        let has_ordinary_blocks = !network.is_empty();
-        network.append(self.network_exceptions);
+        let mut network = LayeredRules::default();
+        let has_ordinary_blocks = !self.network_blocks.is_empty();
+        network.push(false, self.network_blocks);
+        network.push(true, self.network_exceptions);
         if has_ordinary_blocks {
-            for rule in page_load_exemptions() {
-                network.push(&rule);
-            }
+            network.push(true, RuleList::from_values(page_load_exemptions()));
         }
-        network.append(self.page_blocks);
-        network.append(self.page_exceptions);
-        for rule in page_exceptions(&self.document_exceptions) {
-            network.push(&rule);
-        }
+        network.push(false, self.page_blocks);
+        network.push(true, self.page_exceptions);
+        network.push(
+            true,
+            RuleList::from_values(page_exceptions(&self.document_exceptions)),
+        );
 
         // The selectors are the bulk of the element hiding list's text.
         let selector_bytes = |selectors: &[String]| -> usize {
             selectors.iter().map(|selector| selector.len() + 2).sum()
         };
-        let mut cosmetic = RuleList::with_capacity(
+        let mut hiding = RuleList::with_capacity(
             selector_bytes(&self.generic_selectors)
                 + self
                     .site_selectors
@@ -421,7 +686,7 @@ impl Collector {
         let mut batched = Vec::new();
         for selector in self.generic_selectors {
             match self.generic_selector_exceptions.get(&selector) {
-                Some(sites) => cosmetic.push(&hide_rule(
+                Some(sites) => hiding.push(&hide_rule(
                     &[selector],
                     Some(&DomainCondition::Except(sites.clone())),
                 )),
@@ -429,17 +694,20 @@ impl Collector {
             }
         }
         for chunk in batched.chunks(SELECTORS_PER_RULE) {
-            cosmetic.push(&hide_rule(chunk, None));
+            hiding.push(&hide_rule(chunk, None));
         }
         drop(batched);
         for (condition, selectors) in &self.site_selectors {
             for chunk in selectors.chunks(SELECTORS_PER_RULE) {
-                cosmetic.push(&hide_rule(chunk, Some(condition)));
+                hiding.push(&hide_rule(chunk, Some(condition)));
             }
         }
-        for rule in page_exceptions(&self.element_hiding_exceptions) {
-            cosmetic.push(&rule);
-        }
+        let mut cosmetic = LayeredRules::default();
+        cosmetic.push(false, hiding);
+        cosmetic.push(
+            true,
+            RuleList::from_values(page_exceptions(&self.element_hiding_exceptions)),
+        );
 
         ConvertedRules {
             network,
@@ -829,6 +1097,7 @@ pub fn pattern_to_url_filter(pattern: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::content_blocking::catalog::{self, Category};
 
     #[test]
     fn domain_anchor_matches_host_and_subdomains() {
@@ -974,28 +1243,38 @@ mod tests {
         assert_eq!(rules.skipped, 9);
     }
 
+    /// The texts of a bundled category, in the order they are read.
+    fn bundled(category: Category) -> Vec<&'static str> {
+        category.lists().iter().map(|list| list.bundled).collect()
+    }
+
+    /// Every bundled category converts to one WebKit list per kind (at
+    /// most), with valid filters. A refresh of the lists that needs a
+    /// split is not wrong, but should be noticed: it costs compile time.
     #[test]
-    fn bundled_lists_fit_webkit_limits() {
-        let rules = convert(&[super::super::EASYLIST, super::super::EASYPRIVACY]);
-        assert!(
-            rules.network.len() > 20_000,
-            "network rules: {}",
-            rules.network.len()
-        );
-        assert!(
-            rules.cosmetic.len() > 1_000,
-            "cosmetic rules: {}",
-            rules.cosmetic.len()
-        );
-        assert!(rules.network.len() < WEBKIT_RULE_LIMIT);
-        assert!(rules.cosmetic.len() < WEBKIT_RULE_LIMIT);
-        for rule in rules.network.rules().iter().chain(&rules.cosmetic.rules()) {
-            let filter = rule["trigger"]["url-filter"].as_str().unwrap();
+    fn every_bundled_category_fits_one_list_per_kind() {
+        for category in Category::ALL {
+            let rules = convert(&bundled(category));
             assert!(
-                filter.is_ascii() && !filter.contains('{'),
-                "bad filter {filter}"
+                rules.network.acting_count() + rules.cosmetic.acting_count() > 200,
+                "{category:?}: {} network, {} element hiding rules",
+                rules.network.len(),
+                rules.cosmetic.len()
             );
+            for rule in rules.network.rules().iter().chain(&rules.cosmetic.rules()) {
+                let filter = rule["trigger"]["url-filter"].as_str().unwrap();
+                assert!(
+                    filter.is_ascii() && !filter.contains('{'),
+                    "bad filter {filter}"
+                );
+            }
+            for kind in [rules.network, rules.cosmetic] {
+                let lists = kind.into_webkit_lists(WEBKIT_RULE_LIMIT).unwrap();
+                assert!(lists.len() <= 1, "{category:?}");
+            }
         }
+        let ads = convert(&bundled(Category::Ads));
+        assert!(ads.network.len() > 20_000 && ads.cosmetic.len() > 1_000);
     }
 
     /// What kind of load a test asks about: WebKit's resource type and
@@ -1068,13 +1347,15 @@ mod tests {
             "||content-loader.com^$document,popup",
         ] {
             assert!(
-                super::super::EASYLIST.lines().any(|line| line == filter),
+                catalog::list("easylist")
+                    .unwrap()
+                    .bundled
+                    .lines()
+                    .any(|line| line == filter),
                 "{filter} left the bundled list; pick another example"
             );
         }
-        convert(&[super::super::EASYLIST, super::super::EASYPRIVACY])
-            .network
-            .rules()
+        convert(&bundled(Category::Ads)).network.rules()
     }
 
     #[test]
@@ -1174,19 +1455,197 @@ mod tests {
         assert_eq!(list.into_json(), r#"[{"a":1},{"b":[2,3]},{"c":"d"}]"#);
     }
 
+    /// A list longer than the limit used to be cut at its end, where its
+    /// exceptions are. Now nothing is dropped: the blocks are shared out
+    /// and every part ends with every exception, as the whole list did.
     #[test]
-    fn a_rule_list_stops_at_the_webkit_limit() {
-        let mut list = RuleList::default();
-        for _ in 0..WEBKIT_RULE_LIMIT - 1 {
-            list.push(&json!(0));
+    fn long_lists_are_split_with_every_exception_in_each_part() {
+        let mut filters: Vec<String> = (0..25)
+            .map(|index| format!("||ads{index}.example^"))
+            .collect();
+        filters.push("@@||ads3.example^".into());
+        filters.push("@@||ads20.example^".into());
+        let lines: Vec<&str> = filters.iter().map(String::as_str).collect();
+        let rules = convert(&lines).network;
+        let whole = rules.rules();
+        let exceptions = rules.exception_count();
+        assert_eq!(rules.acting_count(), 25);
+
+        let parts = rules.into_webkit_lists(12).unwrap();
+        let parts: Vec<Vec<Value>> = parts
+            .iter()
+            .map(|json| serde_json::from_str(json).unwrap())
+            .collect();
+        // 12 - 4 exceptions (2 filters, 2 page exemptions) = 8 blocks a
+        // part, so 25 blocks take four parts.
+        assert_eq!(exceptions, 4);
+        assert_eq!(parts.len(), 4);
+        let mut blocks = 0;
+        for part in &parts {
+            assert!(part.len() <= 12);
+            let lifts: Vec<&Value> = part
+                .iter()
+                .filter(|rule| rule["action"]["type"] == "ignore-previous-rules")
+                .collect();
+            assert_eq!(lifts.len(), exceptions, "every part has every exception");
+            // The exceptions come after the part's blocks.
+            let first_lift = part
+                .iter()
+                .position(|rule| rule["action"]["type"] == "ignore-previous-rules")
+                .unwrap();
+            assert!(
+                part[first_lift..]
+                    .iter()
+                    .all(|rule| rule["action"]["type"] == "ignore-previous-rules")
+            );
+            blocks += part.len() - lifts.len();
         }
+        assert_eq!(blocks, 25, "no block is dropped");
+        // The parts together block exactly what the whole list blocks.
+        for host in [
+            "||ads0.example^",
+            "||ads3.example^",
+            "||ads20.example^",
+            "||ads24.example^",
+        ] {
+            for load in [SCRIPT, IMAGE, FRAME, PAGE, POPUP] {
+                let by_parts = parts.iter().any(|part| is_blocked(part, host, load));
+                assert_eq!(by_parts, is_blocked(&whole, host, load), "{host}");
+            }
+        }
+        for exception in ["||ads3.example^", "||ads20.example^"] {
+            assert!(!is_blocked(&whole, exception, SCRIPT));
+            assert!(
+                !parts.iter().any(|part| is_blocked(part, exception, SCRIPT)),
+                "{exception} is allowed by every part"
+            );
+        }
+    }
+
+    /// The same with page blocks after the page exemptions, whose order
+    /// matters: a part must keep the exemptions before them.
+    #[test]
+    fn split_parts_keep_page_blocks_after_the_exemptions() {
+        let mut filters: Vec<String> = (0..9)
+            .map(|index| format!("||ads{index}.example^"))
+            .collect();
+        filters.push("||ads8.example^$document".into());
+        filters.push("@@||ads1.example^$popup".into());
+        let lines: Vec<&str> = filters.iter().map(String::as_str).collect();
+        let rules = convert(&lines).network;
+        let whole = rules.rules();
+        let parts: Vec<Vec<Value>> = rules
+            .into_webkit_lists(6)
+            .unwrap()
+            .iter()
+            .map(|json| serde_json::from_str(json).unwrap())
+            .collect();
+        assert!(parts.len() > 1);
+        for index in 0..9 {
+            let host = format!("||ads{index}.example^");
+            for load in [SCRIPT, PAGE, POPUP] {
+                let by_parts = parts.iter().any(|part| is_blocked(part, &host, load));
+                assert_eq!(by_parts, is_blocked(&whole, &host, load), "{host}");
+            }
+        }
+        assert!(
+            parts
+                .iter()
+                .any(|part| is_blocked(part, "||ads8.example^", PAGE))
+        );
+    }
+
+    #[test]
+    fn a_kind_that_cannot_be_split_is_refused_not_cut() {
+        let mut filters: Vec<String> = (0..10)
+            .map(|index| format!("||ads{index}.example^"))
+            .collect();
+        filters.extend((0..5).map(|index| format!("@@||ads{index}.example/ok^")));
+        let lines: Vec<&str> = filters.iter().map(String::as_str).collect();
+        // Five exceptions and two page exemptions leave no room in 7.
+        let refused = convert(&lines).network.into_webkit_lists(7);
+        assert_eq!(
+            refused,
+            Err(TooManyRules {
+                rules: 17,
+                exceptions: 7
+            })
+        );
+        // Room for one block a part would need more than MAXIMUM_PARTS.
+        assert!(convert(&lines).network.into_webkit_lists(8).is_err());
+        // Enough room: one list, nothing changed.
+        let one = convert(&lines).network.into_webkit_lists(17).unwrap();
+        assert_eq!(one.len(), 1);
+    }
+
+    /// Exceptions alone cancel nothing, so they make no list.
+    #[test]
+    fn a_kind_without_blocking_rules_makes_no_list() {
+        let rules = convert(&["@@||ok.example^$document", "||ads.example^"]);
+        assert_eq!(rules.cosmetic.acting_count(), 0);
+        assert!(
+            rules
+                .cosmetic
+                .into_webkit_lists(WEBKIT_RULE_LIMIT)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            rules
+                .network
+                .into_webkit_lists(WEBKIT_RULE_LIMIT)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    /// A whole-site exception of one category is copied into the network
+    /// and the element hiding list of every other one.
+    #[test]
+    fn whole_site_exceptions_of_other_lists_reach_both_kinds() {
+        let other = "! Title: other\n@@||bank.example^$document\n@@||shop.example^$elemhide\n@@||x.example/ads^$document\n@@||Bank.example^$document,third-party";
+        let sites = whole_site_exceptions(other);
+        assert_eq!(sites, vec!["bank.example".to_string()]);
+        let rules = convert_with_whole_site_exceptions(&["##.ad", "||ads.example^"], &sites);
+        for kind in [rules.network.rules(), rules.cosmetic.rules()] {
+            let last = kind.last().unwrap();
+            assert_eq!(last["action"]["type"], "ignore-previous-rules");
+            assert_eq!(last["trigger"]["if-domain"], json!(["*bank.example"]));
+        }
+        // Given twice (by the list itself and by another), it is there once.
+        let rules = convert_with_whole_site_exceptions(
+            &["||ads.example^", "@@||bank.example^$document"],
+            &sites,
+        );
+        let last = rules.network.rules().last().cloned().unwrap();
+        assert_eq!(last["trigger"]["if-domain"], json!(["*bank.example"]));
+    }
+
+    #[test]
+    fn rules_are_copied_between_lists_whole() {
+        let mut source = RuleList::default();
+        for index in 0..5 {
+            source.push(&json!({ "n": index }));
+        }
+        let mut target = RuleList::default();
+        target.push(&json!("first"));
+        target.copy_rules(&source, 1..3);
+        target.copy_rules(&source, 4..5);
+        target.copy_rules(&source, 2..2);
+        assert_eq!(
+            target.rules(),
+            vec![
+                json!("first"),
+                json!({ "n": 1 }),
+                json!({ "n": 2 }),
+                json!({ "n": 4 })
+            ]
+        );
         let mut more = RuleList::default();
-        more.push(&json!(1));
-        more.push(&json!(2));
-        list.append(more);
-        list.push(&json!(3));
-        assert_eq!(list.len(), WEBKIT_RULE_LIMIT);
-        assert_eq!(list.rules().last(), Some(&json!(1)));
+        more.copy_rules(&target, 1..4);
+        assert_eq!(more.len(), 3);
+        assert_eq!(more.into_json(), r#"[{"n":1},{"n":2},{"n":4}]"#);
     }
 
     /// The buffer the network rules are written into is sized once, from
@@ -1196,15 +1655,20 @@ mod tests {
     /// byte a character.
     #[test]
     fn the_bundled_lists_fit_the_buffer_sized_for_them() {
-        let lists = [super::super::EASYLIST, super::super::EASYPRIVACY];
-        let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
-        let rules = convert(&lists);
-        assert!(
-            rules.network.text_bytes() <= list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE,
-            "network rule text: {} bytes from {list_bytes} bytes of lists",
-            rules.network.text_bytes()
-        );
-        assert!(rules.network.into_json().is_ascii());
-        assert!(rules.cosmetic.into_json().is_ascii());
+        for category in Category::ALL {
+            let lists = bundled(category);
+            let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
+            let rules = convert(&lists);
+            assert!(
+                rules.network.text_bytes() <= list_bytes * RULE_TEXT_BYTES_PER_LIST_BYTE,
+                "{category:?}: network rule text: {} bytes from {list_bytes} bytes of lists",
+                rules.network.text_bytes()
+            );
+            for kind in [rules.network, rules.cosmetic] {
+                for json in kind.into_webkit_lists(WEBKIT_RULE_LIMIT).unwrap() {
+                    assert!(json.is_ascii(), "{category:?}");
+                }
+            }
+        }
     }
 }

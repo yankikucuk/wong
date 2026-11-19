@@ -1,6 +1,7 @@
-//! The Privacy pane: protection and the sites it is off for, history,
-//! live folders, the GitHub account and website data, each a section of
-//! cards (ADR 0040).
+//! The Privacy pane: content blocking with its categories and filter
+//! lists (`blocking_rows`, ADR 0050) and the sites it is off for,
+//! history, live folders, the GitHub account and website data, each a
+//! section of cards (ADR 0040).
 
 use super::form::{empty_row, note_row};
 use super::*;
@@ -8,13 +9,10 @@ use super::*;
 impl SettingsWindowController {
     /// The pane's sections.
     pub(super) fn privacy_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
-        content.card(vec![self.switch_row(
-            text(Text::SettingsBlockTrackers),
-            Some(Text::SettingsProtectionNote),
-            settings::protection_enabled(),
-            sel!(protectionToggled:),
-            mtm,
-        )]);
+        content.section(text(Text::SettingsBlockingSection));
+        content.card(self.blocking_rows(mtm));
+        content.section(text(Text::SettingsFilterLists));
+        content.card(self.filter_list_rows(mtm));
         content.section(text(Text::SettingsProtectionOff));
         content.card(self.disabled_sites_rows(mtm));
         content.section(text(Text::HistoryPageTitle));

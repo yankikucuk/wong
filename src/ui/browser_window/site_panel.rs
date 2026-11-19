@@ -115,6 +115,23 @@ impl BrowserWindowController {
             .iter()
             .map(|line| status_row(line, target, mtm))
             .collect();
+        // Which blocking categories apply here (decision 87), under the
+        // trackers line.
+        let categories: Vec<&str> = settings::blocking_categories()
+            .into_iter()
+            .map(|category| text(category.name()))
+            .collect();
+        if facts.is_protected() && !categories.is_empty() {
+            let row = panel::row(
+                &RowContent {
+                    title: text(Text::SiteBlockingCategories),
+                    detail: Some(&categories.join(", ")),
+                    ..RowContent::default()
+                },
+                mtm,
+            );
+            status.insert(status.len().min(1), row);
+        }
         status.extend(self.site_setting_rows(web_view, target, mtm));
         let zoom = unsafe { web_view.pageZoom() };
         if (zoom - crate::model::zoom::ACTUAL_SIZE).abs() > f64::EPSILON {

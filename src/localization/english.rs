@@ -78,7 +78,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PrivateWindowLabel => "Private",
 
         Text::ToolbarProtection => "Protection",
-        Text::ProtectionOn => "Trackers and ads are blocked",
+        Text::ProtectionOn => "Content blocking is on",
         Text::ProtectionOffForSite => "Protection is off for this site",
         Text::ProtectionStarting => "Protection is starting…",
         Text::ProtectionUnavailable => "Protection could not start",
@@ -163,15 +163,76 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ProtectionStartingTitle => "Getting protection ready",
         Text::ProtectionStartingDetail => {
-            "The page opens as soon as tracker and ad blocking is ready. This happens once after an update."
+            "The page opens as soon as blocking is ready. This happens once after an update, or when a category is used for the first time."
         }
 
-        Text::ProtectionOffEverywhere => "Tracker and ad blocking is off",
+        Text::ProtectionOffEverywhere => "Content blocking is off",
         Text::ProtectionTurnOnEverywhere => "Turn On Protection",
-        Text::SettingsBlockTrackers => "Block trackers and ads",
+        Text::SettingsBlockTrackers => "Block unwanted content",
         Text::SettingsProtectionNote => {
-            "Applies when a page loads. While off, pages load without blocking."
+            "The switch for every category below. While off, pages load without blocking and nothing is prepared."
         }
+
+        Text::SettingsBlockingSection => "Content blocking",
+        Text::SettingsBlockingCategoriesNote => {
+            "Turning a category on or off applies at once. One used for the first time is prepared first; pages wait for it."
+        }
+        Text::CategoryAds => "Ads",
+        Text::CategoryAdsNote => "Ads and ad servers (EasyList).",
+        Text::CategoryTrackers => "Trackers",
+        Text::CategoryTrackersNote => {
+            "Scripts and pixels that follow you across sites (EasyPrivacy)."
+        }
+        Text::CategoryCookieNotices => "Cookie notices",
+        Text::CategoryCookieNoticesNote => {
+            "Hides cookie banners without answering them; a few sites then stop scrolling (EasyList Cookie)."
+        }
+        Text::CategorySocialWidgets => "Social widgets",
+        Text::CategorySocialWidgetsNote => {
+            "Share buttons and embedded social media feeds (Fanboy Social)."
+        }
+        Text::CategoryAnnoyances => "Annoyances",
+        Text::CategoryAnnoyancesNote => {
+            "Newsletter pop-ups, notification prompts, chat widgets and the like (EasyList)."
+        }
+        Text::CategoryTurkish => "Turkish sites",
+        Text::CategoryTurkishNote => "Ads on Turkish-language sites (AdGuard Turkish).",
+        Text::CategoryPreparing => "Getting ready…",
+        Text::CategoryUpdating => "Updating…",
+        Text::CategoryUnavailable => "Could not be used: {reason}",
+        Text::ProtectionPreparingCategory => "Getting “{category}” ready",
+        Text::SettingsFilterLists => "Filter lists",
+        Text::SettingsUpdateLists => "Update Lists",
+        Text::SettingsUpdateAllLists => "Update All Lists",
+        Text::SettingsUseBundledLists => "Use Bundled Lists",
+        Text::SettingsListsChecking => "Checking the lists…",
+        Text::SettingsListsLastCheck => "Last checked {date}",
+        Text::SettingsListsNeverChecked => {
+            "Never checked; the lists that came with wong are in use."
+        }
+        Text::SettingsListsPrivacyNote => {
+            "Each list's server sees your IP address and the time of the request; nothing is downloaded unless you press the button."
+        }
+        Text::SettingsListsLicenceNote => {
+            "AdGuard Turkish is under the GPL-3.0; its text ships with wong, in Contents/Resources/FilterLists."
+        }
+        Text::SettingsListHomepage => "Homepage",
+        Text::ListVersion => "version {version}",
+        Text::ListModified => "modified {date}",
+        Text::ListBundled => "bundled {date}",
+        Text::ListUpdatedCopy => "updated copy in use",
+        Text::ListResultUpdated => "Updated",
+        Text::ListResultUpToDate => "Up to date",
+        Text::ListResultRefused => "Kept the previous copy: {reason}",
+        Text::RefusalNoAnswer => "the server did not answer",
+        Text::RefusalStatus => "the server answered {status}",
+        Text::RefusalTooLarge => "larger than {size}",
+        Text::RefusalNotTextFile => "not a text file",
+        Text::RefusalWrongHeader => "its header is not this list's",
+        Text::RefusalFilterCount => "{found} filters instead of about {bundled}",
+        Text::RefusalTooManyRules => "{rules} rules do not fit WebKit's lists",
+        Text::RefusalCompile => "WebKit could not compile it ({message})",
+        Text::SiteBlockingCategories => "Blocking",
 
         Text::ErrorOfflineTitle => "You're offline",
         Text::ErrorOfflineDetail => "Check your Wi-Fi or network connection, then try again.",
@@ -504,7 +565,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SiteSecure => "Secure connection",
         Text::SiteNotSecure => "Connection is not secure",
-        Text::SiteBlockTrackers => "Block trackers and ads on this site",
+        Text::SiteBlockTrackers => "Block content on this site",
         Text::SiteCamera => "Camera",
         Text::SiteMicrophone => "Microphone",
         Text::SiteLocation => "Location",

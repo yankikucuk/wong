@@ -1476,7 +1476,7 @@ define_class!(
         /// Shield menu > Turn On Protection, while protection is off.
         #[unsafe(method(turnProtectionOn:))]
         fn turn_protection_on(&self, _sender: Option<&AnyObject>) {
-            Self::set_protection_enabled(true, self.mtm());
+            Self::set_protection_enabled(true);
         }
 
         /// A button that opens a menu (the shield in the address field):

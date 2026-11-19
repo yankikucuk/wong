@@ -19,10 +19,11 @@
 //!
 //! Each pane's sections are built in its own file (`general_pane`,
 //! `search_pane`, `tabs_pane`, `new_tab_pane`, `websites_pane`,
-//! `privacy_pane`, `passwords_pane`, `containers_pane`, `extensions_pane`,
+//! `privacy_pane` with `blocking_rows`, `passwords_pane`, `containers_pane`, `extensions_pane`,
 //! `shortcuts_pane`); `form` holds the row helpers they share. This file
 //! keeps the window, its navigation and the Objective-C action methods.
 
+mod blocking_rows;
 mod containers_pane;
 mod extensions_pane;
 mod form;
@@ -703,12 +704,57 @@ define_class!(
             }
         }
 
-        /// "Block trackers and ads" checkbox.
+        /// The switch for all content blocking (decision 28).
         #[unsafe(method(protectionToggled:))]
         fn protection_toggled(&self, sender: &NSButton) {
             let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
-            BrowserWindowController::set_protection_enabled(enabled, self.mtm());
+            BrowserWindowController::set_protection_enabled(enabled);
             self.rebuild();
+        }
+
+        /// A category's switch; its identifier is the category's code
+        /// (decision 87).
+        #[unsafe(method(blockingCategoryToggled:))]
+        fn blocking_category_toggled(&self, sender: &NSButton) {
+            let code = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            if let Some(category) = crate::services::content_blocking::Category::from_code(&code) {
+                let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+                BrowserWindowController::set_blocking_category_enabled(category, enabled);
+            }
+            self.rebuild();
+        }
+
+        /// "Update Lists": the lists of the categories in use (decision
+        /// 87/7B). Nothing is ever fetched without this button.
+        #[unsafe(method(updateFilterLists:))]
+        fn update_filter_lists(&self, _sender: Option<&AnyObject>) {
+            use crate::services::content_blocking::updater;
+            updater::start(updater::Scope::CategoriesInUse, refresh_if_created);
+        }
+
+        /// "Update All Lists": every bundled list.
+        #[unsafe(method(updateAllFilterLists:))]
+        fn update_all_filter_lists(&self, _sender: Option<&AnyObject>) {
+            use crate::services::content_blocking::updater;
+            updater::start(updater::Scope::AllLists, refresh_if_created);
+        }
+
+        /// "Use Bundled Lists": forgets every updated copy.
+        #[unsafe(method(useBundledFilterLists:))]
+        fn use_bundled_filter_lists(&self, _sender: Option<&AnyObject>) {
+            crate::services::content_blocking::updater::use_bundled_lists(refresh_if_created);
+        }
+
+        /// "Homepage" beside a filter list; its identifier is the list's id.
+        #[unsafe(method(openFilterListHomepage:))]
+        fn open_filter_list_homepage(&self, sender: &NSButton) {
+            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            if let Some(list) = crate::services::content_blocking::catalog::list(&id) {
+                BrowserWindowController::open_in_front_window(
+                    &[list.homepage.to_string()],
+                    self.mtm(),
+                );
+            }
         }
 
         /// Location pop-up: 0 always refuse, 1 ask.

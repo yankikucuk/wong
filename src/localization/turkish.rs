@@ -79,7 +79,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PrivateWindowLabel => "Gizli",
 
         Text::ToolbarProtection => "Koruma",
-        Text::ProtectionOn => "İzleyiciler ve reklamlar engelleniyor",
+        Text::ProtectionOn => "İçerik engelleme açık",
         Text::ProtectionOffForSite => "Bu sitede koruma kapalı",
         Text::ProtectionStarting => "Koruma başlatılıyor…",
         Text::ProtectionUnavailable => "Koruma başlatılamadı",
@@ -164,15 +164,76 @@ pub fn text(key: Text) -> &'static str {
 
         Text::ProtectionStartingTitle => "Koruma hazırlanıyor",
         Text::ProtectionStartingDetail => {
-            "Sayfa, izleyici ve reklam engelleme hazır olur olmaz açılacak. Bu yalnızca güncellemeden sonra bir kez olur."
+            "Sayfa, engelleme hazır olur olmaz açılacak. Bu bir güncellemeden sonra ya da bir kategori ilk kez kullanıldığında bir kez olur."
         }
 
-        Text::ProtectionOffEverywhere => "İzleyici ve reklam engelleme kapalı",
+        Text::ProtectionOffEverywhere => "İçerik engelleme kapalı",
         Text::ProtectionTurnOnEverywhere => "Korumayı Aç",
-        Text::SettingsBlockTrackers => "İzleyicileri ve reklamları engelle",
+        Text::SettingsBlockTrackers => "İstenmeyen içeriği engelle",
         Text::SettingsProtectionNote => {
-            "Sayfa yüklenirken geçerli olur. Kapalıyken sayfalar engelleme olmadan yüklenir."
+            "Aşağıdaki bütün kategorilerin anahtarı. Kapalıyken sayfalar engelleme olmadan yüklenir ve hiçbir şey hazırlanmaz."
         }
+
+        Text::SettingsBlockingSection => "İçerik engelleme",
+        Text::SettingsBlockingCategoriesNote => {
+            "Bir kategoriyi açıp kapatmak hemen geçerli olur. İlk kez kullanılan önce hazırlanır; sayfalar onu bekler."
+        }
+        Text::CategoryAds => "Reklamlar",
+        Text::CategoryAdsNote => "Reklamlar ve reklam sunucuları (EasyList).",
+        Text::CategoryTrackers => "İzleyiciler",
+        Text::CategoryTrackersNote => {
+            "Seni siteler arasında izleyen betikler ve pikseller (EasyPrivacy)."
+        }
+        Text::CategoryCookieNotices => "Çerez bildirimleri",
+        Text::CategoryCookieNoticesNote => {
+            "Çerez bildirimlerini cevaplamadan gizler; birkaç site o zaman kaymayı durdurur (EasyList Cookie)."
+        }
+        Text::CategorySocialWidgets => "Sosyal medya düğmeleri",
+        Text::CategorySocialWidgetsNote => {
+            "Paylaş düğmeleri ve gömülü sosyal medya akışları (Fanboy Social)."
+        }
+        Text::CategoryAnnoyances => "Rahatsız edici öğeler",
+        Text::CategoryAnnoyancesNote => {
+            "Bülten pencereleri, bildirim istekleri, sohbet kutuları ve benzerleri (EasyList)."
+        }
+        Text::CategoryTurkish => "Türkçe siteler",
+        Text::CategoryTurkishNote => "Türkçe sitelerdeki reklamlar (AdGuard Turkish).",
+        Text::CategoryPreparing => "Hazırlanıyor…",
+        Text::CategoryUpdating => "Güncelleniyor…",
+        Text::CategoryUnavailable => "Kullanılamadı: {reason}",
+        Text::ProtectionPreparingCategory => "“{category}” hazırlanıyor",
+        Text::SettingsFilterLists => "Filtre listeleri",
+        Text::SettingsUpdateLists => "Listeleri Güncelle",
+        Text::SettingsUpdateAllLists => "Tüm Listeleri Güncelle",
+        Text::SettingsUseBundledLists => "Uygulamayla Gelen Listeleri Kullan",
+        Text::SettingsListsChecking => "Listeler denetleniyor…",
+        Text::SettingsListsLastCheck => "Son denetim: {date}",
+        Text::SettingsListsNeverChecked => {
+            "Hiç denetlenmedi; wong ile gelen listeler kullanılıyor."
+        }
+        Text::SettingsListsPrivacyNote => {
+            "Her listenin sunucusu IP adresini ve isteğin saatini görür; sen düğmeye basmadıkça hiçbir şey indirilmez."
+        }
+        Text::SettingsListsLicenceNote => {
+            "AdGuard Turkish GPL-3.0 lisanslıdır; lisans metni wong ile birlikte Contents/Resources/FilterLists içinde gelir."
+        }
+        Text::SettingsListHomepage => "Ana Sayfa",
+        Text::ListVersion => "sürüm {version}",
+        Text::ListModified => "değişiklik {date}",
+        Text::ListBundled => "wong ile gelen {date}",
+        Text::ListUpdatedCopy => "güncellenmiş kopya kullanılıyor",
+        Text::ListResultUpdated => "Güncellendi",
+        Text::ListResultUpToDate => "Güncel",
+        Text::ListResultRefused => "Önceki kopya kullanılıyor: {reason}",
+        Text::RefusalNoAnswer => "sunucu cevap vermedi",
+        Text::RefusalStatus => "sunucu {status} ile cevap verdi",
+        Text::RefusalTooLarge => "{size} sınırından büyük",
+        Text::RefusalNotTextFile => "metin dosyası değil",
+        Text::RefusalWrongHeader => "başlığı bu listeye ait değil",
+        Text::RefusalFilterCount => "yaklaşık {bundled} yerine {found} filtre",
+        Text::RefusalTooManyRules => "{rules} kural WebKit listelerine sığmıyor",
+        Text::RefusalCompile => "WebKit derleyemedi ({message})",
+        Text::SiteBlockingCategories => "Engellenenler",
 
         Text::ErrorOfflineTitle => "İnternete bağlı değilsin",
         Text::ErrorOfflineDetail => "Wi-Fi'ı ya da ağ bağlantını kontrol edip tekrar dene.",
@@ -511,7 +572,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SiteSecure => "Güvenli bağlantı",
         Text::SiteNotSecure => "Bağlantı güvenli değil",
-        Text::SiteBlockTrackers => "Bu sitede izleyicileri ve reklamları engelle",
+        Text::SiteBlockTrackers => "Bu sitede içerik engelle",
         Text::SiteCamera => "Kamera",
         Text::SiteMicrophone => "Mikrofon",
         Text::SiteLocation => "Konum",

@@ -162,6 +162,63 @@ pub enum Text {
     SettingsBlockTrackers,
     SettingsProtectionNote,
     ProtectionStartingDetail,
+    // Content blocking categories and filter lists (ADR 0050)
+    SettingsBlockingSection,
+    SettingsBlockingCategoriesNote,
+    CategoryAds,
+    CategoryAdsNote,
+    CategoryTrackers,
+    CategoryTrackersNote,
+    CategoryCookieNotices,
+    CategoryCookieNoticesNote,
+    CategorySocialWidgets,
+    CategorySocialWidgetsNote,
+    CategoryAnnoyances,
+    CategoryAnnoyancesNote,
+    CategoryTurkish,
+    CategoryTurkishNote,
+    CategoryPreparing,
+    CategoryUpdating,
+    /// Contains `{reason}`.
+    CategoryUnavailable,
+    /// Contains `{category}`.
+    ProtectionPreparingCategory,
+    SettingsFilterLists,
+    SettingsUpdateLists,
+    SettingsUpdateAllLists,
+    SettingsUseBundledLists,
+    SettingsListsChecking,
+    /// Contains `{date}`.
+    SettingsListsLastCheck,
+    SettingsListsNeverChecked,
+    SettingsListsPrivacyNote,
+    SettingsListsLicenceNote,
+    SettingsListHomepage,
+    /// Contains `{version}`.
+    ListVersion,
+    /// Contains `{date}`.
+    ListModified,
+    /// Contains `{date}`.
+    ListBundled,
+    ListUpdatedCopy,
+    ListResultUpdated,
+    ListResultUpToDate,
+    /// Contains `{reason}`.
+    ListResultRefused,
+    RefusalNoAnswer,
+    /// Contains `{status}`.
+    RefusalStatus,
+    /// Contains `{size}`.
+    RefusalTooLarge,
+    RefusalNotTextFile,
+    RefusalWrongHeader,
+    /// Contains `{found}` and `{bundled}`.
+    RefusalFilterCount,
+    /// Contains `{rules}`.
+    RefusalTooManyRules,
+    /// Contains `{message}`.
+    RefusalCompile,
+    SiteBlockingCategories,
     // History and bookmarks menus and dialogs
     MenuShowAllHistory,
     MenuClearHistory,
