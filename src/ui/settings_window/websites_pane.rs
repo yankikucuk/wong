@@ -23,6 +23,20 @@ fn site_setting_identifier(parts: &[&str]) -> String {
     parts.join(&IDENTIFIER_SEPARATOR.to_string())
 }
 
+/// The identifier of a remembered permission's "Forget" button: the
+/// capability's code and the site. The button names its entry rather
+/// than its place in the list, because a browser window can add an
+/// answer while Settings is open and shift every place after it.
+fn permission_identifier(capability: Capability, site: &str) -> String {
+    site_setting_identifier(&[capability.code(), site])
+}
+
+/// Whether `entry` is the permission `identifier` names
+/// ([`permission_identifier`]).
+fn names_permission(identifier: &str, entry: &crate::model::site_permissions::Entry) -> bool {
+    identifier == permission_identifier(entry.capability, &entry.site)
+}
+
 impl SettingsWindowController {
     /// The pane's sections.
     pub(super) fn websites_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
@@ -182,6 +196,18 @@ impl SettingsWindowController {
         }
     }
 
+    /// "Forget" beside a remembered permission; `identifier` says which
+    /// ([`permission_identifier`]). An entry already gone is left alone.
+    pub(super) fn forget_site_permission(&self, identifier: &str) {
+        let entries = settings::media_permissions();
+        if let Some(entry) = entries
+            .iter()
+            .find(|entry| names_permission(identifier, entry))
+        {
+            settings::set_media_permission(&entry.site, entry.capability, None);
+        }
+    }
+
     /// One row per remembered camera, microphone, location or download
     /// answer, each with "Forget", or a line saying there is none; then
     /// the note.
@@ -189,8 +215,7 @@ impl SettingsWindowController {
         let entries = settings::media_permissions();
         let mut rows: Vec<Retained<NSView>> = entries
             .iter()
-            .enumerate()
-            .map(|(index, entry)| {
+            .map(|entry| {
                 let capability = text(match entry.capability {
                     Capability::Camera => Text::SettingsCamera,
                     Capability::Microphone => Text::SettingsMicrophone,
@@ -205,7 +230,10 @@ impl SettingsWindowController {
                 let detail = format!("{capability}: {decision}");
                 let (forget_button, forget) =
                     self.row_button(text(Text::SettingsForget), sel!(forgetSitePermission:), mtm);
-                forget.setTag(index as isize);
+                forget.setIdentifier(Some(&NSString::from_str(&permission_identifier(
+                    entry.capability,
+                    &entry.site,
+                ))));
                 name_row_button(&forget, Text::SettingsForget, &format!("{site} — {detail}"));
                 self.item_row(site, Some(&detail), vec![forget_button], mtm)
             })
@@ -215,5 +243,35 @@ impl SettingsWindowController {
         }
         rows.push(note_row(Text::SettingsSitePermissionsNote, mtm));
         rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::site_permissions::Entry;
+
+    fn entry(site: &str, capability: Capability) -> Entry {
+        Entry {
+            site: site.to_string(),
+            capability,
+            decision: Decision::Allow,
+        }
+    }
+
+    #[test]
+    fn a_forget_button_names_its_permission_not_its_place() {
+        let camera = entry("https://example.com", Capability::Camera);
+        let identifier = permission_identifier(camera.capability, &camera.site);
+        assert!(names_permission(&identifier, &camera));
+        // An answer added before it in the list is not the one forgotten.
+        assert!(!names_permission(
+            &identifier,
+            &entry("https://example.com", Capability::Microphone)
+        ));
+        assert!(!names_permission(
+            &identifier,
+            &entry("https://example.org", Capability::Camera)
+        ));
     }
 }

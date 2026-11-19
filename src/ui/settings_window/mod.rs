@@ -810,13 +810,12 @@ define_class!(
             self.rebuild();
         }
 
-        /// "Forget" next to a remembered camera/microphone answer; the tag
-        /// indexes the current list.
+        /// "Forget" next to a remembered permission; its identifier names
+        /// the permission (`websites_pane`).
         #[unsafe(method(forgetSitePermission:))]
-        fn forget_site_permission(&self, sender: &NSButton) {
-            let entries = settings::media_permissions();
-            if let Some(entry) = usize::try_from(sender.tag()).ok().and_then(|index| entries.get(index)) {
-                settings::set_media_permission(&entry.site, entry.capability, None);
+        fn forget_site_permission_action(&self, sender: &NSButton) {
+            if let Some(identifier) = sender.identifier() {
+                self.forget_site_permission(&identifier.to_string());
             }
             self.rebuild();
         }
@@ -831,12 +830,14 @@ define_class!(
             self.rebuild();
         }
 
-        /// "Turn On" next to a site; the tag indexes the current list.
+        /// "Turn On" next to a site; its identifier is the site. (Not its
+        /// place in the list: a browser window can change the list while
+        /// Settings is open.)
         #[unsafe(method(enableProtectionForSite:))]
         fn enable_protection_for_site(&self, sender: &NSButton) {
-            let sites = settings::protection_disabled_sites();
-            if let Some(site) = usize::try_from(sender.tag()).ok().and_then(|index| sites.get(index)) {
-                settings::set_protection_disabled_for(site, false);
+            let site = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            if settings::protection_disabled_sites().contains(&site) {
+                settings::set_protection_disabled_for(&site, false);
                 BrowserWindowController::apply_settings_to_all_windows();
             }
             self.rebuild();

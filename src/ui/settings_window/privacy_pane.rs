@@ -151,14 +151,13 @@ impl SettingsWindowController {
         }
         sites
             .iter()
-            .enumerate()
-            .map(|(index, site)| {
+            .map(|site| {
                 let (turn_on_button, turn_on) = self.row_button(
                     text(Text::SettingsTurnProtectionOn),
                     sel!(enableProtectionForSite:),
                     mtm,
                 );
-                turn_on.setTag(index as isize);
+                turn_on.setIdentifier(Some(&NSString::from_str(site)));
                 name_row_button(&turn_on, Text::SettingsTurnProtectionOn, site);
                 self.item_row(site, None, vec![turn_on_button], mtm)
             })
