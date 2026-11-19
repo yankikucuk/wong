@@ -901,39 +901,39 @@ thread_local! {
     static CONTROLLER: OnceCell<Retained<SettingsWindowController>> = const { OnceCell::new() };
 }
 
+/// The one Settings controller, created (with its window) on first use.
+fn controller(mtm: MainThreadMarker) -> Retained<SettingsWindowController> {
+    CONTROLLER.with(|cell| {
+        cell.get_or_init(|| SettingsWindowController::new(mtm))
+            .clone()
+    })
+}
+
 /// Shows the settings window on the Shortcuts pane (Help > Keyboard
 /// Shortcuts; decision 50): the searchable list of every shortcut.
 pub fn show_shortcuts(mtm: MainThreadMarker) {
-    let controller = CONTROLLER.with(|cell| {
-        cell.get_or_init(|| SettingsWindowController::new(mtm))
-            .clone()
-    });
-    controller.visit(Pane::Shortcuts);
-    show(mtm);
+    show_on(Pane::Shortcuts, mtm);
 }
 
 /// Shows the settings window on the Passwords pane (the field menu's
 /// Manage Passwords…; decision 80).
 pub fn show_passwords(mtm: MainThreadMarker) {
-    let controller = CONTROLLER.with(|cell| {
-        cell.get_or_init(|| SettingsWindowController::new(mtm))
-            .clone()
-    });
-    controller.visit(Pane::Passwords);
-    show(mtm);
+    show_on(Pane::Passwords, mtm);
+}
+
+/// Shows the settings window on `pane`. Visiting the pane builds the
+/// contents already, so the window is only brought forward.
+fn show_on(pane: Pane, mtm: MainThreadMarker) {
+    let controller = controller(mtm);
+    controller.visit(pane);
+    controller.bring_forward();
 }
 
 /// Shows the settings window, creating it on first use.
 pub fn show(mtm: MainThreadMarker) {
-    let controller = CONTROLLER.with(|cell| {
-        cell.get_or_init(|| SettingsWindowController::new(mtm))
-            .clone()
-    });
+    let controller = controller(mtm);
     controller.rebuild();
-    if let Some(window) = controller.ivars().window.get() {
-        window.center();
-        window.makeKeyAndOrderFront(None);
-    }
+    controller.bring_forward();
 }
 
 /// Rebuilds the window if it exists (after the language changed elsewhere).
@@ -1034,6 +1034,14 @@ impl SettingsWindowController {
         window.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*this)));
         let _ = this.ivars().window.set(window);
         this
+    }
+
+    /// Centres the window and makes it the key window.
+    fn bring_forward(&self) {
+        if let Some(window) = self.ivars().window.get() {
+            window.center();
+            window.makeKeyAndOrderFront(None);
+        }
     }
 
     /// Goes to `pane`, remembering it for the back and forward capsule
