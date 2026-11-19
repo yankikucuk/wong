@@ -7,25 +7,28 @@
 //! It is pure and tested; `menu_shortcuts` supplies the commands and
 //! performs the chosen one.
 
+use super::suggestion_list::MAXIMUM_COMMANDS;
 use super::text_folding::fold;
 
-/// Most commands listed at once.
-pub const MAXIMUM_COMMANDS: usize = 3;
 /// Shorter input lists no commands (too many would match).
 const MINIMUM_QUERY_CHARACTERS: usize = 2;
 
-/// How well `title` matches `query`: lower is better, `None` when it does
-/// not match. Every typed word must start a word of the title (case and
-/// Turkish letters do not matter). Input that looks like an address never
-/// matches.
-pub fn score(query: &str, title: &str) -> Option<usize> {
+/// The typed text as titles are matched against it: folded once for all
+/// of them. `None` when it is too short, or looks like an address, which
+/// never matches a command.
+fn folded_query(query: &str) -> Option<String> {
     let query = fold(query.trim());
-    if query.chars().count() < MINIMUM_QUERY_CHARACTERS || looks_like_address(&query) {
-        return None;
-    }
+    (query.chars().count() >= MINIMUM_QUERY_CHARACTERS && !looks_like_address(&query))
+        .then_some(query)
+}
+
+/// How well `title` matches `query` (from [`folded_query`]): lower is
+/// better, `None` when it does not match. Every typed word must start a
+/// word of the title (case and Turkish letters do not matter).
+fn score(query: &str, title: &str) -> Option<usize> {
     let title = fold(title);
     let title_words: Vec<&str> = words(&title);
-    let query_words: Vec<&str> = words(&query);
+    let query_words: Vec<&str> = words(query);
     if query_words.is_empty() {
         return None;
     }
@@ -38,7 +41,7 @@ pub fn score(query: &str, title: &str) -> Option<usize> {
     }
     // The title starting with the query ranks first, then earlier words.
     let first = positions.iter().copied().min().unwrap_or(0);
-    Some(if title.starts_with(&query) {
+    Some(if title.starts_with(query) {
         0
     } else {
         1 + first
@@ -68,12 +71,15 @@ pub fn starting_commands(commands: &[String]) -> Vec<usize> {
 }
 
 /// Indices of the best matches among `titles`, best first, at most
-/// `MAXIMUM_COMMANDS`.
+/// [`MAXIMUM_COMMANDS`], the address field's cap.
 pub fn best_matches(query: &str, titles: &[String]) -> Vec<usize> {
+    let Some(query) = folded_query(query) else {
+        return Vec::new();
+    };
     let mut scored: Vec<(usize, usize)> = titles
         .iter()
         .enumerate()
-        .filter_map(|(index, title)| score(query, title).map(|score| (score, index)))
+        .filter_map(|(index, title)| score(&query, title).map(|score| (score, index)))
         .collect();
     scored.sort();
     scored
@@ -96,6 +102,11 @@ fn words(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::score`] for text as it is typed.
+    fn score(query: &str, title: &str) -> Option<usize> {
+        super::score(&folded_query(query)?, title)
+    }
 
     #[test]
     fn typed_words_must_start_title_words() {
