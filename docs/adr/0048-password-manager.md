@@ -615,20 +615,28 @@ as a table. A login is filled without a click only when, in this order:
 3. the tab is on screen;
 4. it is the **first try since the page committed** (one per navigation,
    whatever came of it; same-document navigations do not count again);
-5. the page was **not reached from another origin**: no server redirect
-   on the way had another origin, and no page of another origin started
-   the navigation, by a link, a form, a script or a meta refresh
-   (`NavigationTrail`, from `WKNavigationAction.sourceFrame`,
-   `didStartProvisionalNavigation`,
+5. the tab is **not tainted** (`NavigationTrail::tainted`, fed by
+   `WKNavigationAction.sourceFrame`, `didStartProvisionalNavigation`,
    `didReceiveServerRedirectForProvisionalNavigation` and
-   `didCommitNavigation`). wong cannot tell a page's script from the
-   user's click on that page, so it does not try. WebKit names the page
-   on screen as the source frame of wong's own loads too (measured: a
-   typed address had `sourceFrame` set); wong therefore notes its own
-   loads (`password_fill::note_own_load`, from the address field,
-   bookmarks, restored tabs and held loads) and treats them as started
-   by nobody. A navigation wong did not see start counts as from
-   elsewhere;
+   `didCommitNavigation`). The taint is sticky per tab (security review
+   M1): a navigation that a page of another origin started (a link, a
+   form, a script, a meta refresh) or that a server redirect carried
+   across origins taints the tab, and every later navigation the page on
+   screen starts, a reload (the toolbar's too) and back or forward keep
+   it. So a reflected script that reloads its page, or a landing page
+   that sends the tab on to the login page, gains nothing. Only wong's
+   own load clears it (the address field, a bookmark, a restored tab, the
+   home page: `load_on_wongs_behalf`), when no redirect on its way crossed
+   origins. The starter is a tri-state, `Unknown | Own | Page(origin)`
+   (security review M3): without a source frame with a real origin it is
+   `Unknown`, which taints; a tab wong has seen no navigation of, and a
+   tab a page opened (a pop-up, a link opened in a new tab), start
+   tainted, which is stricter than inheriting the opener's verdict. wong
+   cannot tell a page's script from the user's click on that page, so it
+   does not try. WebKit names the page on screen as the source frame of
+   wong's own loads too (measured: a typed address had `sourceFrame`
+   set); wong therefore notes those loads (`password_fill::note_own_load`)
+   and treats them as its own;
 6. the login form posts to this **same origin** (or has no action); an
    action that is not an address (`javascript:`) counts as elsewhere;
 7. **exactly one** login matches the page (`matching::login_matches`,

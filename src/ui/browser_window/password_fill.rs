@@ -43,7 +43,7 @@ use objc2_web_kit::{
 };
 
 use super::*;
-use crate::model::passwords::auto_fill::{self, FormAction, NavigationTrail};
+use crate::model::passwords::auto_fill::{self, FormAction, Initiator, NavigationTrail};
 use crate::model::passwords::field_menu::{
     Choice, FieldMenuState, GeneratorAction, GeneratorChoice,
 };
@@ -234,14 +234,27 @@ pub struct GeneratedFill {
 
 /// How a tab's current page was reached, for auto-fill
 /// (`auto_fill::NavigationTrail`), and whether it was tried for it.
-#[derive(Default)]
 pub struct TabNavigation {
-    /// The page that asked for the next main-frame navigation, from the
-    /// navigation policy, until the navigation starts.
-    initiator: Option<Origin>,
+    /// Who asked for the next main-frame navigation, from the navigation
+    /// policy, until the navigation starts.
+    initiator: Initiator,
     provisional: Option<NavigationTrail>,
-    committed: Option<NavigationTrail>,
+    /// The verdict of the page committed last: whether the tab is tainted
+    /// (sticky until wong's own load, security review M1).
+    tainted: bool,
     auto_fill_tried: bool,
+}
+
+impl Default for TabNavigation {
+    /// A tab wong has seen nothing of: tainted, as a new tab is.
+    fn default() -> TabNavigation {
+        TabNavigation {
+            initiator: Initiator::Unknown,
+            provisional: None,
+            tainted: auto_fill::NEW_TAB_TAINTED,
+            auto_fill_tried: false,
+        }
+    }
 }
 
 /// The field menu on its way to the screen, and what its items fill.
@@ -1008,17 +1021,24 @@ impl BrowserWindowController {
             .and_then(|url| url.absoluteString())
             .and_then(|address| Origin::parse(&address.to_string()));
         // wong's own load has no page behind it, whatever WebKit names as
-        // the source frame (the page that was on screen).
+        // the source frame (the page that was on screen). Without a source
+        // frame with a real origin, the starter is unknown.
         let initiator = if take_own_load(web_view, destination.as_ref()) {
-            None
+            Initiator::Own
         } else {
-            unsafe { action.sourceFrame() }.and_then(|frame| frame_origin(&frame))
+            unsafe { action.sourceFrame() }
+                .and_then(|frame| frame_origin(&frame))
+                .map_or(Initiator::Unknown, Initiator::Page)
         };
         #[cfg(debug_assertions)]
         eprintln!(
-            "wong auto-fill trail: navigation type {}, started by a page: {}",
+            "wong auto-fill trail: navigation type {}, started by {}",
             unsafe { action.navigationType() }.0,
-            initiator.is_some()
+            match &initiator {
+                Initiator::Own => "wong",
+                Initiator::Page(_) => "a page",
+                Initiator::Unknown => "nobody known",
+            }
         );
         self.ivars()
             .passwords
@@ -1034,7 +1054,7 @@ impl BrowserWindowController {
         let address = current_address(web_view);
         let mut state = self.ivars().passwords.borrow_mut();
         let navigation = state.navigation.entry(page_key(web_view)).or_default();
-        let initiator = navigation.initiator.take();
+        let initiator = std::mem::take(&mut navigation.initiator);
         navigation.provisional = Some(NavigationTrail::started(address.as_deref(), initiator));
     }
 
@@ -1051,12 +1071,17 @@ impl BrowserWindowController {
         }
     }
 
-    /// `web_view`'s navigation committed: its trail is the page's now, and
-    /// the page may be tried for auto-fill once.
+    /// `web_view`'s navigation committed: the tab's taint follows from it
+    /// and the taint before (`NavigationTrail::tainted`; a commit wong did
+    /// not see start taints), and the page may be tried for auto-fill once.
     pub(super) fn password_navigation_committed(&self, web_view: &WKWebView) {
+        let page = top_origin(web_view);
         let mut state = self.ivars().passwords.borrow_mut();
         let navigation = state.navigation.entry(page_key(web_view)).or_default();
-        navigation.committed = navigation.provisional.take();
+        navigation.tainted = navigation
+            .provisional
+            .take()
+            .is_none_or(|trail| trail.tainted(page.as_ref(), navigation.tainted));
         navigation.auto_fill_tried = false;
     }
 
@@ -1075,11 +1100,11 @@ impl BrowserWindowController {
         let tab_shown = self.web_view_is_shown(web_view);
         let form_action = FormAction::from_report(action);
         let key = page_key(web_view);
-        let (trail, already_tried) = {
+        let (tainted, already_tried) = {
             let state = self.ivars().passwords.borrow();
             let navigation = state.navigation.get(&key);
             (
-                navigation.and_then(|navigation| navigation.committed.clone()),
+                navigation.map_or(auto_fill::NEW_TAB_TAINTED, |navigation| navigation.tainted),
                 navigation.is_some_and(|navigation| navigation.auto_fill_tried),
             )
         };
@@ -1091,7 +1116,7 @@ impl BrowserWindowController {
             page: Some(origin),
             tab_shown,
             already_tried,
-            trail: trail.as_ref(),
+            tainted,
             form_action: &form_action,
             logins: &logins,
             unlocked,

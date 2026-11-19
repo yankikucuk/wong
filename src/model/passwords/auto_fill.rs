@@ -11,13 +11,20 @@
 //! 3. the tab is on screen;
 //! 4. this is the first try since the page committed: one fill per
 //!    navigation, whatever the outcome;
-//! 5. the navigation did not reach this origin from another one: no
-//!    server redirect from another origin, and not started by a page of
-//!    another origin, whether by a link, a form, a script or a meta
-//!    refresh ([`NavigationTrail`]). wong cannot tell a page's script
-//!    from the user's click on that page, so it does not try: the address
-//!    field, bookmarks and the page's own origin may lead to an
-//!    auto-fill, another site's page may not;
+//! 5. the tab is not **tainted** ([`NavigationTrail::tainted`]): since
+//!    wong's own last load in it (the address field, a bookmark, a
+//!    restored tab, the home page), no navigation came from another
+//!    origin. A navigation another origin's page started (a link, a form,
+//!    a script, a meta refresh), or one that a server redirected across
+//!    origins, taints the tab; every later navigation the page on screen
+//!    starts, a reload and back or forward keep the taint, so a
+//!    reflected script that reloads its page, or a landing page that
+//!    sends the tab on to the login page, gains nothing. Only wong's own
+//!    load clears it (when no redirect on its way crossed origins). A
+//!    navigation whose starter is unknown, and a tab a page opened (a
+//!    pop-up, a link opened in a new tab), start tainted. wong cannot
+//!    tell a page's script from the user's click on that page, so it
+//!    does not try;
 //! 6. the login form posts to this same origin (or has no action);
 //! 7. exactly one login matches the page (`matching::login_matches`):
 //!    with two or more, the user chooses, so nothing is filled;
@@ -94,26 +101,41 @@ impl FormAction {
     }
 }
 
-/// How the tab's current page was reached, kept per tab from the
-/// navigation's start to its commit.
+/// Who started a main-frame navigation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Initiator {
+    /// Not known (no source frame, a blank or opaque one, or a navigation
+    /// wong did not see decided): counts as another origin.
+    #[default]
+    Unknown,
+    /// wong itself: the address field, a bookmark, a restored tab, the
+    /// home page (`load_on_wongs_behalf`).
+    Own,
+    /// A page of this origin (`WKNavigationAction.sourceFrame`): a link, a
+    /// form, a script, a meta refresh, a reload or back and forward from
+    /// that page.
+    Page(Origin),
+}
+
+/// Whether a tab that has seen no navigation yet (a new tab, one a page
+/// opened) is tainted: yes, until wong's own load clears it.
+pub const NEW_TAB_TAINTED: bool = true;
+
+/// How one main-frame navigation went, from its start to its commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavigationTrail {
     /// Every origin the main frame's request had, in order: the first
     /// request and each server redirect.
     origins: Vec<Option<Origin>>,
-    /// The origin of the page that started the navigation
-    /// (`WKNavigationAction.sourceFrame`), if a page did.
-    initiated_from: Option<Origin>,
+    initiator: Initiator,
 }
 
 impl NavigationTrail {
-    /// A navigation started for `address` by a page of `initiator` (a
-    /// link, a form, a script, a meta refresh), or by wong itself (the
-    /// address field, a bookmark, a restored tab) when `None`.
-    pub fn started(address: Option<&str>, initiator: Option<Origin>) -> NavigationTrail {
+    /// A navigation for `address` started by `initiator`.
+    pub fn started(address: Option<&str>, initiator: Initiator) -> NavigationTrail {
         NavigationTrail {
             origins: vec![address.and_then(Origin::parse)],
-            initiated_from: initiator,
+            initiator,
         }
     }
 
@@ -122,19 +144,29 @@ impl NavigationTrail {
         self.origins.push(address.and_then(Origin::parse));
     }
 
-    /// Whether the page that committed at `page` was reached from another
-    /// origin: a request or redirect on the way had another (or no
-    /// readable) origin, or a page of another origin started it.
-    pub fn reached_from_other_origin(&self, page: &Origin) -> bool {
+    /// Whether the tab is tainted once this navigation committed at
+    /// `page` (`None` for a page without a readable origin), given whether
+    /// it was tainted before (`previous_tainted`, [`NEW_TAB_TAINTED`] for
+    /// a fresh tab). The taint is sticky (security review M1):
+    ///
+    /// - wong's own load clears it, unless a redirect on its way crossed
+    ///   origins;
+    /// - a page's navigation keeps the earlier taint, and adds one when
+    ///   that page's origin, or a redirect on the way, is another origin;
+    /// - an unknown starter taints.
+    pub fn tainted(&self, page: Option<&Origin>, previous_tainted: bool) -> bool {
+        let Some(page) = page else {
+            return true;
+        };
         let redirected_across = self
             .origins
             .iter()
             .any(|origin| origin.as_ref() != Some(page));
-        let sent_from_elsewhere = self
-            .initiated_from
-            .as_ref()
-            .is_some_and(|initiator| initiator != page);
-        redirected_across || sent_from_elsewhere
+        match &self.initiator {
+            Initiator::Own => redirected_across,
+            Initiator::Page(starter) => previous_tainted || redirected_across || starter != page,
+            Initiator::Unknown => true,
+        }
     }
 }
 
@@ -151,9 +183,9 @@ pub struct Facts<'a> {
     pub page: Option<&'a Origin>,
     pub tab_shown: bool,
     pub already_tried: bool,
-    /// How the page was reached; `None` when wong did not see the
-    /// navigation start (treated as reached from elsewhere).
-    pub trail: Option<&'a NavigationTrail>,
+    /// Whether the tab is tainted ([`NavigationTrail::tainted`]; a tab
+    /// wong saw no navigation of counts as tainted).
+    pub tainted: bool,
     pub form_action: &'a FormAction,
     /// Every saved login (metadata only).
     pub logins: &'a [LoginMetadata],
@@ -187,10 +219,7 @@ fn check(facts: &Facts) -> Result<LoginId, Skip> {
     if facts.already_tried {
         return Err(Skip::AlreadyTried);
     }
-    let reached_elsewhere = facts
-        .trail
-        .is_none_or(|trail| trail.reached_from_other_origin(page));
-    if reached_elsewhere {
+    if facts.tainted {
         return Err(Skip::ReachedFromOtherOrigin);
     }
     if !facts.form_action.stays_on(page) {
@@ -242,7 +271,7 @@ mod tests {
         page: Option<Origin>,
         tab_shown: bool,
         already_tried: bool,
-        trail: Option<NavigationTrail>,
+        tainted: bool,
         form_action: FormAction,
         logins: Vec<LoginMetadata>,
         unlocked: bool,
@@ -256,10 +285,7 @@ mod tests {
                 page: Some(origin("https://bank.example")),
                 tab_shown: true,
                 already_tried: false,
-                trail: Some(NavigationTrail::started(
-                    Some("https://bank.example/login"),
-                    None,
-                )),
+                tainted: false,
                 form_action: FormAction::from_report(Some("https://bank.example/session")),
                 logins: vec![
                     login(1, "https://bank.example", true),
@@ -276,7 +302,7 @@ mod tests {
                 page: self.page.as_ref(),
                 tab_shown: self.tab_shown,
                 already_tried: self.already_tried,
-                trail: self.trail.as_ref(),
+                tainted: self.tainted,
                 form_action: &self.form_action,
                 logins: &self.logins,
                 unlocked: self.unlocked,
@@ -319,10 +345,6 @@ mod tests {
     fn no_matching_login_fills_nothing() {
         let mut case = Case::allowed();
         case.page = Some(origin("https://bank.example:8443"));
-        case.trail = Some(NavigationTrail::started(
-            Some("https://bank.example:8443/"),
-            None,
-        ));
         case.form_action = FormAction::None;
         assert_eq!(skipped(&case), Skip::NoLogin);
     }
@@ -363,45 +385,150 @@ mod tests {
     }
 
     #[test]
-    fn a_redirect_from_another_origin_is_skipped() {
+    fn a_tainted_tab_is_skipped() {
         let mut case = Case::allowed();
-        let mut trail = NavigationTrail::started(Some("https://tracker.example/go"), None);
-        trail.redirected(Some("https://bank.example/login"));
-        case.trail = Some(trail);
+        case.tainted = true;
         assert_eq!(skipped(&case), Skip::ReachedFromOtherOrigin);
     }
 
-    #[test]
-    fn a_redirect_within_the_origin_is_fine() {
-        let mut case = Case::allowed();
-        let mut trail = NavigationTrail::started(Some("https://bank.example/"), None);
-        trail.redirected(Some("https://bank.example/login"));
-        case.trail = Some(trail);
-        assert!(matches!(case.decide(), Decision::Fill(_)));
+    fn bank() -> Origin {
+        origin("https://bank.example")
+    }
+
+    fn page_of(address: &str) -> Initiator {
+        Initiator::Page(origin(address))
+    }
+
+    /// Commits the navigations one after another in one tab, starting
+    /// from a fresh tab, and returns the taint after each.
+    fn walk(steps: &[NavigationTrail], pages: &[&str]) -> Vec<bool> {
+        let mut tainted = NEW_TAB_TAINTED;
+        steps
+            .iter()
+            .zip(pages)
+            .map(|(trail, page)| {
+                tainted = trail.tainted(Origin::parse(page).as_ref(), tainted);
+                tainted
+            })
+            .collect()
     }
 
     #[test]
-    fn a_page_of_another_origin_sending_the_tab_here_is_skipped() {
-        let mut case = Case::allowed();
-        case.trail = Some(NavigationTrail::started(
+    fn wongs_own_load_clears_the_taint_unless_redirected_across() {
+        let own = NavigationTrail::started(Some("https://bank.example/login"), Initiator::Own);
+        assert!(!own.tainted(Some(&bank()), true));
+        let mut bounced =
+            NavigationTrail::started(Some("https://tracker.example/go"), Initiator::Own);
+        bounced.redirected(Some("https://bank.example/login"));
+        assert!(bounced.tainted(Some(&bank()), false));
+        let mut within = NavigationTrail::started(Some("https://bank.example/"), Initiator::Own);
+        within.redirected(Some("https://bank.example/login"));
+        assert!(!within.tainted(Some(&bank()), true));
+    }
+
+    #[test]
+    fn a_page_of_another_origin_taints() {
+        let sent = NavigationTrail::started(
             Some("https://bank.example/login"),
-            Some(origin("https://evil.example")),
-        ));
-        assert_eq!(skipped(&case), Skip::ReachedFromOtherOrigin);
-        case.trail = Some(NavigationTrail::started(
+            page_of("https://evil.example"),
+        );
+        assert!(sent.tainted(Some(&bank()), false));
+        let own_link = NavigationTrail::started(
             Some("https://bank.example/login"),
-            Some(origin("https://bank.example")),
-        ));
-        assert!(matches!(case.decide(), Decision::Fill(_)));
+            page_of("https://bank.example"),
+        );
+        assert!(!own_link.tainted(Some(&bank()), false));
     }
 
     #[test]
-    fn an_unseen_navigation_counts_as_from_elsewhere() {
-        let mut case = Case::allowed();
-        case.trail = None;
-        assert_eq!(skipped(&case), Skip::ReachedFromOtherOrigin);
-        case.trail = Some(NavigationTrail::started(None, None));
-        assert_eq!(skipped(&case), Skip::ReachedFromOtherOrigin);
+    fn unknown_starters_and_unreadable_pages_taint() {
+        let unknown =
+            NavigationTrail::started(Some("https://bank.example/login"), Initiator::Unknown);
+        assert!(unknown.tainted(Some(&bank()), false));
+        let own = NavigationTrail::started(None, Initiator::Own);
+        assert!(own.tainted(None, false));
+        const { assert!(NEW_TAB_TAINTED, "a fresh tab starts tainted") };
+    }
+
+    #[test]
+    fn a_reload_after_a_taint_stays_tainted() {
+        // evil.example sends the tab to a reflected script on the bank,
+        // which reloads its page.
+        let steps = [
+            NavigationTrail::started(
+                Some("https://bank.example/search?q=payload"),
+                page_of("https://evil.example"),
+            ),
+            NavigationTrail::started(
+                Some("https://bank.example/search?q=payload"),
+                page_of("https://bank.example"),
+            ),
+        ];
+        let pages = ["https://bank.example/search", "https://bank.example/search"];
+        assert_eq!(walk(&steps, &pages), [true, true]);
+    }
+
+    #[test]
+    fn two_hops_through_the_landing_page_stay_tainted() {
+        // A link from another site to the bank's home page, which then
+        // sends the tab on to its login page by script or meta refresh.
+        let steps = [
+            NavigationTrail::started(
+                Some("https://bank.example/"),
+                page_of("https://news.example"),
+            ),
+            NavigationTrail::started(
+                Some("https://bank.example/login"),
+                page_of("https://bank.example"),
+            ),
+            NavigationTrail::started(
+                Some("https://bank.example/login"),
+                page_of("https://bank.example"),
+            ),
+        ];
+        let pages = [
+            "https://bank.example/",
+            "https://bank.example/login",
+            "https://bank.example/login",
+        ];
+        assert_eq!(walk(&steps, &pages), [true, true, true]);
+    }
+
+    #[test]
+    fn a_typed_address_clears_and_same_origin_links_keep_it_clean() {
+        let steps = [
+            NavigationTrail::started(
+                Some("https://bank.example/"),
+                page_of("https://news.example"),
+            ),
+            NavigationTrail::started(Some("https://bank.example/login"), Initiator::Own),
+            NavigationTrail::started(
+                Some("https://bank.example/account"),
+                page_of("https://bank.example"),
+            ),
+            NavigationTrail::started(
+                Some("https://bank.example/login"),
+                page_of("https://bank.example"),
+            ),
+        ];
+        let pages = [
+            "https://bank.example/",
+            "https://bank.example/login",
+            "https://bank.example/account",
+            "https://bank.example/login",
+        ];
+        assert_eq!(walk(&steps, &pages), [true, false, false, false]);
+    }
+
+    #[test]
+    fn a_tab_a_page_opened_starts_tainted() {
+        // A pop-up or a link opened in a new tab: its first navigation is
+        // the page's, from a fresh tab.
+        let opened = NavigationTrail::started(
+            Some("https://bank.example/login"),
+            page_of("https://bank.example"),
+        );
+        assert!(opened.tainted(Some(&bank()), NEW_TAB_TAINTED));
     }
 
     #[test]
@@ -447,14 +574,12 @@ mod tests {
         ] {
             let mut case = Case::allowed();
             case.page = Some(origin(page));
-            case.trail = Some(NavigationTrail::started(Some(page), None));
             case.form_action = FormAction::None;
             case.logins = vec![parent.clone()];
             assert_eq!(skipped(&case), expected, "{page}");
         }
         let mut home = Case::allowed();
         home.page = Some(origin("https://example.com"));
-        home.trail = Some(NavigationTrail::started(Some("https://example.com/"), None));
         home.form_action = FormAction::None;
         home.logins = vec![parent];
         assert!(matches!(home.decide(), Decision::Fill(_)), "its own origin");
@@ -471,10 +596,6 @@ mod tests {
         let mut parent = login(5, "https://parent.example", false);
         parent.subdomains = true;
         case.page = Some(origin("https://eu.parent.example"));
-        case.trail = Some(NavigationTrail::started(
-            Some("https://eu.parent.example"),
-            None,
-        ));
         case.form_action = FormAction::None;
         case.logins = vec![parent, login(6, "https://eu.parent.example", true)];
         assert_eq!(skipped(&case), Skip::SeveralLogins);
