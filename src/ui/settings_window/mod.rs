@@ -201,10 +201,10 @@ define_class!(
             self.rebuild();
         }
 
-        /// Import from Bitwarden….
-        #[unsafe(method(importBitwardenPasswords:))]
-        fn import_bitwarden_passwords(&self, _sender: Option<&AnyObject>) {
-            self.import_bitwarden();
+        /// Import Passwords… (Bitwarden, Chrome, Firefox, Safari).
+        #[unsafe(method(importPasswords:))]
+        fn import_passwords_action(&self, _sender: Option<&AnyObject>) {
+            self.import_passwords();
         }
 
         /// The timer of a shown password; its object is the reveal's

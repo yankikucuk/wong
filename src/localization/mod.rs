@@ -972,7 +972,7 @@ pub enum Text {
     PasswordImportTooLarge,
     PasswordImportUnreadable,
     PasswordImportEncrypted,
-    PasswordImportNotBitwarden,
+    PasswordImportUnknownFormat,
     PasswordImportBrokenCsv,
     SettingsPasswordsLockNow,
     SettingsPasswordsUnlocked,

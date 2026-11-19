@@ -990,7 +990,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordLockFifteenMinutes => "15 minutes",
         Text::PasswordLockOneHour => "1 hour",
         Text::SettingsPasswordsTitle => "Saved passwords",
-        Text::SettingsPasswordsImport => "Import from Bitwarden…",
+        Text::SettingsPasswordsImport => "Import Passwords…",
         Text::SettingsPasswordsSearch => "Search sites and user names",
         Text::SettingsPasswordsEmpty => "No saved passwords yet",
         Text::SettingsPasswordsNoMatch => "No saved password matches",
@@ -1025,9 +1025,9 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::PasswordDeleteTitle => "Delete the password for {username} on {host}?",
         Text::PasswordDeleteNote => "It is removed from the Keychain. This cannot be undone.",
-        Text::PasswordImportTitle => "Import from Bitwarden",
+        Text::PasswordImportTitle => "Import passwords",
         Text::PasswordImportPanelMessage => {
-            "Choose Bitwarden's unencrypted export (.json or .csv). wong reads it once and does not copy it."
+            "Choose an unencrypted export: Bitwarden (.json or .csv), Chrome, Firefox or Safari (.csv). wong reads it once and does not copy it."
         }
         Text::PasswordImportSummary => "{count} logins can be imported.",
         Text::PasswordImportSkippedNotLogin => {
@@ -1067,7 +1067,9 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordImportEncrypted => {
             "This is an encrypted Bitwarden export, which wong cannot read. Export again in Bitwarden choosing .json or .csv (not the encrypted kind)."
         }
-        Text::PasswordImportNotBitwarden => "This file is not a Bitwarden export wong can read.",
+        Text::PasswordImportUnknownFormat => {
+            "This file is not an export wong can read (Bitwarden, Chrome, Firefox or Safari)."
+        }
         Text::PasswordImportBrokenCsv => "The file's quoting is broken near line {line}.",
         Text::SettingsPasswordsLockNow => "Lock Now",
         Text::SettingsPasswordsUnlocked => "Unlocked now",

@@ -3,7 +3,7 @@
 //!
 //! Three sections (ADR 0040):
 //!
-//! - **Saved Passwords**, with Import from Bitwarden… in its header: a
+//! - **Saved Passwords**, with Import Passwords… and Export Passwords… in its header: a
 //!   search field, then one row per login (site, user name, container;
 //!   Show/Hide, Copy, Edit…, Delete…). Show, Copy and Edit ask the lock
 //!   gate first. A shown password stays in its row for
@@ -50,7 +50,7 @@ impl SettingsWindowController {
         let listing = passwords::with(|manager| manager.listing());
         let (import_fill, _) = self.row_button(
             text(Text::SettingsPasswordsImport),
-            sel!(importBitwardenPasswords:),
+            sel!(importPasswords:),
             mtm,
         );
         content.section_with(text(Text::SettingsPasswordsTitle), vec![import_fill]);
@@ -503,9 +503,9 @@ impl SettingsWindowController {
         }
     }
 
-    /// Import from Bitwarden…: the file, what it holds, where it goes, the
+    /// Import Passwords…: the file, what it holds, where it goes, the
     /// lock gate, then the import and the warning to delete the file.
-    pub(super) fn import_bitwarden(&self) {
+    pub(super) fn import_passwords(&self) {
         let mtm = self.mtm();
         let Some(path) = choose_export_file(mtm) else {
             return;
@@ -671,11 +671,11 @@ fn read_export(path: &std::path::Path) -> Result<ParsedImport, String> {
     let parsed = if is_json {
         import::bitwarden::parse_json(contents)
     } else {
-        import::bitwarden::parse_csv(contents)
+        import::csv_exports::parse(contents).map(|(_format, parsed)| parsed)
     };
     parsed.map_err(|error| match error {
         ImportError::Encrypted => text(Text::PasswordImportEncrypted).to_string(),
-        ImportError::NotBitwarden => text(Text::PasswordImportNotBitwarden).to_string(),
+        ImportError::UnknownFormat => text(Text::PasswordImportUnknownFormat).to_string(),
         ImportError::TooManyEntries => {
             text(Text::PasswordImportTooMany).replace("{limit}", &import::ENTRY_LIMIT.to_string())
         }

@@ -11,11 +11,9 @@
 
 use serde::Deserialize;
 
-use super::csv::{self, CsvError};
-use super::{ImportError, ImportedLogin, ParsedImport};
-use crate::model::passwords::origin::Origin;
-use crate::model::passwords::page_messages::USERNAME_LIMIT;
-use crate::model::passwords::secret::{Secret, wipe_string};
+use super::csv_exports::CsvFormat;
+use super::{ImportError, ParsedImport};
+use crate::model::passwords::secret::wipe_string;
 
 /// Bitwarden's item type for logins (`CipherType.Login`).
 const LOGIN_TYPE: u64 = 1;
@@ -66,14 +64,14 @@ struct UriPart {
 pub fn parse_json(mut text: String) -> Result<ParsedImport, ImportError> {
     let parsed = serde_json::from_str::<Export>(text.trim_start_matches('\u{feff}'));
     wipe_string(&mut text);
-    let export = parsed.map_err(|_| ImportError::NotBitwarden)?;
+    let export = parsed.map_err(|_| ImportError::UnknownFormat)?;
     if export.encrypted == Some(true)
         || export.password_protected == Some(true)
         || (export.items.is_none() && export.data.is_some())
     {
         return Err(ImportError::Encrypted);
     }
-    let items = export.items.ok_or(ImportError::NotBitwarden)?;
+    let items = export.items.ok_or(ImportError::UnknownFormat)?;
     if items.len() > super::ENTRY_LIMIT {
         return Err(ImportError::TooManyEntries);
     }
@@ -105,134 +103,23 @@ fn add_json_item(item: Item, result: &mut ParsedImport) {
     result.add_login(&addresses, &username, password);
 }
 
-/// The columns a Bitwarden CSV export must have. Personal exports start
-/// with `folder,favorite`, organisation exports with `collections`; both
-/// have these.
-const REQUIRED_COLUMNS: [&str; 5] = [
-    "type",
-    "name",
-    "login_uri",
-    "login_username",
-    "login_password",
-];
-
-/// The logins of a Bitwarden CSV export. `text` is wiped afterwards.
-pub fn parse_csv(mut text: String) -> Result<ParsedImport, ImportError> {
-    let parsed = csv::parse(&text);
-    wipe_string(&mut text);
-    let mut rows = parsed.map_err(|problem| match problem {
-        CsvError::TooManyRows => ImportError::TooManyEntries,
-        other => ImportError::Csv(other),
-    })?;
-    let result = read_csv_rows(&rows);
-    for row in &mut rows {
-        for field in row {
-            wipe_string(field);
-        }
-    }
-    result
-}
-
-fn read_csv_rows(rows: &[Vec<String>]) -> Result<ParsedImport, ImportError> {
-    let (header, records) = rows.split_first().ok_or(ImportError::NotBitwarden)?;
-    let column = |name: &str| header.iter().position(|title| title.trim() == name);
-    let mut indices = [0usize; 5];
-    for (slot, name) in indices.iter_mut().zip(REQUIRED_COLUMNS) {
-        *slot = column(name).ok_or(ImportError::NotBitwarden)?;
-    }
-    let [kind, _, uri, username, password] = indices;
-    let mut result = ParsedImport::default();
-    for record in records {
-        let field = |index: usize| record.get(index).map_or("", String::as_str);
-        if field(kind).trim() != "login" {
-            result.skipped.not_login += 1;
-            continue;
-        }
-        // Bitwarden writes several addresses of one login in one field,
-        // separated by commas.
-        let addresses: Vec<String> = field(uri)
-            .split(',')
-            .map(|address| address.trim().to_string())
-            .collect();
-        result.add_login(&addresses, field(username), field(password).to_string());
-    }
-    Ok(result)
-}
-
-/// The https origin Bitwarden's `address` stands for. Bitwarden keeps
-/// addresses as typed, often without a scheme (`example.com`); those are
-/// read as https, the only scheme wong fills.
-pub fn address_origin(address: &str) -> Option<Origin> {
-    let address = address.trim();
-    if address.is_empty() {
-        return None;
-    }
-    let origin = if address.contains("://") {
-        Origin::parse(address)
-    } else if has_other_scheme(address) {
-        None
-    } else {
-        Origin::parse(&format!("https://{address}"))
-    };
-    origin.filter(Origin::is_https)
-}
-
-/// Whether `address` starts with a scheme of its own (`androidapp:`,
-/// `mailto:`) rather than a host with a port (`example.com:8443`).
-fn has_other_scheme(address: &str) -> bool {
-    let before_colon = address.split(['/', '?', '#']).next().unwrap_or(address);
-    match before_colon.split_once(':') {
-        Some((scheme, rest)) => {
-            !scheme.contains('.') && !rest.chars().all(|character| character.is_ascii_digit())
-        }
-        None => false,
-    }
-}
-
-impl ParsedImport {
-    /// Adds one login item of the export: one login per distinct https
-    /// origin of `addresses`, or the reason it is skipped.
-    fn add_login(&mut self, addresses: &[String], username: &str, mut password: String) {
-        if password.is_empty() {
-            self.skipped.no_password += 1;
-            return;
-        }
-        // The same limits as a login captured from a page.
-        let username = username.trim();
-        if username.len() > USERNAME_LIMIT || username.chars().any(char::is_control) {
-            self.skipped.bad_username += 1;
-            wipe_string(&mut password);
-            return;
-        }
-        let mut origins: Vec<Origin> = addresses
-            .iter()
-            .filter_map(|address| address_origin(address))
-            .collect();
-        origins.sort();
-        origins.dedup();
-        if origins.is_empty() {
-            self.skipped.no_https_address += 1;
-            wipe_string(&mut password);
-            return;
-        }
-        for origin in origins {
-            if !self.seen.insert((origin.clone(), username.to_string())) {
-                self.skipped.repeated_in_file += 1;
-                continue;
-            }
-            self.logins.push(ImportedLogin {
-                origin,
-                username: username.to_string(),
-                password: Secret::new(password.clone()),
-            });
-        }
-        wipe_string(&mut password);
+/// The logins of a Bitwarden CSV export (and only of one). `text` is
+/// wiped afterwards. The columns are read by `import::csv_exports`,
+/// which knows the other browsers' exports too.
+pub fn parse_csv(text: String) -> Result<ParsedImport, ImportError> {
+    match super::csv_exports::parse(text)? {
+        (CsvFormat::Bitwarden, parsed) => Ok(parsed),
+        _ => Err(ImportError::UnknownFormat),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::passwords::import::address_origin;
+    use crate::model::passwords::import::csv::CsvError;
+    use crate::model::passwords::origin::Origin;
+    use crate::model::passwords::page_messages::USERNAME_LIMIT;
 
     fn origin(address: &str) -> Origin {
         Origin::parse(address).unwrap()
@@ -310,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn other_json_is_not_a_bitwarden_export() {
+    fn other_json_is_not_an_export() {
         for text in [
             "",
             "[]",
@@ -321,7 +208,7 @@ mod tests {
         ] {
             assert_eq!(
                 parse_json(text.to_string()).err(),
-                Some(ImportError::NotBitwarden),
+                Some(ImportError::UnknownFormat),
                 "{text}"
             );
         }
@@ -388,11 +275,11 @@ mod tests {
     fn malformed_csv_is_refused_with_the_reason() {
         assert_eq!(
             parse_csv("name,password\nx".to_string()).err(),
-            Some(ImportError::NotBitwarden)
+            Some(ImportError::UnknownFormat)
         );
         assert_eq!(
             parse_csv(String::new()).err(),
-            Some(ImportError::NotBitwarden)
+            Some(ImportError::UnknownFormat)
         );
         let broken = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
                       ,,login,\"open,,0,https://a.example,a,b,\n";

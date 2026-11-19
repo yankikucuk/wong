@@ -999,7 +999,7 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordLockFifteenMinutes => "15 dakika",
         Text::PasswordLockOneHour => "1 saat",
         Text::SettingsPasswordsTitle => "Kayıtlı şifreler",
-        Text::SettingsPasswordsImport => "Bitwarden'den İçe Aktar…",
+        Text::SettingsPasswordsImport => "Şifreleri İçe Aktar…",
         Text::SettingsPasswordsSearch => "Site ve kullanıcı adı ara",
         Text::SettingsPasswordsEmpty => "Henüz kayıtlı şifre yok",
         Text::SettingsPasswordsNoMatch => "Eşleşen kayıtlı şifre yok",
@@ -1034,9 +1034,9 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::PasswordDeleteTitle => "{host} için {username} şifresi silinsin mi?",
         Text::PasswordDeleteNote => "Anahtar Zinciri'nden silinir. Bu geri alınamaz.",
-        Text::PasswordImportTitle => "Bitwarden'den içe aktar",
+        Text::PasswordImportTitle => "Şifreleri içe aktar",
         Text::PasswordImportPanelMessage => {
-            "Bitwarden'in şifrelenmemiş dışa aktarma dosyasını seç (.json ya da .csv). wong onu bir kez okur, kopyalamaz."
+            "Şifrelenmemiş bir dışa aktarma dosyası seç: Bitwarden (.json ya da .csv), Chrome, Firefox ya da Safari (.csv). wong onu bir kez okur, kopyalamaz."
         }
         Text::PasswordImportSummary => "{count} giriş içe aktarılabilir.",
         Text::PasswordImportSkippedNotLogin => {
@@ -1078,8 +1078,8 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordImportEncrypted => {
             "Bu şifrelenmiş bir Bitwarden dışa aktarması; wong bunu okuyamaz. Bitwarden'de yeniden dışa aktar ve .json ya da .csv seç (şifrelenmiş olanı değil)."
         }
-        Text::PasswordImportNotBitwarden => {
-            "Bu dosya wong'un okuyabildiği bir Bitwarden dışa aktarması değil."
+        Text::PasswordImportUnknownFormat => {
+            "Bu dosya wong'un okuyabildiği bir dışa aktarma değil (Bitwarden, Chrome, Firefox ya da Safari)."
         }
         Text::PasswordImportBrokenCsv => "Dosyanın tırnakları {line}. satır civarında bozuk.",
         Text::SettingsPasswordsLockNow => "Şimdi Kilitle",

@@ -1,18 +1,24 @@
 //! Importing logins from another password manager (project decision 80,
-//! 8A; ADR 0048, "Import from Bitwarden").
+//! 8A; ADR 0048, "Import from Bitwarden" and "Phase 2: imports").
 //!
-//! Phase 1 reads Bitwarden's unencrypted JSON and CSV exports
-//! (`bitwarden`); `csv` is a format-neutral reader the other CSV imports
-//! of phase 2 can share. Parsing gives a [`ParsedImport`]; [`plan`] then
-//! compares it with what is already saved, so nothing is written twice
-//! and nothing saved is overwritten without the user seeing it.
+//! Phase 1 read Bitwarden's unencrypted JSON export (`bitwarden`); phase 2
+//! reads the CSV exports of Bitwarden, Chrome and the browsers built on
+//! Chromium, Firefox and Safari, told apart by their header row
+//! (`csv_exports`), with the format-neutral reader `csv`. Every format
+//! comes down to the same [`ParsedImport`] through
+//! [`ParsedImport::add_login`], so the limits, the https-only mapping and
+//! the repeats are the same for all. [`plan`] then compares it with what
+//! is already saved, so nothing is written twice and nothing saved is
+//! overwritten without the user seeing it.
 
 pub mod bitwarden;
 pub mod csv;
+pub mod csv_exports;
 
 use super::login::{LoginId, LoginMetadata, Place};
 use super::origin::Origin;
-use super::secret::Secret;
+use super::page_messages::USERNAME_LIMIT;
+use super::secret::{Secret, wipe_string};
 
 /// One login read from an export, with its password.
 #[derive(Debug)]
@@ -59,11 +65,82 @@ pub enum ImportError {
     /// An encrypted Bitwarden export: wong cannot read it.
     Encrypted,
     /// Not an export of a format wong knows.
-    NotBitwarden,
+    UnknownFormat,
     /// A CSV file with broken quoting.
     Csv(csv::CsvError),
     /// More entries than [`ENTRY_LIMIT`].
     TooManyEntries,
+}
+
+/// The https origin an export's `address` stands for. Password managers
+/// keep addresses as typed, often without a scheme (`example.com`); those
+/// are read as https, the only scheme wong fills.
+pub fn address_origin(address: &str) -> Option<Origin> {
+    let address = address.trim();
+    if address.is_empty() {
+        return None;
+    }
+    let origin = if address.contains("://") {
+        Origin::parse(address)
+    } else if has_other_scheme(address) {
+        None
+    } else {
+        Origin::parse(&format!("https://{address}"))
+    };
+    origin.filter(Origin::is_https)
+}
+
+/// Whether `address` starts with a scheme of its own (`androidapp:`,
+/// `mailto:`) rather than a host with a port (`example.com:8443`).
+fn has_other_scheme(address: &str) -> bool {
+    let before_colon = address.split(['/', '?', '#']).next().unwrap_or(address);
+    match before_colon.split_once(':') {
+        Some((scheme, rest)) => {
+            !scheme.contains('.') && !rest.chars().all(|character| character.is_ascii_digit())
+        }
+        None => false,
+    }
+}
+
+impl ParsedImport {
+    /// Adds one login item of the export: one login per distinct https
+    /// origin of `addresses`, or the reason it is skipped.
+    fn add_login(&mut self, addresses: &[String], username: &str, mut password: String) {
+        if password.is_empty() {
+            self.skipped.no_password += 1;
+            return;
+        }
+        // The same limits as a login captured from a page.
+        let username = username.trim();
+        if username.len() > USERNAME_LIMIT || username.chars().any(char::is_control) {
+            self.skipped.bad_username += 1;
+            wipe_string(&mut password);
+            return;
+        }
+        let mut origins: Vec<Origin> = addresses
+            .iter()
+            .filter_map(|address| address_origin(address))
+            .collect();
+        origins.sort();
+        origins.dedup();
+        if origins.is_empty() {
+            self.skipped.no_https_address += 1;
+            wipe_string(&mut password);
+            return;
+        }
+        for origin in origins {
+            if !self.seen.insert((origin.clone(), username.to_string())) {
+                self.skipped.repeated_in_file += 1;
+                continue;
+            }
+            self.logins.push(ImportedLogin {
+                origin,
+                username: username.to_string(),
+                password: Secret::new(password.clone()),
+            });
+        }
+        wipe_string(&mut password);
+    }
 }
 
 /// Where imported logins go.
