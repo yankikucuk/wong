@@ -26,6 +26,7 @@ use crate::model::passwords::codes::mapping;
 use crate::model::passwords::codes::migration::{self, MigrationBatch, MigrationError};
 use crate::model::passwords::codes::{CodeEntry, uri};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
+use crate::model::passwords::secret::wipe_string;
 use crate::services::passwords::{self, qr};
 use crate::ui::dialogs::code_dialogs::{self, CodeSource, MappingLine};
 use crate::ui::dialogs::password_dialogs;
@@ -38,7 +39,7 @@ pub fn add_code(login: LoginMetadata, tab: Option<Retained<WKWebView>>, mtm: Mai
         return;
     };
     match source {
-        CodeSource::Typed => use_texts(&login, &[typed], mtm),
+        CodeSource::Typed => use_texts(&login, vec![typed], mtm),
         CodeSource::ImageFile => {
             let image = choose_image_file(mtm);
             if image.is_some() || !cancelled_panel() {
@@ -66,16 +67,24 @@ fn use_picture(login: &LoginMetadata, image: Option<&NSData>, mtm: MainThreadMar
         tell(text(Text::CodeProblemNoQr), mtm);
         return;
     }
-    use_texts(login, &payloads, mtm);
+    use_texts(login, payloads, mtm);
+}
+
+/// Overwrites every text that held a secret key or link (typed, pasted or
+/// read from a QR code) once it has been parsed (security review L8).
+fn wipe_texts(texts: &mut [String]) {
+    for text in texts {
+        wipe_string(text);
+    }
 }
 
 /// The one code among `texts` (typed, or read from QR codes): confirmed
 /// and saved. None, or more than one, is said in a dialog; a text that is
-/// not a code is said with its reason.
-fn use_texts(login: &LoginMetadata, texts: &[String], mtm: MainThreadMarker) {
+/// not a code is said with its reason. The texts are wiped once parsed.
+fn use_texts(login: &LoginMetadata, mut texts: Vec<String>, mtm: MainThreadMarker) {
     let mut first_problem = None;
     let mut codes: Vec<CodeEntry> = Vec::new();
-    for candidate in texts {
+    for candidate in &texts {
         match uri::parse(candidate) {
             Ok(code) => codes.push(code),
             Err(problem) => {
@@ -83,6 +92,7 @@ fn use_texts(login: &LoginMetadata, texts: &[String], mtm: MainThreadMarker) {
             }
         }
     }
+    wipe_texts(&mut texts);
     match codes.len() {
         0 => tell(
             first_problem.map_or(text(Text::CodeProblemNoQr), code_dialogs::problem_sentence),
@@ -141,7 +151,7 @@ pub fn import_codes(mtm: MainThreadMarker) {
         return;
     };
     match source {
-        CodeSource::Typed => import_from_texts(&logins, &[typed], mtm),
+        CodeSource::Typed => import_from_texts(&logins, vec![typed], mtm),
         CodeSource::ImageFile => {
             let image = choose_image_file(mtm);
             if image.is_some() || !cancelled_panel() {
@@ -165,11 +175,11 @@ fn import_from_picture(logins: &[LoginMetadata], image: Option<&NSData>, mtm: Ma
         tell(text(Text::CodeProblemNoQr), mtm);
         return;
     }
-    import_from_texts(logins, &payloads, mtm);
+    import_from_texts(logins, payloads, mtm);
 }
 
 /// The first export among `texts`, mapped and saved.
-fn import_from_texts(logins: &[LoginMetadata], texts: &[String], mtm: MainThreadMarker) {
+fn import_from_texts(logins: &[LoginMetadata], mut texts: Vec<String>, mtm: MainThreadMarker) {
     let mut problem = None;
     let batch = texts
         .iter()
@@ -180,6 +190,7 @@ fn import_from_texts(logins: &[LoginMetadata], texts: &[String], mtm: MainThread
                 None
             }
         });
+    wipe_texts(&mut texts);
     let Some(batch) = batch else {
         let sentence = match problem {
             Some(MigrationError::TooManyEntries) => text(Text::CodeImportTooMany)

@@ -30,7 +30,7 @@
 //! seconds.
 
 use super::{Algorithm, CodeEntry, CodeKey, CodeParameters, KeyProblem, clean_name};
-use crate::model::passwords::secret::wipe;
+use crate::model::passwords::secret::{wipe, wipe_string};
 
 /// The longest URI read. One QR code holds at most about 3 KB.
 pub const URI_LIMIT: usize = 16 * 1024;
@@ -102,8 +102,12 @@ pub fn parse_uri(text: &str) -> Result<MigrationBatch, MigrationError> {
         .split('&')
         .find_map(|pair| pair.strip_prefix("data="))
         .ok_or(MigrationError::NotMigration)?;
-    let data = super::uri::percent_decode(data, false).ok_or(MigrationError::BadBase64)?;
-    let mut payload = base64_decode(&data).ok_or(MigrationError::BadBase64)?;
+    let mut data = super::uri::percent_decode(data, false).ok_or(MigrationError::BadBase64)?;
+    let payload = base64_decode(&data);
+    // The Base64 text holds every secret of the export (security review
+    // L8): wiped as soon as it is decoded.
+    wipe_string(&mut data);
+    let mut payload = payload.ok_or(MigrationError::BadBase64)?;
     let batch = read_payload(&payload);
     wipe(&mut payload);
     batch
