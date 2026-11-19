@@ -594,11 +594,12 @@ impl BrowserWindowController {
             return;
         };
         let status = self.protection_status();
-        if let Some(field) = self.ivars().address_field.get().and_then(|field| {
-            field
-                .downcast_ref::<address_field::AddressField>()
-                .map(|f| f.retain())
-        }) {
+        if let Some(field) = self
+            .ivars()
+            .address_field
+            .get()
+            .and_then(|field| field.downcast_ref::<address_field::AddressField>())
+        {
             // Web pages only: the new tab page has no shield to show.
             let on_web_page = self
                 .selected_web_view()

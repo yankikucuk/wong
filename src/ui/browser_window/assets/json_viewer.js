@@ -97,16 +97,15 @@
     const comma = isLast ? "" : ",";
     const isCollection = value !== null && typeof value === "object";
     const path = pathOf(parentPath, key);
+    // Object members show their key; array items and the top level do not.
     let keyNode = null;
-    if (key !== undefined && typeof key === "string") {
+    if (typeof key === "string") {
       keyNode = element("span", "json-key", JSON.stringify(key));
       keyNode.title = path;
       keyNode.addEventListener("click", (event) => {
         event.preventDefault();
         copy(path);
       });
-    } else if (key !== undefined) {
-      keyNode = null;
     }
     // The key and its colon, when the entry has a key.
     const lead = () => (keyNode ? [keyNode, punctuation(": ")] : []);

@@ -246,13 +246,10 @@ impl BrowserWindowController {
 
     /// The panel's Reset Zoom.
     pub(super) fn reset_site_zoom(&self) {
-        if let Some(site) = self
-            .selected_web_view()
-            .and_then(|web_view| site_of(&web_view))
-        {
-            settings::set_page_zoom(&site, crate::model::zoom::ACTUAL_SIZE);
-        }
         if let Some(web_view) = self.selected_web_view() {
+            if let Some(site) = site_of(&web_view) {
+                settings::set_page_zoom(&site, crate::model::zoom::ACTUAL_SIZE);
+            }
             unsafe { web_view.setPageZoom(crate::model::zoom::ACTUAL_SIZE) };
         }
         self.refresh_site_panel();
