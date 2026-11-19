@@ -438,10 +438,15 @@ impl BrowserWindowController {
     pub(super) fn release_waiting_workspaces(&self) {
         let waiting = std::mem::take(&mut *self.ivars().waiting_workspaces.borrow_mut());
         for workspace in waiting {
-            if let WaitingTabs::Open(tabs) = workspace.tabs {
-                for web_view in tabs.iter() {
-                    self.release_web_view(web_view);
-                }
+            self.release_waiting_workspace(workspace);
+        }
+    }
+
+    /// Releases the open web views of a waiting workspace that goes.
+    fn release_waiting_workspace(&self, workspace: WaitingWorkspace) {
+        if let WaitingTabs::Open(tabs) = workspace.tabs {
+            for web_view in tabs.iter() {
+                self.release_web_view(web_view);
             }
         }
     }
@@ -466,11 +471,7 @@ impl BrowserWindowController {
                 gone
             };
             for workspace in removed {
-                if let WaitingTabs::Open(tabs) = workspace.tabs {
-                    for web_view in tabs.iter() {
-                        controller.release_web_view(web_view);
-                    }
-                }
+                controller.release_waiting_workspace(workspace);
             }
             controller.schedule_refresh();
         }

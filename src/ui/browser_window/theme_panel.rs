@@ -105,7 +105,7 @@ impl BrowserWindowController {
                 .intValue()
                 .clamp(i32::from(MINIMUM_INTENSITY), i32::from(MAXIMUM_INTENSITY))
                 as u8;
-            set_controls(open, &theme);
+            show_theme(&open.count, &open.wells, &open.strength, &theme);
         }
         self.save_theme(Some(theme));
     }
@@ -119,7 +119,7 @@ impl BrowserWindowController {
             .as_ref()
             .map(read_controls);
         if let Some(open) = self.ivars().theme_panel.borrow().as_ref() {
-            show_wells(open);
+            show_wells(&open.count, &open.wells);
         }
         if let Some(theme) = theme {
             self.save_theme(Some(theme));
@@ -250,7 +250,7 @@ fn preset_grid(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
         for (column, preset) in presets.iter().enumerate() {
             let button = unsafe {
                 NSButton::buttonWithImage_target_action(
-                    &swatch(preset.colors, mtm),
+                    &swatch(preset.colors),
                     Some(target),
                     Some(sel!(themePresetChosen:)),
                     mtm,
@@ -283,10 +283,6 @@ fn control_row(name: Text, control: &NSView, mtm: MainThreadMarker) -> Retained<
 }
 
 /// Shows `theme` in the panel's controls.
-fn set_controls(open: &ThemePanel, theme: &Theme) {
-    show_theme(&open.count, &open.wells, &open.strength, theme);
-}
-
 fn show_theme(
     count: &NSPopUpButton,
     wells: &[Retained<NSColorWell>],
@@ -298,15 +294,11 @@ fn show_theme(
         well.setColor(&user_color(red, green, blue));
     }
     strength.setIntValue(i32::from(theme.intensity));
-    show_wells_for(count, wells);
+    show_wells(count, wells);
 }
 
 /// Only as many wells as the colour count shows.
-fn show_wells(open: &ThemePanel) {
-    show_wells_for(&open.count, &open.wells);
-}
-
-fn show_wells_for(count: &NSPopUpButton, wells: &[Retained<NSColorWell>]) {
+fn show_wells(count: &NSPopUpButton, wells: &[Retained<NSColorWell>]) {
     let shown = usize::try_from(count.indexOfSelectedItem()).unwrap_or(0) + 1;
     for (index, well) in wells.iter().enumerate() {
         well.setHidden(index >= shown);
@@ -343,7 +335,7 @@ fn read_controls(open: &ThemePanel) -> Theme {
 }
 
 /// A rounded swatch of a preset's gradient.
-fn swatch(colors: &[&str], _mtm: MainThreadMarker) -> Retained<NSImage> {
+fn swatch(colors: &[&str]) -> Retained<NSImage> {
     let colors: Vec<Retained<NSColor>> = colors
         .iter()
         .filter_map(|color| parse_hex(color))

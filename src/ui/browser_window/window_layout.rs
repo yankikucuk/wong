@@ -151,10 +151,9 @@ impl WindowLayout {
         );
         reveal_edge.setHidden(true);
 
-        let width = settings::sidebar_width()
-            .unwrap_or(SIDEBAR_DEFAULT_WIDTH)
-            .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH);
-        let sidebar_width = sidebar.widthAnchor().constraintEqualToConstant(width);
+        let sidebar_width = sidebar
+            .widthAnchor()
+            .constraintEqualToConstant(chosen_sidebar_width());
         let handle = SidebarResizeHandle::new(sidebar_width.clone(), mtm);
 
         // Back to front: background, card, sidebar (it floats over the card
@@ -312,9 +311,7 @@ impl WindowLayout {
         let width = if on {
             RAIL_WIDTH
         } else {
-            settings::sidebar_width()
-                .unwrap_or(SIDEBAR_DEFAULT_WIDTH)
-                .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH)
+            chosen_sidebar_width()
         };
         self.sidebar_width.setConstant(width);
         self.rail.set(on);
@@ -467,6 +464,14 @@ impl WindowLayout {
             layer.setShadowOffset(NSSize::new(0.0, -FLOATING_SHADOW_DROP));
         }
     }
+}
+
+/// The sidebar width the user dragged to (or the default), kept within
+/// the sidebar's limits.
+fn chosen_sidebar_width() -> f64 {
+    settings::sidebar_width()
+        .unwrap_or(SIDEBAR_DEFAULT_WIDTH)
+        .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH)
 }
 
 /// Runs `changes` as an animation, then `completion` if given.
