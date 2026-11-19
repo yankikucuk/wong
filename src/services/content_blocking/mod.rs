@@ -1052,6 +1052,7 @@ pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSU
         controller,
         youtube_ads::script_applies(youtube_ads::ScriptConditions {
             category_on: settings::blocking_categories().contains(&Category::YouTubeAds),
+            lists_ready: is_working(&category_status(Category::YouTubeAds)),
             protection_on: settings::protection_enabled(),
             site_switched_off,
             scheme: scheme.as_deref(),

@@ -124,7 +124,10 @@ generic name may mean something else. The offline check
 `forMainFrameOnly: true`, in the page content world, only when all of
 these hold (`youtube_ads::script_applies`, tested as a table):
 
-- the category is on,
+- the category is on and its rule lists are loaded (not refused by
+  WebKit, not still compiling; review L9: the script alone is not what
+  was tested, and a category that "could not be used" must not half
+  work),
 - the switch for all blocking is on,
 - the per-site switch is not off for the destination,
 - the destination is an `https` page whose host is `www.youtube.com` or

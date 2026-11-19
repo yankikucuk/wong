@@ -56,6 +56,11 @@ pub const YOUTUBE_HOSTS: [&str; 2] = ["www.youtube.com", "m.youtube.com"];
 pub struct ScriptConditions<'a> {
     /// The "YouTube ads" category is on.
     pub category_on: bool,
+    /// Its rule lists are loaded (`CategoryStatus::Ready`). The script
+    /// is never attached without them: lists WebKit refused, or still
+    /// compiling, mean the category does not work as a whole, and the
+    /// script alone was not what the research tested (review L9).
+    pub lists_ready: bool,
     /// The switch for all blocking is on (decision 28).
     pub protection_on: bool,
     /// Protection is off for the destination's site (the shield's
@@ -68,13 +73,15 @@ pub struct ScriptConditions<'a> {
 }
 
 /// Whether a main-frame navigation with these conditions gets the script:
-/// the category and protection are on, the site's switch is not off, and
+/// the category and protection are on, its lists are loaded, the site's
+/// switch is not off, and
 /// the destination is an https page on www.youtube.com or m.youtube.com.
 /// wong's own pages (`wong://`), extension pages, local files and every
 /// other host never get it. Private windows and containers decide the
 /// same way: nothing here depends on the window or the data store.
 pub fn script_applies(conditions: ScriptConditions<'_>) -> bool {
     conditions.category_on
+        && conditions.lists_ready
         && conditions.protection_on
         && !conditions.site_switched_off
         && conditions.scheme == Some("https")
@@ -197,6 +204,7 @@ mod tests {
     fn youtube_page() -> ScriptConditions<'static> {
         ScriptConditions {
             category_on: true,
+            lists_ready: true,
             protection_on: true,
             site_switched_off: false,
             scheme: Some("https"),
@@ -217,6 +225,13 @@ mod tests {
                 "category off",
                 ScriptConditions {
                     category_on: false,
+                    ..page
+                },
+            ),
+            (
+                "lists refused or not compiled yet",
+                ScriptConditions {
+                    lists_ready: false,
                     ..page
                 },
             ),
