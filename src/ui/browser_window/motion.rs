@@ -42,7 +42,7 @@ impl BrowserWindowController {
             .filter_map(|row| tabs.get(row.ivars().tab_index).map(|tab| page_key(tab)))
             .collect();
         drop(tabs);
-        let before = self.ivars().listed_rows.replace(listed.clone());
+        let before = self.ivars().listed_rows.replace(listed);
         // The first build of a window shows everything at once.
         if before.is_empty() || !allowed() {
             return;
