@@ -569,7 +569,13 @@ item until phase 2 is installed again.
   says so). `generator::plan` keeps the readable groups when the site
   allows everything they hold and every required set is sure to be met;
   otherwise it draws a random run from the user's classes that the site
-  allows, adding each set the site requires.
+  allows, adding each set the site requires. Every length read from
+  `passwordrules` or a pattern is cut to 128 (`LENGTH_LIMIT`), and
+  without any maximum the longer of the minimum and the user's length is
+  the maximum, so a hostile `minlength: 999999999999999999` can neither
+  overflow an allocation (which would abort wong inside an Objective-C
+  callback) nor make the generator draw for minutes (security review
+  M2).
 - **Fallback.** Rules that cannot be met together (a required set the
   length cannot hold, a single allowed character with `max-consecutive:
   1`, no draw in 1,000 passing) are left out, keeping only the field's

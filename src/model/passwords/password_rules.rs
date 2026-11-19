@@ -21,6 +21,26 @@ use super::generator::{CharacterSet, DIGITS, LOWERCASE, UPPERCASE};
 
 /// The longest attribute read; longer ones are cut there.
 pub const RULES_LIMIT: usize = 1024;
+/// The largest length a site's rules may ask for: every length read from
+/// `passwordrules` or a pattern is cut to this (security review M2), so a
+/// hostile `minlength: 999999999999` can neither overflow an allocation
+/// nor make the generator draw for minutes.
+pub const LENGTH_LIMIT: usize = 128;
+
+/// A whole number of digits, cut to [`LENGTH_LIMIT`]; `None` when it is
+/// not one. Digits too many for any integer type are the limit too.
+fn bounded_length(text: &str) -> Option<usize> {
+    let text = text.trim();
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let value = text.parse::<u128>().unwrap_or(u128::MAX);
+    Some(
+        usize::try_from(value)
+            .unwrap_or(usize::MAX)
+            .min(LENGTH_LIMIT),
+    )
+}
 /// The most `required` lines kept.
 const REQUIRED_LIMIT: usize = 8;
 
@@ -126,7 +146,7 @@ fn read_until(reader: &mut Reader, stop: impl Fn(char) -> bool) -> String {
 fn read_number(reader: &mut Reader) -> Option<usize> {
     let text = read_until(reader, |character| character == ';');
     reader.next();
-    text.trim().parse().ok().filter(|number| *number > 0)
+    bounded_length(&text).filter(|number| *number > 0)
 }
 
 /// The union of the comma-separated classes up to the next `;` (which is
@@ -307,16 +327,16 @@ fn pattern_count(rest: &str) -> Option<(usize, Option<usize>)> {
             let inside = rest.strip_prefix('{')?.strip_suffix('}')?;
             match inside.split_once(',') {
                 None => {
-                    let exact = inside.trim().parse().ok()?;
+                    let exact = bounded_length(inside)?;
                     Some((exact, Some(exact)))
                 }
                 Some((low, high)) => {
-                    let low = low.trim().parse().ok()?;
+                    let low = bounded_length(low)?;
                     let high = high.trim();
                     let high = if high.is_empty() {
                         None
                     } else {
-                        Some(high.parse().ok()?)
+                        Some(bounded_length(high)?)
                     };
                     Some((low, high))
                 }
@@ -418,6 +438,28 @@ mod tests {
         assert!(plus.alphabet.as_ref().unwrap().contains('-'));
         assert!(plus.alphabet.as_ref().unwrap().contains('_'));
         assert_eq!((plus.min_length, plus.max_length), (1, None));
+    }
+
+    #[test]
+    fn hostile_lengths_are_cut_to_the_limit() {
+        let rules = parse(
+            "minlength: 999999999999999999; maxlength: 99999999999999999999999999999999999999999;",
+        );
+        assert_eq!(rules.min_length, Some(LENGTH_LIMIT));
+        assert_eq!(rules.max_length, Some(LENGTH_LIMIT));
+        assert_eq!(
+            parse("max-consecutive: 4000000000;").max_consecutive,
+            Some(LENGTH_LIMIT)
+        );
+        let pattern = parse_pattern("[a-z]{99999999999,}").unwrap();
+        assert_eq!(
+            (pattern.min_length, pattern.max_length),
+            (LENGTH_LIMIT, None)
+        );
+        let exact = parse_pattern("[a-z]{1000000}").unwrap();
+        assert_eq!(exact.max_length, Some(LENGTH_LIMIT));
+        assert_eq!(parse("minlength: 1e9;").min_length, None);
+        assert_eq!(parse("minlength: -5;").min_length, None);
     }
 
     #[test]

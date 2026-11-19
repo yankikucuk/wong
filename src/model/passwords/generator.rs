@@ -26,7 +26,7 @@
 
 use std::collections::BTreeSet;
 
-use super::password_rules::{PasswordRules, PatternRule};
+use super::password_rules::{LENGTH_LIMIT, PasswordRules, PatternRule};
 use super::secret::Secret;
 
 /// Consonants of the readable groups: no `l` (reads as `1` or `I`) and no
@@ -577,7 +577,7 @@ pub fn plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
     }
     let rules = site.password_rules.as_ref();
     let pattern = site.pattern.as_ref();
-    let Some((minimum, maximum)) = length_bounds(site, rules, pattern) else {
+    let Some((minimum, maximum)) = length_bounds(settings, site, rules, pattern) else {
         return length_only_plan(settings, site);
     };
     let allowed = allowed_alphabet(rules, pattern);
@@ -630,7 +630,7 @@ pub fn length_only_plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
             Plan::Unavailable => Plan::Unavailable,
         };
     }
-    let Some((minimum, maximum)) = length_bounds(&plain, None, None) else {
+    let Some((minimum, maximum)) = length_bounds(settings, &plain, None, None) else {
         return Plan::Unavailable;
     };
     match random_recipe(settings, minimum, maximum, None, &[], None) {
@@ -644,8 +644,11 @@ pub fn length_only_plan(settings: GeneratorSettings, site: &SiteRules) -> Plan {
 }
 
 /// The shortest and longest password every limit allows, or `None` when
-/// they contradict each other.
+/// they contradict each other. Both are cut to [`LENGTH_LIMIT`] (security
+/// review M2); without any maximum, the longer of the minimum and the
+/// user's length is the maximum, never an unbounded one.
 fn length_bounds(
+    settings: GeneratorSettings,
     site: &SiteRules,
     rules: Option<&PasswordRules>,
     pattern: Option<&PatternRule>,
@@ -659,7 +662,7 @@ fn length_bounds(
     .flatten()
     .max()
     .unwrap_or(1)
-    .max(1);
+    .clamp(1, LENGTH_LIMIT);
     let maximum = [
         site.max_length,
         rules.and_then(|rules| rules.max_length),
@@ -668,7 +671,8 @@ fn length_bounds(
     .into_iter()
     .flatten()
     .min()
-    .unwrap_or(usize::MAX);
+    .unwrap_or_else(|| minimum.max(settings.length))
+    .min(LENGTH_LIMIT);
     (minimum <= maximum).then_some((minimum, maximum))
 }
 
@@ -1166,6 +1170,51 @@ pub mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn hostile_lengths_neither_crash_nor_hang() {
+        let started = std::time::Instant::now();
+        for rules in [
+            "minlength: 999999999999999999;",
+            "minlength: 1000000; maxlength: 2000000;",
+            "required: [a]; required: [b]; minlength: 99999999999999999999999;",
+        ] {
+            let site = SiteRules {
+                password_rules: Some(password_rules::parse(rules)),
+                ..SiteRules::default()
+            };
+            let generated =
+                generate_for(GeneratorSettings::DEFAULT, &site, &mut TestSource(3)).unwrap();
+            assert!(generated.password.expose().len() <= LENGTH_LIMIT, "{rules}");
+        }
+        let pattern = SiteRules {
+            pattern: password_rules::parse_pattern("[a-z]{99999999999,}"),
+            ..SiteRules::default()
+        };
+        let generated =
+            generate_for(GeneratorSettings::DEFAULT, &pattern, &mut TestSource(4)).unwrap();
+        assert_eq!(generated.password.expose().len(), LENGTH_LIMIT);
+        let field = SiteRules {
+            min_length: Some(4096),
+            ..SiteRules::default()
+        };
+        let generated =
+            generate_for(GeneratorSettings::DEFAULT, &field, &mut TestSource(5)).unwrap();
+        assert!(generated.password.expose().len() <= LENGTH_LIMIT);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn an_unbounded_maximum_is_the_users_length() {
+        let site = SiteRules {
+            pattern: password_rules::parse_pattern("[a-z0-9]+"),
+            ..SiteRules::default()
+        };
+        let Plan::Generate { recipe, .. } = plan(GeneratorSettings::DEFAULT, &site) else {
+            panic!("a plan");
+        };
+        assert_eq!(recipe.length(), GeneratorSettings::DEFAULT.length);
     }
 
     #[test]
