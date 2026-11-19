@@ -9,8 +9,9 @@
 //! needed.
 //!
 //! Debug builds started with [`TEST_AUTHENTICATOR_ARGUMENT`] use
-//! [`TestAuthenticator`] instead, which says yes without any prompt and
-//! logs each request, so a test run never shows the owner a Touch ID
+//! [`TestAuthenticator`] instead, which says yes without any prompt (or no,
+//! while the file named by `--wong-test-authenticator-refuse-file=` exists)
+//! and logs each request, so a test run never shows the owner a Touch ID
 //! sheet. It does not exist in release builds (`#[cfg(debug_assertions)]`).
 
 use std::cell::{Cell, RefCell};
@@ -106,9 +107,32 @@ pub struct TestAuthenticator;
 #[cfg(debug_assertions)]
 impl Authenticator for TestAuthenticator {
     fn authenticate(&self, reason: &str, done: Box<dyn FnOnce(bool)>) {
+        if refusal_requested() {
+            eprintln!("wong test authenticator: refused \"{reason}\"");
+            done(false);
+            return;
+        }
         eprintln!("wong test authenticator: approved \"{reason}\"");
         done(true);
     }
+}
+
+/// Debug builds only: the launch argument naming a file whose presence
+/// makes [`TestAuthenticator`] refuse, as a cancelled Touch ID would (the
+/// GUI check of decision 84's cancel path). The path is never logged.
+#[cfg(debug_assertions)]
+const TEST_REFUSE_ARGUMENT: &str = "--wong-test-authenticator-refuse-file=";
+
+/// Whether the refusal file named at launch exists now.
+#[cfg(debug_assertions)]
+fn refusal_requested() -> bool {
+    std::env::args()
+        .find_map(|argument| {
+            argument
+                .strip_prefix(TEST_REFUSE_ARGUMENT)
+                .map(std::path::PathBuf::from)
+        })
+        .is_some_and(|file| file.exists())
 }
 
 /// Whether this debug build was started with
