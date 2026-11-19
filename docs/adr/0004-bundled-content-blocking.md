@@ -40,7 +40,8 @@ never load unprotected.
 - **Per-site switch.** The shield in the toolbar turns protection off for a
   site (stored in `ProtectionDisabledSites`). Before every main-frame
   navigation the tab's content controller gets the lists attached or
-  removed for the destination site.
+  removed for the destination site; since ADR 0035 (F05) only when what
+  it has differs from what the site needs.
 
 ## Precompiled lists in the app: tried and reverted (2026-11-13)
 

@@ -55,3 +55,16 @@ change, navigate); each was refused.
   style; the rest of the interface stays native AppKit.
 - Clearing history removes history rows only; cookies and site data are a
   separate setting (planned with the settings window).
+
+## Later changes
+
+- History retention is a setting (decision 23, default 30 days); expired
+  visits go at launch, once a day and when the setting changes.
+- History > Clear History… asks for a period and the kinds of data,
+  cookies and site data among them (ADR 0010, `services/browsing_data.rs`).
+- The pages show a site's icon where wong keeps one for a bookmark or a
+  saved tab, read from disk through `api/icon` (ADR 0034, step S5); a
+  letter badge stands in otherwise. Opening History still contacts no
+  website.
+- `wong://start` (the new tab page) and `wong://source` (page source,
+  decision 57) are served the same way.

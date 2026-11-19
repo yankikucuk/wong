@@ -37,3 +37,17 @@ Status: accepted
   Downloads folder remains the record.
 - Readability updates are manual: replace the vendored files and run the
   tests.
+
+## Later changes
+
+- Downloads go to the folder chosen in Settings, or a save panel names
+  each file (decision 57); the standard Downloads folder is the default
+  and the fallback.
+- Running downloads can be paused and resumed; the data to go on with is
+  kept in memory only, and quitting stops them (ADR 0036).
+- A site's first download asks whether it may download (decision 53b).
+- Private windows each keep their own list (ADR 0035, F27), and their
+  files' quarantine data leaves out where they came from (ADR 0036).
+- The reader page's policy is `default-src 'none'` (scripts, forms and
+  everything else but its style, https images, media and fonts) and every
+  `<meta>` of the article is removed (decision 53h).
