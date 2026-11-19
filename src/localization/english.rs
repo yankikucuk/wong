@@ -222,6 +222,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsListsNeverChecked => {
             "Never checked; the lists that came with wong are in use."
         }
+        Text::SettingsUpdateListsNothingInUse => {
+            "Update Lists is off: YouTube ads, the only category on, has no list to fetch."
+        }
         Text::SettingsListsPrivacyNote => {
             "Each list's server sees your IP address and the time, your network sees the servers' names, and which lists you fetch shows the categories you use; nothing is downloaded unless you press the button."
         }

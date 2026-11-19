@@ -225,6 +225,9 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsListsNeverChecked => {
             "Hiç denetlenmedi; wong ile gelen listeler kullanılıyor."
         }
+        Text::SettingsUpdateListsNothingInUse => {
+            "Listeleri Güncelle kapalı: açık tek kategori olan YouTube reklamlarının indirilecek listesi yok."
+        }
         Text::SettingsListsPrivacyNote => {
             "Her listenin sunucusu IP adresini ve saati görür, ağın sunucuların adlarını görür, indirdiğin listeler de hangi kategorileri kullandığını gösterir; sen düğmeye basmadıkça hiçbir şey indirilmez."
         }

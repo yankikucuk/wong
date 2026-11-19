@@ -72,9 +72,13 @@ took 80 ms.
 
 There is **no list address**. The lists and the script change only with
 app releases (decision 88: "updates of the script come only with app
-releases"). "Update Lists" skips the category (it counts as no category
-in use), and Settings > Filter lists shows it as "Written for wong ·
-updated with wong, not by Update Lists".
+releases"). "Update Lists" skips the category. When it is the only
+category on, "Update Lists" has nothing to fetch: the button is off and
+a line says why ("YouTube ads, the only category on, has no list to
+fetch"), and only "Update All Lists" fetches every list (review L6; the
+first version fetched every list then, as with nothing on). Settings >
+Filter lists shows the category as "Written for wong · updated with
+wong, not by Update Lists".
 
 ### How the script works
 

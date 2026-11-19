@@ -369,6 +369,8 @@ rather than the one that catches these.
   (`Category::own_rule_lists`, compiled as they are, without the
   converter) and a page script on www.youtube.com and m.youtube.com,
   attached by `configure_for_page` together with the lists. It has no
-  list address: "Update Lists" skips it and counts it as no category in
-  use, and Settings > Filter lists says it is updated with wong. The
+  list address: "Update Lists" skips it; with it the only category on,
+  "Update Lists" is off and fetches nothing (only "Update All Lists"
+  fetches then), and Settings > Filter lists says it is updated with
+  wong. The
   "Categories" table above lists the filter-list categories only.

@@ -261,24 +261,29 @@ fn test_base_address(arguments: impl IntoIterator<Item = String>) -> Option<Stri
 
 /// The lists `scope` covers. With every category off, "in use" means
 /// none, so all lists are fetched instead. A category of wong's own rule
-/// lists ("YouTube ads", ADR 0051) has no list to fetch: it is skipped,
-/// and counts as none in use.
+/// lists ("YouTube ads", ADR 0051) has no list to fetch and is skipped;
+/// when it is the only kind on, "Update Lists" fetches nothing at all
+/// (review L6) and Settings turns the button off
+/// ([`update_lists_has_lists`]); only "Update All Lists" fetches every
+/// list then.
 fn lists_in(scope: Scope) -> Vec<&'static FilterList> {
     lists_for(scope, &settings::blocking_categories())
 }
 
 /// [`lists_in`] for the categories `enabled`.
 fn lists_for(scope: Scope, enabled: &[Category]) -> Vec<&'static FilterList> {
-    let in_use: Vec<Category> = enabled
-        .iter()
-        .copied()
-        .filter(|category| !category.lists().is_empty())
-        .collect();
     let categories = match scope {
-        Scope::CategoriesInUse if !in_use.is_empty() => in_use,
-        Scope::AllLists | Scope::CategoriesInUse => Category::ALL.to_vec(),
+        Scope::AllLists => Category::ALL.to_vec(),
+        Scope::CategoriesInUse if enabled.is_empty() => Category::ALL.to_vec(),
+        Scope::CategoriesInUse => enabled.to_vec(),
     };
     categories.into_iter().flat_map(Category::lists).collect()
+}
+
+/// Whether "Update Lists" has any list to fetch now: false when the only
+/// categories on are wong's own ("YouTube ads"), which have no address.
+pub fn update_lists_has_lists() -> bool {
+    !lists_in(Scope::CategoriesInUse).is_empty()
 }
 
 /// Seconds since 1970.
@@ -310,6 +315,12 @@ pub fn start(scope: Scope, on_change: fn()) {
     if RUNNING.get() {
         return;
     }
+    let lists = lists_in(scope);
+    if lists.is_empty() {
+        // Nothing to fetch (only wong's own categories are on): no
+        // request, no "last check" recorded.
+        return;
+    }
     let Some(store) = ListStore::default_location() else {
         return;
     };
@@ -317,7 +328,7 @@ pub fn start(scope: Scope, on_change: fn()) {
     CANCELLED.set(false);
     let run = Rc::new(Run {
         store,
-        lists: lists_in(scope),
+        lists,
         next: Cell::new(0),
         results: RefCell::new(BTreeMap::new()),
         candidates: RefCell::new(Vec::new()),
@@ -529,7 +540,7 @@ mod tests {
 
     /// "YouTube ads" has no list address (ADR 0051): Update Lists never
     /// fetches anything for it, and with only it on, the button fetches
-    /// every list as with nothing on.
+    /// nothing (review L6); Update All Lists still fetches every list.
     #[test]
     fn update_lists_skips_youtube_ads() {
         let ids = |lists: Vec<&'static FilterList>| -> Vec<&'static str> {
@@ -544,8 +555,9 @@ mod tests {
         );
         let every = ids(lists_for(Scope::AllLists, &[]));
         assert_eq!(every.len(), catalog::LISTS.len());
+        assert!(lists_for(Scope::CategoriesInUse, &[Category::YouTubeAds]).is_empty());
         assert_eq!(
-            ids(lists_for(Scope::CategoriesInUse, &[Category::YouTubeAds])),
+            ids(lists_for(Scope::AllLists, &[Category::YouTubeAds])),
             every
         );
         assert_eq!(ids(lists_for(Scope::CategoriesInUse, &[])), every);

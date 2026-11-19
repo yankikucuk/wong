@@ -84,16 +84,27 @@ impl SettingsWindowController {
             status_row = status_row.with_trailing(view);
         } else {
             status_row = status_row
-                .with_trailing(button(Text::SettingsUpdateLists, sel!(updateFilterLists:)))
+                .with_trailing({
+                    let (view, update) = self.row_button(
+                        text(Text::SettingsUpdateLists),
+                        sel!(updateFilterLists:),
+                        mtm,
+                    );
+                    update.setEnabled(updater::update_lists_has_lists());
+                    view
+                })
                 .with_trailing(button(
                     Text::SettingsUpdateAllLists,
                     sel!(updateAllFilterLists:),
                 ));
         }
-        let mut rows = vec![
-            status_row.build(CONTENT_WIDTH, mtm),
-            note_row(Text::SettingsListsPrivacyNote, mtm),
-        ];
+        let mut rows = vec![status_row.build(CONTENT_WIDTH, mtm)];
+        if !updater::update_lists_has_lists() {
+            // Only "YouTube ads" is on: it has no list to fetch, so the
+            // plain button would fetch nothing (review L6).
+            rows.push(note_row(Text::SettingsUpdateListsNothingInUse, mtm));
+        }
+        rows.push(note_row(Text::SettingsListsPrivacyNote, mtm));
         for fact in &facts {
             let (homepage_button, homepage) = self.row_button(
                 text(Text::SettingsListHomepage),

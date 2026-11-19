@@ -200,6 +200,8 @@ pub enum Text {
     SettingsListsLastCheck,
     SettingsListsNeverChecked,
     SettingsListsPrivacyNote,
+    /// Why "Update Lists" is off while only wong's own categories are on.
+    SettingsUpdateListsNothingInUse,
     SettingsListsLicenceNote,
     SettingsListHomepage,
     /// Contains `{version}`.
