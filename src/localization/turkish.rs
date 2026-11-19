@@ -215,7 +215,7 @@ pub fn text(key: Text) -> &'static str {
             "Hiç denetlenmedi; wong ile gelen listeler kullanılıyor."
         }
         Text::SettingsListsPrivacyNote => {
-            "Her listenin sunucusu IP adresini ve isteğin saatini görür; sen düğmeye basmadıkça hiçbir şey indirilmez."
+            "Her listenin sunucusu IP adresini ve saati görür, ağın sunucuların adlarını görür, indirdiğin listeler de hangi kategorileri kullandığını gösterir; sen düğmeye basmadıkça hiçbir şey indirilmez."
         }
         Text::SettingsListsLicenceNote => {
             "AdGuard Turkish GPL-3.0 lisanslıdır; lisans metni wong ile birlikte Contents/Resources/FilterLists içinde gelir."

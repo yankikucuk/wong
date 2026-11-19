@@ -202,8 +202,10 @@ store, no cache and no credential store, so no cookie, `If-None-Match` or
 `If-Modified-Since` is ever sent; the User-Agent is just "wong" and
 `Accept-Language` is "en" for everyone. Lists are
 fetched one at a time. The request reveals the Mac's IP address and the
-time to each list's host; Settings says so in one sentence beside the
-buttons.
+time to each list's host; DNS and the TLS handshake reveal the hosts'
+names to the network; and which lists are fetched reveals which
+categories are on (Update Lists fetches only theirs). Settings says so
+in one sentence beside the buttons (security review).
 
 **Safeguards.** A downloaded copy replaces the one in use only after
 every check passes (`updater::check_download`, then the category's own

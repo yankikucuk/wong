@@ -214,7 +214,7 @@ pub fn text(key: Text) -> &'static str {
             "Never checked; the lists that came with wong are in use."
         }
         Text::SettingsListsPrivacyNote => {
-            "Each list's server sees your IP address and the time of the request; nothing is downloaded unless you press the button."
+            "Each list's server sees your IP address and the time, your network sees the servers' names, and which lists you fetch shows the categories you use; nothing is downloaded unless you press the button."
         }
         Text::SettingsListsLicenceNote => {
             "AdGuard Turkish is under the GPL-3.0; its text ships with wong, in Contents/Resources/FilterLists."

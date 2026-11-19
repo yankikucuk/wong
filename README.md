@@ -553,7 +553,9 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
   without cookies, checked for size, header, filter count and that WebKit
   compiles them, and kept beside the bundled copies, which **Use Bundled
   Lists** brings back. Each list's server then sees your IP address and
-  the time; nothing is ever fetched by itself
+  the time, the network sees the servers' names (DNS and TLS), and which
+  lists are fetched shows which categories are on; nothing is ever
+  fetched by itself
   ([ADR 0050](docs/adr/0050-blocking-categories.md)).
 - Hosts on WebKit's list of sites known to support HTTPS are upgraded from
   `http://` to `https://` before any request is sent. Other `http://`
