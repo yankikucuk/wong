@@ -1,0 +1,63 @@
+#!/bin/sh
+# The release check of the "YouTube ads" category (ADR 0051). Run it by
+# hand before every release; it is never part of `cargo test`.
+#
+#   scripts/youtube-ads-check/run.sh            offline check + three-video check
+#   scripts/youtube-ads-check/run.sh offline    offline check only (no network)
+#   scripts/youtube-ads-check/run.sh baseline   also run each video without
+#                                               the category, to see that the
+#                                               videos still get ads at all
+#
+# The video runs load real youtube.com pages: each one is a fresh,
+# non-persistent, signed-out web view, muted. Results go to a new folder
+# under $TMPDIR (printed at the end), never into the repository.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+repository=$(cd "$here/../.." && pwd)
+script="$repository/src/services/content_blocking/youtube_ads/youtube-ads.js"
+what=${1:-videos}
+
+echo "== Offline check of the page script"
+node "$here/offline-check.mjs" "$script"
+[ "$what" = offline ] && exit 0
+
+results=$(mktemp -d "${TMPDIR:-/tmp}/youtube-ads-check.XXXXXX")
+mkdir -p "$results/shots"
+probe="$results/ytprobe"
+echo "== Building ytprobe"
+swiftc -O -swift-version 5 -o "$probe" "$here/ytprobe.swift"
+
+# The research videos (ADR 0051, "Release checklist"): two music videos,
+# which get a pre-roll for nearly every signed-out viewer, and a 25-minute
+# video, which also has mid-roll breaks. Then a search page for ad cards.
+music_one='https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+music_two='https://www.youtube.com/watch?v=kJQP7kiw5Fk'
+long_video='https://www.youtube.com/watch?v=0e3GPea1Tyg'
+search='https://www.youtube.com/results?search_query=laptop'
+
+# run <label> <mode> <address> <seconds> [--feed]
+run() {
+    label=$1 mode=$2 address=$3 seconds=$4
+    shift 4
+    printf '%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "$label" "$mode" "$seconds" "$address" \
+        >> "$results/network-log.tsv"
+    "$probe" --repository "$repository" --mode "$mode" --url "$address" --label "$label" \
+        --seconds "$seconds" --shots "$results/shots" "$@" | tee -a "$results/runs.jsonl"
+}
+
+echo "== Three-video check (category on: rules and script)"
+if [ "$what" = baseline ]; then
+    run music-one-baseline baseline "$music_one" 60
+fi
+run music-one full "$music_one" 60
+run music-two full "$music_two" 60
+if [ "$what" = baseline ]; then
+    run long-baseline baseline "$long_video" 90
+fi
+run long full "$long_video" 90
+run search full "$search" 30 --feed
+
+echo "== Verdict"
+python3 -I "$here/verdict.py" "$results/runs.jsonl"
+echo "Results, screenshots and the network log: $results"
