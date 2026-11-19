@@ -26,9 +26,9 @@
  *
  * The page asks for its data again whenever it may have changed
  * elsewhere: when it becomes visible, when its window or the pointer comes
- * back to it, and at each new minute. It redraws only when the answer
- * differs, so keyboard focus is not disturbed for nothing; when it does
- * redraw, focus returns to the same control.
+ * back to it, and at each new minute while it is shown. It redraws only
+ * when the answer differs, so keyboard focus is not disturbed for
+ * nothing; when it does redraw, focus returns to the same control.
  *
  * Every link carries `tabIndex = 0`: WebKit leaves links out of the Tab
  * order unless the user turned on "Press Tab to highlight each item", and
@@ -128,8 +128,10 @@ function clock(language, hour12) {
     const untilNextMinute = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds());
     clockTimer = window.setTimeout(() => {
       tick();
-      // A good moment to notice changes made elsewhere.
-      refresh();
+      // A good moment to notice changes made elsewhere. A page in a tab
+      // that is not shown waits: becoming visible asks anyway, and every
+      // ask has the app read the library on its main thread.
+      if (document.visibilityState === "visible") refresh();
     }, untilNextMinute + 50);
   };
   tick();
