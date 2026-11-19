@@ -360,3 +360,15 @@ as `body {padding-top:0;}`). The converter now skips selectors that are
 not well formed (unclosed brackets or quotes, braces, a dangling
 combinator), so the "WebKit compiles the result" check is a last guard
 rather than the one that catches these.
+
+## Later changes
+
+- **"YouTube ads" (decision 88, [ADR 0051](0051-youtube-ads.md)).** A
+  seventh category, off by default. It is the first that is not made of
+  filter lists: it brings two rule lists wong wrote in WebKit's own JSON
+  (`Category::own_rule_lists`, compiled as they are, without the
+  converter) and a page script on www.youtube.com and m.youtube.com,
+  attached by `configure_for_page` together with the lists. It has no
+  list address: "Update Lists" skips it and counts it as no category in
+  use, and Settings > Filter lists says it is updated with wong. The
+  "Categories" table above lists the filter-list categories only.

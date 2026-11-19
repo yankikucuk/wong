@@ -543,8 +543,9 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
   applied by WebKit before a request leaves the page: **Ads** (EasyList)
   and **Trackers** (EasyPrivacy) are on by default; **Cookie notices**
   (EasyList Cookie), **Social widgets** (Fanboy Social), **Annoyances**
-  (four EasyList annoyance lists) and **Turkish sites** (AdGuard Turkish)
-  are switches in Settings > Privacy. The shield inside the address field
+  (four EasyList annoyance lists), **Turkish sites** (AdGuard Turkish)
+  and **YouTube ads** (wong's own rules and page script, below) are
+  switches in Settings > Privacy. The shield inside the address field
   shows the state and turns protection off for one site when a site
   misbehaves; one switch in Settings turns all blocking off. The lists ship
   with the app (see [`filter-lists/README.md`](filter-lists/README.md) for
@@ -557,6 +558,18 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
   lists are fetched shows which categories are on; nothing is ever
   fetched by itself
   ([ADR 0050](docs/adr/0050-blocking-categories.md)).
+- **YouTube ads** (off by default) removes pre-rolls and ad cards on
+  www.youtube.com and m.youtube.com. Rules alone cannot do it there, so
+  besides two rule lists written for wong it adds a small script to
+  YouTube's pages that deletes the ad decisions from the player's data
+  before the player reads them; it talks to nothing, sends nothing and
+  changes nothing on any other site. YouTube changes how it serves ads
+  often, so it can stop working or stop videos from playing until the
+  next wong release: turn it off then. Its rules and script change only
+  with app releases, never through **Update Lists**; each release is
+  checked with `scripts/youtube-ads-check/run.sh`. Blocking YouTube's
+  ads is against YouTube's terms; the switch is your choice
+  ([ADR 0051](docs/adr/0051-youtube-ads.md)).
 - Hosts on WebKit's list of sites known to support HTTPS are upgraded from
   `http://` to `https://` before any request is sent. Other `http://`
   pages are not opened: wong cancels them before anything is sent and the
@@ -961,7 +974,8 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
   for single sites (pop-up windows, autoplay, JavaScript, zoom), each
   with Forget.
 - **Privacy:** content blocking (one switch for everything, one per
-  category), the filter lists with their maintainers, licences, versions,
+  category, with a note under YouTube ads that it can break), the filter
+  lists with their maintainers, licences, versions,
   **Update Lists**, **Update All Lists** and **Use Bundled Lists**, the
   sites where protection is off,
   how long history is kept (one day to forever, 30 days by default), the
@@ -1203,6 +1217,7 @@ src/
       filter_converter.rs    Adblock Plus -> WebKit rules, split or refused at the limit (tested)
       list_store.rs          updated copies in Application Support (tested)
       updater.rs             the user's "Update Lists" button and its checks (tested)
+      youtube_ads/           "YouTube ads": wong's own rule lists and page script, when it is attached (tested)
     library/                 history, bookmarks, suggestions in SQLite (tested)
       history.rs             browsing history: one row per visit (tested)
       bookmarks.rs           bookmarks and their folders as a tree (tested)
@@ -1378,6 +1393,7 @@ packaging/*.lproj/           camera, microphone, location prompt texts (en, tr)
 scripts/
   bundle.sh                  build, sign, notarize, make the DMG
   update-filter-lists.sh     refresh every bundled list before a release
+  youtube-ads-check/         release check of the "YouTube ads" category (by hand, uses youtube.com)
   make-app-icon.swift        logo -> app icon on Apple's icon grid
 docs/adr/                    architecture decisions
 ```
@@ -1433,6 +1449,7 @@ docs/adr/                    architecture decisions
 - [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
 - [0048: A built-in password manager, phases 1 and 2](docs/adr/0048-password-manager.md)
 - [0050: Content blocking by category, and a user-started list update](docs/adr/0050-blocking-categories.md)
+- [0051: A "YouTube ads" category with its own rules and page script](docs/adr/0051-youtube-ads.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

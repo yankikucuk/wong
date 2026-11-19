@@ -1277,3 +1277,33 @@ Still open:
   validators; the system's networking stack still adds `Accept: */*`,
   `Accept-Encoding` and `Connection` by itself (ADR 0050,
   "Measurements"). They are the same on every Mac.
+
+### From the YouTube ads category (decision 88, ADR 0051)
+
+- **It will break, and stays broken until a release.** YouTube changes
+  its player often; the rules and the script change only with wong
+  releases (no self-hosted list, by decision). Expect ads to come back,
+  or in the worst case videos to stall, until the next release. The
+  Settings note says to turn the category off then. Run
+  `scripts/youtube-ads-check/run.sh baseline` before every release.
+- **Server-side ad insertion would defeat it.** If YouTube stitches ads
+  into the video stream, there is nothing to remove; not seen on
+  2026-11-19.
+- **Mid-roll removal is not proven.** No mid-roll came in any observed
+  run, with or without the category.
+- **Only signed out was tested.** Signed-in accounts may get YouTube's
+  "ad blockers are not allowed" warning or playback limits; none was seen
+  signed out.
+- **Only www.youtube.com and m.youtube.com.** YouTube Music, Studio and
+  YouTube players embedded in other sites keep their ads.
+- **A change reaches an open YouTube tab at its next page load.** The
+  script is attached before each main-frame navigation; YouTube's own
+  in-page navigation keeps what the page started with, so after turning
+  the category on, reload an open YouTube tab.
+- **The password fill was not re-tried in the GUI check.** After toggling,
+  the check proved that every other user script (tab sound, Boosts and
+  Zaps, page scroll, page menu, JSON, passwords) was still on the
+  controller, by count and by object identity (a debug assertion); it did
+  not fill a login on the local https test page, to keep away from the
+  Keychain.
+
