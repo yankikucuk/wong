@@ -762,17 +762,22 @@ impl BrowserWindowController {
     }
 
     // MARK: History
-    /// Adds a finished page load to the history. Private windows and wong's
-    /// own pages are never recorded.
-    pub(super) fn record_visit(&self, web_view: &WKWebView) {
-        if self.ivars().mode == BrowsingMode::Private
-            || self.shows_reader(web_view)
+    /// Whether `web_view` shows a page wong generated with the site's
+    /// address as its base (`page_overrides`): the reader view or an
+    /// error page.
+    fn shows_generated_page(&self, web_view: &WKWebView) -> bool {
+        self.shows_reader(web_view)
             || self
                 .ivars()
                 .error_pages
                 .borrow()
                 .is_active(page_key(web_view))
-        {
+    }
+
+    /// Adds a finished page load to the history. Private windows and wong's
+    /// own pages are never recorded.
+    pub(super) fn record_visit(&self, web_view: &WKWebView) {
+        if self.ivars().mode == BrowsingMode::Private || self.shows_generated_page(web_view) {
             return;
         }
         let Some(url) = web_page_url(web_view) else {
@@ -787,8 +792,13 @@ impl BrowserWindowController {
     /// Keeps the latest visit's title current when a page changes it.
     /// The title is written once it has stayed the same for a moment
     /// (`model::pending_titles`), not at every change.
+    ///
+    /// A page wong generated in the tab (the reader view, an error page)
+    /// has the site's address but a title of its own ("Can't find this
+    /// site"); it is not the site's title and is never written, just as
+    /// such a page is never recorded as a visit.
     pub(super) fn record_title(&self, web_view: &WKWebView) {
-        if self.ivars().mode == BrowsingMode::Private {
+        if self.ivars().mode == BrowsingMode::Private || self.shows_generated_page(web_view) {
             return;
         }
         let (Some(url), Some(title)) = (web_page_url(web_view), unsafe { web_view.title() }) else {
