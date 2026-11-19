@@ -83,17 +83,18 @@ pub fn edit(
         .cancel()
         .run_modal(mtm)
         .is_confirmed();
-    let typed_password = secret.input.stringValue().to_string();
-    // The field keeps its text until AppKit frees it; nothing more can
-    // be done about that copy (ADR 0048, "What it does not protect
-    // against").
+    // Held as a `Secret` at once, so it is wiped also when the dialog was
+    // cancelled. The field keeps its text until AppKit frees it; nothing
+    // more can be done about that copy (ADR 0048, "What it does not
+    // protect against").
+    let typed_password = Secret::new(secret.input.stringValue().to_string());
     secret.input.setStringValue(&NSString::new());
     if !confirmed {
         return None;
     }
     Some(EditedLogin {
         username: username.input.stringValue().to_string(),
-        password: Secret::new(typed_password),
+        password: typed_password,
         all_containers: everywhere.state() == NSControlStateValueOn,
         subdomains: subdomains.state() == NSControlStateValueOn
             && subdomains_allowed(&login.origin),

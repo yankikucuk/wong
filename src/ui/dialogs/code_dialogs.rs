@@ -16,6 +16,7 @@ use crate::model::passwords::codes::uri::CodeProblem;
 use crate::model::passwords::codes::{CodeEntry, CodeKind, CodeParameters};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
 use crate::model::passwords::origin::Origin;
+use crate::model::passwords::secret::wipe_string;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
@@ -88,10 +89,27 @@ pub fn ask_source(
         .cancel()
         .run_modal(mtm)
         .is_confirmed();
-    let answer = typed.input.stringValue().to_string();
-    // The field keeps its text until AppKit frees it; clear what can be.
-    typed.input.setStringValue(&NSString::new());
-    confirmed.then(|| (chosen_source(&picker.1, &sources), answer))
+    typed_answer(confirmed, &picker.1, &sources, &typed.input)
+}
+
+/// The source chosen and the text typed, once the dialog closed. The text
+/// may be a secret key, so it is wiped when it is not handed on: the
+/// dialog was cancelled, or another source than the typed one was chosen
+/// (security review L8). The field keeps its text until AppKit frees it;
+/// it is cleared, which is what can be done.
+fn typed_answer(
+    confirmed: bool,
+    picker: &NSPopUpButton,
+    sources: &[CodeSource],
+    field: &objc2_app_kit::NSTextField,
+) -> Option<(CodeSource, String)> {
+    let mut answer = field.stringValue().to_string();
+    field.setStringValue(&NSString::new());
+    let source = chosen_source(picker, sources);
+    if !confirmed || source != CodeSource::Typed {
+        wipe_string(&mut answer);
+    }
+    confirmed.then_some((source, answer))
 }
 
 /// Asks where a Google Authenticator export comes from: its pasted link,
@@ -112,9 +130,7 @@ pub fn ask_import_source(mtm: MainThreadMarker) -> Option<(CodeSource, String)> 
         .cancel()
         .run_modal(mtm)
         .is_confirmed();
-    let answer = typed.input.stringValue().to_string();
-    typed.input.setStringValue(&NSString::new());
-    confirmed.then(|| (chosen_source(&picker.1, &sources), answer))
+    typed_answer(confirmed, &picker.1, &sources, &typed.input)
 }
 
 /// The form of a source pop-up and a text field: the form view with the
