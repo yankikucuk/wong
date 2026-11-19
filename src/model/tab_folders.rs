@@ -116,22 +116,34 @@ impl Folders {
             self.members.remove(key);
         }
         let unpinned = order.get(pinned..).unwrap_or_default();
-        for (position, key) in unpinned.iter().enumerate() {
+        // One pass from the end notes the nearest member after each tab,
+        // one from the start the nearest before: this runs before every
+        // refresh of the tab list, and looking both ways from each tab
+        // was quadratic in the number of tabs. A tab that joins a folder
+        // takes the folder of the member before it, so it changes neither
+        // what later tabs find before them nor what earlier ones found
+        // after them.
+        let mut nearest_after: Vec<Option<usize>> = vec![None; unpinned.len()];
+        let mut next_member = None;
+        for (position, key) in unpinned.iter().enumerate().rev() {
+            nearest_after[position] = next_member;
             if self.members.contains_key(key) {
+                next_member = Some(position);
+            }
+        }
+        let mut folder_before: Option<String> = None;
+        for (position, key) in unpinned.iter().enumerate() {
+            if let Some(folder) = self.members.get(key) {
+                folder_before = Some(folder.clone());
                 continue;
             }
-            let before = unpinned[..position]
-                .iter()
-                .rev()
-                .find_map(|other| self.members.get(other));
-            let after = unpinned[position + 1..]
-                .iter()
-                .find_map(|other| self.members.get(other));
+            let folder_after =
+                nearest_after[position].and_then(|after| self.members.get(&unpinned[after]));
             // The nearest members on both sides are in the same folder.
-            if let (Some(before), Some(after)) = (before, after)
-                && before == after
+            if let Some(folder) = &folder_before
+                && folder_after == Some(folder)
             {
-                self.members.insert(*key, before.clone());
+                self.members.insert(*key, folder.clone());
             }
         }
     }
@@ -203,6 +215,26 @@ mod tests {
         folders.tidy(&[1, 2, 3, 4, 5], 0);
         assert!(folders.folder_of(2).is_none());
         assert!(folders.folder_of(4).is_none());
+    }
+
+    #[test]
+    fn long_gaps_fill_and_runs_of_two_folders_stay_apart() {
+        let mut folders = with_folders(&["a", "b"]);
+        folders.add(1, "a");
+        folders.add(5, "a");
+        folders.add(6, "b");
+        folders.add(9, "b");
+        folders.tidy(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0);
+        assert_eq!(
+            folders.members_in("a", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+            vec![1, 2, 3, 4, 5]
+        );
+        assert_eq!(
+            folders.members_in("b", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+            vec![6, 7, 8, 9]
+        );
+        assert!(folders.folder_of(0).is_none());
+        assert!(folders.folder_of(10).is_none());
     }
 
     #[test]
