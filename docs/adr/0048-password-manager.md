@@ -1,12 +1,13 @@
-# 0048: A built-in password manager, phase 1
+# 0048: A built-in password manager, phases 1 and 2
 
 Date: 2026-11-19
 Status: phase 1 built (project decision 80, answers 1A to 8A); the
 findings of its independent security review (M1 to M5, L1 to L11) are
-fixed, see "Security review". Phase 2
-(generator, per-site auto-fill, weak and reused warnings, other CSV
-imports, export) and phase 3 (TOTP, passkeys) are not built. Every phase
-gets an independent security review before it is merged.
+fixed, see "Security review". Phase 2 (generator, per-site auto-fill,
+weak and reused warnings, Chrome, Firefox and Safari CSV imports, export;
+decision 81) is built, see "Phase 2", and waits for its own independent
+security review before it is merged. Phase 3 (TOTP, passkeys) is not
+built and starts with research and a decision page.
 
 Decision 53a once closed passwords ("wong keeps no passwords"). Decision
 80 reopens them on the owner's word, with the rules below. This record
@@ -366,8 +367,11 @@ close button for "not now".
   container and all-container logins; they never see a container's own
   logins.
 
-There is no automatic fill in phase 1. The two triggers are the field
-menu and ⌘\\ (View > Fill Password, listed in Settings > Shortcuts).
+Phase 1 has no automatic fill. Its two triggers are the field menu and
+⌘\\ (View > Fill Password, listed in Settings > Shortcuts). On layouts
+where `\` needs Option (Turkish Q, for example), the shortcut is pressed
+as ⌘⌥ plus the key that types `\`. Phase 2 adds an opt-in auto-fill per
+login under its own rules (see "Phase 2").
 
 ## Settings > Passwords
 
@@ -451,7 +455,10 @@ Import from Bitwarden….
 
 - On the Turkish Q (PC) layout macOS moved ⌘\\ to ⌘, (Settings' key)
   through its automatic key-equivalent localization. Fill Password's
-  item opts out (`main_menu`, `menu_shortcuts::keeps_its_keys`).
+  item opts out (`main_menu`, `menu_shortcuts::keeps_its_keys`). On
+  layouts where `\` is typed with Option (Turkish Q), the shortcut is
+  pressed as ⌘⌥ plus the key that types `\` (confirmed by the owner,
+  2026-11-19).
 - Moving the focus into the password field after a fill reported a new
   focus and opened the field menu again; the script now ignores the
   focus its own fill causes.
@@ -495,3 +502,259 @@ second line. Also, a menu popped up "in" the tab's web view went through
 its context-menu hook, which crashed on the nil event of a menu opened
 by code; the menu now opens through the web view's superview, and the
 hook leaves menus without an event alone.
+
+## Phase 2
+
+Built on decision 81 (b): the generator (7A), per-site auto-fill (3A,
+opt-in), weak and reused warnings (local only), the Chrome, Firefox and
+Safari CSV imports and the CSV export (8A). Every phase 1 guarantee above
+holds unchanged: the isolated content world with the origin from
+`frameInfo` only, the script's live origin check (`location.origin` and
+`self.origin`), the field menu only after a trusted click or ↓ with the
+400 ms grace, the hardened visibility rules, no write from private
+windows, the secret as the authority, fail-closed places and the
+current-host concealed pasteboard. Private windows keep the phase 1 scope
+(decision 81 a).
+
+### Format 3: the auto-fill switch is bound
+
+Logins gain `auto_fill` (default off). It is written into the generic
+attribute **and** into the secret, and `binding_matches` compares it like
+the other switches, so another program that turns it on in the
+attributes makes the item damaged instead of filling it on page load.
+Format 2 items (phase 1) read as "off" in both parts and are written in
+format 3 the next time wong changes them; a format 3 attribute without
+the field, or a format 2 one with it, is unreadable. An older wong build
+lists format 3 items as unreadable (it does not know the version), so
+going back to a phase 1 build after phase 2 wrote an item hides that
+item until phase 2 is installed again.
+
+### The generator (7A)
+
+`model::passwords::generator`, `model::passwords::password_rules`.
+
+- **Default:** 24 letters and digits in four readable groups of six,
+  joined by dashes, 27 characters in all (`maqPo2-surZe3-jukCi4-fehSe2`).
+  A group is consonant, vowel, consonant, Capital, vowel, digit. No `l`,
+  `y`, `0`, `1` or capital vowels, so nothing reads as something else.
+  "24 characters in four groups" is read as 24 characters of content;
+  the dashes come on top.
+- **Randomness:** every position is drawn with `uniform_index`: 32 bits
+  from `SecRandomCopyBytes` (`services::passwords::random`), values at
+  or above the largest multiple of the set's size thrown away, the
+  remainder taken. No modulo bias; a chi-square test over 62,000 draws
+  checks the distribution.
+- **Entropy, computed, not guessed** (`Recipe::entropy_bits`). For the
+  readable groups, the sum of log2 of each position's choices: per group
+  19 · 5 · 19 · 19 · 5 · 8 = 1,371,800, so **81.6 bits** for the default.
+  For a random run (groups off), the passwords holding every required
+  class are counted exactly by inclusion and exclusion: 24 characters of
+  62 with lower, upper and digit required is 142.9 bits. A
+  `max-consecutive` rule removes a few more, which is not subtracted (a
+  fraction of a bit with two or more allowed).
+- **Settings** (Settings > Passwords > Password Generator): length 12 to
+  64 in steps of four, readable groups on or off, symbols on or off
+  (`!#$%&*+.:=?@_~`; with groups, every second group ends in a symbol
+  instead of a digit). An example with its strength is shown. Generating
+  needs no unlock: it shows nothing saved.
+- **Site rules.** The new-password field reports its `maxlength`,
+  `minlength`, `pattern` and `passwordrules`. `password_rules::parse`
+  reads Apple's attribute (`required`, `allowed`, `max-consecutive`,
+  `minlength`, `maxlength`; classes `upper`, `lower`, `digit`,
+  `special`, `ascii-printable`, `unicode`, `[custom]`); unknown parts are
+  left out, never guessed. `parse_pattern` reads one character class
+  with a count (`[A-Za-z0-9]{8,16}`, `\d{6}`, `.{12,}`); a pattern it
+  cannot read is checked by the script against the real `RegExp` before
+  anything is filled, and a refused password is not filled (a dialog
+  says so). `generator::plan` keeps the readable groups when the site
+  allows everything they hold and every required set is sure to be met;
+  otherwise it draws a random run from the user's classes that the site
+  allows, adding each set the site requires.
+- **Fallback.** Rules that cannot be met together (a required set the
+  length cannot hold, a single allowed character with `max-consecutive:
+  1`, no draw in 1,000 passing) are left out, keeping only the field's
+  own length limits; the menu says "The site's password rules could not
+  all be met: check that it accepts this one". A `maxlength` under 12
+  gives a shorter password and the menu says so. A minimum above the
+  maximum offers nothing and says so.
+- **Offer.** The field menu of a new-password field (`autocomplete=
+  "new-password"`; else all password fields of the form but those marked
+  `current-password`; else both of a pair, or all but the first of
+  three; a single one only in a form whose id, name, action or button
+  says it signs up) shows **Use Strong Password** with the password and
+  its bits under it, then **Generate Another**, under the same rules as
+  a login: trusted click or ↓, generations, the 400 ms grace (the items
+  are disabled until it passes), tab on screen. Generate Another makes a
+  new request and shows the menu again.
+- **Fill.** `wongPasswordsFillGenerated` fills the field and the form's
+  other new-password fields (the confirmation), fillable ones only,
+  after the same live origin check as any fill.
+- **Pending offer.** Outside private windows the filled password is kept
+  for its tab (30 minutes at most). When the form is sent, the capture
+  with the same origin and password is marked `generated`, and the normal
+  save or update bar shows, even on a site answered "Never" (the user
+  asked for a new password there; without the bar it would be lost).
+  Nothing is saved without the bar. In a private window the menu says
+  "Private window: this password will not be saved", and nothing is
+  kept.
+
+### Per-site auto-fill (3A, opt-in)
+
+The switch: **Auto-fill on this site** in the save bar (for a new login,
+off each time) and **Auto-fill** in Settings > Passwords > Edit… (behind
+the lock, like every edit). Rows show "auto-fill".
+
+`model::passwords::auto_fill::decide` is the whole rule, pure and tested
+as a table. A login is filled without a click only when, in this order:
+
+1. the window is not private and the tab has a known place;
+2. the report comes from the **main frame** (`WKFrameInfo.isMainFrame`),
+   whose https origin is the address the tab shows (a subframe never
+   auto-fills, not even a same-origin one; the script in a subframe does
+   not even report);
+3. the tab is on screen;
+4. it is the **first try since the page committed** (one per navigation,
+   whatever came of it; same-document navigations do not count again);
+5. the page was **not reached from another origin**: no server redirect
+   on the way had another origin, and no page of another origin started
+   the navigation, by a link, a form, a script or a meta refresh
+   (`NavigationTrail`, from `WKNavigationAction.sourceFrame`,
+   `didStartProvisionalNavigation`,
+   `didReceiveServerRedirectForProvisionalNavigation` and
+   `didCommitNavigation`). wong cannot tell a page's script from the
+   user's click on that page, so it does not try. WebKit names the page
+   on screen as the source frame of wong's own loads too (measured: a
+   typed address had `sourceFrame` set); wong therefore notes its own
+   loads (`password_fill::note_own_load`, from the address field,
+   bookmarks, restored tabs and held loads) and treats them as started
+   by nobody. A navigation wong did not see start counts as from
+   elsewhere;
+6. the login form posts to this **same origin** (or has no action); an
+   action that is not an address (`javascript:`) counts as elsewhere;
+7. **exactly one** login matches the page (`matching::login_matches`,
+   with the container rules); with two or more nothing is filled, even
+   if only one of them is opted in;
+8. that login has auto-fill on;
+9. the manager is **unlocked now** (`LockGate::if_unlocked`). It never
+   asks: a page load must not put a Touch ID prompt on screen.
+
+The script (`wongPasswordsAutoFill`) then checks again, live: main
+frame, `location.origin` and `self.origin`, the form still posting to
+this origin, and the fields still empty (or the user name already the
+same), so nothing the user typed is overwritten; it fills visible fields
+only (`isFillable`). After the fill it watches the form: if its `action`
+changes to another origin, or it is sent with a submit button whose
+`formaction` is elsewhere, the password is taken back out of the field
+before the form's data is collected (the `submit` event comes first).
+A private window's fill writes no last use (M4).
+
+What auto-fill cannot protect against, by design of the opt-in: a script
+of the site's own origin (an XSS on that site) reads a password filled
+into a visible field without a click. This is why it is off by default
+and per login.
+
+### Weak and reused passwords (local only)
+
+`model::passwords::strength`, `PasswordManager::check_security`.
+
+- **When:** Settings > Passwords > Security > **Check Passwords**, after
+  the lock gate. Every password is read once, judged, hashed and wiped.
+- **Weak:** fewer than 8 characters; or on the common list (compared in
+  lower case, also in "leet" spelling and with digits and symbols around
+  a core of four letters or more: `P@ssw0rd`, `Password123!`); or less
+  than 50 bits by a simple estimate (each character adds log2 of the
+  pool its classes span, a repeat or a run like `abc` adds one bit).
+- **The list:** `src/model/passwords/common-passwords.txt`, the first
+  3,000 distinct entries, lower-cased, of
+  `Passwords/Common-Credentials/xato-net-10-million-passwords-10000.txt`
+  in SecLists (github.com/danielmiessler/SecLists, MIT licence, commit
+  0247dfd46495df842868b2ab6a2cce0c75709215; the data is Mark Burnett's
+  ten-million-password set, which he released to the public domain).
+  One entry was left out under the repository's vocabulary rule. 22 KB.
+- **Reused:** HMAC-SHA-256 (CommonCrypto's `CCHmac`) of each password
+  under a 32-byte key from `SecRandomCopyBytes` made for this one check
+  and wiped when it ends; logins with equal values share a password.
+  Only login ids and reasons are kept (`SecurityReport`), never a
+  password or a hash.
+- **Kept:** in memory only, until the manager locks, the unlock runs out
+  (a minute with "every time") or any login changes. Nothing is written.
+- **Shown:** counts ("1 weak · 2 reused · 4 checked"), a switch **Show
+  only weak and reused** that filters the list, and "weak" and "reused"
+  on each row.
+- **No breach check over the network.** Asking a service such as Have I
+  Been Pwned, even with k-anonymity, tells it when and how often this
+  Mac checks passwords and which hash prefixes it holds; decision 5
+  (nothing leaves the Mac unless the user asks) and the threat model
+  ("never sent to any server") rule it out. A bundled list catches the
+  passwords attackers try first without any request.
+
+### Imports: Chrome, Firefox, Safari (8A)
+
+`model::passwords::import::csv_exports` tells a CSV export by its header
+(names compared without case, any order, unknown columns ignored):
+Bitwarden (`type`, `login_uri`, `login_username`, `login_password`),
+Firefox (`url`, `username`, `password`, `httpRealm`,
+`formActionOrigin`), Safari and the Passwords app (`Title`, `URL`,
+`Username`, `Password`), Chrome and other Chromium browsers (`name`,
+`url`, `username`, `password`). Every format goes through
+`ParsedImport::add_login`: the same entry limit, user-name limits,
+https-only mapping, repeat detection, plan (never overwriting), container
+choice, unlock before writing, and the "delete the file" warning.
+Firefox rows with an `httpRealm` are HTTP authentication logins, counted
+as not logins. The menu item is now **Import Passwords…**.
+
+### Export (8A)
+
+1. **Export Passwords…** warns first that the file is not encrypted,
+   holds every password in plain text, should be kept out of synced
+   folders, imported and deleted, and not opened in a spreadsheet.
+2. A save panel starting in Downloads (not Documents or the Desktop,
+   which iCloud may sync), named `wong-passwords.csv`.
+3. A **fresh unlock** (`LockGate::with_fresh_access`): asked every time,
+   even inside the unlock window; refused while another prompt is on
+   screen; a lock during the prompt refuses it.
+4. Bitwarden's CSV columns (`folder,favorite,type,name,notes,fields,
+   reprompt,login_uri,login_username,login_password,login_totp`), every
+   field quoted, CRLF rows, values unchanged
+   (`model::passwords::export`); a test reads an export back through the
+   importer and gets every site, name and password (commas, quotes, line
+   breaks, non-ASCII). Damaged and unreadable items are left out and
+   counted. wong's own switches (container, all containers, subdomains,
+   auto-fill) have no column and are not kept.
+5. `services::passwords::export_file::write_private`: a file the user
+   agreed to replace is removed first; the new one is created with
+   `O_CREAT | O_EXCL` and mode 0600 (no symbolic link followed), synced,
+   and excluded from backups (`NSURLIsExcludedFromBackupKey`). The text
+   is wiped from memory when dropped. Nothing of it is logged; the crash
+   journal says "passwords exported".
+
+### Testing (phase 2)
+
+Unit tests cover the generator (shape, settings, unbiased draws,
+rejection, entropy, every site-rule case, the fallback), the
+`passwordrules` and pattern parsers, the auto-fill table (every rule,
+both ways), the weak and reused checks, each importer with fake
+fixtures (quotes, line breaks, BOM, extra and reordered columns, HTTP
+authentication rows), the export round trip, the private file (0600,
+replaced permissions, no symbolic link followed, backup exclusion), the
+fresh and the prompt-less lock, format 3 and its migration, and the page
+messages. The Keychain round trip (ignored by default) also proves that
+turning auto-fill on in the attributes damages the item.
+
+Debug builds only, besides the phase 1 switches:
+`--wong-test-panel-answer=<file>` answers Settings > Passwords' open and
+save panels with the path written in that file (the system's panels draw
+in a process of their own that input posted to wong cannot reach), and
+the reasons auto-fill skipped a page are written to standard error
+(reasons only, never a site, a name or a password). Every `--wong-test-`
+argument is now kept out of the addresses a launch opens; before, an
+unknown one would have been searched for.
+
+### Not chosen (phase 2)
+
+- Breach checks over the network (see above).
+- Auto-fill into subframes, even same-origin ones: the main frame only.
+- Auto-fill after a navigation another page started: wong cannot tell a
+  script from a click there.
+- Storing the auto-fill choice outside the item (defaults): another
+  program could turn it on without breaking any binding.

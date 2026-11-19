@@ -956,7 +956,50 @@ Performance:
   WebKit (the page's values) make (ADR 0048, threat model).
 - **Import was tested with unit tests only.** The open panel, the
   container choice and the Move to Trash button were not driven in the
-  GUI check.
+  GUI check. (Phase 2 imported a Chrome, a Firefox and a Safari fixture
+  in the app, but the panel's choice came from the debug-only
+  `--wong-test-panel-answer`; see below.)
 - **Registrable domains.** "Also subdomains" covers hosts under the
   saved host, never its parent or siblings (no public suffix list); a
   login saved on `accounts.example.com` does not fill `example.com`.
+
+### From the password manager, phase 2 (decision 81, ADR 0048 "Phase 2")
+
+- **Not reviewed yet.** Phase 2 waits for its own independent security
+  review before it is merged (decision 80).
+- **Auto-fill after a link from another site.** A login page reached by
+  a link, a form or a script of another site is never auto-filled (wong
+  cannot tell the user's click from a script there); the field menu
+  still fills it. Back and forward from another site count the same
+  way. Seen in the GUI check 2026-11-19 (a link from 127.0.0.1:8444 to
+  127.0.0.1:8443: skipped; the same address typed: filled).
+- **WebKit names the page on screen as the source of wong's own loads.**
+  Measured 2026-11-19: a typed address's navigation action had a
+  `sourceFrame` with the previous page's origin. wong notes its own
+  loads (`password_fill::note_own_load`); a load that does not go
+  through `local_files::load_url` / `load_request` or the held loads
+  (extension pages' own loads, the reader) is not noted and so does not
+  auto-fill when it changes origin.
+- **The system's open and save panels were not driven.** They draw in
+  a process of their own (`openAndSavePanelService`) that key events
+  posted to wong do not reach and that accessibility could not select
+  in. The GUI check answered them with the debug-only
+  `--wong-test-panel-answer`; the panels themselves (the export starting
+  in Downloads, the name `wong-passwords.csv`) were only seen.
+- **Format 3 and older builds.** A phase 1 build lists items written by
+  phase 2 as unreadable (format 3), until phase 2 is installed again.
+- **Weak is a hint.** The estimate is simple (classes, runs, repeats and
+  a 3,000-entry list); a password built from a dictionary word not on
+  the list, such as a name with a year, can pass. Nothing is checked
+  against breach lists (no network, by decision).
+- **The save bar's option row sits close to the bar's edges.** The bar
+  grew for the "Auto-fill on this site" line, but its top and bottom
+  insets look tighter than the one-line bar's. Cosmetic; noted in the
+  GUI check.
+- **Pattern check without a fallback password.** When a field's own
+  `pattern` refuses the generated password, nothing is filled and a
+  dialog says so; the user types one or changes the generator.
+- **A spreadsheet can run an export's formulas.** Values are written
+  unchanged, so a password starting with `=` reads as a formula if the
+  file is opened in a spreadsheet; the warning says not to open it
+  there.

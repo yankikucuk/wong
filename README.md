@@ -744,14 +744,36 @@ threat model).
   password, it asks **Update password?** instead. Never remembers the
   site for the container you are in; Settings > Passwords lists those
   sites with Remove. Private windows never show the bar and never save.
-- **Filling.** Nothing is filled when a page loads. Click a user name
+- **Filling.** Nothing is filled when a page loads, unless you turned on
+  auto-fill for that login (below). Click a user name
   or password field (or press ↓ in it) and a small menu lists the saved
   logins for that exact site; pick one. A page moving the focus by
   itself never opens the menu, and a click in the moment the menu
   appears does not pick anything. **Edit > Fill Password** (⌘\\) shows
-  the same menu for the field you were in, or for the page. Only fields
+  the same menu for the field you were in, or for the page (on layouts
+  where `\` needs Option, such as Turkish Q, press ⌘⌥ and the key that
+  types `\`). Only fields
   you can see on screen get values, so hidden fields a page plants to
   catch passwords stay empty.
+- **New passwords.** In a sign-up or change-password field the menu
+  offers **Use Strong Password**: 24 letters and digits in four readable
+  groups (`maqPo2-surZe3-jukCi4-fehSe2`, about 81 bits), drawn from the
+  system's secure random source, with **Generate Another** below it. The
+  site's own limits come first (`maxlength`, `minlength`, a simple
+  `pattern`, Apple's `passwordrules`); when they cannot be met, the menu
+  says so. The password goes into the field and its confirmation, and
+  the save bar appears when you send the form (also on a site answered
+  "Never"); nothing is saved without it. In a private window the menu
+  says the password will not be saved. Settings > Passwords sets the
+  length (12 to 64), the groups and symbols.
+- **Auto-fill on this site** (off unless you turn it on: in the save bar
+  or with Edit… for one login) fills that login once after its page
+  loads, only when wong is already unlocked (it never asks on page
+  load), only in the page itself (never in a frame), only when that
+  login is the one login for the site, the form posts to the same site,
+  and the page was not reached from another site (a redirect, a link, a
+  script). Private windows never auto-fill. The rules are in
+  [ADR 0048](docs/adr/0048-password-manager.md), "Phase 2".
 - **Which logins a page sees.** The exact origin it was saved on:
   scheme, host and port, https only (`www.example.com`,
   `example.com:8443` and look-alike names are other sites). A login
@@ -770,20 +792,32 @@ threat model).
   container) with a search field, **Show** / **Hide** (a shown password
   hides itself after 30 seconds), **Copy** (the pasteboard is marked
   concealed and cleared after a minute), **Edit…** (user name,
-  password, All containers, Also subdomains) and **Delete…**.
-- **Import from Bitwarden…** reads Bitwarden's unencrypted export, JSON
-  or CSV, once and without copying it: each login with a secure address
+  password, All containers, Also subdomains, Auto-fill) and **Delete…**.
+- **Security:** **Check Passwords** (after Touch ID or your password)
+  finds weak passwords (short, easy to guess, or among the 3,000 most
+  common) and passwords used for more than one login, on this Mac only:
+  nothing is sent anywhere, and the result is kept in memory until the
+  lock closes. The counts show above a switch that lists only those
+  logins; rows say "weak" or "reused".
+- **Import Passwords…** reads an unencrypted export of Bitwarden (JSON
+  or CSV), Chrome and other Chromium browsers, Firefox or Safari (CSV;
+  the format is told by its first line), once and without copying it:
+  each login with a secure address
   becomes a login of the container you choose (or of all containers).
   Notes, cards, logins without an https address or without a password,
   and logins saved already are counted and left out; a saved login with
   another password is never overwritten. It asks for Touch ID or your
   password before it saves, and afterwards offers to move the export,
   which holds your passwords unencrypted, to the Trash. Encrypted
-  exports cannot be read and are recognised as such.
+  Bitwarden exports cannot be read and are recognised as such.
+- **Export Passwords…** writes every login to a CSV file in Bitwarden's
+  columns, which Bitwarden and wong read back. It warns first that the
+  file is not encrypted, then asks where to save it (starting in
+  Downloads, away from folders iCloud syncs), then asks for Touch ID or
+  your password again even while unlocked. The file is readable by you
+  only and left out of backups; delete it once imported.
 
-Not built yet (phases 2 and 3 of decision 80): a password generator,
-automatic filling per site, warnings about weak or reused passwords,
-other imports, export, one-time codes and passkeys.
+Not built yet (phase 3 of decision 80): one-time codes and passkeys.
 
 ## Site logins
 
@@ -886,8 +920,9 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
   addresses live folders fetch, and a button that removes all website data
   (cookies, caches, site storage).
 - **Passwords:** the saved logins with search, Show, Copy, Edit… and
-  Delete…; how long the lock stays open, with Lock Now; the sites
-  answered "Never"; Import from Bitwarden… (see **Passwords**).
+  Delete…; Import Passwords… and Export Passwords…; Security (weak and
+  reused passwords); the password generator; how long the lock stays
+  open, with Lock Now; the sites answered "Never" (see **Passwords**).
 - **Containers:** the separate cookie jars workspaces can use, the proxy
   of each and of the shared store, and which of them private windows use.
 - **Extensions:** the installed web extensions.
@@ -1018,7 +1053,7 @@ The built-in shortcuts; Settings > Shortcuts changes any of them.
 | ⌘F | Find on page (Enter / ⇧Enter for next / previous, Esc closes) |
 | ⌘G / ⇧⌘G | Find next / previous |
 | ⌘E | Find the text selected on the page |
-| ⌘\\ | Fill a saved password into the focused login field (on layouts without a backslash key, change it in Settings > Shortcuts) |
+| ⌘\\ | Fill a saved password into the focused login field (on layouts where `\` needs Option, such as Turkish Q, press ⌘⌥ and the key that types `\`; on layouts without a backslash key, change it in Settings > Shortcuts) |
 | ⌘+ / ⌘− / ⌘0 | Zoom in / out / actual size (remembered per site) |
 | ⌘R | Reload |
 | ⌥⌘R | Reload from origin, without the cache |
@@ -1084,7 +1119,9 @@ src/
     page_source.rs           View Page Source: reading and rendering a page's source (tested)
     passwords/               the password manager's rules (ADR 0048, all tested): origins and punycode,
                              matching, save or update, the lock, frames, page messages, the Keychain
-                             record, the store trait, Bitwarden JSON and CSV import
+                             record, the store trait, imports (Bitwarden JSON, Bitwarden, Chrome,
+                             Firefox and Safari CSV), the CSV export, the generator and site rules,
+                             auto-fill's rules, weak and reused passwords (with the common list)
     icon_contrast.rs         which site icons need a light plate in dark appearance (tested)
     connection_warning.rs    which pages get the insecure-page warning (tested)
     site_permissions.rs      remembered camera/microphone answers (tested)
@@ -1103,7 +1140,8 @@ src/
     web_view_configuration.rs  privacy settings for every web view; one data store per container
     proxy_configuration.rs   a store's proxy into WebKit (Network.framework), its Keychain password
     passwords/               the password manager's system side (ADR 0048): the Keychain store,
-                             LocalAuthentication, the events that lock it, the concealed pasteboard
+                             LocalAuthentication, the events that lock it, the concealed pasteboard,
+                             secure random bytes and the keyed hash, the private export file
     test_certificate.rs      debug builds only: the local test page's certificate (ADR 0048)
     default_browser.rs       the default browser state and button (tested)
     content_blocking/        tracker and ad blocking: list loading, per-site switch
@@ -1325,7 +1363,7 @@ docs/adr/                    architecture decisions
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
 - [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
 - [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
-- [0048: A built-in password manager, phase 1](docs/adr/0048-password-manager.md)
+- [0048: A built-in password manager, phases 1 and 2](docs/adr/0048-password-manager.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
