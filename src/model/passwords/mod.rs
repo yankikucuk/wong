@@ -1,4 +1,4 @@
-//! The rules of wong's password manager, phase 1 (project decision 80,
+//! The rules of wong's password manager, phases 1 and 2 (project decision 80,
 //! ADR 0048). Pure and tested; the Keychain, LocalAuthentication and the
 //! page script are in `services::passwords` and `ui`.
 //!
@@ -16,9 +16,15 @@
 //! - `store`, `keychain_record`: the store trait, an in-memory store for
 //!   tests, and how metadata is written into a Keychain item.
 //! - `import`: Bitwarden's JSON and CSV exports.
+//! - `generator`, `password_rules`: new passwords and the site rules they
+//!   follow (phase 2).
+//! - `auto_fill`: when a login is filled without a click (phase 2, opt-in).
+//! - `strength`: weak and reused passwords, found locally (phase 2).
 
+pub mod auto_fill;
 pub mod field_menu;
 pub mod frames;
+pub mod generator;
 pub mod import;
 pub mod keychain_record;
 pub mod lock;
@@ -27,7 +33,9 @@ pub mod matching;
 pub mod never_list;
 pub mod origin;
 pub mod page_messages;
+pub mod password_rules;
 pub mod punycode;
 pub mod save_offer;
 pub mod secret;
 pub mod store;
+pub mod strength;
