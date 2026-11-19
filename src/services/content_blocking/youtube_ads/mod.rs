@@ -152,9 +152,10 @@ pub fn configure_script(controller: &WKUserContentController, wanted: bool) -> b
         // page did not get the script.
         #[cfg(debug_assertions)]
         eprintln!(
-            "wong: youtube-ads script {} ({} user scripts)",
+            "wong: youtube-ads script {} ({} user scripts: {})",
             if attached { "kept" } else { "absent" },
-            current.len()
+            current.len(),
+            describe_scripts(&current)
         );
         return false;
     }
@@ -163,30 +164,82 @@ pub fn configure_script(controller: &WKUserContentController, wanted: bool) -> b
     } else {
         let kept = scripts_to_keep(&current, |script| same_script(script, &ours));
         unsafe { controller.removeAllUserScripts() };
-        for script in &kept {
+        // `removeAllUserScripts` does not take web extensions' content
+        // scripts away (seen 2026-11-19 with a test extension: they are
+        // in `userScripts` but stay after it). Adding them back as well
+        // made them run twice, so only what it actually removed is added
+        // back, in the order it had.
+        let survivors: Vec<Retained<WKUserScript>> = unsafe { controller.userScripts() }.to_vec();
+        let missing = scripts_to_keep(&kept, |script| {
+            survivors
+                .iter()
+                .any(|survivor| same_script(survivor, script))
+        });
+        for script in &missing {
             unsafe { controller.addUserScript(script) };
         }
         #[cfg(debug_assertions)]
         {
+            eprintln!(
+                "wong: youtube-ads script: {} survived removeAllUserScripts ({}), {} added back",
+                survivors.len(),
+                describe_scripts(&survivors),
+                missing.len()
+            );
             let after: Vec<Retained<WKUserScript>> = unsafe { controller.userScripts() }.to_vec();
-            debug_assert_eq!(after.len(), kept.len(), "user scripts lost");
+            debug_assert_eq!(after.len(), kept.len(), "user scripts lost or doubled");
             debug_assert!(
-                after
+                kept.iter().all(|expected| after
                     .iter()
-                    .zip(&kept)
-                    .all(|(found, expected)| same_script(found, expected)),
-                "user scripts changed"
+                    .filter(|found| same_script(found, expected))
+                    .count()
+                    == 1),
+                "a user script is missing or there twice"
             );
         }
     }
     #[cfg(debug_assertions)]
-    eprintln!(
-        "wong: youtube-ads script {} ({} user scripts before, {} after)",
-        if wanted { "attached" } else { "removed" },
-        current.len(),
-        unsafe { controller.userScripts() }.len()
-    );
+    {
+        let after: Vec<Retained<WKUserScript>> = unsafe { controller.userScripts() }.to_vec();
+        eprintln!(
+            "wong: youtube-ads script {} ({} user scripts before, {} after: {})",
+            if wanted { "attached" } else { "removed" },
+            current.len(),
+            after.len(),
+            describe_scripts(&after)
+        );
+    }
     true
+}
+
+/// Debug builds: each user script as `<source length><frames>`, `m` for
+/// main frame only and `a` for all frames, with this script marked `YT`.
+/// WebKit keeps web extensions' content scripts in the same list as
+/// wong's own, so they show here as the entries beyond wong's (six in a
+/// standard tab, five in a private one); a GUI check reads this to see
+/// that they survive the script's removal (review M2).
+#[cfg(debug_assertions)]
+fn describe_scripts(scripts: &[Retained<WKUserScript>]) -> String {
+    let ours = MainThreadMarker::new().map(user_script);
+    scripts
+        .iter()
+        .map(|script| {
+            if ours
+                .as_deref()
+                .is_some_and(|ours| same_script(script, ours))
+            {
+                return "YT".to_string();
+            }
+            let length = unsafe { script.source() }.length();
+            let frames = if unsafe { script.isForMainFrameOnly() } {
+                "m"
+            } else {
+                "a"
+            };
+            format!("{length}{frames}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether `a` and `b` are the same script object.

@@ -164,16 +164,33 @@ at once anywhere else, so even a wrong attachment would do nothing.
 
 **Keeping every other script.** `WKUserContentController` can remove all
 user scripts but not one. So when the script must go, wong reads the
-controller's `userScripts`, calls `removeAllUserScripts`, and adds back
-every other script: the same objects in the same order. That covers
-wong's own scripts (tab sound, Boosts and Zaps, page scroll, the page
-menu, JSON, and the ADR 0048 password script in its isolated
-`wong-passwords` world) and the content scripts of web extensions, which
-WebKit keeps in the same list. Debug builds assert afterwards that the
-controller holds exactly those objects, and log each change; the GUI
-check saw 6 scripts in a standard tab and 5 in a private one, 7 and 6
-with the YouTube script, and back to 6 and 5 after it was removed, over
-several toggles, with no assertion failure. Find, link hints and the
+controller's `userScripts`, calls `removeAllUserScripts`, reads
+`userScripts` again, and adds back every earlier script that is no
+longer there, the same objects in their order. That covers wong's own
+scripts (tab sound, Boosts and Zaps, page scroll, the page menu, JSON,
+and the ADR 0048 password script in its isolated `wong-passwords` world).
+
+**Web extensions' content scripts (review M2).** WebKit lists them in
+`userScripts` too, but `removeAllUserScripts` does not take them away
+(seen 2026-11-19 with a test extension whose content script marks every
+page: before the removal the list held wong's six scripts, the
+extension's and this one; right after it, only the extension's). The
+first version added every earlier script back, so the extension's
+script was then in the list twice and a debug assertion stopped the
+test build. Adding back only what the removal took keeps each script
+exactly once. Debug builds assert that every earlier script is there
+exactly once, and log each script (source length and frames) and what
+survived the removal. The GUI check with the test extension saw its
+marker on a local page after a YouTube page with the category on, on a
+YouTube page after the category was turned off (the tab reloaded, see
+below), and on a YouTube video after it was turned on again, with no
+ad. This relies on WebKit's present behaviour; if a later WebKit does
+remove extension scripts, the code adds them back like wong's own, and
+the debug assertion still holds.
+
+Without an extension, the GUI check saw 6 scripts in a standard tab and
+5 in a private one, 7 and 6 with the YouTube script, and back to 6 and 5
+after it was removed, over several toggles. Find, link hints and the
 other features that run their scripts on demand do not use user scripts
 and are not affected.
 

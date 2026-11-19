@@ -1314,4 +1314,9 @@ Still open:
   controller, by count and by object identity (a debug assertion); it did
   not fill a login on the local https test page, to keep away from the
   Keychain.
-
+- **Extension scripts rely on WebKit's present behaviour.** WebKit's
+  `removeAllUserScripts` leaves web extensions' content scripts in
+  place, although `userScripts` lists them; wong therefore re-adds only
+  the scripts that the removal really took (review M2). This is not
+  documented by Apple and was seen on 2026-11-19 with a test extension;
+  a debug assertion catches a script that goes missing or appears twice.
