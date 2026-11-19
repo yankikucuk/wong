@@ -331,7 +331,7 @@ impl BrowserWindowController {
         if command == sel!(moveDown:) || command == sel!(moveUp:) {
             let step = if command == sel!(moveDown:) { 1 } else { -1 };
             if let Some(suggestions) = self.ivars().suggestions.borrow_mut().as_mut() {
-                suggestions.move_selection(step, self);
+                suggestions.move_selection(step);
             }
             return true;
         }

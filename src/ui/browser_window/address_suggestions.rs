@@ -41,6 +41,7 @@ use crate::model::suggestion_list::{
 };
 use crate::services::library::Suggestion;
 use crate::ui::design::controls::{self, Weight};
+use crate::ui::design::shape::ShapeView;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{space, symbol_size, type_size};
 
@@ -92,6 +93,9 @@ pub struct AddressSuggestions {
     items: Vec<Suggestion>,
     /// The site icon of each item, where one is in memory.
     icons: Vec<Option<Retained<NSImage>>>,
+    /// The row of each item, in the same order, so a new highlight
+    /// changes two rows instead of building the list again.
+    rows: Vec<Retained<ShapeView>>,
     selected: usize,
 }
 
@@ -131,6 +135,7 @@ impl AddressSuggestions {
             in_palette: false,
             items: Vec::new(),
             icons: Vec::new(),
+            rows: Vec::new(),
             selected: 0,
         }
     }
@@ -198,17 +203,25 @@ impl AddressSuggestions {
         self.leave_panel();
         self.items.clear();
         self.icons.clear();
+        self.rows.clear();
         self.selected = 0;
     }
 
     /// Moves the highlight by `step` (−1 up, +1 down), staying within the
-    /// list.
-    pub fn move_selection(&mut self, step: isize, target: &AnyObject) {
+    /// list. Only the rows losing and gaining the highlight change: the
+    /// arrow keys repeat, and building every row again on each press was
+    /// the slow part.
+    pub fn move_selection(&mut self, step: isize) {
         if self.items.is_empty() {
             return;
         }
-        self.selected = moved_selection(self.selected, step, self.items.len());
-        self.rebuild_rows(self.in_palette, target);
+        let previous = self.selected;
+        self.selected = moved_selection(previous, step, self.items.len());
+        for (index, highlighted) in [(previous, false), (self.selected, true)] {
+            if let Some(row) = self.rows.get(index) {
+                transient::set_row_highlighted(row, highlighted);
+            }
+        }
     }
 
     /// Puts the list on the panel's surface and the panel under the
@@ -261,7 +274,7 @@ impl AddressSuggestions {
 
     /// Builds the rows again. `under_input` says the list hangs under the
     /// palette's input row, which a hairline separates it from.
-    fn rebuild_rows(&self, under_input: bool, target: &AnyObject) {
+    fn rebuild_rows(&mut self, under_input: bool, target: &AnyObject) {
         let mtm = self.panel.mtm();
         for old in self.list.arrangedSubviews().iter() {
             self.list.removeArrangedSubview(&old);
@@ -272,6 +285,7 @@ impl AddressSuggestions {
         }
         self.add_full_width(&spacer(LIST_PADDING, mtm), 0.0);
         let starts = group_starts(&self.items);
+        let mut rows = Vec::with_capacity(self.items.len());
         for (index, item) in self.items.iter().enumerate() {
             if let Some((_, kind)) = starts.iter().find(|(start, _)| *start == index) {
                 self.add_full_width(&heading(*kind, mtm), 0.0);
@@ -279,7 +293,9 @@ impl AddressSuggestions {
             let icon = self.icons.get(index).and_then(|icon| icon.as_ref());
             let row = make_row(item, icon, index, index == self.selected, target, mtm);
             self.add_full_width(&row, ROW_MARGIN);
+            rows.push(row);
         }
+        self.rows = rows;
         self.add_full_width(&spacer(LIST_PADDING, mtm), 0.0);
         self.add_full_width(&controls::hairline(mtm), 0.0);
         self.add_full_width(&footer(mtm), 0.0);
@@ -430,7 +446,7 @@ fn make_row(
     is_selected: bool,
     target: &AnyObject,
     mtm: MainThreadMarker,
-) -> Retained<NSView> {
+) -> Retained<ShapeView> {
     let surface = transient::list_row(ROW_HEIGHT, mtm);
     transient::set_row_highlighted(&surface, is_selected);
 
@@ -488,7 +504,7 @@ fn make_row(
     for constraint in super::page_card::fill(&click_area, &surface) {
         constraint.setActive(true);
     }
-    Retained::into_super(surface)
+    surface
 }
 
 /// A one-line label in `tone` that truncates at its end and
