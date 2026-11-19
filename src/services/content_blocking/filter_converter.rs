@@ -88,9 +88,14 @@ const PLAIN_FILTER_RESOURCE_TYPES: [&str; 11] = [
 ];
 
 /// The separators of the extended element hiding syntaxes (snippets,
-/// procedural and CSS-injecting filters, and their exceptions). WebKit
-/// has nothing like them, so every such line is skipped.
-const EXTENDED_COSMETIC_MARKERS: [&str; 5] = ["#?#", "#$#", "#%#", "#@$#", "#@?#"];
+/// procedural and CSS-injecting filters, AdGuard's procedural CSS
+/// injection `#$?#` and HTML filtering `$$`, and their exceptions). WebKit
+/// has nothing like them, so every such line is skipped. Read as network
+/// filters, AdGuard Turkish's `#$?#` lines became block rules for
+/// addresses containing the filter's text (found by a test, ADR 0050).
+const EXTENDED_COSMETIC_MARKERS: [&str; 9] = [
+    "#?#", "#$#", "#%#", "#@$#", "#@?#", "#$?#", "#@$?#", "$$", "$@$",
+];
 
 /// Selector features WebKit does not understand (or that only exist in
 /// extended ad blocker syntax). One invalid selector would invalidate a
@@ -461,6 +466,8 @@ fn is_supported_selector(selector: &str) -> bool {
     !selector.is_empty()
         && selector.is_ascii()
         && !selector.starts_with("+js")
+        // `##^…`: HTML filtering, not a selector.
+        && !selector.starts_with('^')
         && !UNSUPPORTED_SELECTOR_MARKERS
             .iter()
             .any(|marker| selector.contains(marker))
@@ -956,12 +963,15 @@ mod tests {
             "example.com##+js(abort-on-property-read, ads)",
             "example.com#@$#.banner { color: red; }",
             "example.com#@?#div:has-text(Sponsored)",
+            "example.com#$?#.ad-banner { remove: true; }",
+            "example.com$$script[tag-content=\"ads\"]",
+            "example.com##^script[src]",
             "/^https?:\\/\\/ad/",
             "! comment",
             "[Adblock Plus 2.0]",
         ]);
         assert!(rules.network.is_empty() && rules.cosmetic.is_empty());
-        assert_eq!(rules.skipped, 6);
+        assert_eq!(rules.skipped, 9);
     }
 
     #[test]
