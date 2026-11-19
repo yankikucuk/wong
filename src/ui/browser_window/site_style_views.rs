@@ -6,9 +6,10 @@
 //! content world so pages cannot reach it, carrying every site's CSS as it
 //! was when the tab opened; it styles pages before they first draw. WebKit
 //! has no public way to replace one world's user scripts, so the current
-//! CSS is also applied when a page commits and finishes loading, and to
-//! every open page as soon as a Boost or Zap changes. A tab older than a
-//! change can show the old look for a moment while a page loads.
+//! CSS is also applied when a page commits and finishes loading, and as
+//! soon as a Boost or Zap changes to the open pages of that site (every
+//! open page after an import or a change in Settings). A tab older than
+//! a change can show the old look for a moment while a page loads.
 //!
 //! Zap (View > Zap Elements…) runs `assets/zap.js` with
 //! `callAsyncJavaScript`: the page highlights what is under the pointer and

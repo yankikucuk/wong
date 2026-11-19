@@ -21,12 +21,14 @@ are Friday's defaults, reported to the owner.
   they first draw. WebKit has no public way to replace one content world's
   user scripts (an attempt to call `removeAllUserScriptsFromContentWorld:`
   crashed wong: the method is not public), so the current CSS is also
-  applied when a page commits and finishes loading and, after any change,
-  to every open page. A tab older than a change may show the old look for
-  a moment while a page loads.
-- **Boost editor.** A transient popover at the top right of the page with
-  the controls; every change is saved and applied at once (the CSS field
-  when it is left). Reset removes the Boost but keeps the Zaps.
+  applied when a page commits and finishes loading and, after a change,
+  to the open pages it concerns: the edited site's pages after a Boost or
+  Zap change, every open page after an import or a change in Settings.
+  A tab older than a change may show the old look for a moment while a
+  page loads.
+- **Boost editor.** Since decision 55 a panel of the shared kind
+  (`design::panel`; first a transient popover) with the controls; every
+  change is saved and applied at once (the CSS field when it is left). Reset removes the Boost but keeps the Zaps.
 - **Zap.** `assets/zap.js` runs through `callAsyncJavaScript` in wong's
   world: it outlines the element under the pointer and resolves with a
   selector for the clicked element (its id if usable, else a
