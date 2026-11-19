@@ -62,9 +62,10 @@ pub struct IconChoice<'a> {
 
 /// What an [`IconGrid`] keeps: its icons, their buttons and the choice.
 pub struct IconGridIvars {
-    symbols: RefCell<Vec<String>>,
+    symbols: Vec<String>,
+    /// Set once, right after the view exists (the buttons target it).
     buttons: RefCell<Vec<Retained<NSButton>>>,
-    columns: Cell<usize>,
+    columns: usize,
     selected: Cell<usize>,
     /// Whether the grid has the keyboard: its outline is then the accent.
     focused: Cell<bool>,
@@ -131,8 +132,8 @@ define_class!(
                     let next = moved(
                         ivars.selected.get(),
                         step,
-                        ivars.columns.get(),
-                        ivars.symbols.borrow().len(),
+                        ivars.columns,
+                        ivars.symbols.len(),
                     );
                     self.select(next);
                 }
@@ -143,10 +144,10 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let ivars = self.ivars();
-            if ivars.symbols.borrow().is_empty() {
+            if ivars.symbols.is_empty() {
                 return;
             }
-            let frame = cell_frame(ivars.selected.get(), ivars.columns.get());
+            let frame = cell_frame(ivars.selected.get(), ivars.columns);
             // Half a point in, so a one-point hairline falls on whole
             // pixels instead of being smeared over two.
             let outline_width = if ivars.focused.get() {
@@ -227,9 +228,9 @@ impl IconGrid {
             .position(|symbol| symbol == selected)
             .unwrap_or(0);
         let this = Self::alloc(mtm).set_ivars(IconGridIvars {
-            symbols: RefCell::new(symbols),
+            symbols,
             buttons: RefCell::new(Vec::new()),
-            columns: Cell::new(columns),
+            columns,
             selected: Cell::new(selected_position),
             focused: Cell::new(false),
         });
@@ -251,7 +252,7 @@ impl IconGrid {
             })
             .collect();
         *grid.ivars().buttons.borrow_mut() = buttons;
-        // An alert lays its accessory view out by frames, a stack view by
+        // A dialog keeps an accessory's frame, a stack view lays out by
         // constraints: the grid gives both its size.
         for constraint in [
             grid.widthAnchor().constraintEqualToConstant(size.width),
@@ -268,7 +269,6 @@ impl IconGrid {
         let ivars = self.ivars();
         ivars
             .symbols
-            .borrow()
             .get(ivars.selected.get())
             .cloned()
             .unwrap_or_default()
@@ -276,8 +276,7 @@ impl IconGrid {
 
     /// Makes the icon at `position` the choice.
     fn select(&self, position: usize) {
-        let count = self.ivars().symbols.borrow().len();
-        if position >= count {
+        if position >= self.ivars().symbols.len() {
             return;
         }
         self.ivars().selected.set(position);
