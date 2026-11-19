@@ -33,3 +33,15 @@ and can switch at any time (project decision 6).
   supplies so they share the window's data store.
 - Tab titles and addresses update through key-value observation of the web
   view's `title` and `URL`; observers are removed before a tab is released.
+
+## Later changes
+
+- The `NSSplitViewController` is gone: it kept the page below the title
+  bar in the sidebar layout. The window's content view is wong's own
+  (`browser_window/window_layout.rs`, ADR 0011), and the page card still
+  stays where it is when the layout changes, so pages do not reload.
+- A page opened by a site keeps the data store of the configuration
+  WebKit supplies, but gets a content controller of its own with the same
+  scripts (`make_tab`): blocking rules are switched per site on that
+  controller, and a shared one let the pop-up's site turn blocking off in
+  its opener (decision 46).

@@ -86,7 +86,9 @@ flattened), each with its title as a tooltip, and New Tab's "+". The
 address, navigation, bookmark, workspace and footer rows wait until the
 sidebar is full again; ⌘L opens the floating address bar meanwhile. The
 rail never hides or expands by itself (auto-hiding sidebars were the most
-common complaint about Zen and Firefox).
+common complaint about Zen and Firefox). Its width is fixed: the sidebar's
+resize handle stays hidden on the rail, also when the sidebar docks again
+after focus mode or a change in Settings (`WindowLayout::apply`).
 
 ## 5. Address bar and suggestions
 

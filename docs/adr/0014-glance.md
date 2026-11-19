@@ -12,8 +12,9 @@ details are Friday's defaults, reported to the owner.
   downloads remain available from the page's own links and context menu.
   If the trigger should change, `opens_glance` is the one place.
 - **Look.** The page dims and the preview sits on a large rounded card with
-  a shadow; Close, Open as Tab and Open in Split View sit on a small glass
-  bar beside it (`browser_window/glance.rs`).
+  a shadow; Close, Open as Tab and Open in Split View sit in a column
+  beside it, a capsule of the transient surfaces since decisions 65/3A and
+  66 (ADR 0042; a small glass bar before) (`browser_window/glance.rs`).
 - **Closing.** A click on the dimmed area, Esc (a local key monitor, since
   the preview's web view has the focus), the Close button, or selecting
   another tab. Closing releases the preview's web view.
