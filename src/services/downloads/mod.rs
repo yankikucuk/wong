@@ -49,14 +49,13 @@ const PROGRESS_REFRESH_SECONDS: f64 = 0.5;
 pub enum DownloadState {
     /// Waiting for a destination or receiving data; `fraction` is 0...1, or
     /// `None` when the size is unknown.
-    InProgress {
-        fraction: Option<f64>,
-    },
+    InProgress { fraction: Option<f64> },
     /// Paused by the user; `fraction` is how far it was.
-    Paused {
-        fraction: Option<f64>,
-    },
+    Paused { fraction: Option<f64> },
+    /// The whole file was written and quarantined.
     Finished,
+    /// Ended without the file: stopped by the user, refused by the
+    /// server, or a pause the server could not continue.
     Failed,
 }
 
@@ -82,7 +81,10 @@ impl DownloadState {
 pub struct DownloadSummary {
     /// Position in the manager's list, for `reveal` and `cancel`.
     pub index: usize,
+    /// The file's name as saved (or as the address names it until the
+    /// destination is decided).
     pub file_name: String,
+    /// Where it stands, with the fraction read from WebKit just now.
     pub state: DownloadState,
     /// Where the file is saved, once known.
     pub path: Option<PathBuf>,
@@ -113,6 +115,7 @@ pub type DestinationAsker = fn(SaveQuestion, Box<dyn FnOnce(Option<PathBuf>)>, M
 /// share anything" holds for their downloads too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DownloadList {
+    /// The list of every standard window.
     Standard,
     /// A private window's own list; the number only tells lists apart.
     Private(u64),
@@ -130,11 +133,13 @@ impl DownloadList {
         DownloadList::Private(number)
     }
 
+    /// Whether this is a private window's list.
     pub fn is_private(self) -> bool {
         matches!(self, DownloadList::Private(_))
     }
 }
 
+/// One download of this session, as the manager keeps it.
 struct DownloadRecord {
     /// Tells the record apart while its place in the list changes; used
     /// by answers that arrive later (a pause, a resume, the save panel).
@@ -164,7 +169,9 @@ struct DownloadRecord {
     /// running. The transfer goes on (the file was asked for), but it is
     /// shown nowhere and forgotten as soon as it ends.
     unlisted: bool,
+    /// The file being written; `None` until WebKit asked for it.
     destination: Option<PathBuf>,
+    /// The name shown in the list.
     file_name: String,
     state: DownloadState,
     /// When the download started, in seconds since 1970, so "clear
@@ -389,7 +396,7 @@ pub fn summaries(list: DownloadList, mtm: MainThreadMarker) -> Vec<DownloadSumma
 
 /// Whether a downloaded file is a picture the library can preview (by its
 /// extension).
-pub fn is_previewable_image(path: &std::path::Path) -> bool {
+pub fn is_previewable_image(path: &Path) -> bool {
     const IMAGE_EXTENSIONS: [&str; 8] =
         ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"];
     path.extension()
@@ -694,6 +701,7 @@ impl DownloadManager {
         file_names::unique_destination(folder, suggested_name, &reserved, |path| path.exists())
     }
 
+    /// Records the decided file and note on the record of `download`.
     fn use_destination(&self, download: &WKDownload, destination: &Path, note: Option<Note>) {
         let file_name = destination
             .file_name()
@@ -808,6 +816,8 @@ impl DownloadManager {
             .retain(|record| !record.unlisted || !record.state.has_ended());
     }
 
+    /// Tells the windows the list changed, and stops the progress timer
+    /// once nothing is receiving data.
     fn downloads_changed(&self) {
         if let Some(handler) = self.ivars().on_change.get() {
             handler();
@@ -823,6 +833,8 @@ impl DownloadManager {
         }
     }
 
+    /// Starts refreshing the windows every [`PROGRESS_REFRESH_SECONDS`]
+    /// while a download runs; [`Self::downloads_changed`] stops it.
     fn start_progress_timer(&self) {
         if self.ivars().progress_timer.borrow().is_some() {
             return;
@@ -873,7 +885,7 @@ fn progress_fraction(download: &WKDownload) -> Option<f64> {
 /// Private downloads keep the attribute but not the addresses, which macOS
 /// would otherwise also log in its quarantine events database.
 fn mark_as_quarantined(
-    destination: &std::path::Path,
+    destination: &Path,
     download: &WKDownload,
     page_url: Option<&NSURL>,
     private: bool,
@@ -920,18 +932,15 @@ fn mark_as_quarantined(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
 
     #[test]
     fn pictures_are_recognised_by_extension() {
-        assert!(super::is_previewable_image(std::path::Path::new(
-            "/d/Photo.JPG"
-        )));
-        assert!(super::is_previewable_image(std::path::Path::new("a.webp")));
-        assert!(!super::is_previewable_image(std::path::Path::new("a.pdf")));
-        assert!(!super::is_previewable_image(std::path::Path::new("README")));
+        assert!(is_previewable_image(Path::new("/d/Photo.JPG")));
+        assert!(is_previewable_image(Path::new("a.webp")));
+        assert!(!is_previewable_image(Path::new("a.pdf")));
+        assert!(!is_previewable_image(Path::new("README")));
     }
-
-    use super::*;
 
     #[test]
     fn clearing_forgets_finished_downloads_in_the_period_only() {

@@ -1,5 +1,5 @@
 //! Choosing where a download is saved: a safe file name inside the
-//! Downloads folder that never overwrites an existing file.
+//! download folder that never overwrites an existing file.
 //!
 //! Pure Rust and unit tested; the file system check is passed in.
 
@@ -121,7 +121,9 @@ fn split_extension(name: &str) -> (&str, &str) {
     }
 }
 
-/// The user's Downloads folder.
+/// The user's standard Downloads folder, `$HOME/Downloads` (wong is not
+/// sandboxed, so this is the real one). Without `HOME`, which macOS
+/// always sets for an app, it is the relative path `Downloads`.
 pub fn downloads_folder() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
