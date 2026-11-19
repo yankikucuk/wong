@@ -103,8 +103,13 @@ short by a crash is recognised as incomplete and compiled again.
 
 - **Toggling only attaches or detaches.** Turning a category on attaches
   its lists to every tab's content controller; turning it off takes them
-  away. Nothing else is compiled again. Lists of a category that is off
-  stay in WebKit's store, so turning it on later is quick.
+  away. Nothing else is compiled again, and only that category's lists
+  are added or removed: each content controller remembers the lists it
+  has, and lists that stay are not touched, so open pages keep their
+  element hiding (security review M3; taking every list off and back on
+  stripped it, as ADR 0035 F05 found for navigations). Lists of a
+  category that is off stay in WebKit's store, so turning it on later is
+  quick.
 - **First use compiles in the background.** A category turned on for the
   first time is compiled while the others keep working. New page loads
   wait for it ("no unprotected loads", ADR 0004), and the note names it:

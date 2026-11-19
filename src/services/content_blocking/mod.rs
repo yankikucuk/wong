@@ -49,7 +49,7 @@ use std::time::Instant;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSNumber, NSString};
+use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
 pub use self::catalog::Category;
@@ -175,22 +175,6 @@ thread_local! {
     /// attach change: releases held page loads and refreshes shields and
     /// Settings.
     static ON_CHANGE: Cell<Option<fn()>> = const { Cell::new(None) };
-    /// Counts the changes of what is attached, starting at 1. A content
-    /// controller remembers the count its lists were attached at, so
-    /// lists attached before a change are replaced at its next use.
-    static LISTS_GENERATION: Cell<u64> = const { Cell::new(1) };
-}
-
-/// What a content controller remembers when no rule list is attached.
-const NOTHING_ATTACHED: u64 = 0;
-
-/// The key of the associated object that holds, on a content controller,
-/// the list generation attached to it. Only its address is used.
-static ATTACHED_GENERATION_KEY: u8 = 0;
-
-/// Counts a change of what should be attached.
-fn bump_generation() {
-    LISTS_GENERATION.set(LISTS_GENERATION.get() + 1);
 }
 
 /// Tells the window code that something changed (see [`ON_CHANGE`]).
@@ -313,7 +297,6 @@ pub fn set_enabled(enabled: bool) {
 /// time is compiled in the background while pages wait for it.
 pub fn set_category_enabled(category: Category, enabled: bool) {
     settings::set_blocking_category(category, enabled);
-    bump_generation();
     if enabled && settings::protection_enabled() {
         prepare_enabled_categories();
     }
@@ -584,7 +567,6 @@ fn install(category: Category, hash: u64, lists: Vec<Retained<WKContentRuleList>
         entry.busy = false;
         entry.failure = None;
     });
-    bump_generation();
 }
 
 fn mark_idle(category: Category) {
@@ -993,86 +975,134 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 // MARK: Attaching to pages
 
 /// Attaches or removes the rule lists on a tab's content controller for a
-/// navigation to `host`. Call before the main frame loads.
+/// navigation to `host`. Call before the main frame loads, and after the
+/// lists in use change.
 ///
-/// Nothing is touched when the controller already has what is wanted.
-/// Taking the lists off and putting them back on every main-frame
-/// decision (redirects, back and forward, a link to a `#fragment` of the
-/// shown page) also took the element hiding rules away from a page that
-/// stays (ADR 0035, F05).
+/// Only the difference is applied: lists the controller has and still
+/// wants stay attached, others are removed or added one by one. Taking
+/// every list off and putting them back (on each main-frame decision,
+/// ADR 0035 F05, and on each category switch or update, security review
+/// M3) took the element hiding away from a page that stays. With
+/// protection off, in Settings or for the site, every list goes.
 pub fn configure_for_host(controller: &WKUserContentController, host: Option<&str>) {
     let disabled_for_site =
         host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
-    let wanted = wanted_generation(state(), disabled_for_site, LISTS_GENERATION.get());
-    if attached_generation(controller) == Some(wanted) {
+    let wanted: Vec<Retained<WKContentRuleList>> = if lists_apply(state(), disabled_for_site) {
+        lists_in_use()
+    } else {
+        Vec::new()
+    };
+    let attached = attached_lists(controller);
+    let identifiers = |lists: &[Retained<WKContentRuleList>]| -> Vec<String> {
+        lists
+            .iter()
+            .map(|list| unsafe { list.identifier() }.to_string())
+            .collect()
+    };
+    let Some(attached) = attached else {
+        // A controller seen for the first time may carry lists from its
+        // configuration; it starts clean.
+        unsafe { controller.removeAllContentRuleLists() };
+        for list in &wanted {
+            unsafe { controller.addContentRuleList(list) };
+        }
+        remember_attached_lists(controller, &wanted);
+        return;
+    };
+    let (remove, add) = attachment_changes(&identifiers(&attached), &identifiers(&wanted));
+    if remove.is_empty() && add.is_empty() {
         return;
     }
-    unsafe { controller.removeAllContentRuleLists() };
-    if wanted != NOTHING_ATTACHED {
-        let enabled = settings::blocking_categories();
-        RUNTIME.with_borrow(|runtime| {
-            for category in enabled {
-                let Some(entry) = runtime.get(&category).filter(|entry| entry.ready) else {
-                    continue;
-                };
-                for list in &entry.lists {
-                    unsafe { controller.addContentRuleList(list) };
-                }
-            }
-        });
+    for index in remove {
+        unsafe { controller.removeContentRuleList(&attached[index]) };
     }
-    remember_attached_generation(controller, wanted);
+    for index in add {
+        unsafe { controller.addContentRuleList(&wanted[index]) };
+    }
+    remember_attached_lists(controller, &wanted);
 }
 
-/// The list generation a content controller should have attached:
-/// `lists_generation` while protection applies to the site, and
-/// [`NOTHING_ATTACHED`] when it is off, in Settings or for the site.
-fn wanted_generation(
-    state: ProtectionState,
-    disabled_for_site: bool,
-    lists_generation: u64,
-) -> u64 {
-    if state == ProtectionState::Off || disabled_for_site {
-        NOTHING_ATTACHED
-    } else {
-        lists_generation
-    }
+/// The loaded lists of every category that is on.
+fn lists_in_use() -> Vec<Retained<WKContentRuleList>> {
+    let enabled = settings::blocking_categories();
+    RUNTIME.with_borrow(|runtime| {
+        enabled
+            .iter()
+            .filter_map(|category| runtime.get(category).filter(|entry| entry.ready))
+            .flat_map(|entry| entry.lists.iter().cloned())
+            .collect()
+    })
 }
 
-/// What `configure_for_host` last attached to `controller`; `None` for a
-/// controller it has not seen. The value lives on the controller (an
-/// associated object), so it cannot outlive it or be mistaken for
-/// another controller's, as an entry in a map keyed by address could.
-fn attached_generation(controller: &WKUserContentController) -> Option<u64> {
+/// Whether a page gets any list: not while protection is off in
+/// Settings or for its site.
+fn lists_apply(state: ProtectionState, disabled_for_site: bool) -> bool {
+    state != ProtectionState::Off && !disabled_for_site
+}
+
+/// Which attached lists to remove and which wanted lists to add, as
+/// positions in `attached` and `wanted` (both by identifier). Lists in
+/// both stay as they are.
+fn attachment_changes(attached: &[String], wanted: &[String]) -> (Vec<usize>, Vec<usize>) {
+    let remove = attached
+        .iter()
+        .enumerate()
+        .filter(|(_, identifier)| !wanted.contains(identifier))
+        .map(|(index, _)| index)
+        .collect();
+    let add = wanted
+        .iter()
+        .enumerate()
+        .filter(|(_, identifier)| !attached.contains(identifier))
+        .map(|(index, _)| index)
+        .collect();
+    (remove, add)
+}
+
+/// The lists `configure_for_host` last attached to `controller`; `None`
+/// for a controller it has not seen. They live on the controller (an
+/// associated array, which also keeps them alive for removing later), so
+/// they cannot outlive it or be mistaken for another controller's, as an
+/// entry in a map keyed by address could.
+fn attached_lists(
+    controller: &WKUserContentController,
+) -> Option<Vec<Retained<WKContentRuleList>>> {
     let object: *const WKUserContentController = controller;
     // SAFETY: `controller` is a live object; the key is a static's
-    // address; only `remember_attached_generation` stores under it, and
-    // it stores an `NSNumber`.
-    let number = unsafe {
-        objc2::ffi::objc_getAssociatedObject(object.cast(), attached_generation_key())
-            .cast::<NSNumber>()
+    // address; only `remember_attached_lists` stores under it, and it
+    // stores an `NSArray` of rule lists.
+    let array = unsafe {
+        objc2::ffi::objc_getAssociatedObject(object.cast(), attached_lists_key())
+            .cast::<NSArray<WKContentRuleList>>()
             .as_ref()
     };
-    number.map(NSNumber::as_u64)
+    array.map(|array| array.to_vec())
 }
 
-fn remember_attached_generation(controller: &WKUserContentController, generation: u64) {
+fn remember_attached_lists(
+    controller: &WKUserContentController,
+    lists: &[Retained<WKContentRuleList>],
+) {
     let object: *const WKUserContentController = controller;
-    let number = NSNumber::new_u64(generation);
-    // SAFETY: as in `attached_generation`; the controller retains the
-    // number and releases it with itself.
+    let array = NSArray::from_retained_slice(lists);
+    // SAFETY: as in `attached_lists`; the controller retains the array
+    // and releases it with itself.
     unsafe {
         objc2::ffi::objc_setAssociatedObject(
             object.cast_mut().cast(),
-            attached_generation_key(),
-            Retained::as_ptr(&number).cast_mut().cast(),
+            attached_lists_key(),
+            Retained::as_ptr(&array).cast_mut().cast(),
             objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
         );
     }
 }
 
-fn attached_generation_key() -> *const std::ffi::c_void {
-    let key: *const u8 = &ATTACHED_GENERATION_KEY;
+/// The key of the associated array that holds, on a content controller,
+/// the lists attached to it. Only its address is used.
+static ATTACHED_LISTS_KEY: u8 = 0;
+
+fn attached_lists_key() -> *const std::ffi::c_void {
+    let key: *const u8 = &ATTACHED_LISTS_KEY;
     key.cast()
 }
 
@@ -1090,26 +1120,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lists_are_wanted_unless_protection_is_off_anywhere() {
-        let generation = 7;
+    fn lists_apply_unless_protection_is_off_anywhere() {
         for state in [
             ProtectionState::Ready,
             ProtectionState::Starting,
             ProtectionState::Failed,
         ] {
-            assert_eq!(wanted_generation(state, false, generation), generation);
-            assert_eq!(wanted_generation(state, true, generation), NOTHING_ATTACHED);
+            assert!(lists_apply(state, false));
+            assert!(!lists_apply(state, true));
         }
+        assert!(!lists_apply(ProtectionState::Off, false));
+    }
+
+    /// Security review M3: switching a category or updating one changes
+    /// only its own lists on an open page; the others stay attached, so
+    /// their element hiding stays on the page.
+    #[test]
+    fn only_changed_lists_are_attached_or_removed() {
+        let names = |list: &[&str]| -> Vec<String> { list.iter().map(|n| n.to_string()).collect() };
+        let ads = ["wong.ads.1.0-2", "wong.ads.1.1-2"];
+        let cookies = ["wong.cookies.5.0-2", "wong.cookies.5.1-2"];
+        // Cookie notices turned on: two lists added, none removed.
+        let attached = names(&ads);
+        let wanted = names(&[ads[0], ads[1], cookies[0], cookies[1]]);
+        assert_eq!(attachment_changes(&attached, &wanted), (vec![], vec![2, 3]));
+        // Turned off again.
+        assert_eq!(attachment_changes(&wanted, &attached), (vec![2, 3], vec![]));
+        // Ads updated: its old lists go, its new ones come, cookies stay.
+        let updated = names(&["wong.ads.2.0-2", "wong.ads.2.1-2", cookies[0], cookies[1]]);
         assert_eq!(
-            wanted_generation(ProtectionState::Off, false, generation),
-            NOTHING_ATTACHED
+            attachment_changes(&wanted, &updated),
+            (vec![0, 1], vec![0, 1])
         );
-        // Lists loaded later have another generation, so a controller
-        // that got the earlier ones is configured again.
-        assert_ne!(
-            wanted_generation(ProtectionState::Ready, false, generation + 1),
-            generation
-        );
+        // Nothing changed: nothing touched.
+        assert_eq!(attachment_changes(&wanted, &wanted), (vec![], vec![]));
     }
 
     #[test]
