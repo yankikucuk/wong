@@ -37,12 +37,6 @@ const COMMAND_ROW_HEIGHT: f64 = 40.0;
 /// A menu's name over its card: the words and the gap under them.
 const HEADING_HEIGHT: f64 = 26.0;
 
-/// How wide the list's cards are: as wide as the pane's other cards; the
-/// overlay scroller shows over their edge only while scrolling.
-fn list_width() -> f64 {
-    CONTENT_WIDTH
-}
-
 /// Key codes the recorder treats specially.
 pub(super) const ESCAPE_KEY_CODE: u16 = 53;
 
@@ -275,7 +269,9 @@ impl SettingsWindowController {
             objc2_app_kit::NSTableColumn::alloc(mtm),
             &NSString::from_str("command"),
         );
-        column.setWidth(list_width());
+        // As wide as the pane's other cards; the overlay scroller shows
+        // over their edge only while scrolling.
+        column.setWidth(CONTENT_WIDTH);
         table.addTableColumn(&column);
         table.setHeaderView(None);
         table.setStyle(objc2_app_kit::NSTableViewStyle::Plain);
@@ -722,9 +718,8 @@ pub(super) enum ShortcutListItem {
 fn list_items(entries: Vec<crate::app::menu_shortcuts::Entry>) -> Vec<ShortcutListItem> {
     let mut items = Vec::new();
     let mut current_menu: Option<String> = None;
-    let count = entries.len();
-    let menus: Vec<String> = entries.iter().map(|entry| entry.menu.clone()).collect();
-    for (index, entry) in entries.into_iter().enumerate() {
+    let mut entries = entries.into_iter().peekable();
+    while let Some(entry) = entries.next() {
         let first = current_menu.as_deref() != Some(entry.menu.as_str());
         if first {
             items.push(ShortcutListItem::Heading {
@@ -733,7 +728,7 @@ fn list_items(entries: Vec<crate::app::menu_shortcuts::Entry>) -> Vec<ShortcutLi
             });
             current_menu = Some(entry.menu.clone());
         }
-        let last = index + 1 == count || menus[index + 1] != entry.menu;
+        let last = entries.peek().is_none_or(|next| next.menu != entry.menu);
         items.push(ShortcutListItem::Command { entry, first, last });
     }
     items
@@ -775,7 +770,7 @@ fn card_segment(first: bool, last: bool, mtm: MainThreadMarker) -> Retained<NSVi
     );
     segment.setTranslatesAutoresizingMaskIntoConstraints(true);
     if !first {
-        let line = grouped::separator(list_width() - 2.0 * space::CARD_INSET, mtm);
+        let line = grouped::separator(CONTENT_WIDTH - 2.0 * space::CARD_INSET, mtm);
         segment.addSubview(&line);
         for constraint in [
             line.topAnchor()
