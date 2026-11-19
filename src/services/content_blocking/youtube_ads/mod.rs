@@ -66,6 +66,10 @@ pub struct ScriptConditions<'a> {
     /// Protection is off for the destination's site (the shield's
     /// per-site switch).
     pub site_switched_off: bool,
+    /// The page is one wong generates itself on the site's address (an
+    /// error page or the reader view, loaded as HTML with the site as its
+    /// base): it gets no script, whatever its address says (review L2).
+    pub generated_page: bool,
     /// The destination's scheme, lowercase; `None` for a tab with no page.
     pub scheme: Option<&'a str>,
     /// The destination's host as NSURL reports it.
@@ -76,14 +80,16 @@ pub struct ScriptConditions<'a> {
 /// the category and protection are on, its lists are loaded, the site's
 /// switch is not off, and
 /// the destination is an https page on www.youtube.com or m.youtube.com.
-/// wong's own pages (`wong://`), extension pages, local files and every
-/// other host never get it. Private windows and containers decide the
+/// wong's own pages (`wong://`), the pages wong generates on a site's
+/// address (error pages, the reader view), extension pages, local files
+/// and every other host never get it. Private windows and containers decide the
 /// same way: nothing here depends on the window or the data store.
 pub fn script_applies(conditions: ScriptConditions<'_>) -> bool {
     conditions.category_on
         && conditions.lists_ready
         && conditions.protection_on
         && !conditions.site_switched_off
+        && !conditions.generated_page
         && conditions.scheme == Some("https")
         && conditions.host.is_some_and(is_youtube_host)
 }
@@ -207,6 +213,7 @@ mod tests {
             lists_ready: true,
             protection_on: true,
             site_switched_off: false,
+            generated_page: false,
             scheme: Some("https"),
             host: Some("www.youtube.com"),
         }
@@ -225,6 +232,13 @@ mod tests {
                 "category off",
                 ScriptConditions {
                     category_on: false,
+                    ..page
+                },
+            ),
+            (
+                "error page or reader view on a YouTube address",
+                ScriptConditions {
+                    generated_page: true,
                     ..page
                 },
             ),

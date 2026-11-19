@@ -56,7 +56,7 @@ fn write_settled_titles() {
 /// generated page are compared by it: WebKit may hand an address back
 /// spelled differently (a `/` added after the host), but never on
 /// another origin.
-fn web_origin_text(url: &NSURL) -> String {
+pub(super) fn web_origin_text(url: &NSURL) -> String {
     let scheme = url
         .scheme()
         .map(|scheme| scheme.to_string().to_ascii_lowercase())
@@ -124,7 +124,7 @@ impl BrowserWindowController {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in &windows {
             for web_view in controller.every_web_view() {
-                apply_blocking_for_shown_page(&web_view);
+                controller.apply_blocking_for_shown_page(&web_view);
             }
         }
     }
@@ -680,9 +680,15 @@ impl BrowserWindowController {
         // sent and before any of the ways a link can open below: a
         // background tab and a preview load in web views that ask here
         // again, and a download over plain http is refused like a page.
+        // Asked once: the expectation is used up by asking. Also decides,
+        // below, that the page gets no YouTube script (review L2).
+        let generated_page_load = is_main_frame_navigation(action)
+            && destination
+                .as_deref()
+                .is_some_and(|destination| self.is_generated_page_load(web_view, destination));
         if let Some(destination) = destination.as_deref()
             && is_main_frame_navigation(action)
-            && !self.is_generated_page_load(web_view, destination)
+            && !generated_page_load
             && self.http_verdict(web_view, destination) == HttpVerdict::Refuse
         {
             self.show_http_refusal(web_view, destination);
@@ -740,7 +746,12 @@ impl BrowserWindowController {
             // switched the rules of the page that stays to the other
             // site's setting (ADR 0035, F05).
             let controller = unsafe { web_view.configuration().userContentController() };
-            content_blocking::configure_for_page(&controller, destination.as_deref());
+            let source = if generated_page_load {
+                content_blocking::PageSource::Generated
+            } else {
+                content_blocking::PageSource::Site
+            };
+            content_blocking::configure_for_page(&controller, destination.as_deref(), source);
             // Whether the site's scripts may open windows by themselves
             // (decision 57), likewise before its page loads.
             self.apply_window_rule(web_view, destination.as_deref());
@@ -792,7 +803,7 @@ impl BrowserWindowController {
     /// Whether `web_view` shows a page wong generated with the site's
     /// address as its base (`page_overrides`): the reader view or an
     /// error page.
-    fn shows_generated_page(&self, web_view: &WKWebView) -> bool {
+    pub(super) fn shows_generated_page(&self, web_view: &WKWebView) -> bool {
         self.shows_reader(web_view)
             || self
                 .ivars()

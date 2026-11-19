@@ -141,7 +141,10 @@ the rule lists (`content_blocking::configure_for_page`, ADR 0004), so it
 follows every navigation and every switch. Private windows and
 containers decide the same way: nothing in the condition depends on the
 window or the data store. `wong://` pages, extension pages and local
-files never get it. The script checks the host again itself and returns
+files never get it, and neither do the pages wong generates on a site's
+address: an error page or the reader view, loaded as HTML with the
+YouTube address as its base, is recognised as wong's own load (the same
+test the history uses) and gets the lists but no script (review L2). The script checks the host again itself and returns
 at once anywhere else, so even a wrong attachment would do nothing.
 
 **Keeping every other script.** `WKUserContentController` can remove all

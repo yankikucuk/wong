@@ -1040,7 +1040,11 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 /// The same step attaches or removes the "YouTube ads" page script
 /// (`youtube_ads::script_applies`, ADR 0051), so it follows every switch
 /// and every navigation exactly like the lists.
-pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSURL>) {
+pub fn configure_for_page(
+    controller: &WKUserContentController,
+    url: Option<&NSURL>,
+    source: PageSource,
+) {
     let scheme = url
         .and_then(|url| url.scheme())
         .map(|scheme| scheme.to_string().to_ascii_lowercase());
@@ -1055,6 +1059,7 @@ pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSU
             lists_ready: is_working(&category_status(Category::YouTubeAds)),
             protection_on: settings::protection_enabled(),
             site_switched_off,
+            generated_page: source == PageSource::Generated,
             scheme: scheme.as_deref(),
             host: host.as_deref(),
         }),
@@ -1093,6 +1098,17 @@ pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSU
         unsafe { controller.addContentRuleList(&wanted[index]) };
     }
     remember_attached_lists(controller, &wanted);
+}
+
+/// Where the page a content controller is configured for comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageSource {
+    /// Loaded from its address (or no page yet).
+    Site,
+    /// HTML wong generated with the site's address as its base: an error
+    /// page or the reader view. It gets the lists as before, but never
+    /// the "YouTube ads" script (ADR 0051, review L2).
+    Generated,
 }
 
 /// The loaded lists of every category that is on.

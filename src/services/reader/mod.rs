@@ -42,13 +42,17 @@ fn extraction_script() -> String {
 }
 
 /// Extracts the article of the page in `web_view` and, when there is one,
-/// shows it as the reader page. `on_shown` runs as soon as the reader
+/// shows it as the reader page. `before_load` runs just before the reader
+/// page is handed to WebKit, so the caller can expect the navigation
+/// question WebKit asks about it (it carries the site's address).
+/// `on_shown` runs as soon as the reader
 /// page's load has started, with the navigation WebKit made for it (so
 /// the caller can mark the tab and recognise that navigation when it
 /// commits); `on_failure` when the page has no article.
 pub fn show(
     web_view: &WKWebView,
     mtm: MainThreadMarker,
+    before_load: impl Fn() + 'static,
     on_shown: impl Fn(Option<Retained<WKNavigation>>) + 'static,
     on_failure: impl Fn() + 'static,
 ) {
@@ -70,6 +74,7 @@ pub fn show(
                     .is_some_and(|content| !content.trim().is_empty()) =>
             {
                 let html = page::render(&article);
+                before_load();
                 let navigation = unsafe {
                     target.loadHTMLString_baseURL(&NSString::from_str(&html), Some(&base_url))
                 };

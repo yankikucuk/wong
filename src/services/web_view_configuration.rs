@@ -334,7 +334,11 @@ pub fn make_configuration(
     // Tracker and ad blocking rules; adjusted per site before each page
     // load by the window controller.
     let content_controller = unsafe { configuration.userContentController() };
-    crate::services::content_blocking::configure_for_page(&content_controller, None);
+    crate::services::content_blocking::configure_for_page(
+        &content_controller,
+        None,
+        crate::services::content_blocking::PageSource::Site,
+    );
 
     // WebKit's Intelligent Tracking Prevention is on by default in WKWebView
     // and blocks third-party cookies; nothing here turns it off.

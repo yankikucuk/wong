@@ -37,9 +37,23 @@ impl BrowserWindowController {
         };
         let controller = self.retain();
         let target = web_view.clone();
+        let expecting = self.retain();
+        let expected_tab = web_view.clone();
+        let expected_origin = super::navigation::web_origin_text(&original);
         reader::show(
             &web_view,
             self.mtm(),
+            // The reader page is wong's own HTML on the site's address: its
+            // navigation question is recognised as a generated load, so it
+            // is not recorded or refused, and gets no YouTube script
+            // (review L2).
+            move || {
+                expecting
+                    .ivars()
+                    .generated_page_loads
+                    .borrow_mut()
+                    .insert(page_key(&expected_tab), expected_origin.clone());
+            },
             move |navigation| {
                 controller.ivars().reader_pages.borrow_mut().mark_pending(
                     page_key(&target),
