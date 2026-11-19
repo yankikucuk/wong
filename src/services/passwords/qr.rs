@@ -65,7 +65,8 @@ unsafe extern "C" {
 }
 
 /// The largest picture read, in bytes: a QR code's picture is a few
-/// hundred kilobytes; this leaves room for a large screenshot.
+/// hundred kilobytes, and a tab's snapshot, taken at one pixel per point,
+/// is a few megabytes (an uncompressed 1920 by 1200 TIFF is under 10 MB).
 pub const IMAGE_LIMIT: usize = 40 * 1024 * 1024;
 /// The most pixels a picture may have on either side.
 pub const PIXEL_LIMIT: u64 = 8192;

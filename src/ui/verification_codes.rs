@@ -311,20 +311,51 @@ fn tell(sentence: &str, mtm: MainThreadMarker) {
 /// Takes a picture of what `web_view` shows and hands its TIFF data to
 /// `then` (`None` when WebKit could not). Only wong's own web view is read:
 /// no screen capture, no permission.
+///
+/// The picture is taken at one pixel per point (security review L4): on a
+/// large Retina window an uncompressed TIFF at the display's scale passes
+/// the 40 MB limit, while a QR code the page shows for scanning is legible
+/// at one pixel per point. [`snapshot_width`] gives the width in points
+/// that makes WebKit draw that many pixels.
 fn snapshot(web_view: &WKWebView, then: impl FnOnce(Option<Retained<NSData>>) + 'static) {
     let then = std::cell::Cell::new(Some(then));
     let completion = block2::RcBlock::new(
         move |image: *mut objc2_app_kit::NSImage, _error: *mut NSError| {
             // SAFETY: WebKit passes a valid image or null.
             let data = unsafe { image.as_ref() }.and_then(|image| image.TIFFRepresentation());
+            #[cfg(debug_assertions)]
+            if let Some(data) = &data {
+                eprintln!("wong snapshot for a QR code: {} bytes", data.length());
+            }
             if let Some(then) = then.take() {
                 then(data);
             }
         },
     );
-    // SAFETY: a snapshot of the visible page with the default
-    // configuration; the completion runs on the main thread.
-    unsafe { web_view.takeSnapshotWithConfiguration_completionHandler(None, &completion) };
+    let scale = web_view
+        .window()
+        .map_or(1.0, |window| window.backingScaleFactor());
+    let width = snapshot_width(web_view.bounds().size.width, scale);
+    // SAFETY: a snapshot of the visible page; the completion runs on the
+    // main thread.
+    unsafe {
+        let configuration =
+            objc2_web_kit::WKSnapshotConfiguration::new(MainThreadMarker::from(web_view));
+        configuration.setSnapshotWidth(Some(&objc2_foundation::NSNumber::new_f64(width)));
+        web_view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &completion);
+    }
+}
+
+/// The snapshot width, in points, that gives one pixel per point of a view
+/// `points` wide on a display of `scale` pixels per point: WebKit draws a
+/// snapshot at the display's scale, so the width is divided by it.
+fn snapshot_width(points: f64, scale: f64) -> f64 {
+    let scale = if scale.is_finite() && scale >= 1.0 {
+        scale
+    } else {
+        1.0
+    };
+    (points / scale).max(1.0).floor()
 }
 
 thread_local! {
@@ -361,4 +392,18 @@ fn choose_image_path(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
         .URL()
         .and_then(|url| url.path())
         .map(|path| std::path::PathBuf::from(path.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_is_drawn_at_one_pixel_per_point() {
+        assert_eq!(snapshot_width(1280.0, 2.0), 640.0);
+        assert_eq!(snapshot_width(1280.0, 1.0), 1280.0);
+        assert_eq!(snapshot_width(3000.0, 3.0), 1000.0);
+        assert_eq!(snapshot_width(1280.0, f64::NAN), 1280.0);
+        assert_eq!(snapshot_width(0.0, 2.0), 1.0);
+    }
 }
