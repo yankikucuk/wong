@@ -16,10 +16,14 @@
 //! - **The copy after a password fill.** When a password fill the user
 //!   chose succeeds and its login has a code, the code goes to the
 //!   pasteboard (concealed, this Mac only, cleared after 60 seconds) and
-//!   the page bar says "Code copied". It needs no second prompt: the
-//!   fill's `FillGrant` covers that login's code once (decision 83). Never
-//!   in a private window, never after an auto-fill (not a user action),
-//!   and not when Settings switched it off (`codes::access::auto_copy`).
+//!   the page bar says "Code copied". At most one authentication per fill,
+//!   and never a code without one from that fill (decision 84): a fill
+//!   that prompted carries a `FillGrant` and the copy asks nothing more;
+//!   a fill through an open unlock window under "ask every time" asks once
+//!   for the code, and a refused prompt only skips the copy ("Code not
+//!   copied"). Never in a private window, never after an auto-fill (not a
+//!   user action), and not when Settings switched it off
+//!   (`codes::access::auto_copy`).
 //!
 //! Part of `BrowserWindowController`; see `mod.rs` for the class and its
 //! Objective-C methods.
@@ -31,15 +35,13 @@ use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 
 use super::password_fill::{MenuRequest, content_world, disabled_item, top_origin};
 use super::*;
-use crate::model::passwords::codes::access::{
-    AutoCopyFacts, CodeRead, FillGrant, FillTrigger, auto_copy,
-};
+use crate::model::passwords::codes::access::{AutoCopyFacts, CodeRead, FillTrigger, auto_copy};
 use crate::model::passwords::codes::record::CodeMetadata;
 use crate::model::passwords::codes::totp::{self, CurrentCode};
 use crate::model::passwords::field_menu::{CodeAction, CodeChoice};
 use crate::model::passwords::login::{LoginMetadata, Place};
 use crate::model::passwords::matching;
-use crate::services::passwords::{self, clipboard};
+use crate::services::passwords::{self, CopyPermission, clipboard};
 
 /// What the script answers when it filled the field.
 const FILLED: &str = "filled";
@@ -419,16 +421,15 @@ impl BrowserWindowController {
     }
 
     /// After a password fill the user chose in tab `page`: copies the
-    /// login's code when `codes::access::auto_copy` allows and the fill's
-    /// `grant` covers it (decision 83: no second prompt), then says so in
-    /// the page bar.
+    /// login's code when `codes::access::auto_copy` allows, under the fill's
+    /// `permission` (decision 84), then says so in the page bar.
     pub(super) fn copy_code_after_fill(
         &self,
         page: usize,
         login: &LoginMetadata,
         place: &Place,
         filled: bool,
-        grant: FillGrant,
+        permission: CopyPermission,
     ) {
         let (enabled, has_code) = passwords::with(|manager| {
             (
@@ -449,18 +450,46 @@ impl BrowserWindowController {
             let _ = skip;
             return;
         }
-        let Some(code) = passwords::with(|manager| manager.code_after_fill(grant, login)) else {
-            return;
-        };
-        clipboard::copy_concealed(&code.code);
-        crate::services::crash_journal::note("verification code copied after fill");
-        self.show_code_copied_note(page);
+        match permission {
+            CopyPermission::Grant(grant) => {
+                let code = passwords::with(|manager| manager.code_after_fill(grant, login));
+                if let Some(code) = code {
+                    self.copy_filled_code(page, &code);
+                }
+            }
+            CopyPermission::AskForCode => {
+                // One fresh authentication, for the code alone; refused,
+                // the password stays filled and only the copy is skipped.
+                let controller = self.retain();
+                passwords::with(|manager| {
+                    manager.code_after_fill_asking(
+                        login,
+                        text(Text::PasswordReasonCodeCopy),
+                        move |code| match code {
+                            Some(code) => controller.copy_filled_code(page, &code),
+                            None => controller.show_code_note(
+                                page,
+                                Text::CodeNotCopiedTitle,
+                                Text::CodeNotCopiedDetail,
+                            ),
+                        },
+                    );
+                });
+            }
+        }
     }
 
-    /// "Code copied" in the page bar of tab `page`, when it is on screen
-    /// and the bar is not asking to save a password; hidden again after
-    /// [`NOTE_LIFETIME`].
-    fn show_code_copied_note(&self, page: usize) {
+    /// Puts `code` on the pasteboard and says so in tab `page`'s bar.
+    fn copy_filled_code(&self, page: usize, code: &CurrentCode) {
+        clipboard::copy_concealed(&code.code);
+        crate::services::crash_journal::note("verification code copied after fill");
+        self.show_code_note(page, Text::CodeCopiedTitle, Text::CodeCopiedDetail);
+    }
+
+    /// A note ("Code copied", "Code not copied") in the page bar of tab
+    /// `page`, when it is on screen and the bar is not asking to save a
+    /// password; hidden again after [`NOTE_LIFETIME`].
+    fn show_code_note(&self, page: usize, title: Text, detail: Text) {
         let selected = self.selected_web_view().map(|web_view| page_key(&web_view));
         let asking = self.ivars().passwords.borrow().offer.is_some();
         let Some(bar) = self.ivars().password_bar.get() else {
@@ -469,7 +498,7 @@ impl BrowserWindowController {
         if selected != Some(page) || asking {
             return;
         }
-        bar.show_note(text(Text::CodeCopiedTitle), text(Text::CodeCopiedDetail));
+        bar.show_note(text(title), text(detail));
         let controller = objc2::rc::Weak::from_retained(&self.retain());
         let hide = block2::RcBlock::new(move |_timer: std::ptr::NonNull<NSTimer>| {
             let Some(controller) = controller.load() else {

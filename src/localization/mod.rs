@@ -1122,6 +1122,8 @@ pub enum Text {
     SettingsCodesOrphansSubtitle,
     CodeOrphansTitle,
     CodeOrphansNote,
+    CodeNotCopiedTitle,
+    CodeNotCopiedDetail,
 }
 
 thread_local! {

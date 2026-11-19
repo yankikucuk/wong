@@ -19,4 +19,4 @@ mod manager;
 pub mod qr;
 pub mod random;
 
-pub use manager::{ExportText, lock_now, with};
+pub use manager::{CopyPermission, ExportText, lock_now, with};

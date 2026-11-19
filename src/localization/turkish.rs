@@ -1322,5 +1322,9 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeOrphansNote => {
             "Gizli anahtarları Anahtar Zinciri'nden silinir. O sitelere başka bir yolla girebildiğinden emin ol."
         }
+        Text::CodeNotCopiedTitle => "Kod kopyalanmadı",
+        Text::CodeNotCopiedDetail => {
+            "Şifre dolduruldu; kodu gerektiğinde alanın menüsünden ya da Ayarlar'dan kopyala"
+        }
     }
 }

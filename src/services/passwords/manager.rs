@@ -15,6 +15,8 @@
 
 mod codes;
 
+pub use codes::CopyPermission;
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::time::Instant;
 
@@ -586,10 +588,16 @@ pub(super) mod tests {
         });
     }
 
+    thread_local! {
+        /// Set by a test that wants every prompt refused.
+        pub(in crate::services::passwords) static REFUSE: std::cell::Cell<bool> =
+            const { std::cell::Cell::new(false) };
+    }
+
     impl Authenticator for CountingAuthenticator {
         fn authenticate(&self, _reason: &str, done: Box<dyn FnOnce(bool)>) {
             self.0.set(self.0.get() + 1);
-            done(true);
+            done(!REFUSE.get());
         }
     }
 

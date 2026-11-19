@@ -1305,5 +1305,9 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeOrphansNote => {
             "Their secrets are deleted from the Keychain. Make sure you can still sign in to those sites another way."
         }
+        Text::CodeNotCopiedTitle => "Code not copied",
+        Text::CodeNotCopiedDetail => {
+            "The password is filled; copy the code from the field's menu or Settings when you need it"
+        }
     }
 }

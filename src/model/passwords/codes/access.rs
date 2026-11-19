@@ -158,6 +158,35 @@ impl FillGrant {
     }
 }
 
+/// How the copy after a password fill is authorised (decision 84, from
+/// security review M1): at most one authentication per fill, and the code
+/// never reaches the pasteboard without an authentication from that same
+/// fill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyAuthority {
+    /// The fill's own authentication covers the code: a [`FillGrant`].
+    FillGrant,
+    /// The fill went through an open unlock window under "ask every time":
+    /// no grant; the code is copied only after one fresh authentication of
+    /// its own, and a refused one skips the copy (the password stays
+    /// filled).
+    AskOnceForCode,
+}
+
+/// The authority for the copy after a fill that went through the gate
+/// `prompted` (or through an open unlock window), under `lock`:
+///
+/// | the fill | ask every time | same as passwords |
+/// |---|---|---|
+/// | prompted and passed | grant | grant |
+/// | open unlock window | ask once for the code | grant (the copy follows the password lock) |
+pub fn copy_authority(lock: CodeLock, prompted: bool) -> CopyAuthority {
+    match (lock, prompted) {
+        (CodeLock::AskEveryTime, false) => CopyAuthority::AskOnceForCode,
+        _ => CopyAuthority::FillGrant,
+    }
+}
+
 /// What set off a password fill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FillTrigger {
@@ -312,6 +341,27 @@ mod tests {
             filled: true,
             has_code: true,
         }
+    }
+
+    /// Decision 84: the four cases of the copy's authority.
+    #[test]
+    fn a_fill_through_an_open_window_asks_once_for_the_code() {
+        assert_eq!(
+            copy_authority(CodeLock::AskEveryTime, true),
+            CopyAuthority::FillGrant
+        );
+        assert_eq!(
+            copy_authority(CodeLock::AskEveryTime, false),
+            CopyAuthority::AskOnceForCode
+        );
+        assert_eq!(
+            copy_authority(CodeLock::SameAsPasswords, true),
+            CopyAuthority::FillGrant
+        );
+        assert_eq!(
+            copy_authority(CodeLock::SameAsPasswords, false),
+            CopyAuthority::FillGrant
+        );
     }
 
     #[test]

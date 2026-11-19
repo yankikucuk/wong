@@ -170,6 +170,15 @@ impl LockState {
     }
 }
 
+/// How a request the gate let through was authenticated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Authenticated {
+    /// The user passed a prompt made for this request.
+    Prompted,
+    /// The gate was unlocked already: no prompt.
+    OpenWindow,
+}
+
 /// The lock with its clock, its authenticator and the chosen timeout.
 pub struct LockGate<C: Clock, A: Authenticator> {
     state: Rc<RefCell<LockState>>,
@@ -195,6 +204,22 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
     pub fn with_access(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
         let now = self.clock.now();
         let access = self.state.borrow_mut().request(now, self.timeout.get());
+        self.answer(access, reason, move |granted| then(granted.is_some()));
+    }
+
+    /// Like [`Self::with_access`], and says how the request went through:
+    /// `then(Some(Authenticated::Prompted))` when the user passed a prompt
+    /// made for it, `then(Some(Authenticated::OpenWindow))` when the gate
+    /// was unlocked already, `then(None)` when refused. A password fill
+    /// uses it: only a fill that prompted covers the copy of its code
+    /// (decision 84).
+    pub fn with_access_noting_prompt(
+        &self,
+        reason: &str,
+        then: impl FnOnce(Option<Authenticated>) + 'static,
+    ) {
+        let now = self.clock.now();
+        let access = self.state.borrow_mut().request(now, self.timeout.get());
         self.answer(access, reason, then);
     }
 
@@ -204,7 +229,7 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
     /// for the usual time, as any authentication does.
     pub fn with_fresh_access(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
         let access = self.state.borrow_mut().request_fresh();
-        self.answer(access, reason, then);
+        self.answer(access, reason, move |granted| then(granted.is_some()));
     }
 
     /// Calls `then(true)` only when the gate is open now, never asking:
@@ -214,11 +239,16 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
     }
 
     /// Hands `access` to `then`, asking the authenticator first when it
-    /// says so.
-    fn answer(&self, access: Access, reason: &str, then: impl FnOnce(bool) + 'static) {
+    /// says so; `then` learns how it went through, or `None`.
+    fn answer(
+        &self,
+        access: Access,
+        reason: &str,
+        then: impl FnOnce(Option<Authenticated>) + 'static,
+    ) {
         match access {
-            Access::Granted => then(true),
-            Access::Busy => then(false),
+            Access::Granted => then(Some(Authenticated::OpenWindow)),
+            Access::Busy => then(None),
             Access::Ask(ticket) => {
                 let state = self.state.clone();
                 let clock = self.clock.clone();
@@ -226,7 +256,7 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
                     reason,
                     Box::new(move |passed| {
                         let allowed = state.borrow_mut().finish(ticket, passed, clock.now());
-                        then(allowed);
+                        then(allowed.then_some(Authenticated::Prompted));
                     }),
                 );
             }
@@ -338,6 +368,36 @@ mod tests {
         fn answers(&self) -> Vec<bool> {
             self.answers.borrow().clone()
         }
+    }
+
+    #[test]
+    fn the_gate_says_whether_it_prompted() {
+        let harness = Harness::new(LockTimeout::Minutes(15));
+        let seen: Rc<RefCell<Vec<Option<Authenticated>>>> = Rc::default();
+        let record = |seen: &Rc<RefCell<Vec<Option<Authenticated>>>>| {
+            let seen = seen.clone();
+            move |how| seen.borrow_mut().push(how)
+        };
+        harness
+            .gate
+            .with_access_noting_prompt("fill", record(&seen));
+        harness.answer(true);
+        harness
+            .gate
+            .with_access_noting_prompt("fill", record(&seen));
+        harness.gate.lock();
+        harness
+            .gate
+            .with_access_noting_prompt("fill", record(&seen));
+        harness.answer(false);
+        assert_eq!(
+            *seen.borrow(),
+            [
+                Some(Authenticated::Prompted),
+                Some(Authenticated::OpenWindow),
+                None
+            ]
+        );
     }
 
     #[test]

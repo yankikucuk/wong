@@ -49,7 +49,6 @@ use objc2_web_kit::{
 use super::code_fill::CodeMenu;
 use super::*;
 use crate::model::passwords::auto_fill::{self, FormAction, Initiator, NavigationTrail};
-use crate::model::passwords::codes::access::FillGrant;
 use crate::model::passwords::field_menu::{
     Choice, FieldMenuState, GeneratorAction, GeneratorChoice,
 };
@@ -61,6 +60,7 @@ use crate::model::passwords::page_messages::{self, FieldRect, PageMessage};
 use crate::model::passwords::save_offer::{Offer, Submission};
 use crate::model::passwords::secret::Secret;
 use crate::services::passwords;
+use crate::services::passwords::CopyPermission;
 
 /// The form script (see its header).
 const PASSWORDS_SCRIPT: &str = include_str!("assets/passwords.js");
@@ -826,8 +826,8 @@ impl BrowserWindowController {
         let controller = self.retain();
         passwords::with(|manager| {
             manager.with_password_for_fill(&login.id.clone(), &reason, move |read| {
-                if let Some((password, grant)) = read {
-                    controller.send_login_to_frame(&request, &login, &password, grant);
+                if let Some((password, permission)) = read {
+                    controller.send_login_to_frame(&request, &login, &password, permission);
                 }
                 // The password read for this fill is wiped here.
             });
@@ -839,14 +839,14 @@ impl BrowserWindowController {
     /// still match the tab's place; the frame's own origin is the
     /// snapshot of its last report, so the live check that the frame is
     /// still that site is the script's (`wongPasswordsFill`). Once the
-    /// script answers that it filled, `grant` lets the login's code be
-    /// copied without a second prompt (decision 83, `code_fill`).
+    /// script answers that it filled, `permission` says how the login's
+    /// code may be copied (decisions 83 and 84, `code_fill`).
     fn send_login_to_frame(
         &self,
         request: &MenuRequest,
         login: &LoginMetadata,
         password: &crate::model::passwords::secret::Secret,
-        grant: FillGrant,
+        permission: CopyPermission,
     ) {
         let web_view = &request.web_view;
         let Some(top) = top_origin(web_view) else {
@@ -884,9 +884,9 @@ impl BrowserWindowController {
         let id = login.id.clone();
         // A private window's fill is not written down anywhere (M4).
         let records_use = place.records_use();
-        // The completion block may be called once; the grant is moved out
-        // of it then, so it can never be used twice.
-        let grant = Cell::new(Some(grant));
+        // The completion block may be called once; the permission (with a
+        // grant in it) is moved out of it then, so it is never used twice.
+        let permission = Cell::new(Some(permission));
         let controller = self.retain();
         let page = page_key(web_view);
         let filled_login = login.clone();
@@ -902,8 +902,14 @@ impl BrowserWindowController {
                         passwords::with(|manager| manager.mark_used(&id));
                     }
                 }
-                if let Some(grant) = grant.take() {
-                    controller.copy_code_after_fill(page, &filled_login, &place, filled, grant);
+                if let Some(permission) = permission.take() {
+                    controller.copy_code_after_fill(
+                        page,
+                        &filled_login,
+                        &place,
+                        filled,
+                        permission,
+                    );
                 }
             });
         unsafe {

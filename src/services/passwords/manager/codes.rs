@@ -25,12 +25,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::{PasswordManager, now_seconds, with};
 use crate::model::passwords::codes::access::{
-    Authentication, CodeLock, CodeRead, FillGrant, authentication_for,
-    enabling_copy_needs_authentication,
+    Authentication, CodeLock, CodeRead, CopyAuthority, FillGrant, authentication_for,
+    copy_authority, enabling_copy_needs_authentication,
 };
 use crate::model::passwords::codes::record::{self, CodeMetadata};
 use crate::model::passwords::codes::totp::{self, CurrentCode};
 use crate::model::passwords::codes::{CodeEntry, CodeKey, uri};
+use crate::model::passwords::lock::Authenticated;
 use crate::model::passwords::login::{LoginId, LoginMetadata};
 use crate::model::passwords::secret::Secret;
 use crate::model::passwords::store::{CodeListing, StoreError};
@@ -45,6 +46,18 @@ fn unix_seconds() -> Option<u64> {
         .duration_since(UNIX_EPOCH)
         .ok()
         .map(|elapsed| elapsed.as_secs())
+}
+
+/// How the login's code may be copied after a password fill (decision 84).
+/// Not `Clone`: a grant inside is used once.
+#[derive(Debug)]
+pub enum CopyPermission {
+    /// The fill prompted (or the code lock follows the password lock): the
+    /// grant covers the copy, no further prompt.
+    Grant(FillGrant),
+    /// The fill went through an open unlock window under "ask every time":
+    /// one fresh authentication for the code first.
+    AskForCode,
 }
 
 impl PasswordManager {
@@ -180,26 +193,53 @@ impl PasswordManager {
     }
 
     /// Reads the password of `id` for a fill the user chose, after the lock
-    /// gate; `then` also gets the [`FillGrant`] that lets this fill copy
-    /// the login's code without a second prompt (decision 83). Only this
+    /// gate; `then` also gets how the login's code may be copied after the
+    /// fill (decisions 83 and 84, `codes::access::copy_authority`): with a
+    /// [`FillGrant`] when this fill's own authentication covers it, or
+    /// only after one fresh authentication for the code when the fill went
+    /// through an open unlock window under "ask every time". Only this
     /// method issues grants, and only after the gate let the fill through.
     pub fn with_password_for_fill(
         &self,
         id: &LoginId,
         reason: &str,
-        then: impl FnOnce(Option<(Secret, FillGrant)>) + 'static,
+        then: impl FnOnce(Option<(Secret, CopyPermission)>) + 'static,
     ) {
         let id = id.clone();
-        self.gate.with_access(reason, move |allowed| {
-            let read = allowed
-                .then(|| {
-                    with(|manager| {
-                        let password = manager.read_password(&id)?;
-                        Some((password, manager.issue_fill_grant(&id)))
-                    })
+        self.gate.with_access_noting_prompt(reason, move |how| {
+            let read = how.and_then(|how| {
+                with(|manager| {
+                    let password = manager.read_password(&id)?;
+                    let prompted = how == Authenticated::Prompted;
+                    let permission = match copy_authority(manager.code_lock.get(), prompted) {
+                        CopyAuthority::FillGrant => {
+                            CopyPermission::Grant(manager.issue_fill_grant(&id))
+                        }
+                        CopyAuthority::AskOnceForCode => CopyPermission::AskForCode,
+                    };
+                    Some((password, permission))
                 })
-                .flatten();
+            });
             then(read);
+        });
+    }
+
+    /// The code of `login` for the copy after a fill whose own
+    /// authentication does not cover it (decision 84): one fresh
+    /// authentication, asked now; `then` gets `None` when it was refused
+    /// or cancelled, and the copy is then skipped.
+    pub fn code_after_fill_asking(
+        &self,
+        login: &LoginMetadata,
+        reason: &str,
+        then: impl FnOnce(Option<CurrentCode>) + 'static,
+    ) {
+        let login = login.clone();
+        self.gate.with_fresh_access(reason, move |allowed| {
+            let code = allowed
+                .then(|| with(|manager| manager.read_code(&login)))
+                .flatten();
+            then(code);
         });
     }
 
@@ -437,7 +477,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use super::super::tests::{CountingAuthenticator, install_for_test};
+    use super::super::tests::{CountingAuthenticator, REFUSE, install_for_test};
     use super::*;
     use crate::model::passwords::codes::access::GRANT_LIFETIME;
     use crate::model::passwords::lock::LockTimeout;
@@ -525,25 +565,76 @@ mod tests {
         assert_eq!(prompts.get(), 0);
     }
 
-    /// Decision 83: the fill's own authentication covers its code, once,
-    /// for that login only.
-    #[test]
-    fn the_copy_after_a_fill_never_prompts_again() {
-        let (login, prompts) = setup(CodeLock::AskEveryTime);
-        let grant: Rc<std::cell::RefCell<Option<FillGrant>>> = Rc::default();
-        let kept = grant.clone();
+    /// The permission a password fill of `login` gets.
+    fn fill(login: &LoginMetadata) -> CopyPermission {
+        let kept: Rc<std::cell::RefCell<Option<CopyPermission>>> = Rc::default();
+        let into = kept.clone();
         with(|manager| {
             manager.with_password_for_fill(&login.id, "fill", move |read| {
-                let (password, grant) = read.unwrap();
+                let (password, permission) = read.unwrap();
                 assert_eq!(password.expose(), "fake-password");
-                *kept.borrow_mut() = Some(grant);
+                *into.borrow_mut() = Some(permission);
             });
         });
+        kept.borrow_mut().take().unwrap()
+    }
+
+    /// Decisions 83 and 84: a fill that prompted covers its code, once,
+    /// for that login only.
+    #[test]
+    fn the_copy_after_a_prompting_fill_never_prompts_again() {
+        let (login, prompts) = setup(CodeLock::AskEveryTime);
+        let CopyPermission::Grant(grant) = fill(&login) else {
+            panic!("a fill that prompted gets a grant");
+        };
         assert_eq!(prompts.get(), 1);
-        let grant = grant.borrow_mut().take().unwrap();
         let code = with(|manager| manager.code_after_fill(grant, &login));
         assert!(code.is_some());
         assert_eq!(prompts.get(), 1, "no second prompt");
+    }
+
+    /// Decision 84: a fill through an open window under "ask every time"
+    /// gets no grant; the code costs one prompt of its own, and a refused
+    /// one copies nothing.
+    #[test]
+    fn a_fill_through_an_open_window_asks_once_for_the_code() {
+        let (login, prompts) = setup(CodeLock::AskEveryTime);
+        let _ = fill(&login);
+        assert_eq!(prompts.get(), 1, "the first fill unlocked");
+        assert!(matches!(fill(&login), CopyPermission::AskForCode));
+        assert_eq!(prompts.get(), 1, "the second fill went through the window");
+        let got = Rc::new(Cell::new(false));
+        let answer = got.clone();
+        with(|manager| {
+            manager.code_after_fill_asking(&login, "code", move |code| answer.set(code.is_some()));
+        });
+        assert!(got.get());
+        assert_eq!(prompts.get(), 2, "one prompt, for the code");
+    }
+
+    #[test]
+    fn a_refused_code_prompt_copies_nothing() {
+        let (login, _) = setup(CodeLock::AskEveryTime);
+        with(|manager| manager.gate.lock());
+        // Refuse every prompt from now on.
+        let refused = Rc::new(Cell::new(None));
+        let answer = refused.clone();
+        REFUSE.set(true);
+        with(|manager| {
+            manager.code_after_fill_asking(&login, "code", move |code| {
+                answer.set(Some(code.is_some()))
+            });
+        });
+        REFUSE.set(false);
+        assert_eq!(refused.get(), Some(false));
+    }
+
+    #[test]
+    fn same_as_passwords_grants_through_an_open_window() {
+        let (login, prompts) = setup(CodeLock::SameAsPasswords);
+        assert!(matches!(fill(&login), CopyPermission::Grant(_)));
+        assert!(matches!(fill(&login), CopyPermission::Grant(_)));
+        assert_eq!(prompts.get(), 1);
     }
 
     #[test]
