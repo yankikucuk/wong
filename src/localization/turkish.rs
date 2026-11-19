@@ -440,35 +440,33 @@ pub fn text(key: Text) -> &'static str {
             "Burada açtığın sayfalar geçmişe eklenmez; çerezleri ve site verileri pencere kapanınca unutulur."
         }
         Text::MenuFocusMode => "Odak Modu",
-        Text::MenuWelcome => "wong'a Hoş Geldiniz…",
-        Text::WelcomeWindowTitle => "Hoş Geldiniz",
+        Text::MenuWelcome => "wong'a Hoş Geldin…",
+        Text::WelcomeWindowTitle => "Hoş Geldin",
         Text::WelcomePageOf => "{page} / {count}",
         Text::WelcomeBack => "Geri",
         Text::WelcomeNext => "İleri",
         Text::WelcomeDone => "Başlayalım",
-        Text::WelcomeTitle => "wong'a hoş geldiniz",
+        Text::WelcomeTitle => "wong'a hoş geldin",
         Text::WelcomeIntro => {
-            "Kendi hâlinde, sakin ve hızlı bir tarayıcı: telemetri yok, izleyiciler ve reklamlar engelli, siz istemedikçe Mac'inizden hiçbir şey çıkmaz. Birkaç seçimden sonra hazırsınız."
+            "Kendi hâlinde, sakin ve hızlı bir tarayıcı: telemetri yok, izleyiciler ve reklamlar engelli, sen istemedikçe Mac'inden hiçbir şey çıkmaz. Birkaç seçimden sonra hazırsın."
         }
         Text::WelcomeLayoutTitle => "Sekmeler nerede dursun?",
-        Text::WelcomeLayoutBody => {
-            "Bunu istediğiniz zaman Ayarlar > Sekmeler'den değiştirebilirsiniz."
-        }
+        Text::WelcomeLayoutBody => "Bunu istediğin zaman Ayarlar > Sekmeler'den değiştirebilirsin.",
         Text::WelcomeSidebar => "Kenar çubuğunda",
         Text::WelcomeTop => "Üstte",
-        Text::WelcomeBringTitle => "Eşyalarınızı getirin",
+        Text::WelcomeBringTitle => "Eşyalarını getir",
         Text::WelcomeBringBody => {
-            "Başka bir tarayıcıdan HTML dosyası olarak dışa aktardığınız yer imlerini içe aktarın ve bağlantıları wong'un açmasını sağlayın."
+            "Başka bir tarayıcıdan HTML dosyası olarak dışa aktardığın yer imlerini içe aktar ve bağlantıları wong'un açmasını sağla."
         }
         Text::WelcomeImportBookmarks => "Yer İmlerini İçe Aktar…",
         Text::WelcomeBookmarksRow => "Başka bir tarayıcıdaki yer imleri",
         Text::WelcomeDefaultRow => "Varsayılan tarayıcı",
         Text::WelcomeTipsTitle => "Bilmekte fayda var",
-        Text::WelcomeTipsBody => "wong'u size ait kılan birkaç şey.",
+        Text::WelcomeTipsBody => "wong'u sana ait kılan birkaç şey.",
         Text::WelcomeTipCommands => {
-            "⌘T ya da ⌘L adres çubuğunu açar: bir adres, arama ya da komut yazın."
+            "⌘T ya da ⌘L adres çubuğunu açar: bir adres, arama ya da komut yaz."
         }
-        Text::WelcomeTipSwitch => "⌃Tab az önce bulunduğunuz sekmeye döner.",
+        Text::WelcomeTipSwitch => "⌃Tab az önce bulunduğun sekmeye döner.",
         Text::WelcomeTipGlance => "Bir bağlantıya ⌥ ile tıklayınca sayfadan ayrılmadan önizlenir.",
         Text::WelcomeSkip => "Atla",
         Text::MenuImportShared => "İçe Aktar…",
@@ -543,7 +541,7 @@ pub fn text(key: Text) -> &'static str {
         Text::LibraryNoDownloads => "Bu oturumda indirme yok.",
         Text::LibraryNoHistory => "Bir şey bulunamadı.",
         Text::LibraryNoBookmarks => "Henüz yer imi yok.",
-        Text::LibraryFinished => "Bitti — Finder'da göstermek için tıklayın",
+        Text::LibraryFinished => "Bitti — Finder'da göstermek için tıkla",
         Text::MenuWorkspaceTheme => "Çalışma Alanı Teması…",
         Text::ThemeTitle => "Tema: {name}",
         Text::ThemeColorCount => "Renkler",
@@ -558,17 +556,17 @@ pub fn text(key: Text) -> &'static str {
         Text::GitHubSignIn => "GitHub'a Giriş Yap…",
         Text::GitHubFailed => "Giriş tamamlanmadı (reddedildi, süresi doldu ya da bağlantı yok).",
         Text::GitHubEnterCode => {
-            "wong'un issue ve pull request'lerinizi okuyabilmesi için bu kodu GitHub'a girin:"
+            "wong'un issue ve pull request'lerini okuyabilmesi için bu kodu GitHub'a gir:"
         }
         Text::GitHubCopyAndOpen => "Kodu Kopyala ve GitHub'ı Aç",
         Text::GitHubSignedInAs => "{login} olarak giriş yapıldı.",
         Text::GitHubChooseRepositories => "Depoları Seç…",
         Text::GitHubSignOut => "Çıkış Yap",
         Text::GitHubNote => {
-            "Canlı klasörlerin özel depoları da göstermesini sağlar. wong yalnızca seçtiğiniz depolarda issue, pull request ve depo adlarını okuyabilir. Jeton Anahtar Zinciri'nizde kalır ve yalnızca api.github.com'a gider. İptal etmek için GitHub'da Settings > Applications'ı kullanın."
+            "Canlı klasörlerin özel depoları da göstermesini sağlar. wong yalnızca seçtiğin depolarda issue, pull request ve depo adlarını okuyabilir. Jeton Anahtar Zinciri'nde kalır ve yalnızca api.github.com'a gider. İptal etmek için GitHub'da Settings > Applications'ı kullan."
         }
         Text::SettingsPaneShortcuts => "Kısayollar",
-        Text::SettingsShortcutRecording => "Kısayola basın…",
+        Text::SettingsShortcutRecording => "Kısayola bas…",
         Text::SettingsShortcutChange => "Kısayolu değiştir",
         Text::SettingsShortcutReset => "Varsayılan kısayola dön",
         Text::SettingsShortcutResetAll => "Tüm Kısayolları Sıfırla",
@@ -578,12 +576,12 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsShortcutFilterUnassigned => "Kısayolu olmayan",
         Text::SettingsShortcutApplyPreset => "Uygula",
         Text::SettingsShortcutPresetWong => "wong (Safari)",
-        Text::SettingsShortcutPresetConfirm => "Kısayollarınız {preset} setiyle değiştirilsin mi?",
+        Text::SettingsShortcutPresetConfirm => "Kısayolların {preset} setiyle değiştirilsin mi?",
         Text::SettingsShortcutExport => "Dışa Aktar…",
         Text::SettingsShortcutImport => "İçe Aktar…",
         Text::SettingsShortcutImportFailed => "Bu dosya bir wong kısayol dosyası değil.",
         Text::SettingsShortcutConflict => {
-            "{shortcut}, {command} komutunda kullanılıyor. Buraya taşımak için yeniden basın, vazgeçmek için Esc."
+            "{shortcut}, {command} komutunda kullanılıyor. Buraya taşımak için yeniden bas, vazgeçmek için Esc."
         }
         Text::SettingsShortcutAddExtra => "Başka bir kısayol ekle",
         Text::SettingsShortcutRemoveExtra => "{shortcut} kısayolunu kaldır",
@@ -598,11 +596,11 @@ pub fn text(key: Text) -> &'static str {
         Text::CrashNoticeShow => "Çökme Günlüğünü Göster",
         Text::CrashNoticeLater => "Şimdi Değil",
         Text::SettingsShortcutsNote => {
-            "Bir kısayola tıklayıp yeni tuşlara basın (⌘ ya da ⌃ ile, veya bir F tuşu). Sil tuşu kısayolu kaldırır, Esc vazgeçer. Değişen komutlar kalın yazılır."
+            "Bir kısayola tıklayıp yeni tuşlara bas (⌘ ya da ⌃ ile, veya bir F tuşu). Sil tuşu kısayolu kaldırır, Esc vazgeçer. Değişen komutlar kalın yazılır."
         }
         Text::MenuZapElements => "Öğeleri Gizle…",
         Text::MenuShowZappedElements => "Gizlenen Öğeleri Göster",
-        Text::ZapHint => "Bu sitede gizlemek için bir şeye tıklayın. Bitirmek için Esc.",
+        Text::ZapHint => "Bu sitede gizlemek için bir şeye tıkla. Bitirmek için Esc.",
         Text::MenuBoostSite => "Siteyi Güçlendir…",
         Text::BoostTitle => "{site} için Boost",
         Text::BoostFont => "Yazı tipi",
@@ -623,7 +621,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsBoosted => "Boost",
         Text::SettingsZappedCount => "{count} gizli",
         Text::SettingsSiteLooksNote => {
-            "Bir sitenin görünümünü Görüntü > Siteyi Güçlendir… ile değiştirin ya da bazı bölümlerini Görüntü > Öğeleri Gizle… ile gizleyin."
+            "Bir sitenin görünümünü Görüntü > Siteyi Güçlendir… ile değiştir ya da bazı bölümlerini Görüntü > Öğeleri Gizle… ile gizle."
         }
         Text::SettingsTabLayout => "Düzen:",
         Text::SettingsCookieJars => "Çerez kutuları:",
@@ -655,7 +653,7 @@ pub fn text(key: Text) -> &'static str {
         Text::LiveFolderEmpty => "Burada bir şey yok",
         Text::SettingsLiveFolders => "Canlı klasörler:",
         Text::SettingsLiveFoldersNote => {
-            "wong kendi başına yalnızca bu adresleri alır: her 30 dakikada bir ve Yenile'de, çerez göndermeden; hiçbir şey saklanmaz. Canlı klasörleri Pencere > Yeni Canlı Klasör… ile ekleyin."
+            "wong kendi başına yalnızca bu adresleri alır: her 30 dakikada bir ve Yenile'de, çerez göndermeden; hiçbir şey saklanmaz. Canlı klasörleri Pencere > Yeni Canlı Klasör… ile ekle."
         }
         Text::FolderAddTo => "Klasöre Ekle",
         Text::FolderNew => "Yeni Klasör…",
@@ -723,7 +721,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::ProxyDialogTitle => "{name} için proxy",
         Text::ProxyDialogNote => {
-            "Doğrudan bağlanmak için Yok'u seçin. Hariç tutulan alan adlarındaki (virgülle ayrılır) siteler de doğrudan bağlanır. Proxy varken .i2p, .ygg ve Yggdrasil adreslerindeki http siteleri uyarısız açılır."
+            "Doğrudan bağlanmak için Yok'u seç. Hariç tutulan alan adlarındaki (virgülle ayrılır) siteler de doğrudan bağlanır. Proxy varken .i2p, .ygg ve Yggdrasil adreslerindeki http siteleri uyarısız açılır."
         }
         Text::ProxyType => "Tür:",
         Text::ProxyTypeNone => "Yok (doğrudan)",
@@ -740,7 +738,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyExcludedExample => "example.com, intranet.lan",
         Text::ProxyOnlyOverlay => "Sadece .i2p ve .ygg siteleri için",
         Text::ProxyOnlyOverlayLabel => "Kullanım:",
-        Text::ProxyProblemHostMissing => "Proxy sunucusunun adını ya da IP adresini girin.",
+        Text::ProxyProblemHostMissing => "Proxy sunucusunun adını ya da IP adresini gir.",
         Text::ProxyProblemHostMalformed => {
             "Sunucu bir ana makine adı (harf, rakam, tire ve nokta) ya da IP adresi olmalı; şema ya da port olmadan."
         }
@@ -757,7 +755,7 @@ pub fn text(key: Text) -> &'static str {
         Text::DialogSave => "Kaydet",
         Text::ProxyRestartTitle => "Değişikliği tamamlamak için wong yeniden başlatılsın mı?",
         Text::ProxyRestartMessage => {
-            "“{name}” için yeni bağlantılar yeni ayarı hemen kullanır. Zaten açık olan bağlantılar kapanana dek eski yoldan sürebilir. Her bağlantının yeni ayarı kullanması için wong'u yeniden başlatın; pencereleriniz ve sekmeleriniz geri gelir."
+            "“{name}” için yeni bağlantılar yeni ayarı hemen kullanır. Zaten açık olan bağlantılar kapanana dek eski yoldan sürebilir. Her bağlantının yeni ayarı kullanması için wong'u yeniden başlat; pencerelerin ve sekmelerin geri gelir."
         }
         Text::ProxyRestartNow => "wong'u Yeniden Başlat",
         Text::ProxyRestartLater => "Sonra",
