@@ -91,7 +91,7 @@ pub fn within_pixel_limit(width: u64, height: u64) -> bool {
 
 /// The size of the picture `image`, read from its header without decoding
 /// its pixels; `None` when ImageIO cannot read it.
-fn pixel_size(image: &NSData) -> Option<(u64, u64)> {
+pub fn pixel_size(image: &NSData) -> Option<(u64, u64)> {
     // SAFETY: NSData is toll-free bridged to CFData; ImageIO returns +1
     // objects (or null), released below; the properties are a CFDictionary
     // bridged to NSDictionary whose keys are the CFString constants.

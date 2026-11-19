@@ -701,7 +701,10 @@ mod tests {
             manager.store.delete(&login.id).unwrap();
             manager.changed();
         });
-        assert_eq!(with(|manager| manager.orphan_codes()), vec![login.id.clone()]);
+        assert_eq!(
+            with(|manager| manager.orphan_codes()),
+            vec![login.id.clone()]
+        );
         assert!(
             with(|manager| manager.has_code(&login.id)),
             "kept until asked"

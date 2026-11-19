@@ -361,7 +361,11 @@ fn snapshot(web_view: &WKWebView, then: impl FnOnce(Option<Retained<NSData>>) + 
             let data = unsafe { image.as_ref() }.and_then(|image| image.TIFFRepresentation());
             #[cfg(debug_assertions)]
             if let Some(data) = &data {
-                eprintln!("wong snapshot for a QR code: {} bytes", data.length());
+                eprintln!(
+                    "wong snapshot for a QR code: {} bytes, {:?} pixels",
+                    data.length(),
+                    qr::pixel_size(data)
+                );
             }
             if let Some(then) = then.take() {
                 then(data);
