@@ -7,6 +7,8 @@
 set -eu
 
 cd "$(dirname "$0")/../filter-lists"
+# A download that fails half way must not stay next to the lists.
+trap 'rm -f easylist.txt.download easyprivacy.txt.download' EXIT
 for list in easylist easyprivacy; do
     curl --fail --silent --show-error --location \
         --output "$list.txt.download" "https://easylist.to/easylist/$list.txt"

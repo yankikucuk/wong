@@ -20,7 +20,7 @@ rules happens at run time.
 
 ## How they are used
 
-`src/content_blocking/filter_converter.rs` turns the Adblock Plus syntax into
+`src/services/content_blocking/filter_converter.rs` turns the Adblock Plus syntax into
 WebKit content blocker rules. Filters WebKit cannot express exactly (regular
 expressions, scriptlets, `$redirect`, `$csp`, procedural element hiding) are
 skipped; the count is printed at the first launch after an update.
