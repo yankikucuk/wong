@@ -982,16 +982,14 @@ pub(super) fn workspace_menu(
             menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
             continue;
         };
-        let item = unsafe {
-            objc2_app_kit::NSMenuItem::initWithTitle_action_keyEquivalent(
-                objc2_app_kit::NSMenuItem::alloc(mtm),
-                &NSString::from_str(text(title)),
-                Some(action),
-                &NSString::new(),
-            )
-        };
-        unsafe { item.setTarget(Some(target)) };
-        menu.addItem(&item);
+        menu.addItem(&crate::ui::browser_window::folder_views::menu_item(
+            text(title),
+            action,
+            "",
+            0,
+            target,
+            mtm,
+        ));
     }
     menu
 }
