@@ -36,14 +36,26 @@ music_two='https://www.youtube.com/watch?v=kJQP7kiw5Fk'
 long_video='https://www.youtube.com/watch?v=0e3GPea1Tyg'
 search='https://www.youtube.com/results?search_query=laptop'
 
+# Every run the verdict expects; a label missing from runs.jsonl fails it.
+expected=""
+# The runs whose ytprobe failed (crashed, or could not set up).
+failed_runs=""
+
 # run <label> <mode> <address> <seconds> [--feed]
+# The probe writes into a file of its own first, so the status checked
+# is its own (a pipe into tee would report tee's).
 run() {
     label=$1 mode=$2 address=$3 seconds=$4
     shift 4
+    expected="$expected $label"
     printf '%s\t%s\t%s\t%ss\t%s\n' "$(date -u +%FT%TZ)" "$label" "$mode" "$seconds" "$address" \
         >> "$results/network-log.tsv"
-    "$probe" --repository "$repository" --mode "$mode" --url "$address" --label "$label" \
-        --seconds "$seconds" --shots "$results/shots" "$@" | tee -a "$results/runs.jsonl"
+    if ! "$probe" --repository "$repository" --mode "$mode" --url "$address" --label "$label" \
+        --seconds "$seconds" --shots "$results/shots" "$@" > "$results/$label.json"; then
+        failed_runs="$failed_runs $label"
+    fi
+    cat "$results/$label.json"
+    cat "$results/$label.json" >> "$results/runs.jsonl"
 }
 
 echo "== Three-video check (category on: rules and script)"
@@ -59,5 +71,13 @@ run long full "$long_video" 90
 run search full "$search" 30 --feed
 
 echo "== Verdict"
-python3 -I "$here/verdict.py" "$results/runs.jsonl"
 echo "Results, screenshots and the network log: $results"
+verdict=0
+# The labels are single words; they are split on purpose.
+# shellcheck disable=SC2086
+python3 -I "$here/verdict.py" "$results/runs.jsonl" $expected || verdict=1
+if [ -n "$failed_runs" ]; then
+    echo "FAIL ytprobe did not finish:$failed_runs"
+    verdict=1
+fi
+exit "$verdict"

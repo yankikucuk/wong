@@ -186,7 +186,8 @@ final class Probe: NSObject, WKNavigationDelegate {
         try? png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(options.label)-\(name).png"))
     }
 
-    func run() async {
+    /// Runs the check; false when it could not (the exit status says so).
+    func run() async -> Bool {
         defer { try? FileManager.default.removeItem(at: ruleStoreDirectory) }
         do {
             let configuration = try await makeConfiguration()
@@ -219,8 +220,10 @@ final class Probe: NSObject, WKNavigationDelegate {
             }
             await snapshot(named: "end")
             print(summary(elapsed: Date().timeIntervalSince(started)))
+            return true
         } catch {
             print("{\"label\":\"\(options.label)\",\"error\":\"\(error)\"}")
+            return false
         }
     }
 
@@ -284,7 +287,7 @@ let options = Options(arguments: CommandLine.arguments)
 Task { @MainActor in
     // Held for the whole run: the web view's navigation delegate is weak.
     let probe = Probe(options: options)
-    await probe.run()
-    withExtendedLifetime(probe) { exit(0) }
+    let completed = await probe.run()
+    withExtendedLifetime(probe) { exit(completed ? 0 : 1) }
 }
 application.run()

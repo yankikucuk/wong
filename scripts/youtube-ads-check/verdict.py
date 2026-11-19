@@ -1,13 +1,15 @@
 """Reads the runs of the YouTube ads release check and says whether it passed.
 
-Usage: python3 -I verdict.py <runs.jsonl>
+Usage: python3 -I verdict.py <runs.jsonl> <expected label>...
 
 A run with the category on ("full") passes when no ad was seen, YouTube
 showed no warning, no ad card was visible and, for a video, the video
 played for at least ten seconds. Baseline runs (the category off) are
 only reported: they show whether YouTube still served ads to the test at
 all, which a pass with the category on needs to mean anything.
-Exits 1 when any run with the category on failed.
+Every expected label must have a run: a run that crashed and wrote
+nothing fails the check instead of being skipped. Exits 1 when any run
+with the category on failed or any expected run is missing.
 """
 
 import json
@@ -33,10 +35,28 @@ def problems_of(run: dict) -> list[str]:
     return problems
 
 
-def main(path: str) -> int:
-    failed = 0
+def read_runs(path: str) -> list[dict]:
+    """The runs in `path`; a line that is not JSON counts as a failed run."""
+    runs = []
     with open(path, encoding="utf-8") as lines:
-        runs = [json.loads(line) for line in lines if line.strip()]
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                runs.append(json.loads(line))
+            except json.JSONDecodeError:
+                runs.append({"label": "?", "error": f"unreadable line: {line.strip()[:80]}"})
+    return runs
+
+
+def main(path: str, expected: list[str]) -> int:
+    runs = read_runs(path)
+    failed = 0
+    found = {run.get("label") for run in runs}
+    for label in expected:
+        if label not in found:
+            failed += 1
+            print(f"FAIL {label}: no result (the run crashed or never ran)")
     for run in runs:
         label = run.get("label", "?")
         if run.get("mode") == "baseline":
@@ -54,4 +74,6 @@ def main(path: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    if len(sys.argv) < 3:
+        sys.exit("usage: verdict.py <runs.jsonl> <expected label>...")
+    sys.exit(main(sys.argv[1], sys.argv[2:]))
