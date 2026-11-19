@@ -368,7 +368,7 @@ impl Dialog {
     /// the answer, as `NSAlert::runModal` did.
     pub fn run_modal(self, mtm: MainThreadMarker) -> Answer {
         let window = self.build(None, mtm);
-        let roles = window.ivars().roles.borrow().clone();
+        let roles = window.ivars().roles.clone();
         window.center();
         window.setMovableByWindowBackground(true);
         let response = NSApplication::sharedApplication(mtm).runModalForWindow(&window);
@@ -386,7 +386,7 @@ impl Dialog {
         mtm: MainThreadMarker,
     ) {
         let window = self.build(Some(parent), mtm);
-        let roles = window.ivars().roles.borrow().clone();
+        let roles = window.ivars().roles.clone();
         let done = Cell::new(Some(done));
         // The block keeps the window until the sheet has ended; AppKit
         // lets go of the block after calling it.
@@ -406,7 +406,7 @@ impl Dialog {
     /// Escape) closes it.
     pub fn show_floating(self, done: impl FnOnce(Answer) + 'static, mtm: MainThreadMarker) {
         let window = self.build(None, mtm);
-        let roles = window.ivars().roles.borrow().clone();
+        let roles = window.ivars().roles.clone();
         window.setAccessibilityModal(false);
         // The callback keeps the window alive while it is on screen; it is
         // dropped, and the window with it, once the dialog is answered.
@@ -575,7 +575,7 @@ type AnswerHandler = Box<dyn FnOnce(NSModalResponse)>;
 /// they were added), the window it is a sheet on, if any, and whether it
 /// has been answered (a second click while it closes does nothing).
 pub struct DialogIvars {
-    roles: RefCell<Vec<ButtonRole>>,
+    roles: Vec<ButtonRole>,
     parent: Weak<NSWindow>,
     is_sheet: bool,
     answered: Cell<bool>,
@@ -625,7 +625,7 @@ define_class!(
                     .unwrap_or_default();
                 let key = dialog_key(event.keyCode(), &characters, command, other);
                 let button = key.and_then(|key| {
-                    button_for_key(key, &self.ivars().roles.borrow())
+                    button_for_key(key, &self.ivars().roles)
                 });
                 if let Some(index) = button {
                     self.answer(index);
@@ -652,7 +652,7 @@ impl DialogWindow {
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(DialogIvars {
-            roles: RefCell::new(roles),
+            roles,
             parent: parent.map_or_else(Weak::default, Weak::from),
             is_sheet: parent.is_some(),
             answered: Cell::new(false),
