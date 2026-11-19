@@ -434,6 +434,7 @@ fn crash_file_names(directory: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether `name` is one of the journal's crash files.
 fn is_crash_file_name(name: &str) -> bool {
     name.starts_with(CRASH_FILE_PREFIX) && name.ends_with(CRASH_FILE_SUFFIX)
 }
@@ -667,6 +668,7 @@ fn clean_note(event: &str) -> String {
 
 // MARK: Environment
 
+/// When the journal started (or now, for a note before [`install`]).
 fn launched_at() -> Instant {
     *LAUNCHED_AT.get_or_init(Instant::now)
 }
@@ -679,6 +681,8 @@ fn directory() -> Option<PathBuf> {
         .clone()
 }
 
+/// Reads the facts of [`Environment`]; Objective-C calls, so never from
+/// inside the panic hook.
 fn gather_environment() -> Environment {
     Environment {
         version: app_version(),

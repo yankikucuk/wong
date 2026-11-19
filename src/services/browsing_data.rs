@@ -40,6 +40,7 @@ impl ClearChoices {
         downloads: true,
     };
 
+    /// Whether nothing is ticked, so Clear has nothing to do.
     pub fn is_empty(self) -> bool {
         !(self.history || self.cookies_and_site_data || self.cache || self.downloads)
     }
@@ -90,6 +91,9 @@ pub fn clear(choices: ClearChoices, cutoff: i64, mtm: MainThreadMarker) {
     remove_website_data(choices, cutoff, mtm);
 }
 
+/// Asks WebKit to remove the chosen kinds of website data changed since
+/// `cutoff` from every persistent store. WebKit works on its own; nothing
+/// waits for it.
 fn remove_website_data(choices: ClearChoices, cutoff: i64, mtm: MainThreadMarker) {
     let all: Vec<String> = unsafe { WKWebsiteDataStore::allWebsiteDataTypes(mtm) }
         .iter()

@@ -71,9 +71,13 @@ pub fn content_security_policy(page: &str) -> &'static str {
 
 /// A parsed `wong://` request.
 pub struct Request<'a> {
+    /// `GET` or `POST`.
     pub method: &'a str,
+    /// The address's host, which names the page (`history`, `start`, …).
     pub page: &'a str,
+    /// The address's path (`/`, `/page.js`, `/api/data`).
     pub path: &'a str,
+    /// The decoded query parameters.
     pub query: HashMap<String, String>,
     /// The request came from a `wong://` page (or is the page itself).
     pub from_internal_page: bool,
@@ -85,12 +89,15 @@ pub struct Request<'a> {
 /// What to send back.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Response {
+    /// The HTTP status code.
     pub status: isize,
+    /// The `Content-Type` header.
     pub content_type: &'static str,
     pub body: Vec<u8>,
 }
 
 impl Response {
+    /// A 200 answer with `body` as text of `content_type`.
     fn text(content_type: &'static str, body: &str) -> Response {
         Response {
             status: 200,
@@ -99,6 +106,7 @@ impl Response {
         }
     }
 
+    /// A 200 answer with `value` as JSON.
     fn json(value: &Value) -> Response {
         Response {
             status: 200,
@@ -107,6 +115,7 @@ impl Response {
         }
     }
 
+    /// An answer with only `status`.
     fn error(status: isize) -> Response {
         Response {
             status,
@@ -129,6 +138,7 @@ enum Page {
 }
 
 impl Page {
+    /// The page an address's host names; `None` for any other host.
     fn from_host(host: &str) -> Option<Page> {
         match host {
             "history" => Some(Page::History),
@@ -364,6 +374,8 @@ fn page_data(page: Page, request: &Request) -> Value {
     }
 }
 
+/// A JSON object of `(key, text)` pairs in the active language, for a
+/// page script's labels.
 fn strings(entries: &[(&str, Text)]) -> Value {
     Value::Object(
         entries
@@ -482,6 +494,8 @@ pub fn parse_query(query: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// Decodes `%XX` escapes and `+` as a space; malformed escapes and
+/// invalid UTF-8 are kept as best as they can be.
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -513,6 +527,7 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
+/// The value of one hexadecimal digit.
 fn hex_value(digit: u8) -> Option<u8> {
     (digit as char).to_digit(16).map(|value| value as u8)
 }
