@@ -430,9 +430,9 @@ someone else's site it could read what they type.
 
 **View > Site Information…** (also in the shield's menu) shows what wong
 does and keeps for the shown site in one panel. Its header has the site's
-icon and name, whether the connection is secure, and one switch: tracker
-and ad blocking for this site. Under it is a short list: trackers and
-ads, cookies from other sites, camera and microphone, location and
+icon and name, whether the connection is secure, and one switch: content
+blocking for this site. Under it is a short list: trackers and ads, the
+blocking categories in use, cookies from other sites, camera and microphone, location and
 downloads, each with where it stands (blocked, allowed, ask each time).
 A remembered answer has **Forget** beside it. Then come the site's own
 settings (pop-up windows, autoplay with sound, JavaScript; see **Per-site
@@ -539,13 +539,22 @@ are a table of their own (`icon_names.rs`), checked by a test instead.
   so "no crash reporting" still holds. It is temporary: deleting
   `src/services/crash_journal.rs` and the one-line calls to it removes it
   ([ADR 0046](docs/adr/0046-temporary-crash-journal.md)).
-- Trackers and ads are blocked with the bundled EasyList and EasyPrivacy
-  lists, applied by WebKit before a request leaves the page. The shield inside
-  the address field shows the state and turns protection off for one site when a
-  site misbehaves. The lists ship with the app and are never downloaded by
-  the browser (see [`filter-lists/README.md`](filter-lists/README.md) for
-  sources and licence). Blocking is on by default and can be turned off
-  for every site in Settings.
+- Content is blocked by category, each with its own bundled lists,
+  applied by WebKit before a request leaves the page: **Ads** (EasyList)
+  and **Trackers** (EasyPrivacy) are on by default; **Cookie notices**
+  (EasyList Cookie), **Social widgets** (Fanboy Social), **Annoyances**
+  (four EasyList annoyance lists) and **Turkish sites** (AdGuard Turkish)
+  are switches in Settings > Privacy. The shield inside the address field
+  shows the state and turns protection off for one site when a site
+  misbehaves; one switch in Settings turns all blocking off. The lists ship
+  with the app (see [`filter-lists/README.md`](filter-lists/README.md) for
+  sources and licences) and are downloaded only when you press **Update
+  Lists** in Settings > Privacy: from each list's own fixed https address,
+  without cookies, checked for size, header, filter count and that WebKit
+  compiles them, and kept beside the bundled copies, which **Use Bundled
+  Lists** brings back. Each list's server then sees your IP address and
+  the time; nothing is ever fetched by itself
+  ([ADR 0050](docs/adr/0050-blocking-categories.md)).
 - Hosts on WebKit's list of sites known to support HTTPS are upgraded from
   `http://` to `https://` before any request is sent. Other `http://`
   pages are not opened: wong cancels them before anything is sent and the
@@ -584,8 +593,10 @@ and [`src/services/content_blocking/`](src/services/content_blocking/).
 The first launch after the lists change takes up to about 40 seconds while
 WebKit compiles them: the window opens at once, a "Getting protection
 ready" note covers the tab, and pages load as soon as protection is ready,
-never before. After that, launches are instant. With protection turned off
-nothing is compiled.
+never before. After that, launches are instant. Turning a category on for
+the first time compiles only that category (under a second for each
+optional one) and the note names it; turning categories on and off later
+is instant. With protection turned off nothing is compiled.
 
 ## Video and sound
 
@@ -947,7 +958,10 @@ cards of rows; the window is 860 points wide and as tall as the pane needs
   remembered camera, microphone and location answers, and what was set
   for single sites (pop-up windows, autoplay, JavaScript, zoom), each
   with Forget.
-- **Privacy:** tracker and ad blocking, the sites where protection is off,
+- **Privacy:** content blocking (one switch for everything, one per
+  category), the filter lists with their maintainers, licences, versions,
+  **Update Lists**, **Update All Lists** and **Use Bundled Lists**, the
+  sites where protection is off,
   how long history is kept (one day to forever, 30 days by default), the
   addresses live folders fetch, and a button that removes all website data
   (cookies, caches, site storage).
@@ -1182,8 +1196,11 @@ src/
                              QR codes read with Vision; manager/codes.rs: the codes (ADR 0049)
     test_certificate.rs      debug builds only: the local test page's certificate (ADR 0048)
     default_browser.rs       the default browser state and button (tested)
-    content_blocking/        tracker and ad blocking: list loading, per-site switch
-      filter_converter.rs    Adblock Plus -> WebKit rules (tested)
+    content_blocking/        content blocking by category: loading, compiling, attaching (tested)
+      catalog.rs             the categories and every bundled list's source and licence (tested)
+      filter_converter.rs    Adblock Plus -> WebKit rules, split or refused at the limit (tested)
+      list_store.rs          updated copies in Application Support (tested)
+      updater.rs             the user's "Update Lists" button and its checks (tested)
     library/                 history, bookmarks, suggestions in SQLite (tested)
       history.rs             browsing history: one row per visit (tested)
       bookmarks.rs           bookmarks and their folders as a tree (tested)
@@ -1351,14 +1368,14 @@ src/
   localization/              interface strings, one file per language (tested)
     english.rs, turkish.rs   one exhaustive match of every string per language
     icon_names.rs            spoken names of the workspace and container icons (tested)
-filter-lists/                bundled EasyList and EasyPrivacy, with licence
+filter-lists/                the bundled filter lists, their sources and licences (LICENSES/)
 assets/                      logo source and the generated app icon
 packaging/Info.plist         app bundle metadata (template)
 packaging/wong.entitlements  hardened runtime: camera, microphone, location
 packaging/*.lproj/           camera, microphone, location prompt texts (en, tr)
 scripts/
   bundle.sh                  build, sign, notarize, make the DMG
-  update-filter-lists.sh     refresh the bundled lists before a release
+  update-filter-lists.sh     refresh every bundled list before a release
   make-app-icon.swift        logo -> app icon on Apple's icon grid
 docs/adr/                    architecture decisions
 ```
@@ -1413,10 +1430,13 @@ docs/adr/                    architecture decisions
 - [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
 - [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
 - [0048: A built-in password manager, phases 1 and 2](docs/adr/0048-password-manager.md)
+- [0050: Content blocking by category, and a user-started list update](docs/adr/0050-blocking-categories.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
 ## Third-party components
 
-- EasyList and EasyPrivacy, CC BY-SA 3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
+- EasyList, EasyPrivacy and the EasyList cookie, social and annoyance
+  lists, GPL-3.0 or CC BY-SA 3.0 (Fanboy's headers: CC BY 3.0); AdGuard
+  Turkish, GPL-3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
 - Mozilla Readability 0.6.0, Apache-2.0 — see [`src/services/reader/vendor/LICENSE.md`](src/services/reader/vendor/LICENSE.md).

@@ -1224,3 +1224,51 @@ Still open:
   arrives about 140 ms later on that one launch.
 - Not measured: typing in the address field (it needs key presses, and
   the test sent none), and Safari for comparison.
+
+### From content blocking by category (decision 87, ADR 0050)
+
+- **Malicious sites are not a category yet (decision 87/5B).** The
+  catalog takes a new `Category` with its lists, but the malware and
+  phishing lists need more first: (1) the converter does not understand
+  `$all` (60 to 87% of those lists would be skipped today); (2) blocking
+  a page itself must stop the navigation and say why, which needs a
+  "dangerous site blocked" page with a way back (and, per decision, maybe
+  a way on); (3) the data goes stale within 12 hours, so the category is
+  useless without updates, and decision 87/7B allows only updates the
+  user starts; how to keep it fresh without automatic downloads is an
+  open question for the owner.
+- **Ordinary exceptions no longer cross categories.** With one merged
+  list an EasyList exception (`@@||cdn.example/ads.js`) also lifted a
+  matching EasyPrivacy block. Each category is its own WebKit list now,
+  and an exception only reaches rules in its own list; whole-site
+  `$document` exceptions are still copied everywhere. No breakage was
+  seen; a site that breaks can be switched off with the shield.
+- **A selector WebKit cannot use costs its batch.** WebKit compiles a
+  hiding rule with a selector it cannot parse and then hides nothing with
+  that rule (up to 100 selectors). The converter now skips selectors that
+  are not well formed, which caught 39 lines of EasyList, but it is no
+  CSS parser: a well-formed selector WebKit does not support would still
+  cost its batch. Found 2026-11-19 with a test copy of EasyList Cookie.
+- **Switching a category reaches an open page at its next load.** The
+  lists are attached to every tab at once, but WebKit applies a newly
+  attached list's element hiding to a page only when it loads again
+  (seen in the GUI check: the cookie banner went away after Reload).
+- **Compile failures of an update were not seen in the GUI check.** The
+  rollback for a copy WebKit refuses (its compiled parts removed, the
+  previous copy kept) is in the code, but no test copy made WebKit refuse:
+  it compiled even broken selectors. The checks before it (size, header,
+  filter count, redirect, server error) were each seen to refuse a copy
+  and keep the previous one.
+- **The cookie notice category hides, it does not answer.** A few sites
+  lock scrolling until their notice is answered; with the notice hidden
+  the page then does not scroll. This is why the category is off by
+  default.
+- **The rule-limit refusal is only tested in unit tests.** Through the
+  update button a category cannot reach it: the filter-count check
+  (±50% of the bundled copy) refuses a copy long before its rules would
+  pass four WebKit lists.
+- **Requests carry the system's default headers.** A list update sends
+  the User-Agent "wong", a fixed `Accept-Language: en` and no cookies or
+  validators; the system's networking stack still adds `Accept: */*`,
+  `Accept-Encoding` and `Connection` by itself (ADR 0050,
+  "Measurements"). They are the same on every Mac.

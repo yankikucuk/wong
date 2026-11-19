@@ -68,3 +68,21 @@ next page load.
 - List freshness follows the release cadence.
 - EasyList's licence (CC BY-SA 3.0 or GPLv3) requires attribution; see
   `filter-lists/README.md`.
+
+## Later changes
+
+- **2026-11-19, project decision 87 ([ADR 0050](0050-blocking-categories.md)).**
+  Blocking is chosen by category (ads, trackers, cookie notices, social
+  widgets, annoyances, Turkish sites), each with its own network and
+  element hiding lists; ads and trackers stay on by default, which is
+  what this record describes. "Two lists" above now means two per
+  category; a category too long for one list is split (every part
+  carrying every exception) or refused, never cut. The switch for all
+  blocking and the per-site switch keep their settings and meaning.
+- **Decision 5 clarified (decision 87/7B).** "Updated by
+  `scripts/update-filter-lists.sh` before a release, never by the browser"
+  gains one exception: the user's own "Update Lists" button in Settings >
+  Privacy may fetch newer copies from each list's fixed https address,
+  checked and kept in Application Support. Nothing is ever downloaded
+  automatically; "List freshness follows the release cadence" holds
+  unless the user presses the button.
