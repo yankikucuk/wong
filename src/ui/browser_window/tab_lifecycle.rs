@@ -79,6 +79,8 @@ impl BrowserWindowController {
 
     /// The tab's web view for `configuration`, wired to this controller.
     fn make_web_view(&self, configuration: &WKWebViewConfiguration) -> Retained<WKWebView> {
+        // Every tab's page can be ⌘-clicked (`modified_clicks`).
+        super::modified_clicks::install_monitor();
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
         // A web view whose context menu wong can change (`page_menu`).
         let web_view = page_menu::PageWebView::for_tab(frame, configuration, self.mtm());

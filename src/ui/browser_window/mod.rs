@@ -103,6 +103,7 @@ mod json_viewer;
 mod keyboard_commands;
 mod keyboard_focus;
 mod media_card;
+mod modified_clicks;
 mod motion;
 mod page_card;
 mod page_dialogs;

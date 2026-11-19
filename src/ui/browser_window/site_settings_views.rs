@@ -97,8 +97,9 @@ impl BrowserWindowController {
     }
 
     /// Opens the window the page in `opener` asks for as a new tab next
-    /// to it, and returns its web view; WebKit requires that web view to
-    /// use the `configuration` it passes in. `None` opens nothing: the
+    /// to it (behind the shown tab when it answers a ⌘-click), and
+    /// returns its web view; WebKit requires that web view to use the
+    /// `configuration` it passes in. `None` opens nothing: the
     /// opener's site is set to "ask" and the user is asked first.
     pub(super) fn open_requested_window(
         &self,
@@ -109,12 +110,20 @@ impl BrowserWindowController {
         if self.decide_requested_window(opener, action) == PopUpVerdict::AskFirst {
             return None;
         }
+        // `window.open` from a ⌘-click or middle-click handler: WebKit
+        // drops the modifier, so the remembered click says it
+        // (`model::modified_click`) and the tab opens behind this one.
+        let in_background = modified_clicks::take_recent(opener);
         let tab = self.make_tab(Some(configuration));
         self.ivars()
             .tabs
             .borrow_mut()
-            .insert_after_selected(tab.clone(), true);
+            .insert_after_selected(tab.clone(), !in_background);
         self.report_tab_opened(&tab);
+        if in_background {
+            self.schedule_refresh();
+            return Some(tab);
+        }
         self.show_selected_tab();
         // The pop-up has no address until WebKit starts its load, so it
         // looked like an empty tab and opened the address bar; it is a

@@ -620,7 +620,8 @@ impl BrowserWindowController {
     /// - refuses plain http pages on hosts that are not allowed;
     /// - attaches or drops the blocking rules for the destination site;
     /// - keeps websites from opening `wong://` pages;
-    /// - sends ⌘-click and middle-click to a background tab.
+    /// - sends ⌘-click and middle-click to a background tab, also when
+    ///   the page's script follows the click itself.
     pub(super) fn decide_navigation(
         &self,
         web_view: &WKWebView,
@@ -738,7 +739,11 @@ impl BrowserWindowController {
             return WKNavigationActionPolicy::Cancel;
         }
 
-        if opens_in_background_tab(action) {
+        // Asked before the ⌘-click test so that a link's own ⌘-click
+        // uses the remembered click up as well.
+        let script_follows_click =
+            is_web_page && self.script_follows_modified_click(web_view, action);
+        if opens_in_background_tab(action) || script_follows_click {
             let tab = self.make_tab(None);
             load_request(&tab, &request);
             self.ivars()
@@ -781,6 +786,30 @@ impl BrowserWindowController {
             }
         }
         WKNavigationActionPolicy::Allow
+    }
+
+    /// Whether `action` is the page's script answering a ⌘-click or
+    /// middle-click on it just now (`location.href = …` in a click
+    /// handler), which WebKit reports without the modifier
+    /// (`model::modified_click`). Only top-level loads ask, so a frame
+    /// the page loads meanwhile does not use the click up; a form the
+    /// script submits stays in the tab.
+    fn script_follows_modified_click(
+        &self,
+        web_view: &WKWebView,
+        action: &WKNavigationAction,
+    ) -> bool {
+        let top_level =
+            unsafe { action.targetFrame() }.is_none_or(|frame| unsafe { frame.isMainFrame() });
+        if !top_level {
+            return false;
+        }
+        let clicked = modified_clicks::take_recent(web_view);
+        let is_script = unsafe { action.navigationType() } == WKNavigationType::Other;
+        let is_plain_get = unsafe { action.request() }
+            .HTTPMethod()
+            .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
+        clicked && is_script && is_plain_get
     }
 
     /// Internal pages open when wong asked for them, when moving through

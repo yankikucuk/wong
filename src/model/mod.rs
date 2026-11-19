@@ -21,6 +21,7 @@ pub mod library_list;
 pub mod live_folders;
 pub mod media_capture;
 pub mod minimum_font_size;
+pub mod modified_click;
 pub mod new_tab_page;
 pub mod option_preview;
 pub mod page_menu;
