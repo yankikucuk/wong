@@ -42,21 +42,13 @@ impl PendingTitles {
     /// Takes out the (address, title) pairs whose title has not changed
     /// for [`SETTLE_TIME`]; the others keep waiting.
     pub fn take_settled(&mut self, now: Instant) -> Vec<(String, String)> {
-        let settled: Vec<String> = self
-            .waiting
-            .iter()
-            .filter(|(_, (_, since))| now.duration_since(*since) >= SETTLE_TIME)
-            .map(|(address, _)| address.clone())
-            .collect();
-        settled
-            .into_iter()
-            .filter_map(|address| {
-                let (title, _) = self.waiting.remove(&address)?;
-                Some((address, title))
-            })
+        self.waiting
+            .extract_if(|_, (_, since)| now.duration_since(*since) >= SETTLE_TIME)
+            .map(|(address, (title, _))| (address, title))
             .collect()
     }
 
+    /// Whether no title is waiting, so the timer that writes them can stop.
     pub fn is_empty(&self) -> bool {
         self.waiting.is_empty()
     }
