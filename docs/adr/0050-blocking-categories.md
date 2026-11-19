@@ -219,7 +219,11 @@ conversion and compile):
    not held back.
 
 A copy identical to the one in use is reported "Up to date" and not
-compiled.
+compiled. Each request may take at most 120 seconds as a whole (and must not
+stall for 20), and **Cancel** stops an update while lists download: the
+request in flight is cancelled, nothing is tried or recorded, and every
+list keeps its copy. Once all lists are in, the checked copies compile
+(seconds) and cannot be cancelled (security review L1).
 
 **Storage and rollback.** Accepted copies are kept in
 `~/Library/Application Support/wong/FilterLists/<list>.txt`, never in the

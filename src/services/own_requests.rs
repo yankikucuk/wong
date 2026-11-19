@@ -33,8 +33,13 @@ use objc2_foundation::{
 /// Largest response read (bytes) unless the caller sets another limit
 /// ([`send_with_limit`]).
 pub const MAXIMUM_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-/// How long one request may take.
+/// How long a request may wait for data before it fails.
 const REQUEST_TIMEOUT_SECONDS: f64 = 20.0;
+/// How long one request may take as a whole, however steadily data
+/// trickles in (security review L1). GitHub's sign-in polls and live
+/// folders' answers take seconds; a filter list of a few megabytes well
+/// under this.
+const RESOURCE_TIMEOUT_SECONDS: f64 = 120.0;
 
 thread_local! {
     /// The one session, made on first use ([`session`]).
@@ -55,7 +60,15 @@ struct Pending {
     limit: usize,
     /// The answer passed the size cap; the request is cancelled.
     too_large: bool,
+    /// The caller cancelled the request ([`cancel`]).
+    cancelled: bool,
+    /// The task, so [`cancel`] can stop it.
+    task: Retained<NSURLSessionDataTask>,
 }
+
+/// A request in flight, for [`cancel`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestHandle(usize);
 
 /// One request.
 pub struct Request {
@@ -106,6 +119,8 @@ pub enum Failure {
     Refused,
     /// The body was larger than the limit; the request was cancelled.
     TooLarge,
+    /// The caller cancelled the request.
+    Cancelled,
     /// No answer, a broken connection, or a final answer not over
     /// `https` (a redirect wong did not follow ends here too).
     NoAnswer,
@@ -120,19 +135,20 @@ pub fn send(request: Request, done: impl Fn(Option<Response>) + 'static) {
 }
 
 /// Sends `request` reading at most `limit` bytes of body; `done` gets the
-/// response or why there is none.
+/// response or why there is none. The handle cancels it; `None` when it
+/// was refused at once (and `done` already called).
 pub fn send_with_limit(
     request: Request,
     limit: usize,
     done: impl Fn(Result<Response, Failure>) + 'static,
-) {
+) -> Option<RequestHandle> {
     if !request.address.starts_with("https://") {
         done(Err(Failure::Refused));
-        return;
+        return None;
     }
     let Some(url) = NSURL::URLWithString(&NSString::from_str(&request.address)) else {
         done(Err(Failure::Refused));
-        return;
+        return None;
     };
     let native = NSMutableURLRequest::requestWithURL(&url);
     native.setTimeoutInterval(REQUEST_TIMEOUT_SECONDS);
@@ -157,19 +173,37 @@ pub fn send_with_limit(
         native.setHTTPBody(Some(&NSData::with_bytes(form.as_bytes())));
     }
     let task = session().dataTaskWithRequest(&native);
+    let identifier = task.taskIdentifier();
     PENDING.with_borrow_mut(|pending| {
         pending.insert(
-            task.taskIdentifier(),
+            identifier,
             Pending {
                 done: Box::new(done),
                 response: None,
                 body: Vec::new(),
                 limit,
                 too_large: false,
+                cancelled: false,
+                task: task.clone(),
             },
         )
     });
     task.resume();
+    Some(RequestHandle(identifier))
+}
+
+/// Stops a request in flight; its caller gets [`Failure::Cancelled`].
+/// Nothing happens for a request that already ended.
+pub fn cancel(handle: RequestHandle) {
+    let task = PENDING.with_borrow_mut(|pending| {
+        pending.get_mut(&handle.0).map(|entry| {
+            entry.cancelled = true;
+            entry.task.clone()
+        })
+    });
+    if let Some(task) = task {
+        task.cancel();
+    }
 }
 
 /// Ends a request: hands the result to its caller.
@@ -178,7 +212,9 @@ fn finish(task: &NSURLSessionTask, failed: bool) {
     else {
         return;
     };
-    let result = if pending.too_large {
+    let result = if pending.cancelled {
+        Err(Failure::Cancelled)
+    } else if pending.too_large {
         Err(Failure::TooLarge)
     } else if failed {
         Err(Failure::NoAnswer)
@@ -385,6 +421,7 @@ fn session() -> Retained<NSURLSession> {
                 configuration.setURLCache(None);
                 configuration.setURLCredentialStorage(None);
                 configuration.setTimeoutIntervalForRequest(REQUEST_TIMEOUT_SECONDS);
+                configuration.setTimeoutIntervalForResource(RESOURCE_TIMEOUT_SECONDS);
                 let delegate = OwnRequestsDelegate::new();
                 // SAFETY: the session keeps its delegate until invalidated
                 // (never: it lives as long as wong), and the delegate runs

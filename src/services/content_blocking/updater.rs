@@ -39,7 +39,7 @@ use super::catalog::{self, Category, FilterList, ListHeader};
 use super::filter_converter;
 use super::list_store::{ListStore, Refusal, UpdateResult};
 use super::{ListText, Unavailable};
-use crate::services::own_requests::{self, Failure, Request};
+use crate::services::own_requests::{self, Failure, Request, RequestHandle};
 use crate::services::settings;
 
 /// A downloaded copy may be this many times the bundled copy's size.
@@ -65,11 +65,36 @@ pub enum Scope {
 thread_local! {
     /// An update is running.
     static RUNNING: Cell<bool> = const { Cell::new(false) };
+    /// The download in flight, while the lists are being fetched; the
+    /// Cancel button stops it.
+    static DOWNLOAD: Cell<Option<RequestHandle>> = const { Cell::new(None) };
+    /// The user cancelled the running update.
+    static CANCELLED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether an update is running now.
 pub fn is_running() -> bool {
     RUNNING.get()
+}
+
+/// Whether the running update can still be cancelled: while lists are
+/// downloaded. Once every list is in, the checked copies are compiled,
+/// which WebKit cannot stop; that takes seconds.
+pub fn can_cancel() -> bool {
+    RUNNING.get() && !CANCELLED.get() && DOWNLOAD.get().is_some()
+}
+
+/// Cancels the running update (security review L1): the download in
+/// flight stops, nothing more is fetched or tried, and every list keeps
+/// the copy it had.
+pub fn cancel() {
+    if !can_cancel() {
+        return;
+    }
+    CANCELLED.set(true);
+    if let Some(handle) = DOWNLOAD.take() {
+        own_requests::cancel(handle);
+    }
 }
 
 /// The largest copy of `list` an update accepts (bytes).
@@ -163,7 +188,9 @@ fn refusal_for_request(failure: Failure, list: &FilterList) -> Refusal {
         Failure::TooLarge => Refusal::TooLarge {
             limit: size_cap(list) as u64,
         },
-        Failure::Refused | Failure::NoAnswer => Refusal::Download { status: None },
+        Failure::Refused | Failure::NoAnswer | Failure::Cancelled => {
+            Refusal::Download { status: None }
+        }
     }
 }
 
@@ -251,6 +278,7 @@ pub fn start(scope: Scope, on_change: fn()) {
         return;
     };
     RUNNING.set(true);
+    CANCELLED.set(false);
     let run = Rc::new(Run {
         store,
         lists: lists_in(scope),
@@ -260,12 +288,19 @@ pub fn start(scope: Scope, on_change: fn()) {
         compiles_pending: Cell::new(0),
         on_change,
     });
-    on_change();
     fetch_next(run);
+    // After the first request started, so Settings can offer Cancel.
+    if RUNNING.get() {
+        on_change();
+    }
 }
 
 /// Fetches the next list, one at a time; then tries the candidates.
 fn fetch_next(run: Rc<Run>) {
+    if CANCELLED.get() {
+        finish_cancelled(&run);
+        return;
+    }
     let index = run.next.get();
     let Some(list) = run.lists.get(index).copied() else {
         try_candidates(run);
@@ -276,7 +311,12 @@ fn fetch_next(run: Rc<Run>) {
     // says nothing about this Mac (measured against the test server).
     let request = Request::get(request_address(list)).header("Accept-Language", "en");
     let answered = run.clone();
-    own_requests::send_with_limit(request, size_cap(list), move |response| {
+    let handle = own_requests::send_with_limit(request, size_cap(list), move |response| {
+        DOWNLOAD.set(None);
+        if CANCELLED.get() {
+            finish_cancelled(&answered);
+            return;
+        }
         let outcome = match response {
             Err(failure) => Err(refusal_for_request(failure, list)),
             Ok(response) if !response.is_success() => Err(Refusal::Download {
@@ -297,6 +337,19 @@ fn fetch_next(run: Rc<Run>) {
         }
         fetch_next(answered.clone());
     });
+    // Set after the call: a request refused at once has already ended
+    // (and the next one may have started) by the time this line runs.
+    if handle.is_some() && RUNNING.get() && run.next.get() == index + 1 {
+        DOWNLOAD.set(handle);
+    }
+}
+
+/// Ends a cancelled update: nothing was tried and nothing is recorded,
+/// so the time of the last finished check stays.
+fn finish_cancelled(run: &Run) {
+    DOWNLOAD.set(None);
+    RUNNING.set(false);
+    (run.on_change)();
 }
 
 fn record(run: &Run, list: &'static FilterList, result: UpdateResult) {
@@ -651,6 +704,14 @@ mod tests {
             refusal_for_request(Failure::NoAnswer, list),
             Refusal::Download { status: None }
         );
+        assert_eq!(
+            refusal_for_request(Failure::Cancelled, list),
+            Refusal::Download { status: None }
+        );
+        // Nothing to cancel while no update runs.
+        assert!(!can_cancel());
+        cancel();
+        assert!(!is_running());
         assert_eq!(
             refusal_for(&Unavailable::Compile("bad".into())),
             Refusal::Compile {

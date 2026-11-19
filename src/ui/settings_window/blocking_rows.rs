@@ -71,14 +71,23 @@ impl SettingsWindowController {
             button.setEnabled(!running);
             view
         };
-        let mut rows = vec![
-            Row::new(&status)
+        let mut status_row = Row::new(&status);
+        if running {
+            // While lists download, Cancel stops it (security review L1).
+            let (view, cancel) =
+                self.row_button(text(Text::DialogCancel), sel!(cancelFilterListUpdate:), mtm);
+            cancel.setEnabled(updater::can_cancel());
+            status_row = status_row.with_trailing(view);
+        } else {
+            status_row = status_row
                 .with_trailing(button(Text::SettingsUpdateLists, sel!(updateFilterLists:)))
                 .with_trailing(button(
                     Text::SettingsUpdateAllLists,
                     sel!(updateAllFilterLists:),
-                ))
-                .build(CONTENT_WIDTH, mtm),
+                ));
+        }
+        let mut rows = vec![
+            status_row.build(CONTENT_WIDTH, mtm),
             note_row(Text::SettingsListsPrivacyNote, mtm),
         ];
         for fact in &facts {

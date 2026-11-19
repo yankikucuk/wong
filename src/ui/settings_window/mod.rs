@@ -739,6 +739,14 @@ define_class!(
             updater::start(updater::Scope::AllLists, refresh_if_created);
         }
 
+        /// "Cancel" while lists download: stops the update; every list
+        /// keeps its copy.
+        #[unsafe(method(cancelFilterListUpdate:))]
+        fn cancel_filter_list_update(&self, _sender: Option<&AnyObject>) {
+            crate::services::content_blocking::updater::cancel();
+            self.rebuild();
+        }
+
         /// "Use Bundled Lists": forgets every updated copy.
         #[unsafe(method(useBundledFilterLists:))]
         fn use_bundled_filter_lists(&self, _sender: Option<&AnyObject>) {
