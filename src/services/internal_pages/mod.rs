@@ -48,15 +48,19 @@ pub fn page_style_sheet() -> &'static str {
 
 /// The URL scheme of internal pages.
 pub const SCHEME: &str = "wong";
+/// The history page (History > Show All History).
 pub const HISTORY_URL: &str = "wong://history/";
+/// The bookmarks page.
 pub const BOOKMARKS_URL: &str = "wong://bookmarks/";
 /// The new tab page; private windows add `?private=1` (no history shown).
 pub const START_URL: &str = "wong://start/";
+/// [`START_URL`] for a private window.
 pub const PRIVATE_START_URL: &str = "wong://start/?private=1";
 /// The page that shows the source of another page as text (decision 57,
 /// `model::page_source`); a private window's adds `?private=1`. The
 /// source is the one kept for the tab that asks ([`keep_page_source`]).
 pub const SOURCE_URL: &str = "wong://source/";
+/// [`SOURCE_URL`] for a private window.
 pub const PRIVATE_SOURCE_URL: &str = "wong://source/?private=1";
 
 /// A link on the new tab page that focuses the address field (decision
@@ -78,8 +82,7 @@ pub const OPEN_ANYWAY_URL: &str = "wong://action/open-anyway";
 
 /// Whether `url` asks to open the refused http site of its tab anyway.
 pub fn is_open_anyway(url: &NSURL) -> bool {
-    url.absoluteString()
-        .is_some_and(|address| address.to_string() == OPEN_ANYWAY_URL)
+    is_action(url, OPEN_ANYWAY_URL)
 }
 
 /// The "Show Certificate" link on the "Can't connect securely" page
@@ -88,26 +91,30 @@ pub const SHOW_CERTIFICATE_URL: &str = "wong://action/show-certificate";
 
 /// Whether `url` asks to show the failed connection's certificates.
 pub fn is_show_certificate(url: &NSURL) -> bool {
-    url.absoluteString()
-        .is_some_and(|address| address.to_string() == SHOW_CERTIFICATE_URL)
+    is_action(url, SHOW_CERTIFICATE_URL)
 }
 
 /// Whether `url` asks to open the tab's file in its default app.
 pub fn is_open_in_default_app(url: &NSURL) -> bool {
-    url.absoluteString()
-        .is_some_and(|address| address.to_string() == OPEN_IN_DEFAULT_APP_URL)
+    is_action(url, OPEN_IN_DEFAULT_APP_URL)
 }
 
 /// Whether `url` asks to import bookmarks.
 pub fn is_import_bookmarks(url: &NSURL) -> bool {
-    url.absoluteString()
-        .is_some_and(|address| address.to_string() == IMPORT_BOOKMARKS_URL)
+    is_action(url, IMPORT_BOOKMARKS_URL)
 }
 
 /// Whether `url` asks to focus the address field.
 pub fn is_focus_address(url: &NSURL) -> bool {
+    is_action(url, FOCUS_ADDRESS_URL)
+}
+
+/// Whether `url` is exactly the action link `action` (one of the
+/// `wong://action/…` constants). Exact text, so no query or fragment
+/// can ride along.
+fn is_action(url: &NSURL, action: &str) -> bool {
     url.absoluteString()
-        .is_some_and(|address| address.to_string() == FOCUS_ADDRESS_URL)
+        .is_some_and(|address| address.to_string() == action)
 }
 
 define_class!(
@@ -264,6 +271,9 @@ impl TrustedInternalLoads {
     }
 }
 
+/// Answers one `wong://` request of `web_view` at once: works out
+/// whether an internal page asked, lets `routes` build the answer and
+/// hands it to WebKit with the page's security policy and `no-store`.
 fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
     let request = unsafe { task.request() };
     let Some(url) = request.URL() else { return };
