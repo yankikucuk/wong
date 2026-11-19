@@ -94,17 +94,5 @@
     "action": {
       "type": "block"
     }
-  },
-  {
-    "trigger": {
-      "url-filter": "^https?://static\\.doubleclick\\.net/instream/ad_status\\.js",
-      "if-top-url": [
-        "^https?://www\\.youtube\\.com/",
-        "^https?://m\\.youtube\\.com/"
-      ]
-    },
-    "action": {
-      "type": "ignore-previous-rules"
-    }
   }
 ]

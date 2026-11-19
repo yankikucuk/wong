@@ -1294,6 +1294,11 @@ Still open:
 - **Only signed out was tested.** Signed-in accounts may get YouTube's
   "ad blockers are not allowed" warning or playback limits; none was seen
   signed out.
+- **YouTube's blocker probe is blocked by Ads.** EasyList blocks
+  `static.doubleclick.net`, including the `ad_status.js` file YouTube
+  fetches to see whether a blocker runs; exceptions do not cross
+  categories, so the YouTube list cannot let it through. No warning was
+  seen with it blocked; it is the first suspect if one appears.
 - **Only www.youtube.com and m.youtube.com.** YouTube Music, Studio and
   YouTube players embedded in other sites keep their ads.
 - **A change reaches an open YouTube tab at its next page load.** The

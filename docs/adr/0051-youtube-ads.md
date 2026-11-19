@@ -50,8 +50,7 @@ existed (a stored value lists the categories that are on). It has:
   - `network-rules.json`: blocks YouTube's ad and ad-beacon paths
     (`/pagead/`, `/api/stats/ads`, `/ptracking`, `/get_midroll_`) and
     Google's ad hosts (DoubleClick, googlesyndication, googleadservices,
-    `www.google.com/pagead/`), and lets `static.doubleclick.net/instream/ad_status.js`
-    load, which YouTube's page uses to probe for blockers. **Every rule
+    `www.google.com/pagead/`). **Every rule
     carries `if-top-url` for `www.youtube.com` and `m.youtube.com`**, so the
     list cannot block anything on any other site (a test says so);
   - `hiding-rules.json`: hides ad cards and slots (`ytd-ad-slot-renderer`,
@@ -186,6 +185,17 @@ gains no access to wong or to other sites. The script runs only in the
 main frame of two YouTube hosts, so third-party frames and other sites
 never meet it.
 
+**No exception for `ad_status.js`.** The prototype let
+`static.doubleclick.net/instream/ad_status.js` load, a file YouTube's
+page fetches to probe for blockers. An `ignore-previous-rules` rule only
+cancels rules of its own list, and EasyList (the Ads category, on by
+default) blocks `||static.doubleclick.net^` with no exception for
+YouTube, so with Ads on the file stays blocked whatever this list says.
+The exception was removed rather than copied into Ads: exceptions never
+cross categories (ADR 0050, security review H1). The GUI check ran with
+Ads on (the file blocked) and saw no warning; if YouTube starts warning
+because the probe fails, that is the place to look (review L4).
+
 ## Risks, in plain words
 
 - **It breaks.** YouTube changes its player often. A change can bring ads
@@ -259,7 +269,7 @@ It is never part of `cargo test`.
 - A user who turns the category on gets YouTube without pre-rolls or ad
   cards for as long as YouTube's player keeps its current shape, and an
   honest warning that it can stop working.
-- Turning it on compiles 24 rules once (80 ms); turning it off and on
+- Turning it on compiles 23 rules once (80 ms); turning it off and on
   again compiles nothing.
 - Every main-frame navigation reads the controller's user scripts once
   (a short array); removing the script re-adds 5 or 6 others.

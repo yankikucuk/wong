@@ -385,11 +385,9 @@ mod tests {
                 ],
                 "{rule}"
             );
-            let action = rule["action"]["type"].as_str().unwrap();
-            assert!(
-                matches!(action, "block" | "ignore-previous-rules"),
-                "{rule}"
-            );
+            // Only blocks: an exception here would cancel only this
+            // list's rules, never the Ads category's (review L4).
+            assert_eq!(rule["action"]["type"], "block", "{rule}");
         }
     }
 
