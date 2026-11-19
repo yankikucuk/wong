@@ -21,9 +21,13 @@
 //! 6. the login form posts to this same origin (or has no action);
 //! 7. exactly one login matches the page (`matching::login_matches`):
 //!    with two or more, the user chooses, so nothing is filled;
-//! 8. that login has auto-fill on;
-//! 9. the manager is unlocked now. It never asks: a page load must not
-//!    put a Touch ID prompt on screen.
+//! 8. that login was saved on **exactly** this origin: a login with "also
+//!    subdomains" is offered on a subdomain in the field menu, never
+//!    filled there by itself (a sibling subdomain taken over by someone
+//!    else could otherwise reload itself and receive it);
+//! 9. that login has auto-fill on;
+//! 10. the manager is unlocked now. It never asks: a page load must not
+//!     put a Touch ID prompt on screen.
 //!
 //! Then the script fills only visible fields of that form, after its own
 //! live check of the frame's origin, like any fill.
@@ -45,6 +49,9 @@ pub enum Skip {
     FormPostsElsewhere,
     NoLogin,
     SeveralLogins,
+    /// The one matching login was saved on a parent host ("also
+    /// subdomains"): offered in the menu, never auto-filled.
+    NotExactOrigin,
     NotOptedIn,
     Locked,
 }
@@ -195,6 +202,9 @@ fn check(facts: &Facts) -> Result<LoginId, Skip> {
         [only] => *only,
         _ => return Err(Skip::SeveralLogins),
     };
+    if login.origin != *page {
+        return Err(Skip::NotExactOrigin);
+    }
     if !login.auto_fill {
         return Err(Skip::NotOptedIn);
     }
@@ -425,6 +435,29 @@ mod tests {
         assert_eq!(skipped(&case), Skip::NoLogin);
         case.place = Some(Place::Container("work".to_string()));
         assert!(matches!(case.decide(), Decision::Fill(_)));
+    }
+
+    #[test]
+    fn a_subdomain_login_is_never_auto_filled_on_a_subdomain() {
+        let mut parent = login(7, "https://example.com", true);
+        parent.subdomains = true;
+        for (page, expected) in [
+            ("https://x.example.com", Skip::NotExactOrigin),
+            ("https://login.x.example.com", Skip::NotExactOrigin),
+        ] {
+            let mut case = Case::allowed();
+            case.page = Some(origin(page));
+            case.trail = Some(NavigationTrail::started(Some(page), None));
+            case.form_action = FormAction::None;
+            case.logins = vec![parent.clone()];
+            assert_eq!(skipped(&case), expected, "{page}");
+        }
+        let mut home = Case::allowed();
+        home.page = Some(origin("https://example.com"));
+        home.trail = Some(NavigationTrail::started(Some("https://example.com/"), None));
+        home.form_action = FormAction::None;
+        home.logins = vec![parent];
+        assert!(matches!(home.decide(), Decision::Fill(_)), "its own origin");
     }
 
     #[test]

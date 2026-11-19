@@ -634,8 +634,12 @@ as a table. A login is filled without a click only when, in this order:
 7. **exactly one** login matches the page (`matching::login_matches`,
    with the container rules); with two or more nothing is filled, even
    if only one of them is opted in;
-8. that login has auto-fill on;
-9. the manager is **unlocked now** (`LockGate::if_unlocked`). It never
+8. that login was saved on **exactly** this origin: "also subdomains"
+   widens the field menu only, never auto-fill, so a sibling subdomain
+   someone else controls (after a subdomain takeover) cannot reload
+   itself and receive the parent's login (security review H1);
+9. that login has auto-fill on;
+10. the manager is **unlocked now** (`LockGate::if_unlocked`). It never
    asks: a page load must not put a Touch ID prompt on screen.
 
 The script (`wongPasswordsAutoFill`) then checks again, live: main
