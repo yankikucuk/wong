@@ -157,6 +157,11 @@ fn offer(event: &NSEvent, mtm: MainThreadMarker) -> bool {
     if event.r#type() != NSEventType::KeyDown || event.isARepeat() {
         return false;
     }
+    // With no extension loaded nobody could take the key: skip the menu
+    // walk below, which would run for every shortcut typed.
+    if !super::has_loaded_extensions() {
+        return false;
+    }
     if crate::ui::browser_window::BrowserWindowController::key_standard_window().is_none() {
         return false;
     }

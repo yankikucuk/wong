@@ -525,6 +525,11 @@ fn menu_items_for_button(
         .unwrap_or_default()
 }
 
+/// Whether any extension is loaded (and could have a command for a key).
+fn has_loaded_extensions() -> bool {
+    CONTEXTS.with_borrow(|contexts| !contexts.is_empty())
+}
+
 /// Offers a key to every loaded extension's commands, in install order.
 /// Returns whether one of them ran a command for it (`commands`).
 fn perform_command_for_event(event: &objc2_app_kit::NSEvent) -> bool {
