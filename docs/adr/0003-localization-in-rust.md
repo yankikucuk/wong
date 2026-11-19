@@ -22,6 +22,10 @@ menu bar and every window's toolbar and tab views.
 
 - A missing translation is a compile error.
 - Adding a language: one file, one `Language` variant, its code and native
-  name.
+  name, and a column in the table of icon names
+  (`src/localization/icon_names.rs`, the spoken names of the workspace and
+  container icons, kept as a table because they are keyed by symbol name).
+  Every one of these is an exhaustive `match` or a struct field, so the
+  compiler lists what is missing.
 - Strings WebKit or AppKit draw themselves (context menus inside pages,
   standard panels) follow the macOS language, not wong's setting.

@@ -2,8 +2,10 @@
 //!
 //! Each language lives in its own file with one exhaustive `match` over
 //! [`Text`]. Adding a key without translating it in every language is a
-//! compile error, and adding a language means one new file plus one
-//! [`Language`] variant (decision 11 in the project rules).
+//! compile error. Adding a language means one new file, one [`Language`]
+//! variant with its code and native name, and a column of icon names in
+//! `icon_names` (decision 11 in the project rules); the compiler points at
+//! each place.
 //!
 //! The active language is chosen at launch from the user's preference
 //! (`settings::language_preference`) and can be switched while running; UI
