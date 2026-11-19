@@ -26,7 +26,11 @@ pub fn sanitize(suggested: &str) -> String {
         })
         .filter(|character| !is_invisible_formatting(*character))
         .collect();
-    let cleaned = cleaned.trim().trim_start_matches('.').trim();
+    // Dots and spaces go together: trimming them one after the other let
+    // `. .bashrc` become the hidden `.bashrc`.
+    let cleaned = cleaned
+        .trim_start_matches(|character: char| character == '.' || character.is_whitespace())
+        .trim_end();
     if cleaned.is_empty() {
         FALLBACK_NAME.to_string()
     } else {
@@ -148,6 +152,8 @@ mod tests {
         assert_eq!(sanitize("../../etc/passwd"), "passwd");
         assert_eq!(sanitize("C:\\Users\\x\\evil.exe"), "evil.exe");
         assert_eq!(sanitize(".bashrc"), "bashrc");
+        assert_eq!(sanitize(". .bashrc"), "bashrc");
+        assert_eq!(sanitize(" . ..profile "), "profile");
         assert_eq!(sanitize("a:b\u{7}.txt"), "a_b_.txt");
         assert_eq!(sanitize("  "), "download");
         assert_eq!(sanitize("Türkçe belge.pdf"), "Türkçe belge.pdf");
