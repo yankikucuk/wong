@@ -439,6 +439,9 @@ impl BrowserWindowController {
             trusted.forget(tab);
         }
         drop(trusted);
+        // Auto-fill counts this load as wong's own, which clears a tab's
+        // taint (ADR 0048, "Phase 2", rule 5).
+        super::password_fill::note_own_load(web_view, url);
         load_url(web_view, url);
     }
 

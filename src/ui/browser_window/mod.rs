@@ -658,7 +658,7 @@ define_class!(
             let policy = self.decide_navigation(web_view, action);
             self.note_navigation_action(action, policy);
             // Which page asked, for auto-fill's rules (`password_fill`).
-            self.note_password_navigation(web_view, action);
+            self.note_password_navigation(web_view, action, policy);
             self.apply_script_rule(action, preferences);
             if policy != WKNavigationActionPolicy::Download {
                 return decision_handler.call((policy, ptr::NonNull::from(preferences)));

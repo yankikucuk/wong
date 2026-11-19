@@ -34,7 +34,6 @@ pub fn is_unplayable_media(mime: &str) -> bool {
 
 /// Loads `url` in `web_view`; local files get read access to their folder.
 pub fn load_url(web_view: &WKWebView, url: &NSURL) {
-    super::password_fill::note_own_load(web_view, url);
     if url.isFileURL() {
         let folder = url.URLByDeletingLastPathComponent();
         let access = folder.as_deref().unwrap_or(url);
@@ -48,11 +47,7 @@ pub fn load_url(web_view: &WKWebView, url: &NSURL) {
 pub fn load_request(web_view: &WKWebView, request: &NSURLRequest) {
     match request.URL() {
         Some(url) if url.isFileURL() => load_url(web_view, &url),
-        Some(url) => {
-            super::password_fill::note_own_load(web_view, &url);
-            unsafe { web_view.loadRequest(request) };
-        }
-        None => unsafe {
+        _ => unsafe {
             web_view.loadRequest(request);
         },
     }

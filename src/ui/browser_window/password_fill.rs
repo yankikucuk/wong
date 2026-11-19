@@ -78,36 +78,56 @@ const GENERATED_LIFETIME: Duration = Duration::from_secs(30 * 60);
 
 thread_local! {
     static MESSAGES: OnceCell<Retained<PasswordMessages>> = const { OnceCell::new() };
-    /// Loads wong itself asked for (the address field, a bookmark, a
-    /// restored tab), by tab and destination origin, until their
-    /// navigation policy is decided. WebKit names the page on screen as
-    /// the source frame of such a load too, so without this list a typed
-    /// address would count as sent there by the previous site.
-    static OWN_LOADS: RefCell<Vec<(usize, Option<Origin>)>> = const { RefCell::new(Vec::new()) };
+    /// Loads wong itself decided on (`load_on_wongs_behalf`: the address
+    /// field, a bookmark, a restored tab, the home page), by tab,
+    /// destination origin and time, until their navigation is allowed.
+    /// WebKit names the page on screen as the source frame of such a load
+    /// too, so without this list a typed address would count as sent
+    /// there by the previous site. Loads a page asked for (links opened in
+    /// a new tab, pop-ups, link hints, held startup navigations) are never
+    /// noted (security review M3).
+    static OWN_LOADS: RefCell<Vec<OwnLoad>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Notes that wong itself is about to load `url` in `web_view` (for
-/// auto-fill's rules, `auto_fill::NavigationTrail`).
+/// A load wong noted as its own.
+struct OwnLoad {
+    page: usize,
+    origin: Option<Origin>,
+    at: Instant,
+}
+
+/// How long a noted own load waits for its navigation to be allowed; a
+/// note older than this is not trusted (a load that never came).
+const OWN_LOAD_LIFETIME: Duration = Duration::from_secs(30);
+
+/// Notes that wong itself decided to load `url` in `web_view`. Only for
+/// `load_on_wongs_behalf`, never for a load a page asked for.
 pub fn note_own_load(web_view: &WKWebView, url: &NSURL) {
     let origin = url
         .absoluteString()
         .and_then(|address| Origin::parse(&address.to_string()));
     OWN_LOADS.with_borrow_mut(|loads| {
-        loads.retain(|(page, _)| *page != page_key(web_view));
-        loads.push((page_key(web_view), origin));
+        loads.retain(|load| load.page != page_key(web_view));
+        loads.push(OwnLoad {
+            page: page_key(web_view),
+            origin,
+            at: Instant::now(),
+        });
     });
 }
 
-/// Whether a main-frame navigation of `web_view` to `origin` is the load
-/// wong noted; the note is used up either way.
+/// Whether an allowed main-frame navigation of `web_view` to `origin` is
+/// the load wong noted, recently; the note is used up either way.
 fn take_own_load(web_view: &WKWebView, origin: Option<&Origin>) -> bool {
     OWN_LOADS.with_borrow_mut(|loads| {
         let key = page_key(web_view);
         let noted = loads
             .iter()
-            .position(|(page, _)| *page == key)
+            .position(|load| load.page == key)
             .map(|position| loads.remove(position));
-        noted.is_some_and(|(_, noted)| noted.as_ref() == origin)
+        noted.is_some_and(|load| {
+            load.origin.as_ref() == origin && load.at.elapsed() < OWN_LOAD_LIFETIME
+        })
     })
 }
 
@@ -1010,10 +1030,13 @@ impl BrowserWindowController {
         &self,
         web_view: &WKWebView,
         action: &WKNavigationAction,
+        policy: WKNavigationActionPolicy,
     ) {
         let for_main_frame =
             unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() });
-        if !for_main_frame {
+        // A navigation held or cancelled does not start; an own load held
+        // until blocking is ready keeps its note for when it is sent.
+        if !for_main_frame || policy != WKNavigationActionPolicy::Allow {
             return;
         }
         let destination = unsafe { action.request() }
