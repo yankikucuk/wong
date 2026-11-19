@@ -43,11 +43,13 @@ const WORKSPACE_DOT_OPACITY: f64 = 0.5;
 
 /// The sidebar layout's views.
 pub struct TabSidebar {
+    /// The whole sidebar, placed by `window_layout`.
     pub root: Retained<NSView>,
     /// Pinned tabs as tiles, above the list; hidden when none are pinned.
     pub pinned_grid: Retained<NSStackView>,
     /// The shown workspace's tabs (and its live folders above them).
     pub stack: Retained<NSStackView>,
+    /// The quiet last row of the tab list; the rail shows its "+" alone.
     pub new_tab_button: Retained<NSButton>,
     /// The label row above the tabs: the workspace's name and "Clear".
     section_row: Retained<NSView>,
