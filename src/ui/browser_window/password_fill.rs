@@ -1483,6 +1483,22 @@ mod tests {
     }
 
     #[test]
+    fn the_script_reads_forms_through_prototype_getters_only() {
+        // A page can clobber a form's properties with named fields
+        // (security review L3); the script never reads them on the form.
+        for clobberable in [
+            "form.action",
+            "form.elements",
+            "form.getAttribute",
+            "form.addEventListener",
+        ] {
+            assert!(!PASSWORDS_SCRIPT.contains(clobberable), "{clobberable}");
+        }
+        assert!(PASSWORDS_SCRIPT.contains("HTMLFormElement.prototype, \"action\")"));
+        assert!(PASSWORDS_SCRIPT.contains("HTMLFormElement.prototype, \"elements\")"));
+    }
+
+    #[test]
     fn the_script_posts_only_to_its_own_channel_and_never_names_an_origin() {
         assert!(PASSWORDS_SCRIPT.contains("messageHandlers.wongPasswords"));
         assert!(!PASSWORDS_SCRIPT.contains("origin:"));

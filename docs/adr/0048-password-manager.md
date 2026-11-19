@@ -669,7 +669,15 @@ only (`isFillable`). After the fill it watches the form: if its `action`
 changes to another origin, or it is sent with a submit button whose
 `formaction` is elsewhere, the password is taken back out of the field
 before the form's data is collected (the `submit` event comes first).
-A private window's fill writes no last use (M4).
+This guard covers markup without script only: an injected form or
+button pointing elsewhere. A script of the page's own origin reads the
+field, or sends it with `fetch`, whatever the guard does; that is the
+accepted residual risk of opt-in auto-fill (below). The script reads a
+form's `action`, `elements` and attributes through getters taken from
+`HTMLFormElement.prototype` and `Element.prototype` at injection, never
+through the form itself, so markup cannot clobber them (an
+`<input name="action">` would otherwise make `form.action` that input;
+security review L3). A private window's fill writes no last use (M4).
 
 What auto-fill cannot protect against, by design of the opt-in: a script
 of the site's own origin (an XSS on that site) reads a password filled

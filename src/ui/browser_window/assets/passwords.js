@@ -37,6 +37,28 @@
   const USERNAME_HINTS = /user|login|email|e-mail|account|identifier|kullanici/i;
   const TEXT_TYPES = new Set(["text", "email", "tel", ""]);
   const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  // A form's own properties, taken from the prototype at injection: a page
+  // can clobber them on the element itself (an <input name="action">
+  // makes the action property that input, one named "getAttribute" hides the
+  // method), so the script never reads them through the form.
+  const formActionGetter = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get;
+  const formElementsGetter = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get;
+  const getAttributeOf = Element.prototype.getAttribute;
+  const querySelectorAllOf = Element.prototype.querySelectorAll;
+  const addListenerTo = EventTarget.prototype.addEventListener;
+
+  function formAttribute(form, name) {
+    return getAttributeOf.call(form, name);
+  }
+
+  function formElements(form) {
+    return Array.from(formElementsGetter.call(form));
+  }
+
+  // Where `form` posts: its resolved action when it states one, else "".
+  function formAction(form) {
+    return form && formAttribute(form, "action") ? formActionGetter.call(form) : "";
+  }
 
   // The login field that had focus last; ⌘\ and the field menu fill its
   // form.
@@ -69,9 +91,10 @@
     if (!form) {
       return false;
     }
-    const buttons = Array.from(form.querySelectorAll("button, input[type=submit]"))
+    const buttons = Array.from(querySelectorAllOf.call(form, "button, input[type=submit]"))
       .map((button) => button.textContent || button.value || "");
-    const words = [form.id, form.name, form.getAttribute("action") || "", ...buttons].join(" ");
+    const words = [formAttribute(form, "id") || "", formAttribute(form, "name") || "",
+      formAttribute(form, "action") || "", ...buttons].join(" ");
     return SIGN_UP_HINTS.test(words);
   }
 
@@ -242,7 +265,7 @@
   // any form, the inputs of the document that are outside forms too.
   function scopeInputs(field) {
     if (field.form) {
-      return Array.from(field.form.elements).filter(isInput);
+      return formElements(field.form).filter(isInput);
     }
     return Array.from(document.querySelectorAll("input")).filter((input) => !input.form);
   }
@@ -290,7 +313,7 @@
   // carries: the first visible new-password field with a value (a sign-up
   // or change form), else the first visible one with a value.
   function filledPasswordField(form) {
-    const inputs = form ? Array.from(form.elements).filter(isInput)
+    const inputs = form ? formElements(form).filter(isInput)
       : Array.from(document.querySelectorAll("input"));
     const filled = visiblePasswordFields(inputs).filter((input) => input.value !== "");
     if (filled.length === 0) {
@@ -305,7 +328,7 @@
     return {
       username: username ? username.value : "",
       password: passwordField.value,
-      action: form && form.getAttribute("action") ? form.action : "",
+      action: formAction(form),
       field: passwordField,
       href: location.href,
       at: Date.now(),
@@ -637,8 +660,7 @@
   }
 
   function formActionOf(field) {
-    const form = field.form;
-    return form && form.getAttribute("action") ? form.action : "";
+    return formAction(field.form);
   }
 
   // The login form auto-fill would use: the first fillable password field
@@ -672,7 +694,10 @@
 
   // After an auto-fill, the password is taken back out of the field if
   // the form is pointed at another origin before it is sent: its action
-  // changing, or a submit button with a formaction elsewhere.
+  // changing, or a submit button with a formaction elsewhere. This covers
+  // markup without script (an injected form or button); a script of the
+  // page's own origin can read the field anyway, which is the accepted
+  // risk of opt-in auto-fill (ADR 0048, "Phase 2").
   function guardAutoFilled(field) {
     const form = field.form;
     if (!form) {
@@ -688,7 +713,7 @@
     new MutationObserver(() => clearIfElsewhere(null))
       .observe(form, { attributes: true, attributeFilter: ["action"] });
     // The submit event comes before the form's data is collected.
-    form.addEventListener("submit", (event) => clearIfElsewhere(event.submitter), true);
+    addListenerTo.call(form, "submit", (event) => clearIfElsewhere(event.submitter), true);
   }
 
   // Called by wong, in the main frame only, with the one login it chose to
