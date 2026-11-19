@@ -744,7 +744,10 @@ as not logins. The menu item is now **Import Passwords…**.
 
 1. **Export Passwords…** warns first that the file is not encrypted,
    holds every password in plain text, should be kept out of synced
-   folders, imported and deleted, and not opened in a spreadsheet.
+   folders, imported and deleted, and not opened in a spreadsheet. When
+   a user name starts with `=`, `+`, `-`, `@`, a tab or a carriage return
+   (it would run as a formula there), the warning says so in a line of
+   its own (security review L6).
 2. A save panel starting in Downloads (not Documents or the Desktop,
    which iCloud may sync), named `wong-passwords.csv`.
 3. A **fresh unlock** (`LockGate::with_fresh_access`): asked every time,
@@ -752,7 +755,9 @@ as not logins. The menu item is now **Import Passwords…**.
    screen; a lock during the prompt refuses it.
 4. Bitwarden's CSV columns (`folder,favorite,type,name,notes,fields,
    reprompt,login_uri,login_username,login_password,login_totp`), every
-   field quoted, CRLF rows, values unchanged
+   field quoted, CRLF rows, passwords and user names unchanged (so they
+   read back exactly); the `name` column, which wong makes up from the
+   site, gets a leading `'` when it would start like a formula
    (`model::passwords::export`); a test reads an export back through the
    importer and gets every site, name and password (commas, quotes, line
    breaks, non-ASCII). Damaged and unreadable items are left out and

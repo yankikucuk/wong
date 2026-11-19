@@ -1016,6 +1016,7 @@ pub enum Text {
     SettingsPasswordsExport,
     PasswordExportTitle,
     PasswordExportWarning,
+    PasswordExportFormulaWarning,
     PasswordExportConfirm,
     PasswordExportPanelMessage,
     PasswordExportDoneTitle,

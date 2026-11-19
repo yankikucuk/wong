@@ -13,10 +13,14 @@
 //! import asks for the container again.
 //!
 //! Every field is quoted, with `""` for a quote inside, and rows end in
-//! CRLF (RFC 4180). Nothing is changed in a value: a password that starts
-//! with `=` stays as it is, so the file must not be opened in a
-//! spreadsheet, which could read such a field as a formula (the warning
-//! before the export says the file is for importing elsewhere only).
+//! CRLF (RFC 4180). Passwords and user names are written unchanged, so
+//! the file reads back into Bitwarden and wong exactly; a spreadsheet
+//! could read one that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+//! return as a formula, so the warning before the export says not to open
+//! it there, and says so louder when a user name starts that way
+//! ([`starts_like_formula`]). The `name` column, which wong makes up from
+//! the site, is neutralised with a leading `'` when it would start that
+//! way (security review L6).
 
 use super::login::LoginMetadata;
 use super::secret::Secret;
@@ -48,7 +52,7 @@ pub fn bitwarden_csv<'a>(
     let mut text = String::with_capacity(worst_case_size(&logins));
     push_row(&mut text, &BITWARDEN_COLUMNS);
     for (login, password) in logins {
-        let name = login.origin.display_host();
+        let name = spreadsheet_safe(&login.origin.display_host());
         let origin = login.origin.serialized();
         push_row(
             &mut text,
@@ -70,6 +74,23 @@ pub fn bitwarden_csv<'a>(
     text
 }
 
+/// Whether a spreadsheet would read `text` as a formula: it starts with
+/// `=`, `+`, `-`, `@`, a tab or a carriage return (OWASP's list for CSV
+/// injection).
+pub fn starts_like_formula(text: &str) -> bool {
+    text.starts_with(['=', '+', '-', '@', '\t', '\r'])
+}
+
+/// `text` with a leading `'` when it starts like a formula: for the
+/// columns wong makes up, never for a password or a user name.
+fn spreadsheet_safe(text: &str) -> String {
+    if starts_like_formula(text) {
+        format!("'{text}")
+    } else {
+        text.to_string()
+    }
+}
+
 /// The most bytes the CSV of `logins` can take: every field quoted with
 /// every character doubled (a field of quotes), plus the commas and line
 /// ends.
@@ -79,7 +100,9 @@ fn worst_case_size(logins: &[(&LoginMetadata, &Secret)]) -> usize {
     let rows: usize = logins
         .iter()
         .map(|(login, password)| {
+            // One more for the `'` a made-up name may get.
             let text = login.origin.display_host().len()
+                + 1
                 + login.origin.serialized().len()
                 + login.username.len()
                 + password.expose().len()
@@ -163,6 +186,24 @@ mod tests {
             assert_eq!(imported.username, login.username);
             assert_eq!(imported.password.expose(), password.expose());
         }
+    }
+
+    #[test]
+    fn formula_like_values_are_found_and_only_made_up_ones_neutralised() {
+        for text in ["=SUM(A1)", "+1", "-2", "@cmd", "\tx", "\rx"] {
+            assert!(starts_like_formula(text), "{text:?}");
+            assert_eq!(spreadsheet_safe(text), format!("'{text}"));
+        }
+        for text in ["alice", "a=b", "", "'quoted"] {
+            assert!(!starts_like_formula(text), "{text:?}");
+            assert_eq!(spreadsheet_safe(text), text);
+        }
+        // User names and passwords stay raw, for the round trip.
+        let formula = login(5, "https://example.com", "=HYPERLINK(1)");
+        let password = Secret::new("@fake".to_string());
+        let text = bitwarden_csv([(&formula, &password)]);
+        assert!(text.contains("\"=HYPERLINK(1)\""));
+        assert!(text.contains("\"@fake\""));
     }
 
     #[test]

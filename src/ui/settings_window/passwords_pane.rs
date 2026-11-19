@@ -750,7 +750,12 @@ impl SettingsWindowController {
     /// unlocked), then the file, readable by the user only.
     pub(super) fn export_passwords(&self) {
         let mtm = self.mtm();
-        if !password_dialogs::confirm_export(mtm) {
+        // User names are listed without an unlock; one that a spreadsheet
+        // would run as a formula gets its own line in the warning.
+        let formula_like = passwords::with(|manager| manager.logins())
+            .iter()
+            .any(|login| crate::model::passwords::export::starts_like_formula(&login.username));
+        if !password_dialogs::confirm_export(formula_like, mtm) {
             return;
         }
         let Some(path) = choose_export_destination(mtm) else {

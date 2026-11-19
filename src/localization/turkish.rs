@@ -1147,6 +1147,9 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordReasonExport => "şifrelerini şifrelenmemiş bir dosyaya aktarmak",
         Text::SettingsPasswordsExport => "Şifreleri Dışa Aktar…",
         Text::PasswordExportTitle => "Şifreler şifrelenmemiş bir dosyaya aktarılsın mı?",
+        Text::PasswordExportFormulaWarning => {
+            "Bazı kullanıcı adları =, +, -, @ ya da sekme ile başlıyor: bir hesap tablosu bunları formül olarak çalıştırır. Dosya geri aktarılabilsin diye değiştirilmeden yazılırlar."
+        }
         Text::PasswordExportWarning => {
             "Dosya şifrelenmemiştir: kayıtlı her şifreyi düz metin olarak içerir ve dosyayı okuyabilen her şey onları kullanabilir. Eşitlenen klasörlerin dışına kaydet, gereken yere aktar, sonra sil. Bir hesap tablosunda açma. Kilidi yeniden açman istenecek."
         }

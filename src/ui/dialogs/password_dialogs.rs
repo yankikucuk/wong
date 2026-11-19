@@ -218,12 +218,18 @@ pub fn tell_imported(saved: usize, plan: &ImportPlan, failed: bool, mtm: MainThr
         .is_confirmed()
 }
 
-/// Warns that an export is not encrypted before anything else happens.
-/// `true` to go on (the save panel, then a fresh unlock).
-pub fn confirm_export(mtm: MainThreadMarker) -> bool {
+/// Warns that an export is not encrypted before anything else happens;
+/// `formula_like` adds that a user name would read as a spreadsheet
+/// formula. `true` to go on (the save panel, then a fresh unlock).
+pub fn confirm_export(formula_like: bool, mtm: MainThreadMarker) -> bool {
+    let mut message = text(Text::PasswordExportWarning).to_string();
+    if formula_like {
+        message.push_str("\n\n");
+        message.push_str(text(Text::PasswordExportFormulaWarning));
+    }
     Dialog::new(text(Text::PasswordExportTitle))
         .icon(DialogIcon::Warning("exclamationmark.triangle"))
-        .message(text(Text::PasswordExportWarning))
+        .message(&message)
         .confirm(text(Text::PasswordExportConfirm))
         .cancel()
         .run_modal(mtm)
