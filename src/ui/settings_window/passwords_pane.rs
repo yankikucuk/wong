@@ -328,11 +328,12 @@ impl SettingsWindowController {
         has_code: bool,
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
+        // Borrowed in place: no second, unwiped copy of the password.
         let revealed = self.ivars().revealed.borrow();
         let shown_password = revealed
             .as_ref()
             .filter(|revealed| revealed.id == login.id)
-            .map(|revealed| revealed.password.expose().to_string());
+            .map(|revealed| revealed.password.expose());
         let host = login.origin.display_host();
         let mut subtitle = login_subtitle(login);
         if passwords::with(|manager| manager.is_damaged(&login.id)) {

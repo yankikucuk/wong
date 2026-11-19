@@ -77,14 +77,18 @@ pub fn weakness(password: &str) -> Option<Weakness> {
 /// for the comparison are wiped before returning (security review L4).
 fn is_common(password: &str) -> bool {
     let mut lower = password.to_lowercase();
-    let mut unleet: String = lower.chars().map(unleet).collect();
+    // Sized up front: every "leet" character maps to an ASCII letter that
+    // is no longer than it, so the buffer never grows and leaves no
+    // unwiped copy behind.
+    let mut unleeted = String::with_capacity(lower.len());
+    unleeted.extend(lower.chars().map(unleet));
     let set = common_set();
-    let found = [lower.as_str(), unleet.as_str()].into_iter().any(|form| {
+    let found = [lower.as_str(), unleeted.as_str()].into_iter().any(|form| {
         let core = form.trim_matches(|character: char| !character.is_alphabetic());
         set.contains(form) || (core.chars().count() >= CORE_MINIMUM && set.contains(core))
     });
     wipe_string(&mut lower);
-    wipe_string(&mut unleet);
+    wipe_string(&mut unleeted);
     found
 }
 

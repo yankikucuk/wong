@@ -208,12 +208,15 @@ pub fn decode_secret(mut bytes: Vec<u8>) -> Result<SecretRecord, RecordProblem> 
     };
     wipe(&mut bytes);
     let mut stored = parsed?;
-    let record = read_secret(&stored);
+    let record = read_secret(&mut stored);
+    // Wipes the password when `read_secret` refused it before taking it.
     wipe_string(&mut stored.password);
     record
 }
 
-fn read_secret(stored: &SecretIn) -> Result<SecretRecord, RecordProblem> {
+/// The record in `stored`; the password is moved into the [`Secret`], not
+/// copied, so no second plain copy is left behind.
+fn read_secret(stored: &mut SecretIn) -> Result<SecretRecord, RecordProblem> {
     if stored.version != FORMAT_VERSION && stored.version != PHASE_ONE_VERSION {
         return Err(RecordProblem::UnknownVersion);
     }
@@ -230,7 +233,7 @@ fn read_secret(stored: &SecretIn) -> Result<SecretRecord, RecordProblem> {
             auto_fill,
             username: stored.username.clone(),
         },
-        password: Secret::new(stored.password.clone()),
+        password: Secret::new(std::mem::take(&mut stored.password)),
     })
 }
 
