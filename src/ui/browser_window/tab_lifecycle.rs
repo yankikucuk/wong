@@ -19,81 +19,64 @@ impl BrowserWindowController {
         let mtm = self.mtm();
         let configuration =
             web_view_configuration::make_configuration(store, sound_needs_a_click, mtm);
-        tab_audio::install(&configuration, mtm);
-        site_style_views::install(&configuration, self.ivars().mode, mtm);
-        page_scroll::install(&configuration, mtm);
-        page_menu::install(&configuration, mtm);
-        // Saving and filling logins (decision 80).
-        password_fill::install(&configuration, self.ivars().mode, mtm);
+        self.install_page_scripts(&configuration);
+        // Web extensions run in standard windows only.
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::attach(&configuration);
         }
-        self.make_tab(Some(&configuration))
+        self.make_web_view(&configuration)
     }
 
     /// Creates a web view wired to this controller. `configuration` is set
     /// when WebKit supplies one (pages opening a new window); otherwise the
-    /// window's privacy configuration is used.
+    /// tab gets a configuration of its own in the shown workspace's store.
     pub(super) fn make_tab(
         &self,
         configuration: Option<&WKWebViewConfiguration>,
     ) -> Retained<WKWebView> {
-        let mtm = self.mtm();
-        let own_configuration;
-        let configuration = match configuration {
-            Some(configuration) => {
-                // WebKit gives a pop-up its opener's configuration, and the
-                // copy keeps the opener's own content controller object.
-                // Blocking rules are switched per site on that controller
-                // (`content_blocking::configure_for_host`), so sharing it
-                // would let the pop-up's site turn blocking off in the
-                // opener (decision 46 audit). The pop-up gets a controller
-                // of its own with the same scripts.
-                let controller = unsafe { WKUserContentController::new(mtm) };
-                unsafe { configuration.setUserContentController(&controller) };
-                content_blocking::configure_for_host(&controller, None);
-                tab_audio::install(configuration, mtm);
-                site_style_views::install(configuration, self.ivars().mode, mtm);
-                page_scroll::install(configuration, mtm);
-                // What was right-clicked, for the context menu.
-                page_menu::install(configuration, mtm);
-                json_viewer::install(configuration, mtm);
-                password_fill::install(configuration, self.ivars().mode, mtm);
-                configuration
-            }
-            None => {
-                // The shown workspace's container, or the window's store.
-                let store = self.data_store_for_container(&self.workspace_container(None));
-                // The page is not known yet, so the tab starts with what
-                // Settings says about sound; a site with its own rule
-                // gets a web view made for it when it loads
-                // (`match_sound_rule`).
-                own_configuration = web_view_configuration::make_configuration(
-                    &store,
-                    settings::block_autoplay_with_sound(),
-                    mtm,
-                );
-                // Per-tab mute and the playing-sound speaker.
-                tab_audio::install(&own_configuration, mtm);
-                // Boosts and Zaps (decision 39).
-                site_style_views::install(&own_configuration, self.ivars().mode, mtm);
-                page_scroll::install(&own_configuration, mtm);
-                // What was right-clicked, for the context menu.
-                page_menu::install(&own_configuration, mtm);
-                // Readable JSON pages and files (decision 48).
-                json_viewer::install(&own_configuration, mtm);
-                // Saving and filling logins (decision 80).
-                password_fill::install(&own_configuration, self.ivars().mode, mtm);
-                // Web extensions run in standard windows only.
-                if self.ivars().mode == BrowsingMode::Standard {
-                    extensions::attach(&own_configuration);
-                }
-                &own_configuration
-            }
+        let Some(configuration) = configuration else {
+            // The shown workspace's container, or the window's store.
+            let store = self.data_store_for_container(&self.workspace_container(None));
+            // The page is not known yet, so the tab starts with what
+            // Settings says about sound; a site with its own rule gets a
+            // web view made for it when it loads (`match_sound_rule`).
+            return self.make_tab_in_store(&store, settings::block_autoplay_with_sound());
         };
+        // WebKit gives a pop-up its opener's configuration, and the copy
+        // keeps the opener's own content controller object. Blocking rules
+        // are switched per site on that controller
+        // (`content_blocking::configure_for_host`), so sharing it would let
+        // the pop-up's site turn blocking off in the opener (decision 46
+        // audit). The pop-up gets a controller of its own with the same
+        // scripts.
+        let controller = unsafe { WKUserContentController::new(self.mtm()) };
+        unsafe { configuration.setUserContentController(&controller) };
+        content_blocking::configure_for_host(&controller, None);
+        self.install_page_scripts(configuration);
+        self.make_web_view(configuration)
+    }
+
+    /// Adds wong's scripts and message channels to `configuration`'s
+    /// content controller: per-tab mute and the playing-sound speaker,
+    /// Boosts and Zaps (decision 39), the scroll edge, what was
+    /// right-clicked for the context menu, readable JSON (decision 48)
+    /// and saving and filling logins (decision 80).
+    fn install_page_scripts(&self, configuration: &WKWebViewConfiguration) {
+        let mtm = self.mtm();
+        let mode = self.ivars().mode;
+        tab_audio::install(configuration, mtm);
+        site_style_views::install(configuration, mode, mtm);
+        page_scroll::install(configuration, mtm);
+        page_menu::install(configuration, mtm);
+        json_viewer::install(configuration, mtm);
+        password_fill::install(configuration, mode, mtm);
+    }
+
+    /// The tab's web view for `configuration`, wired to this controller.
+    fn make_web_view(&self, configuration: &WKWebViewConfiguration) -> Retained<WKWebView> {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
         // A web view whose context menu wong can change (`page_menu`).
-        let web_view = page_menu::PageWebView::for_tab(frame, configuration, mtm);
+        let web_view = page_menu::PageWebView::for_tab(frame, configuration, self.mtm());
         unsafe {
             web_view.setAllowsBackForwardNavigationGestures(true);
             web_view.setAllowsMagnification(true);
