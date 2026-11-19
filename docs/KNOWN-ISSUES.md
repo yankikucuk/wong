@@ -1026,8 +1026,9 @@ Performance:
   Apple's credential exchange between password managers waits for one.
 - **Codes and passwords together.** Whoever unlocks wong reaches both
   factors of a login with a code. "Ask every time" (the default) asks
-  again for every code, but the copy right after a password fill is
-  covered by that fill (decision 83).
+  again for every code. The copy right after a password fill asks nothing
+  more when that fill prompted; after a fill through an open unlock
+  window it asks once for the code (decision 84).
 - **Code fields wong does not recognise.** Only `one-time-code` fields
   and single fields named like a code (ADR 0049 lists the words) get the
   code menu; six one-digit boxes, or a field named just `code`, do not.
@@ -1057,4 +1058,5 @@ Performance:
 - **Orphan codes stay until removed.** A code whose login was deleted
   outside this version of wong is listed in Settings with Remove; wong
   never removes it on its own.
-- **M1 of the phase 3 security review** waits for the owner's decision.
+- **A cancelled code prompt after a fill** leaves the password filled
+  and skips only the copy; the page bar says "Code not copied".

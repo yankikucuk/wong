@@ -834,9 +834,11 @@ threat model).
   Passwords > Verification codes: **Ask every time** or **Same as
   passwords**). After you fill a password whose login has a code, the
   code is copied (concealed, this Mac only, cleared after 60 seconds) and
-  the page says **Code copied**; that copy needs no second Touch ID, and
-  never happens in private windows or on auto-fill (a switch in
-  Settings). Imports bring Bitwarden's codes (`login.totp`) with their
+  the page says **Code copied**. A fill asks for Touch ID at most once:
+  when the fill itself asked, the copy asks nothing more; when passwords
+  were already unlocked and codes ask every time, that one prompt is for
+  the code, and cancelling it only skips the copy. It never happens in
+  private windows or on auto-fill (a switch in Settings). Imports bring Bitwarden's codes (`login.totp`) with their
   logins; **Import Codes…** reads a Google Authenticator export QR code
   and lets you confirm which login each code belongs to. The export
   writes codes back as `otpauth` links. Keeping a code next to its

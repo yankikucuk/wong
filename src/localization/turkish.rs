@@ -1200,7 +1200,7 @@ pub fn text(key: Text) -> &'static str {
             "Gizli, yalnızca bu Mac'te, 60 saniye sonra silinir; gizli pencerelerde ve kendiliğinden doldurmada asla"
         }
         Text::SettingsCodesNote => {
-            "Kodu şifresinin yanında tutmak, wong'un kilidini açan birinin ikisine birden ulaşması demek. \"Her seferinde sor\" her kod için ayrı bir Touch ID ister; şifreyi doldurduktan hemen sonraki kopyalama o doldurmayla birlikte sayılır. Kurtarma kodlarını başka bir yerde tut."
+            "Kodu şifresinin yanında tutmak, wong'un kilidini açan birinin ikisine birden ulaşması demek. \"Her seferinde sor\" her kod için ayrı bir Touch ID ister; şifreyi doldurduktan hemen sonraki kopyalama en fazla bir kez sorar, doldurma zaten sorduysa hiç sormaz. Kurtarma kodlarını başka bir yerde tut."
         }
         Text::SettingsCodesImport => "Kodları İçe Aktar…",
         Text::SettingsCodesUnreadable => "{count} kod kaydı okunamadı ve olduğu gibi bırakıldı.",

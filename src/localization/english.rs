@@ -1183,7 +1183,7 @@ pub fn text(key: Text) -> &'static str {
             "Concealed, on this Mac only, cleared after 60 seconds; never in private windows or on auto-fill"
         }
         Text::SettingsCodesNote => {
-            "Keeping a code next to its password means whoever unlocks wong has both. \"Ask every time\" keeps a Touch ID of its own for every code; the copy right after you fill a password is covered by that fill. Keep recovery codes somewhere else."
+            "Keeping a code next to its password means whoever unlocks wong has both. \"Ask every time\" keeps a Touch ID of its own for every code; the copy right after you fill a password asks at most once, and not at all when the fill itself asked. Keep recovery codes somewhere else."
         }
         Text::SettingsCodesImport => "Import Codes…",
         Text::SettingsCodesUnreadable => "{count} code items could not be read and are left alone.",

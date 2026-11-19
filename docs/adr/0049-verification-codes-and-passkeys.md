@@ -2,9 +2,9 @@
 
 Date: 2026-11-19
 Status: built (project decision 82, answers 1C 2A 3B 4C 5C 6B 7A 8A, with
-decision 83). Its independent security review found no Critical or High
-issue; L1 to L8 and the orphan-code note are fixed (see "Security
-review"); M1 waits for the owner's decision.
+decisions 83 and 84). Its independent security review found no Critical
+or High issue; M1 (decision 84), L1 to L8 and the orphan-code note are
+fixed (see "Security review").
 Phase 3 of the password manager whose threat model, storage, lock and
 fill rules are [ADR 0048](0048-password-manager.md). Every guarantee of
 ADR 0048 holds unchanged; this record says what phase 3 adds and how it
@@ -143,7 +143,7 @@ tested:
 | copy (Settings) | fresh | the passwords' gate |
 | shown in the menu before a choice | never shown (countdown only) | only while unlocked, never a prompt |
 | export | covered by the export's own fresh authentication | same |
-| copy right after a password fill | covered by that fill (`FillGrant`) | same |
+| copy right after a password fill | covered by the fill's own prompt (`FillGrant`); after a fill through an open unlock window, one fresh authentication for the code (decision 84) | covered by that fill (`FillGrant`) |
 
 A fresh authentication for a code also unlocks passwords for their
 timeout, as any authentication does. Weakening the code lock (to "same
@@ -153,8 +153,26 @@ for a fresh authentication too, since it then puts codes on the
 pasteboard without a prompt (`enabling_copy_needs_authentication`;
 security review L6); turning it off needs nothing.
 
-**Decision 83, the exception.** The automatic copy after a password fill
-never asks a second time. It is modelled as a `FillGrant`: only
+**Decisions 83 and 84, the copy after a fill.** At most one
+authentication per fill, and the code never reaches the pasteboard
+without an authentication from that same fill (decision 84, answering
+security review M1). The gate says how a fill went through
+(`LockGate::with_access_noting_prompt`: `Prompted` or `OpenWindow`), and
+`codes::access::copy_authority` decides, tested for all four cases:
+
+| the password fill | ask every time | same as passwords |
+|---|---|---|
+| prompted and passed | `FillGrant`: no further prompt | `FillGrant` |
+| went through an open unlock window | no grant: one fresh authentication for the code, then the copy | `FillGrant` (the copy follows the password lock) |
+
+When that fresh authentication is cancelled or fails, the password stays
+filled, only the copy is skipped, and the page bar says **Code not
+copied** (a note, not an error). Auto-fill, private windows and the
+switch off still never copy. Under decision 83 alone a fill through an
+open window also copied without a prompt, so an unlocked wong handed out
+both factors to whoever sat at it; decision 84 closes that.
+
+The grant itself: only
 `PasswordManager::with_password_for_fill` issues one, after its gate let
 that fill through; it names the login and the fill operation; it is not
 `Clone` and is moved into the fill's completion block (taken out of a
@@ -354,12 +372,12 @@ debug-only panel answer for the image file, and a throwaway HOME whose
 
 ## Security review
 
-An independent review of phase 3 found no Critical or High issue. M1
-waits for the owner's decision and is not changed here. The Low findings
-and the note, each its own commit:
+An independent review of phase 3 found no Critical or High issue. The
+Medium finding, the Low findings and the note, each its own commit:
 
 | Finding | Fix |
 |---|---|
+| M1 the copy after a fill through an open unlock window put the code on the pasteboard with no authentication of that fill, even under "ask every time" | decision 84 (a): a fill that prompted carries the grant; one that went through an open window asks once for the code; cancelled, only the copy is skipped ("Code not copied") |
 | L1 the Google mapping matched any host label | firm only on the registrable label (short two-part suffix list) or registrable domain; other labels, partial names and other suffixes are "choose" |
 | L2 "current tab" was not tied to the login's site | the confirmation names the tab's host, says embedded frames are in the picture, warns when the tab or the issuer is not the login's site |
 | L3 no pixel cap, Vision on the main thread | ImageIO header read first, over 8,192 pixels a side refused; Vision on its own thread |
@@ -380,3 +398,11 @@ asking only when turned back on; an orphan code listed and removed. In
 the first GUI run after the L4 change, the very first tab read found no
 QR code (its size was not logged then); five later reads of the same
 page all found it.
+
+Decision 84 checked in the app (2026-11-19, the test authenticator's log
+counting prompts; a debug-only `--wong-test-authenticator-refuse-file=`
+makes it refuse, as a cancelled Touch ID): locked, then a fill: one
+prompt ("fill your password"), the code copied, concealed; unlocked, then
+a fill: one prompt ("copy a verification code"), the code copied;
+the same with the prompt refused: the password filled, the clipboard
+unchanged, "Code not copied" in the page bar.
