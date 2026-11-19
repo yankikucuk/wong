@@ -1,9 +1,9 @@
 //! Random bytes from the system and the keyed hash the reuse check needs
-//! (ADR 0048, "Phase 2"). Both are the system's own (Security.framework
-//! and CommonCrypto in libSystem); wong owns no cryptographic code.
+//! (ADR 0048, "Phase 2"). Both are the system's own (Security.framework,
+//! and CommonCrypto in libSystem through `super::hmac`); wong owns no
+//! cryptographic code.
 
-use std::ffi::c_void;
-
+use crate::model::passwords::codes::Algorithm;
 use crate::model::passwords::generator::{GenerateError, RandomSource};
 use crate::model::passwords::secret::wipe;
 
@@ -34,24 +34,8 @@ pub fn fill(bytes: &mut [u8]) -> Result<(), i32> {
     if status == 0 { Ok(()) } else { Err(status) }
 }
 
-/// `kCCHmacAlgSHA256` from `<CommonCrypto/CommonHMAC.h>`.
-const HMAC_SHA256: u32 = 2;
 /// Bytes in an HMAC-SHA-256 value, and in the key wong uses.
 pub const KEYED_HASH_BYTES: usize = 32;
-
-unsafe extern "C" {
-    /// `CCHmac` from `<CommonCrypto/CommonHMAC.h>`: the HMAC of `data`
-    /// under `key` with `algorithm`, written to `mac_out`. Part of
-    /// libSystem, which every macOS process links.
-    fn CCHmac(
-        algorithm: u32,
-        key: *const c_void,
-        key_length: usize,
-        data: *const c_void,
-        data_length: usize,
-        mac_out: *mut c_void,
-    );
-}
 
 /// A key for one reuse check: random, held only by the value, and wiped
 /// when it is dropped. It is never stored, so the hashes made with it
@@ -65,22 +49,13 @@ impl EphemeralKey {
         Ok(EphemeralKey(key))
     }
 
-    /// HMAC-SHA-256 of `message` under this key.
+    /// HMAC-SHA-256 of `message` under this key (CommonCrypto, through
+    /// `super::hmac`).
     pub fn hash(&self, message: &[u8]) -> [u8; KEYED_HASH_BYTES] {
+        let mut value = super::hmac::hmac(Algorithm::Sha256, &self.0, message);
         let mut output = [0u8; KEYED_HASH_BYTES];
-        // SAFETY: the key and the message are valid for their lengths,
-        // and `output` for the 32 bytes SHA-256 writes; no pointer is
-        // kept.
-        unsafe {
-            CCHmac(
-                HMAC_SHA256,
-                self.0.as_ptr().cast(),
-                self.0.len(),
-                message.as_ptr().cast(),
-                message.len(),
-                output.as_mut_ptr().cast(),
-            );
-        }
+        output.copy_from_slice(&value);
+        wipe(&mut value);
         output
     }
 }

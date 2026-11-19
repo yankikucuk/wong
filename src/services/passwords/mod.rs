@@ -12,6 +12,7 @@
 pub mod authenticator;
 pub mod clipboard;
 pub mod export_file;
+pub mod hmac;
 pub mod keychain;
 pub mod lock_events;
 mod manager;

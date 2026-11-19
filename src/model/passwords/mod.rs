@@ -1,4 +1,4 @@
-//! The rules of wong's password manager, phases 1 and 2 (project decision 80,
+//! The rules of wong's password manager, phases 1 to 3 (project decision 80,
 //! ADR 0048). Pure and tested; the Keychain, LocalAuthentication and the
 //! page script are in `services::passwords` and `ui`.
 //!
@@ -21,8 +21,11 @@
 //! - `export`: the CSV export (phase 2).
 //! - `auto_fill`: when a login is filled without a click (phase 2, opt-in).
 //! - `strength`: weak and reused passwords, found locally (phase 2).
+//! - `codes`: two-step verification codes (TOTP) bound to logins
+//!   (phase 3, ADR 0049).
 
 pub mod auto_fill;
+pub mod codes;
 pub mod export;
 pub mod field_menu;
 pub mod frames;
