@@ -762,12 +762,12 @@ impl BrowserWindowController {
         let chosen = pop_up_over(&menu, &web_view, point);
         super::code_fill::end_countdown(countdown);
         if !chosen {
-            // Dismissed: the page cannot push it back at once (M1).
-            self.ivars()
-                .passwords
-                .borrow_mut()
-                .menu_state
-                .dismissed(Instant::now());
+            // Dismissed: the page cannot push it back at once (M1). No item
+            // of it can count any more, so the request goes too, and with it
+            // a generated password it offered (wiped as it drops).
+            let mut state = self.ivars().passwords.borrow_mut();
+            state.menu_state.dismissed(Instant::now());
+            state.menu = None;
         }
     }
 
