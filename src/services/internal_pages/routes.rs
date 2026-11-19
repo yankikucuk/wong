@@ -285,7 +285,7 @@ fn page_data(page: Page, request: &Request) -> Value {
                 .iter()
                 .filter(|node| node.kind == NodeKind::Bookmark)
                 .take(START_PAGE_BOOKMARKS)
-                .map(|node| with_icon(bookmark_node_json(node), node.url.as_deref()))
+                .map(bookmark_json)
                 .collect();
             // Recent sites are sent only when the section is switched on
             // in Customise (off by default, decision 55).
@@ -358,7 +358,7 @@ fn page_data(page: Page, request: &Request) -> Value {
                 ]),
                 // A bookmark's row shows its site's icon when one is
                 // kept (bookmarks are a reason to keep one, step S5).
-                "tree": tree.iter().map(bookmark_tree_json).collect::<Vec<_>>(),
+                "tree": tree.iter().map(bookmark_json).collect::<Vec<_>>(),
             })
         }
     }
@@ -388,13 +388,19 @@ fn with_icon(mut entry: Value, address: Option<&str>) -> Value {
     entry
 }
 
-/// A bookmark or folder for the bookmarks page: as
-/// [`bookmark_node_json`], with every bookmark's icon ([`with_icon`]),
-/// folders' contents included.
-fn bookmark_tree_json(node: &BookmarkNode) -> Value {
-    let mut entry = with_icon(bookmark_node_json(node), node.url.as_deref());
-    entry["children"] = Value::Array(node.children.iter().map(bookmark_tree_json).collect());
-    entry
+/// A bookmark or folder as the pages read it, with its site's icon
+/// ([`with_icon`]) and a folder's contents, each built once. (The tree
+/// used to be built twice per level, the second copy replacing the
+/// first, which made deep folders quadratic.)
+fn bookmark_json(node: &BookmarkNode) -> Value {
+    let entry = json!({
+        "id": node.id,
+        "kind": match node.kind { NodeKind::Folder => "folder", NodeKind::Bookmark => "bookmark" },
+        "title": node.title,
+        "url": node.url,
+        "children": node.children.iter().map(bookmark_json).collect::<Vec<_>>(),
+    });
+    with_icon(entry, node.url.as_deref())
 }
 
 /// Reads the history page's `before=<time>.<id>` parameter: the last
@@ -404,18 +410,9 @@ fn history_cursor(cursor: &str) -> Option<(i64, i64)> {
     Some((visited_at.parse().ok()?, id.parse().ok()?))
 }
 
+/// A visit as the history and new tab pages read it.
 fn history_entry_json(entry: &HistoryEntry) -> Value {
     json!({ "id": entry.id, "url": entry.url, "title": entry.title, "visitedAt": entry.visited_at })
-}
-
-fn bookmark_node_json(node: &BookmarkNode) -> Value {
-    json!({
-        "id": node.id,
-        "kind": match node.kind { NodeKind::Folder => "folder", NodeKind::Bookmark => "bookmark" },
-        "title": node.title,
-        "url": node.url,
-        "children": node.children.iter().map(bookmark_node_json).collect::<Vec<_>>(),
-    })
 }
 
 /// A change to the library, run once the arguments are validated.
