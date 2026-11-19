@@ -25,6 +25,7 @@ use crate::localization::{Text, text};
 use crate::services::internal_pages::page_style_sheet;
 use crate::services::settings;
 
+/// The viewer itself (see its header).
 const JSON_VIEWER_SCRIPT: &str = include_str!("assets/json_viewer.js");
 /// The message the script sends to learn whether to run.
 const MESSAGE_HANDLER_NAME: &str = "wongJson";
@@ -43,6 +44,8 @@ define_class!(
     unsafe impl NSObjectProtocol for JsonViewerMessages {}
 
     unsafe impl WKScriptMessageHandlerWithReply for JsonViewerMessages {
+        /// The script asks for its settings; the answer is
+        /// [`viewer_settings`] for the page's window.
         #[unsafe(method(userContentController:didReceiveScriptMessage:replyHandler:))]
         fn did_receive_message(
             &self,

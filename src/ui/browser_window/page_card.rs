@@ -29,8 +29,10 @@ pub const CORNER_RADIUS: f64 = radius::CARD;
 
 /// The card's shadow in light appearance.
 const LIGHT_SHADOW_OPACITY: f32 = 0.08;
+/// How far the light shadow spreads, in points.
 const LIGHT_SHADOW_RADIUS: f64 = 10.0;
 
+/// The two views of the card (see the module comment for why two).
 pub struct PageCard {
     /// The card as placed in the window; draws the shadow.
     pub frame: Retained<NSView>,
@@ -52,6 +54,7 @@ impl PageCard {
     }
 }
 
+/// The outer view: no fill of its own, only the light-appearance shadow.
 fn make_shadow(mtm: MainThreadMarker) -> Retained<NSView> {
     let shadow = ConcentricView::new(CORNER_RADIUS, mtm);
     shadow.setTranslatesAutoresizingMaskIntoConstraints(false);
@@ -65,6 +68,8 @@ fn make_shadow(mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(shadow)
 }
 
+/// The inner view: filled with `colour`, outlined with the hairline and
+/// clipping what it holds to the card's corners.
 fn make_clipping_content(colour: colors::Token, mtm: MainThreadMarker) -> Retained<NSView> {
     let content = ConcentricView::new(CORNER_RADIUS, mtm);
     content.setTranslatesAutoresizingMaskIntoConstraints(false);

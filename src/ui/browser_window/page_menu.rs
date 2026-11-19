@@ -111,6 +111,8 @@ define_class!(
     unsafe impl NSObjectProtocol for PageMenuMessages {}
 
     unsafe impl WKScriptMessageHandler for PageMenuMessages {
+        /// Keeps the report for the web view it came from, until its
+        /// menu opens (`take_report`).
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn did_receive_message(
             &self,

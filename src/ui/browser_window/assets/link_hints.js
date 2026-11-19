@@ -58,15 +58,16 @@
     return top !== null && (top === element || element.contains(top) || top.contains(element));
   }
 
+  // Whether the labels are on the page right now.
+  let showing = false;
+
   /**
    * Shows the labels and waits for typing. Resolves when the hints end:
    * with a link's address when ⇧ asked for it in a new tab (wong opens
    * it), otherwise with null.
+   * @param {string} theme wong's colour tokens as JSON (`page_theme.rs`)
    * @returns {Promise<string | null>}
    */
-  // Whether the labels are on the page right now.
-  let showing = false;
-
   globalThis.wongShowHints = (theme) => new Promise((resolve) => {
     // Asked again while the labels are up (the command chosen twice):
     // the labels on the page stay the only ones. A second set used to be

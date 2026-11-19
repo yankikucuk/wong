@@ -35,6 +35,7 @@ struct Pending<Original, Navigation> {
     navigation: Option<Navigation>,
 }
 
+// By hand: a derived `Default` would require both parameters to have one.
 impl<Original, Navigation> Default for PageOverrides<Original, Navigation> {
     fn default() -> Self {
         PageOverrides {

@@ -80,7 +80,9 @@ const PAIR_GAP: f64 = space::EXTRA_SMALL;
 const COUNTER_SIZE: f64 = type_size::CALLOUT;
 /// How far the bar travels while it appears, and how long it takes.
 const SLIDE_DISTANCE: f64 = 8.0;
+/// How long the bar takes to appear.
 const APPEAR_SECONDS: f64 = 0.2;
+/// How long it takes to go: leaving is quicker than arriving.
 const DISAPPEAR_SECONDS: f64 = 0.14;
 /// With Reduce Motion the bar only fades, a little faster.
 const FADE_ONLY_SECONDS: f64 = 0.12;
@@ -223,7 +225,7 @@ impl FindBar {
     }
 
     /// Adds the bar to `container`, `offset` points below `top` and
-    /// `trailing_margin` from the container's trailing edge.
+    /// `margin` from the container's trailing edge.
     pub fn place(&self, container: &NSView, top: &NSLayoutYAxisAnchor, offset: f64, margin: f64) {
         container.addSubview(&self.root);
         let top_constraint = self
@@ -319,6 +321,8 @@ impl FindBar {
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&finished));
     }
 
+    /// Moves the bar's top edge to `offset` at once, without animation:
+    /// where the slide-in starts.
     fn set_offset(&self, offset: f64) {
         if let Some(top) = self.top.get() {
             top.setConstant(offset);
@@ -328,6 +332,7 @@ impl FindBar {
         }
     }
 
+    /// The text in the bar's field.
     pub fn query(&self) -> String {
         self.field.stringValue().to_string()
     }

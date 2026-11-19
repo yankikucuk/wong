@@ -38,6 +38,8 @@ fn start_title_writes() {
     TITLE_WRITE_TIMER.set(Some(timer));
 }
 
+/// The timer's tick: writes the titles that stopped changing and stops
+/// the timer once none are waiting.
 fn write_settled_titles() {
     let settled = PENDING_TITLES.with_borrow_mut(|titles| titles.take_settled(Instant::now()));
     for (url, title) in settled {
@@ -112,6 +114,9 @@ impl BrowserWindowController {
         })
     }
 
+    /// A sidebar bookmark was clicked (its tag is the node's id): a
+    /// bookmark opens in the selected tab, a folder shows its contents as
+    /// a menu under the row.
     pub(super) fn open_sidebar_bookmark_node(&self, sender: &NSButton) {
         let id = sender.tag() as library::NodeId;
         let node = self

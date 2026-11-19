@@ -413,6 +413,7 @@ fn forget_identifier(capabilities: &[Capability]) -> String {
         .join(&CODE_SEPARATOR.to_string())
 }
 
+/// What a status line is about, in words.
 fn subject_name(subject: Subject) -> Text {
     match subject {
         Subject::Trackers => Text::SiteTrackers,
@@ -425,6 +426,7 @@ fn subject_name(subject: Subject) -> Text {
     }
 }
 
+/// Where a status line's subject stands, in words.
 fn standing_name(standing: Standing) -> Text {
     match standing {
         Standing::Blocked => Text::SiteBlocked,

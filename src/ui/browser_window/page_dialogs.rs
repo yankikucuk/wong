@@ -17,6 +17,7 @@ use crate::localization::{Text, text};
 use crate::ui::design::dialog_window::{Answer, Dialog, DialogIcon};
 use crate::ui::design::{dialog, space};
 
+/// Width of the text fields in `prompt()` and the login sheet.
 const PROMPT_FIELD_WIDTH: f64 = 300.0;
 
 /// `alert(message)`: one OK button.
@@ -162,9 +163,13 @@ pub fn show_permission_request(
 
 /// What the login sheet shows.
 pub struct LoginRequest {
+    /// The host asking, named in the title.
     pub site: String,
+    /// The protection space's realm, as the server named it.
     pub realm: Option<String>,
+    /// Whether a password for this challenge was refused already.
     pub failed_before: bool,
+    /// Whether the password would be sent without encryption.
     pub insecure: bool,
 }
 

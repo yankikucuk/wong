@@ -11,6 +11,8 @@ use objc2_web_kit::{WKWebExtensionTabChangedProperties, WKWebExtensionWindowStat
 
 impl BrowserWindowController {
     // MARK: Web extensions
+    /// The loaded extensions whose buttons this window shows; none in a
+    /// private window, where extensions do not run.
     pub(super) fn extension_ids(&self) -> Vec<String> {
         if self.ivars().mode == BrowsingMode::Private {
             return Vec::new();
@@ -84,6 +86,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Puts extension `id`'s action for the selected tab on `button` and
+    /// fills its menu again.
     fn refresh_extension_button(&self, id: &str, button: &NSButton) {
         let Some(extension) = extensions::loaded()
             .into_iter()
@@ -134,12 +138,15 @@ impl BrowserWindowController {
         })
     }
 
+    /// Tells extensions a tab opened; private windows report nothing.
     pub(super) fn report_tab_opened(&self, web_view: &WKWebView) {
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_opened(web_view, self);
         }
     }
 
+    /// Tells extensions something about a tab changed; private windows
+    /// report nothing.
     pub(super) fn report_tab_changed(&self, web_view: &WKWebView) {
         if self.ivars().mode == BrowsingMode::Standard {
             extensions::tab_changed(web_view, self);
@@ -169,6 +176,7 @@ impl BrowserWindowController {
 
     // MARK: Tab state extensions read and change
 
+    /// `tabs.Tab.pinned`.
     pub fn is_web_view_pinned(&self, web_view: &WKWebView) -> bool {
         self.index_of_web_view(web_view)
             .is_some_and(|index| self.ivars().tabs.borrow().is_pinned(index))
@@ -183,6 +191,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// `tabs.Tab.mutedInfo.muted`: the tab's speaker is off.
     pub fn is_web_view_muted(&self, web_view: &WKWebView) -> bool {
         self.ivars().tab_audio.borrow().is_muted(page_key(web_view))
     }

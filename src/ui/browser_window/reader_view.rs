@@ -7,6 +7,7 @@ use super::*;
 
 impl BrowserWindowController {
     // MARK: Reader
+    /// Whether the tab `web_view` shows the reader view now.
     pub(super) fn shows_reader(&self, web_view: &WKWebView) -> bool {
         self.ivars()
             .reader_pages
@@ -14,6 +15,10 @@ impl BrowserWindowController {
             .is_active(page_key(web_view))
     }
 
+    /// View > Show Reader and the reader button: shows the selected
+    /// tab's page in the reader view, or goes back to the page. The tab is
+    /// marked once the reader page is on its way (`page_overrides`); a
+    /// page without an article beeps.
     pub(super) fn toggle_reader_for_selected_tab(&self) {
         let Some(web_view) = self.selected_web_view() else {
             return;
@@ -81,6 +86,7 @@ impl BrowserWindowController {
         );
     }
 
+    /// Whether the selected tab shows the reader view.
     pub(super) fn selected_shows_reader(&self) -> bool {
         self.selected_web_view()
             .is_some_and(|web_view| self.shows_reader(&web_view))

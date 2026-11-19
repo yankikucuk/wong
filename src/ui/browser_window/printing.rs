@@ -119,6 +119,8 @@ pub fn save_screenshot(
     panel.beginSheetModalForWindow_completionHandler(window, &completion);
 }
 
+/// Writes the screenshot to `destination`; a failure to make or to write
+/// it is reported on standard error only.
 fn write_png(png: Option<&NSData>, destination: &objc2_foundation::NSURL) {
     match png {
         Some(png) if png.writeToURL_atomically(destination, true) => {}
@@ -192,7 +194,9 @@ fn screenshot_scale(width: f64, height: f64) -> f64 {
     (MAXIMUM_SCREENSHOT_PIXELS / area).sqrt().min(2.0)
 }
 
-/// A page title made safe as a file name (no `/` or `:`), or "page".
+/// A page title made safe as a file name: `/`, `:`, `\` and control
+/// characters become `-`, the result is cut at 120 characters, and an
+/// empty title becomes "page".
 fn file_name_for(title: &str) -> String {
     let cleaned: String = title
         .chars()

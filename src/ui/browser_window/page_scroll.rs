@@ -21,11 +21,15 @@ use objc2_web_kit::{
 use super::{BrowserWindowController, page_key};
 use crate::ui::design::colors;
 
+/// wong's own content world for the script, out of the page's reach.
 const CONTENT_WORLD_NAME: &str = "wong-page-scroll";
+/// The channel the script reports on; the script names it too.
 const MESSAGE_HANDLER_NAME: &str = "wongScroll";
 /// Height of the shade (points).
 pub const EDGE_HEIGHT: f64 = 12.0;
 
+/// Reports "scrolled" or "at the top" each time that changes, and checks
+/// again when the page is shown (also from the back-forward cache).
 const SCRIPT: &str = r#"(() => {
   let scrolled = false;
   // Pages that scroll a large inner element (web apps) count too: scroll
@@ -59,6 +63,7 @@ define_class!(
     unsafe impl NSObjectProtocol for PageScrollMessages {}
 
     unsafe impl WKScriptMessageHandler for PageScrollMessages {
+        /// One tab's report: `true` when its page is scrolled.
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn did_receive_message(
             &self,
@@ -141,6 +146,8 @@ define_class!(
 );
 
 impl ScrollEdge {
+    /// The shade, hidden until a page is scrolled; the window places it
+    /// along the top of the page card.
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let edge: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), init] };
         edge.setTranslatesAutoresizingMaskIntoConstraints(false);

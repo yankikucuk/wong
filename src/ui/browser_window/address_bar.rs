@@ -310,6 +310,8 @@ impl BrowserWindowController {
         crash_journal::address_target(&kind, url, self.is_private())
     }
 
+    /// Takes the suggestion list away, wherever it is shown, and forgets
+    /// the menu commands read for this editing session.
     pub(super) fn hide_suggestions(&self) {
         self.ivars().command_entries.borrow_mut().take();
         let ivars = self.ivars();
@@ -318,6 +320,10 @@ impl BrowserWindowController {
         }
     }
 
+    /// A key command from the address field's editor while suggestions
+    /// are listed: ↑ and ↓ move the highlight, ↩ opens the highlighted
+    /// row (⌘↩ in a new tab) and Esc closes the list. Returns whether the
+    /// command was handled; with no list showing, the field handles it.
     pub(super) fn handle_address_field_command(&self, command: Sel) -> bool {
         let visible = self
             .ivars()
@@ -366,9 +372,8 @@ impl BrowserWindowController {
         false
     }
 
-    /// Moves keyboard focus to the address field and selects its text, so
-    /// typing replaces the current address.
-    /// ⌘L, new tabs: edit the address in the floating address bar.
+    /// ⌘L and new tabs: opens the floating address bar and gives it the
+    /// full address, selected, so typing replaces it.
     pub(super) fn focus_address(&self) {
         self.open_address_palette();
         if let (Some(window), Some(field)) =
@@ -383,6 +388,8 @@ impl BrowserWindowController {
     }
 
     // MARK: Floating address bar
+    /// Moves the address field into the floating address bar over the
+    /// page (decision 55); nothing happens when it is open already.
     pub(super) fn open_address_palette(&self) {
         let ivars = self.ivars();
         let (Some(palette), Some(container), Some(field)) = (
@@ -467,6 +474,8 @@ impl BrowserWindowController {
     }
 
     // MARK: Compact mode
+    /// Slides the floating sidebar in (compact mode) and lines its
+    /// navigation row up with the window buttons.
     pub(super) fn reveal_floating_sidebar(&self) {
         if let (Some(window_layout), Some(window)) =
             (self.ivars().window_layout.get(), self.ivars().window.get())

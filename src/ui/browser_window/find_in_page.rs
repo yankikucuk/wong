@@ -7,6 +7,7 @@ use super::*;
 
 impl BrowserWindowController {
     // MARK: Find in page
+    /// Whether `notification` comes from the find bar's search field.
     pub(super) fn is_find_field(&self, notification: &NSNotification) -> bool {
         let Some(bar) = self.ivars().find_bar.get() else {
             return false;
@@ -43,6 +44,7 @@ impl BrowserWindowController {
         self.find(false);
     }
 
+    /// Closes the find bar and gives the page the keyboard back.
     pub(super) fn close_find_bar(&self) {
         let Some(bar) = self.ivars().find_bar.get() else {
             return;

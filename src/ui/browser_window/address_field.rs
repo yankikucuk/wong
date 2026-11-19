@@ -114,6 +114,8 @@ define_class!(
             }
         }
 
+        /// Sent one run loop pass after editing ended: shows the site
+        /// again unless editing started anew meanwhile.
         #[unsafe(method(shortenIfIdle))]
         fn shorten_if_idle(&self) {
             if self.currentEditor().is_none() {
@@ -139,6 +141,7 @@ fn is_command_return(event: &NSEvent) -> bool {
 }
 
 impl AddressField {
+    /// An empty address field; `surface` gives it its look.
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(AddressFieldIvars::default());
         unsafe { msg_send![super(this), init] }
@@ -175,6 +178,7 @@ impl AddressField {
         }
     }
 
+    /// The site alone, centred, with the shield where it applies.
     fn show_short_form(&self) {
         let full = self.ivars().full.borrow().clone();
         self.setStringValue(&NSString::from_str(&display_form(&full)));
@@ -200,6 +204,7 @@ impl AddressField {
         *self.ivars().accent.borrow_mut() = accent;
     }
 
+    /// The colour of the focus outline and the caret.
     fn accent(&self) -> Retained<NSColor> {
         self.ivars()
             .accent

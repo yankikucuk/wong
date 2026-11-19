@@ -47,7 +47,9 @@ use crate::ui::design::colors::Surfaces;
 use crate::ui::design::panel::{self, Panel, RowContent};
 use crate::ui::design::{palette, space, transient, type_size};
 
+/// wong's own content world for the style and Zap scripts.
 const CONTENT_WORLD_NAME: &str = "wong-site-styles";
+/// The element picker (see its header).
 const ZAP_SCRIPT: &str = include_str!("assets/zap.js");
 /// Height of the field for the user's own CSS: four lines.
 const CSS_FIELD_HEIGHT: f64 = 64.0;
@@ -57,10 +59,13 @@ const BRIGHTNESS_TAG: isize = 0;
 const CONTRAST_TAG: isize = 1;
 const SATURATION_TAG: isize = 2;
 
+/// The content world the site styles and Zap run in.
 fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(CONTENT_WORLD_NAME), mtm) }
 }
 
+/// The document-start script carrying every site's sheet as `styles`
+/// holds them now.
 fn user_script(styles: &SiteStyles, mtm: MainThreadMarker) -> Retained<WKUserScript> {
     unsafe {
         WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
@@ -242,6 +247,8 @@ impl BrowserWindowController {
         site_style_changed(&site, self.mtm());
     }
 
+    /// The editor's font menu; `index` is the chosen item's position in
+    /// `BoostFont::ALL`.
     pub(super) fn boost_font_changed(&self, index: isize) {
         let font = usize::try_from(index)
             .ok()
@@ -250,6 +257,8 @@ impl BrowserWindowController {
         self.update_boost(|boost| boost.font = font);
     }
 
+    /// A brightness, contrast or saturation slider moved; `tag` says
+    /// which, and `value` is kept within the model's range.
     pub(super) fn boost_slider_changed(&self, tag: isize, value: i32) {
         let value = value.clamp(-ADJUSTMENT_RANGE, ADJUSTMENT_RANGE);
         self.update_boost(|boost| match tag {
@@ -260,10 +269,12 @@ impl BrowserWindowController {
         });
     }
 
+    /// The editor's inverted-colours switch.
     pub(super) fn boost_invert_toggled(&self, invert: bool) {
         self.update_boost(|boost| boost.invert = invert);
     }
 
+    /// The editor's CSS field was committed.
     pub(super) fn boost_css_changed(&self, css: String) {
         self.update_boost(|boost| boost.css = css);
     }

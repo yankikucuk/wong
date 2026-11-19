@@ -296,6 +296,7 @@ struct AskingPage {
     /// `None` for pages that are not web origins (local files); those are
     /// asked every time.
     origin: Option<String>,
+    /// How the question names the page.
     name: String,
     /// The mode of the window the page is in: a private window neither
     /// reads nor writes remembered answers.
@@ -303,6 +304,7 @@ struct AskingPage {
 }
 
 impl AskingPage {
+    /// The page of the security origin WebKit asks for.
     fn of(origin: &WKSecurityOrigin, mode: BrowsingMode) -> AskingPage {
         let (scheme, host, port) = unsafe { (origin.protocol(), origin.host(), origin.port()) };
         let origin = site_permissions::origin(
@@ -327,6 +329,8 @@ impl AskingPage {
         AskingPage::named(origin, mode)
     }
 
+    /// The page of `origin`, named by its site, or "this page" when it
+    /// has no web origin.
     fn named(origin: Option<String>, mode: BrowsingMode) -> AskingPage {
         let name = match &origin {
             Some(origin) => site_permissions::display_name(origin).to_string(),

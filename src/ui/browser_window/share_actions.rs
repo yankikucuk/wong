@@ -109,6 +109,9 @@ impl BrowserWindowController {
         );
     }
 
+    /// `tabs` as a shared file lists them: web addresses only (wong's own
+    /// pages and local files stay out), with their own titles, pinned
+    /// state and, when `with_folders`, the folder each is in.
     fn shared_tabs(&self, tabs: &[Retained<WKWebView>], with_folders: bool) -> Vec<SharedTab> {
         let list = self.ivars().tabs.borrow();
         tabs.iter()

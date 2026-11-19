@@ -1,11 +1,16 @@
-//! The page a tab shows when a page cannot be opened: no internet, unknown
-//! site, timeout, failed secure connection, or an address on the blocking
-//! lists. Before this, a failed load simply left the previous page or a
-//! blank tab, with no explanation.
+//! The page a tab shows when a page cannot be opened or stopped working:
+//! no internet, unknown site, timeout, failed secure connection, an
+//! address on the blocking lists, plain http that wong refused, a local
+//! file WebKit cannot show, or a page whose process ended. Before this, a
+//! failed load simply left the previous page or a blank tab, with no
+//! explanation.
 //!
 //! The page is plain HTML loaded with the failing address as base URL, so
 //! the address field keeps showing what the user asked for. It runs no
-//! scripts; "Try Again" is an ordinary link to the address.
+//! scripts (its Content-Security-Policy allows none); "Try Again" is an
+//! ordinary link to the address, and the other buttons are `wong://action/`
+//! links the window answers only for a click in the tab's own error page
+//! (`navigation::is_click_in_own_error_page`).
 
 use crate::localization::{Text, text};
 
@@ -16,21 +21,29 @@ const WEBKIT_ERROR_DOMAIN: &str = "WebKitErrorDomain";
 /// Why a page failed, grouped by what the user can do about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
+    /// The Mac is not connected to a network.
     Offline,
+    /// The site's name could not be found.
     UnknownHost,
+    /// The site did not answer in time.
     TimedOut,
+    /// A secure connection could not be set up (a certificate problem,
+    /// or no certificate at all); explained with the certificate's
+    /// faults when there was one (decision 57).
     InsecureConnection,
     /// The address is plain http on a host wong does not open that way
     /// without being told to (decision 57, `model::https_only`). The page
     /// offers "Open Anyway". Also what macOS's own refusal (App Transport
     /// Security) is shown as, should it ever answer first.
     NoSecureConnectionOffered,
+    /// The address is on the blocking lists; trying again cannot help.
     BlockedByProtection,
     /// A local file in a format WebKit cannot show or play (decision 48).
     UnsupportedFile,
     /// The page was shown, and then its web content process ended (it
     /// crashed, or the system stopped it for using too much memory).
     PageStopped,
+    /// Anything else; the system's own description is shown.
     Other,
 }
 
@@ -63,6 +76,7 @@ pub enum FailureHandling {
     /// Not a real failure: the user stopped the load, a newer navigation
     /// replaced it, it became a download, or wong held it back.
     Ignore,
+    /// Explain the failure in the tab.
     ShowPage(FailureKind),
 }
 
@@ -339,6 +353,8 @@ fn glyph(kind: FailureKind) -> String {
     format!(r#"<svg class="glyph" viewBox="0 0 24 24"><path d="{path}"/></svg>"#)
 }
 
+/// `text` made safe inside HTML text and attribute values: the failed
+/// address and the system's message come from outside wong.
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

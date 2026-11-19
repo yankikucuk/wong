@@ -151,6 +151,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// The card for `web_view`: its icon and title (a click shows the
+    /// tab), play or pause as `playing` says, and ×.
     fn media_card(&self, web_view: &WKWebView, playing: bool) -> Retained<NSView> {
         let mtm = self.mtm();
         let title = unsafe {
