@@ -744,7 +744,8 @@ as not logins. The menu item is now **Import Passwords…**.
 
 1. **Export Passwords…** warns first that the file is not encrypted,
    holds every password in plain text, should be kept out of synced
-   folders, imported and deleted, and not opened in a spreadsheet. When
+   folders, imported and deleted (until then Spotlight may index its
+   contents; security review L7), and not opened in a spreadsheet. When
    a user name starts with `=`, `+`, `-`, `@`, a tab or a carriage return
    (it would run as a formula there), the warning says so in a line of
    its own (security review L6).

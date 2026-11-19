@@ -815,7 +815,8 @@ threat model).
   file is not encrypted, then asks where to save it (starting in
   Downloads, away from folders iCloud syncs), then asks for Touch ID or
   your password again even while unlocked. The file is readable by you
-  only and left out of backups; delete it once imported.
+  only and left out of backups; delete it once imported (until then
+  Spotlight may index it).
 
 Not built yet (phase 3 of decision 80): one-time codes and passkeys.
 

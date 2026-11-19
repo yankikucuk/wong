@@ -1134,7 +1134,7 @@ pub fn text(key: Text) -> &'static str {
             "Some user names start with =, +, -, @ or a tab: a spreadsheet would run them as formulas. They are written unchanged, so the file can be imported back."
         }
         Text::PasswordExportWarning => {
-            "The file is not encrypted: it holds every saved password in plain text, and anything that can read the file can use them. Save it outside synced folders, import it where you need it, then delete it. Do not open it in a spreadsheet. You will be asked to unlock again."
+            "The file is not encrypted: it holds every saved password in plain text, and anything that can read the file can use them. Save it outside synced folders, import it where you need it, then delete it: until then Spotlight may index its contents. Do not open it in a spreadsheet. You will be asked to unlock again."
         }
         Text::PasswordExportConfirm => "Export…",
         Text::PasswordExportPanelMessage => {
