@@ -10,7 +10,8 @@
 # the result.
 #
 # Each line below is "<file> <address>". The addresses are the same ones
-# the browser's update button uses (`content_blocking::lists`); keep both
+# the browser's update button uses (`catalog::LISTS` in
+# src/services/content_blocking/catalog.rs); keep both
 # in step. Lists that are never offered (decision 87, 8A) are not here.
 set -eu
 

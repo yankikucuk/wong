@@ -190,9 +190,11 @@ pub struct FilterList {
 
 /// The licence statement of the EasyList project's licence page.
 const EASYLIST_LICENCE: &str = "GPL-3.0 or CC BY-SA 3.0";
-/// Lists whose Fanboy-hosted header says CC BY 3.0 while the EasyList
-/// licence page covers the project (both are recorded).
-const FANBOY_LICENCE: &str = "CC BY 3.0 (Fanboy); GPL-3.0 or CC BY-SA 3.0 (EasyList)";
+/// EasyList Cookie's header says CC BY 3.0, while the EasyList licence
+/// page covers the whole project; both are recorded. It is the only
+/// bundled list whose header says so: Fanboy's Social list and the
+/// EasyList splits point to the EasyList licence page.
+const COOKIE_LICENCE: &str = "CC BY 3.0 (header); GPL-3.0 or CC BY-SA 3.0 (EasyList)";
 const EASYLIST_AUTHORS: &str = "The EasyList authors";
 const EASYLIST_HOME: &str = "https://easylist.to/";
 
@@ -227,7 +229,7 @@ pub static LISTS: [FilterList; 9] = [
         title: "Easylist Cookie List",
         address: "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
         maintainer: EASYLIST_AUTHORS,
-        licence: FANBOY_LICENCE,
+        licence: COOKIE_LICENCE,
         homepage: EASYLIST_HOME,
         bundled: include_str!("../../../filter-lists/easylist-cookie.txt"),
     },
@@ -238,7 +240,7 @@ pub static LISTS: [FilterList; 9] = [
         title: "Fanboy's Social Blocking List",
         address: "https://easylist.to/easylist/fanboy-social.txt",
         maintainer: EASYLIST_AUTHORS,
-        licence: FANBOY_LICENCE,
+        licence: EASYLIST_LICENCE,
         homepage: EASYLIST_HOME,
         bundled: include_str!("../../../filter-lists/fanboy-social.txt"),
     },
@@ -249,7 +251,7 @@ pub static LISTS: [FilterList; 9] = [
         title: "EasyList – Newsletter Notices",
         address: "https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt",
         maintainer: EASYLIST_AUTHORS,
-        licence: FANBOY_LICENCE,
+        licence: EASYLIST_LICENCE,
         homepage: EASYLIST_HOME,
         bundled: include_str!("../../../filter-lists/easylist-newsletters.txt"),
     },
@@ -260,7 +262,7 @@ pub static LISTS: [FilterList; 9] = [
         title: "EasyList – Notifications",
         address: "https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt",
         maintainer: EASYLIST_AUTHORS,
-        licence: FANBOY_LICENCE,
+        licence: EASYLIST_LICENCE,
         homepage: EASYLIST_HOME,
         bundled: include_str!("../../../filter-lists/easylist-notifications.txt"),
     },
@@ -550,6 +552,28 @@ mod tests {
                 "{}",
                 list.id
             );
+        }
+    }
+
+    /// Security review L7: the licence shown is the one the bundled
+    /// copy's header points to.
+    #[test]
+    fn licences_follow_the_bundled_headers() {
+        for list in &LISTS {
+            let header: String = list
+                .bundled
+                .lines()
+                .take(HEADER_LINES)
+                .filter(|line| line.starts_with("! Licen"))
+                .collect();
+            if header.contains("creativecommons.org/licenses/by/3.0") {
+                assert_eq!(list.licence, COOKIE_LICENCE, "{}", list.id);
+            } else if header.contains("easylist.to/pages/licence") {
+                assert_eq!(list.licence, EASYLIST_LICENCE, "{}", list.id);
+            } else {
+                assert_eq!(list.id, "adguard-turkish");
+                assert_eq!(list.licence, "GPL-3.0");
+            }
         }
     }
 

@@ -267,10 +267,12 @@ Both are `#[cfg(debug_assertions)]`, absent from release builds.
 
 ### Licences
 
-- EasyList, EasyPrivacy and the lists hosted with them: GPL-3.0 or
-  CC BY-SA 3.0 (easylist.to licence page). The headers of Fanboy's lists
-  say CC BY 3.0; both statements are recorded in `filter-lists/README.md`
-  and in Settings.
+- EasyList, EasyPrivacy, Fanboy's Social list and the EasyList
+  annoyance splits: GPL-3.0 or CC BY-SA 3.0 (the easylist.to licence page
+  their headers point to). EasyList Cookie's header says CC BY 3.0; for
+  it both statements are recorded, in `filter-lists/README.md` and in
+  Settings (corrected after security review L7: the first version gave
+  every Fanboy-maintained list both).
 - AdGuard Turkish: GPL-3.0. The licence text is
   `filter-lists/LICENSES/GPL-3.0.txt`; `scripts/bundle.sh` copies it, with
   `filter-lists/README.md`, into `wong.app/Contents/Resources/FilterLists/`.

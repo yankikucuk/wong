@@ -18,9 +18,9 @@ anything on its own. They change in two ways only:
 | `easylist.txt` | Ads (on by default) | https://easylist.to/easylist/easylist.txt | The EasyList authors | GPL-3.0 or CC BY-SA 3.0 |
 | `easyprivacy.txt` | Trackers (on by default) | https://easylist.to/easylist/easyprivacy.txt | The EasyList authors | GPL-3.0 or CC BY-SA 3.0 |
 | `easylist-cookie.txt` | Cookie notices | https://secure.fanboy.co.nz/fanboy-cookiemonster.txt | The EasyList authors (Fanboy) | CC BY 3.0 (header); GPL-3.0 or CC BY-SA 3.0 (EasyList licence page) |
-| `fanboy-social.txt` | Social widgets | https://easylist.to/easylist/fanboy-social.txt | The EasyList authors (Fanboy) | CC BY 3.0 (Fanboy's lists); GPL-3.0 or CC BY-SA 3.0 (header, EasyList licence page) |
-| `easylist-newsletters.txt` | Annoyances | https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt | The EasyList authors (Fanboy) | CC BY 3.0 (Fanboy's original); GPL-3.0 or CC BY-SA 3.0 (header) |
-| `easylist-notifications.txt` | Annoyances | https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt | The EasyList authors (Fanboy) | CC BY 3.0 (Fanboy's original); GPL-3.0 or CC BY-SA 3.0 (header) |
+| `fanboy-social.txt` | Social widgets | https://easylist.to/easylist/fanboy-social.txt | The EasyList authors (Fanboy) | GPL-3.0 or CC BY-SA 3.0 (header: EasyList licence page) |
+| `easylist-newsletters.txt` | Annoyances | https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt | The EasyList authors (Fanboy) | GPL-3.0 or CC BY-SA 3.0 (header: EasyList licence page) |
+| `easylist-notifications.txt` | Annoyances | https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt | The EasyList authors (Fanboy) | GPL-3.0 or CC BY-SA 3.0 (header: EasyList licence page) |
 | `easylist-chat.txt` | Annoyances | https://ublockorigin.github.io/uAssets/thirdparties/easylist-chat.txt | The EasyList authors | GPL-3.0 or CC BY-SA 3.0 |
 | `easylist-annoyances.txt` | Annoyances ("other annoyances") | https://ublockorigin.github.io/uAssets/thirdparties/easylist-annoyances.txt | The EasyList authors | GPL-3.0 or CC BY-SA 3.0 |
 | `adguard-turkish.txt` | Turkish sites | https://filters.adtidy.org/extension/safari/filters/13.txt (Safari build) | AdGuard | GPL-3.0 |
@@ -37,13 +37,14 @@ shows under "Filter lists".
   Commons Attribution-ShareAlike 3.0 Unported licence, according to
   https://easylist.to/pages/licence.html. wong redistributes them
   unmodified under CC BY-SA 3.0.
-- **Fanboy's lists.** The headers of the lists Fanboy hosts (EasyList
-  Cookie, and Fanboy's originals of the newsletter and notification lists)
-  say CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/), while the
-  EasyList licence page above covers the whole project and the copies
-  hosted by uBlock Origin point to that page. Both statements are
-  recorded here; redistributing the unmodified lists with attribution
-  satisfies either.
+- **EasyList Cookie** is the one bundled list whose header says CC BY
+  3.0 (http://creativecommons.org/licenses/by/3.0/), while the EasyList
+  licence page above covers the whole project. Both statements are
+  recorded here; redistributing the unmodified list with attribution
+  satisfies either. Fanboy's Social list and the EasyList splits hosted by
+  uBlock Origin point to the EasyList licence page in their headers (the
+  copies Fanboy hosts of the newsletter and notification lists say CC BY
+  3.0, but wong bundles the uBlock Origin copies).
 - **AdGuard Turkish** is © AdGuard and licensed under the GNU General
   Public License version 3
   (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE). The

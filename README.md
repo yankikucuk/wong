@@ -1437,6 +1437,6 @@ Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 ## Third-party components
 
 - EasyList, EasyPrivacy and the EasyList cookie, social and annoyance
-  lists, GPL-3.0 or CC BY-SA 3.0 (Fanboy's headers: CC BY 3.0); AdGuard
-  Turkish, GPL-3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
+  lists, GPL-3.0 or CC BY-SA 3.0 (EasyList Cookie's header: CC BY 3.0);
+  AdGuard Turkish, GPL-3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
 - Mozilla Readability 0.6.0, Apache-2.0 — see [`src/services/reader/vendor/LICENSE.md`](src/services/reader/vendor/LICENSE.md).
