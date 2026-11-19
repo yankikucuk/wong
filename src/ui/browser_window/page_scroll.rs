@@ -150,28 +150,35 @@ impl ScrollEdge {
 }
 
 impl BrowserWindowController {
-    /// A tab's page left its top or came back to it.
+    /// A tab's page left its top or came back to it. Only the window
+    /// whose shown tabs hold the page keeps the answer.
     fn page_scrolled(web_view: &WKWebView, scrolled: bool) {
-        let windows = super::OPEN_WINDOWS.with_borrow(|windows| windows.clone());
-        for controller in windows {
-            let key = page_key(web_view);
-            let owns = controller
-                .ivars()
-                .tabs
-                .borrow()
-                .position(|tab| page_key(tab) == key)
-                .is_some();
-            if owns {
-                let mut pages = controller.ivars().scrolled_pages.borrow_mut();
-                if scrolled {
-                    pages.insert(key);
-                } else {
-                    pages.remove(&key);
-                }
-                drop(pages);
-                controller.refresh_scroll_edge();
+        let key = page_key(web_view);
+        let owner = super::OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|controller| {
+                    controller
+                        .ivars()
+                        .tabs
+                        .borrow()
+                        .position(|tab| page_key(tab) == key)
+                        .is_some()
+                })
+                .cloned()
+        });
+        let Some(controller) = owner else {
+            return;
+        };
+        {
+            let mut pages = controller.ivars().scrolled_pages.borrow_mut();
+            if scrolled {
+                pages.insert(key);
+            } else {
+                pages.remove(&key);
             }
         }
+        controller.refresh_scroll_edge();
     }
 
     /// Shows the shade when the shown tab's page is scrolled, and keeps it
