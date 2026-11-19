@@ -22,6 +22,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
+use super::lock::LockTimeout;
 use super::login::LoginId;
 use super::secret::wipe_string;
 
@@ -139,6 +140,22 @@ fn pool_size(password: &str) -> usize {
     pool.max(1)
 }
 
+/// How long a check is shown when the lock asks every time: there is no
+/// unlock window for it to live in, so it lasts this long from the
+/// authentication that made it.
+pub const REPORT_LIFETIME_EVERY_TIME: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether a check made `age` ago may still be shown: with an unlock
+/// timeout, only while the manager is unlocked (security review L5: never
+/// longer than the unlock it was made in); with "every time", for
+/// [`REPORT_LIFETIME_EVERY_TIME`].
+pub fn report_still_valid(timeout: LockTimeout, unlocked: bool, age: std::time::Duration) -> bool {
+    match timeout {
+        LockTimeout::EveryTime => age < REPORT_LIFETIME_EVERY_TIME,
+        LockTimeout::Minutes(_) => unlocked,
+    }
+}
+
 /// What a check of every login found. Ids only, in memory only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecurityReport {
@@ -249,6 +266,28 @@ mod tests {
     fn runs_and_repeats_add_one_bit() {
         assert!((estimated_bits("aaaa") - (26f64.log2() + 3.0)).abs() < 1e-9);
         assert!((estimated_bits("Ab") - 52f64.log2() * 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_report_never_outlives_the_unlock() {
+        use std::time::Duration;
+        let fifteen = LockTimeout::Minutes(15);
+        assert!(report_still_valid(
+            fifteen,
+            true,
+            Duration::from_secs(14 * 60)
+        ));
+        assert!(!report_still_valid(fifteen, false, Duration::from_secs(1)));
+        assert!(report_still_valid(
+            LockTimeout::EveryTime,
+            false,
+            Duration::from_secs(59)
+        ));
+        assert!(!report_still_valid(
+            LockTimeout::EveryTime,
+            false,
+            Duration::from_secs(60)
+        ));
     }
 
     #[test]

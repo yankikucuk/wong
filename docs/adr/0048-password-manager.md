@@ -709,8 +709,12 @@ and per login.
   password or a hash. The lower-case and "leet" copies made for the
   list comparison are wiped right after it, and the estimate reads the
   password in place (security review L4).
-- **Kept:** in memory only, until the manager locks, the unlock runs out
-  (a minute with "every time") or any login changes. Nothing is written.
+- **Kept:** in memory only, and shown only while the manager is
+  unlocked (`report_still_valid`; security review L5: it never outlives
+  the unlock it was made in); dropped when it locks, the unlock runs
+  out, or any login changes. With "every time" there is no unlock window,
+  so it lasts a minute from the authentication that made it. Nothing is
+  written.
 - **Shown:** counts ("1 weak · 2 reused · 4 checked"), a switch **Show
   only weak and reused** that filters the list, and "weak" and "reused"
   on each row.

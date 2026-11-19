@@ -8,7 +8,7 @@
 //! and the export (a fresh unlock every time).
 
 use std::cell::{OnceCell, RefCell};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::model::passwords::export;
 use crate::model::passwords::generator::{self, Generated, GeneratorSettings, SiteRules};
@@ -28,10 +28,6 @@ use crate::services::settings;
 use super::authenticator;
 use super::keychain::KeychainStore;
 use super::random::{EphemeralKey, SystemRandom};
-
-/// How long a weak and reused check is shown when the lock asks every
-/// time (otherwise it lasts as long as the unlock).
-const REPORT_LIFETIME_EVERY_TIME: Duration = Duration::from_secs(60);
 
 /// Monotonic time for the lock: it never jumps with the wall clock.
 pub struct MonotonicClock;
@@ -314,19 +310,17 @@ impl PasswordManager {
         generator::generate_for(self.generator_settings(), site, &mut SystemRandom)
     }
 
-    /// The last weak and reused check, while it is still valid: the
-    /// manager has not locked since, the unlock has not run out (a minute
-    /// with "every time"), and no login changed.
+    /// The last weak and reused check, while it is still valid
+    /// (`strength::report_still_valid`): the manager is still unlocked (a
+    /// minute with "every time"), it has not locked since, and no login
+    /// changed. A report no longer valid is dropped.
     pub fn security_report(&self) -> Option<SecurityReport> {
-        let lifetime = self
-            .gate
-            .timeout()
-            .duration()
-            .unwrap_or(REPORT_LIFETIME_EVERY_TIME);
+        let timeout = self.gate.timeout();
+        let unlocked = self.gate.is_unlocked();
         let mut security = self.security.borrow_mut();
-        let expired = security
-            .as_ref()
-            .is_some_and(|(_, made)| made.elapsed() >= lifetime);
+        let expired = security.as_ref().is_some_and(|(_, made)| {
+            !strength::report_still_valid(timeout, unlocked, made.elapsed())
+        });
         if expired {
             security.take();
         }
