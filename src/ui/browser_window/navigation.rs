@@ -120,11 +120,22 @@ impl BrowserWindowController {
     /// Attaches the lists now in use to every tab's page, also the tabs
     /// waiting in workspaces that are not shown: they kept the old rules
     /// until their next navigation.
+    ///
+    /// A YouTube page whose "YouTube ads" script was attached or removed
+    /// here is reloaded, after its lists changed: the script acts only on
+    /// a new document, and a page left with the new lists but the old
+    /// script state runs as "rules only", which can stall its video
+    /// (review L1, ADR 0051). This happens when the category or the switch
+    /// for all blocking changes, or when the category's lists become
+    /// ready; only top-level YouTube pages are reloaded.
     fn apply_blocking_to_every_tab() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in &windows {
             for web_view in controller.every_web_view() {
-                controller.apply_blocking_for_shown_page(&web_view);
+                let change = controller.apply_blocking_for_shown_page(&web_view);
+                if change == content_blocking::ScriptChange::Changed && shows_youtube(&web_view) {
+                    unsafe { web_view.reload() };
+                }
             }
         }
     }
@@ -751,7 +762,9 @@ impl BrowserWindowController {
             } else {
                 content_blocking::PageSource::Site
             };
-            content_blocking::configure_for_page(&controller, destination.as_deref(), source);
+            // The page that loads now gets the new state; nothing to reload.
+            let _ =
+                content_blocking::configure_for_page(&controller, destination.as_deref(), source);
             // Whether the site's scripts may open windows by themselves
             // (decision 57), likewise before its page loads.
             self.apply_window_rule(web_view, destination.as_deref());

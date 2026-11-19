@@ -334,7 +334,8 @@ pub fn make_configuration(
     // Tracker and ad blocking rules; adjusted per site before each page
     // load by the window controller.
     let content_controller = unsafe { configuration.userContentController() };
-    crate::services::content_blocking::configure_for_page(
+    // No page yet, so no YouTube page that would need a reload.
+    let _ = crate::services::content_blocking::configure_for_page(
         &content_controller,
         None,
         crate::services::content_blocking::PageSource::Site,

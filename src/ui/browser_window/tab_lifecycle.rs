@@ -51,7 +51,12 @@ impl BrowserWindowController {
         // scripts.
         let controller = unsafe { WKUserContentController::new(self.mtm()) };
         unsafe { configuration.setUserContentController(&controller) };
-        content_blocking::configure_for_page(&controller, None, content_blocking::PageSource::Site);
+        // A tab with no page: no YouTube page to reload.
+        let _ = content_blocking::configure_for_page(
+            &controller,
+            None,
+            content_blocking::PageSource::Site,
+        );
         self.install_page_scripts(configuration);
         self.make_web_view(configuration)
     }

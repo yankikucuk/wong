@@ -1038,13 +1038,16 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 /// protection off, in Settings or for the site, every list goes.
 ///
 /// The same step attaches or removes the "YouTube ads" page script
-/// (`youtube_ads::script_applies`, ADR 0051), so it follows every switch
-/// and every navigation exactly like the lists.
+/// (`youtube_ads::script_applies`, ADR 0051), after the lists, so it
+/// follows every switch and every navigation exactly like them. Returns
+/// whether the script was attached or removed: a YouTube page already
+/// shown then runs without what it now should have, and the caller of a
+/// switch reloads it (review L1).
 pub fn configure_for_page(
     controller: &WKUserContentController,
     url: Option<&NSURL>,
     source: PageSource,
-) {
+) -> ScriptChange {
     let scheme = url
         .and_then(|url| url.scheme())
         .map(|scheme| scheme.to_string().to_ascii_lowercase());
@@ -1052,19 +1055,34 @@ pub fn configure_for_page(
     let site_switched_off = host
         .as_deref()
         .is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
-    youtube_ads::configure_script(
-        controller,
-        youtube_ads::script_applies(youtube_ads::ScriptConditions {
-            category_on: settings::blocking_categories().contains(&Category::YouTubeAds),
-            lists_ready: is_working(&category_status(Category::YouTubeAds)),
-            protection_on: settings::protection_enabled(),
-            site_switched_off,
-            generated_page: source == PageSource::Generated,
-            scheme: scheme.as_deref(),
-            host: host.as_deref(),
-        }),
-    );
     let disabled_for_site = !scheme_takes_lists(scheme.as_deref()) || site_switched_off;
+    attach_lists(controller, disabled_for_site);
+    let wants_script = youtube_ads::script_applies(youtube_ads::ScriptConditions {
+        category_on: settings::blocking_categories().contains(&Category::YouTubeAds),
+        lists_ready: is_working(&category_status(Category::YouTubeAds)),
+        protection_on: settings::protection_enabled(),
+        site_switched_off,
+        generated_page: source == PageSource::Generated,
+        scheme: scheme.as_deref(),
+        host: host.as_deref(),
+    });
+    if youtube_ads::configure_script(controller, wants_script) {
+        ScriptChange::Changed
+    } else {
+        ScriptChange::Unchanged
+    }
+}
+
+/// Whether [`configure_for_page`] attached or removed the YouTube script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptChange {
+    Unchanged,
+    Changed,
+}
+
+/// The list part of [`configure_for_page`]: the lists in use, or none
+/// when protection is off or `disabled_for_site`.
+fn attach_lists(controller: &WKUserContentController, disabled_for_site: bool) {
     let wanted: Vec<Retained<WKContentRuleList>> = if lists_apply(state(), disabled_for_site) {
         lists_in_use()
     } else {

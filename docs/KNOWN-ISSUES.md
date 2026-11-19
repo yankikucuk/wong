@@ -1301,10 +1301,13 @@ Still open:
   seen with it blocked; it is the first suspect if one appears.
 - **Only www.youtube.com and m.youtube.com.** YouTube Music, Studio and
   YouTube players embedded in other sites keep their ads.
-- **A change reaches an open YouTube tab at its next page load.** The
-  script is attached before each main-frame navigation; YouTube's own
-  in-page navigation keeps what the page started with, so after turning
-  the category on, reload an open YouTube tab.
+- **Switching reloads open YouTube tabs.** The script acts only on a new
+  document, and a YouTube page left with the new lists but the old
+  script state runs as "rules only", which can stall its video. So when
+  the category or the switch for all blocking changes (or the category's
+  lists become ready), every open top-level YouTube page whose script
+  state changed is reloaded, also in workspaces that are not shown. A
+  video playing there restarts from where YouTube resumes it.
 - **The password fill was not re-tried in the GUI check.** After toggling,
   the check proved that every other user script (tab sound, Boosts and
   Zaps, page scroll, page menu, JSON, passwords) was still on the

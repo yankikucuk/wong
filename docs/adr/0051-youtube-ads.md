@@ -137,8 +137,23 @@ these hold (`youtube_ads::script_applies`, tested as a table):
   or the rules' `if-top-url`, so it gets nothing; review L7).
 
 It is attached and removed by the same per-navigation step that attaches
-the rule lists (`content_blocking::configure_for_page`, ADR 0004), so it
-follows every navigation and every switch. Private windows and
+the rule lists (`content_blocking::configure_for_page`, ADR 0004), after
+them, so it follows every navigation and every switch.
+
+**Open YouTube tabs are reloaded when a switch changes the script
+(review L1).** A user script runs only when a document starts. Turning
+the category or the switch for all blocking on attaches the lists to an
+open YouTube page at once, but the script only to its next document; in
+between the page runs as "rules only", the state in which the research
+saw a video stall behind a blocked ad. So `configure_for_page` reports
+whether it attached or removed the script, and after a switch (and when
+the category's lists become ready) every open top-level page on
+www.youtube.com or m.youtube.com whose script state changed is reloaded,
+after its lists are in place. Turning the category off reloads such a
+page too, so it does not keep a script the user turned off. The
+per-site switch already reloads its tab. The alternative, a note saying
+"reload YouTube", was not chosen: the stall is what the user would see
+first. Private windows and
 containers decide the same way: nothing in the condition depends on the
 window or the data store. `wong://` pages, extension pages and local
 files never get it, and neither do the pages wong generates on a site's

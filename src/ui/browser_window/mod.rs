@@ -833,7 +833,8 @@ define_class!(
             ));
             // The rules were set for the page that did not come; the one
             // still shown gets its own back (ADR 0035, F05).
-            self.apply_blocking_for_shown_page(web_view);
+            // An error page follows at once and is configured itself.
+            let _ = self.apply_blocking_for_shown_page(web_view);
             self.show_failure(web_view, error);
             self.schedule_refresh();
         }
@@ -2701,7 +2702,10 @@ impl BrowserWindowController {
     /// after a navigation that set the rules for another site did not
     /// happen after all. A page wong generated on the site's address (an
     /// error page, the reader view) gets no script (review L2).
-    pub(super) fn apply_blocking_for_shown_page(&self, web_view: &WKWebView) {
+    pub(super) fn apply_blocking_for_shown_page(
+        &self,
+        web_view: &WKWebView,
+    ) -> content_blocking::ScriptChange {
         let url = unsafe { web_view.URL() };
         let content_controller = unsafe { web_view.configuration().userContentController() };
         let source = if self.shows_generated_page(web_view) {
@@ -2709,8 +2713,16 @@ impl BrowserWindowController {
         } else {
             content_blocking::PageSource::Site
         };
-        content_blocking::configure_for_page(&content_controller, url.as_deref(), source);
+        content_blocking::configure_for_page(&content_controller, url.as_deref(), source)
     }
+}
+
+/// Whether `web_view`'s page is on www.youtube.com or m.youtube.com, the
+/// hosts of the "YouTube ads" script.
+fn shows_youtube(web_view: &WKWebView) -> bool {
+    unsafe { web_view.URL() }
+        .and_then(|url| url.host())
+        .is_some_and(|host| content_blocking::youtube_ads::is_youtube_host(&host.to_string()))
 }
 
 /// A navigation of the tab's top-level page (not an iframe).

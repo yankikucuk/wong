@@ -138,9 +138,11 @@ fn user_script(mtm: MainThreadMarker) -> Retained<WKUserScript> {
 /// which WebKit keeps in the same list. So the scripts the controller has
 /// are read first and every one except this script is added back, the
 /// same objects in the same order. Debug builds check that afterwards.
-pub fn configure_script(controller: &WKUserContentController, wanted: bool) {
+///
+/// Returns whether the script was attached or removed.
+pub fn configure_script(controller: &WKUserContentController, wanted: bool) -> bool {
     let Some(mtm) = MainThreadMarker::new() else {
-        return;
+        return false;
     };
     let ours = user_script(mtm);
     let current: Vec<Retained<WKUserScript>> = unsafe { controller.userScripts() }.to_vec();
@@ -154,7 +156,7 @@ pub fn configure_script(controller: &WKUserContentController, wanted: bool) {
             if attached { "kept" } else { "absent" },
             current.len()
         );
-        return;
+        return false;
     }
     if wanted {
         unsafe { controller.addUserScript(&ours) };
@@ -184,6 +186,7 @@ pub fn configure_script(controller: &WKUserContentController, wanted: bool) {
         current.len(),
         unsafe { controller.userScripts() }.len()
     );
+    true
 }
 
 /// Whether `a` and `b` are the same script object.
