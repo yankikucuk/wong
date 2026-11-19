@@ -54,6 +54,16 @@ category does not work in this release.
   with a **non-persistent** website data store (no cookies kept, never
   signed in); the rule lists are compiled into a temporary rule list
   store deleted when the run ends.
+- It leaves nothing in `~/Library`. The probe is built as `wong-ytprobe`
+  and runs with `CFFIXED_USER_HOME` set to the results folder, so what
+  the system resolves through the home folder goes there. Anything WebKit
+  still creates under the real `~/Library` for that executable name
+  (`Caches/`, `WebKit/`, `HTTPStorages/`, `Preferences/`, `Saved
+  Application State/`, each `wong-ytprobe…`) is removed when `run.sh`
+  ends, and each removal is printed. To clean up by hand after an
+  interrupted run: `rm -rf ~/Library/{Caches,WebKit,HTTPStorages}/wong-ytprobe*
+  ~/Library/Preferences/wong-ytprobe.plist`, and delete the results
+  folder.
 - It is silent: a script in an isolated content world mutes every media
   element once a second.
 - It loads only the four addresses written in `run.sh`, one after the
@@ -64,7 +74,8 @@ category does not work in this release.
 
 ## Files
 
-- `run.sh`: builds `ytprobe` into the results folder and runs the checks.
+- `run.sh`: builds `wong-ytprobe` into the results folder, runs the
+  checks and removes what the probe left in `~/Library`.
 - `offline-check.mjs`: the offline check of the page script.
 - `ytprobe.swift`: one web view, one page, one JSON line.
 - `verdict.py`: reads `runs.jsonl` and says pass or fail.

@@ -24,7 +24,29 @@ node "$here/offline-check.mjs" "$script"
 
 results=$(mktemp -d "${TMPDIR:-/tmp}/youtube-ads-check.XXXXXX")
 mkdir -p "$results/shots"
-probe="$results/ytprobe"
+# A name of its own: WebKit and the system name a process's folders in
+# ~/Library after its executable, so nothing it might leave there can be
+# mistaken for wong's or anyone else's.
+probe="$results/wong-ytprobe"
+# The probe's home folder for everything the system resolves through it
+# (caches, preferences); the results folder, not ~/Library.
+CFFIXED_USER_HOME="$results/home"
+export CFFIXED_USER_HOME
+mkdir -p "$CFFIXED_USER_HOME"
+
+# Removes anything the probe still left under the real ~/Library (WebKit
+# may resolve some folders without the home above) and says so.
+clean_library() {
+    for leftover in "$HOME/Library/Caches/wong-ytprobe" "$HOME/Library/WebKit/wong-ytprobe" \
+        "$HOME/Library/HTTPStorages/wong-ytprobe" "$HOME/Library/HTTPStorages/wong-ytprobe.binarycookies" \
+        "$HOME/Library/Preferences/wong-ytprobe.plist" "$HOME/Library/Saved Application State/wong-ytprobe.savedState"; do
+        if [ -e "$leftover" ]; then
+            echo "removed $leftover"
+            rm -rf "$leftover"
+        fi
+    done
+}
+trap clean_library EXIT
 echo "== Building ytprobe"
 swiftc -O -swift-version 5 -o "$probe" "$here/ytprobe.swift"
 
