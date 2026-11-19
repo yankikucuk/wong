@@ -1187,3 +1187,26 @@ compiler.
   WebKit and share the store.
 - A debug build was not measured again; the 1.24 GB the round started
   from was a debug build's number.
+
+## Later changes
+
+Names this record uses that the code no longer has:
+
+- `style.css` and its test `the_internal_pages_use_the_same_colours`
+  (S2): the pages share `wong-pages.css` since ADR 0041, and its colour
+  custom properties are generated from the theme files since ADR 0045
+  (`theme::page_tokens`, tested by
+  `each_appearance_declares_every_page_colour`).
+- `design::controls::key_label` (S4) and `design/segments.rs` (S6):
+  removed with ADR 0042. Keys are drawn as `transient::keycap`, and the
+  library's picker is `transient::CapsuleSegments`.
+- `settings::start_shows_recent` (S5): the new tab page's sections are
+  read by `settings::new_tab_sections()` since decision 65/5 (ADR 0041).
+  Recently visited sites are still off until switched on.
+- `theme_css` (S7): gone with ADR 0041. The JSON viewer adopts the shared
+  sheet (`internal_pages::page_style_sheet()`) and is told whether its
+  window is private.
+- `Pane::window_width` (S7): the Settings window is 860 points wide for
+  every pane since ADR 0040 (`settings_window::layout::WINDOW_WIDTH`).
+- `controls::push_button` (Sweep and the table): removed with ADR 0043.
+  The welcome tour's buttons are `buttons::filled_button` (ADR 0040).

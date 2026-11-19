@@ -239,3 +239,9 @@ tokens, and the pages' CSS colour tokens are generated from them. Every
 value stayed exactly as recorded here. To change one, edit the two theme
 files, not `palette.rs`; the tables in this record describe what was
 decided, the theme files are what is drawn.
+
+## Later changes
+
+- `start-options.js` and `start-options.css` are gone (ADR 0041, "The
+  new tab page"): the clock and the sections are drawn by `start.js`,
+  styled by section 5 of `wong-pages.css`.

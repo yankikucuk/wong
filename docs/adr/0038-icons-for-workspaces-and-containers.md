@@ -112,3 +112,10 @@ an icon from the same grid, drawn in the container's colour.
   component to container colours for little gain.
 - **"No icon" for containers.** Every container added or edited gets an
   icon; the dot remains only for containers saved before icons.
+
+## Later changes
+
+- `dialog::add_cancel_button` is gone. Since ADR 0043 every dialog is
+  wong's own dialog window, whose cancelling button carries Escape as
+  its own key equivalent in every language, so no dialog keeps the old
+  behaviour.

@@ -180,3 +180,9 @@ freed space. Closing back to one tab hides it again
 - A faint glow of the accent colour at the top; transitions off under
   Reduce Motion. Checked in a throwaway profile (HOME in the scratchpad)
   so the owner's own library was not touched.
+
+## Later changes
+
+- Nothing is glass since ADR 0034 (Quiet Graphite):
+  `sidebar_controls::glass_group` is gone, and back, forward and reload
+  sit in the sidebar's header row (`sidebar_controls`).

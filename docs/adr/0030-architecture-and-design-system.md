@@ -96,3 +96,13 @@ Toolbar and menu symbols stay unsized; AppKit scales those itself.
 - Moving the files kept their history (`git mv`); only paths changed.
 - Each layer's `mod.rs` lists its modules with a one-line purpose; the
   README's "Project layout" shows the whole tree.
+
+## Later changes
+
+- `controls::glass_surface` is gone since ADR 0034 ("Sweep"): nothing is
+  glass any more.
+- `sidebar_metrics::SIDE_PADDING` became `sidebar_metrics::side_padding()`,
+  which follows the density setting (decision 50, `design::density`).
+- The internal pages' `style.css` was replaced by the one shared sheet
+  `wong-pages.css` (ADR 0041); the test in `design::tokens` compares the
+  Rust sizes with that sheet.

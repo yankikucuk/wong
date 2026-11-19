@@ -77,3 +77,8 @@ Clicking the field edits it in place.
 
 Workspaces, split view and Glance were approved to start after the design
 work; their order is decided with the owner.
+
+## Later changes
+
+- The downloads button opens the downloads panel since ADR 0034
+  (step S6); `toolbar::downloads_menu` is gone.

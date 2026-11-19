@@ -9,7 +9,7 @@
 //!
 //! Web pages cannot navigate to `wong://` either; the window controller only
 //! lets internal pages open when the user asked for them (menu, address
-//! field, back/forward). See `BrowserWindowController::decide_policy`.
+//! field, back/forward). See `BrowserWindowController::may_open_internal_page`.
 
 mod routes;
 

@@ -267,3 +267,5 @@ private, Increase Contrast and new-tab glow blocks are generated from
 `internal_pages::page_style_sheet()` builds the sheet, in the place of
 its `@colour-tokens` line; the rest of the sheet only says `var(--…)`.
 The values are unchanged.
+`internal_pages::PAGE_STYLE_SHEET`, named under "One style sheet",
+became that function.
