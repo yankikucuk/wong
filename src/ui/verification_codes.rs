@@ -42,8 +42,7 @@ pub fn add_code(login: LoginMetadata, tab: Option<Retained<WKWebView>>, mtm: Mai
     match source {
         CodeSource::Typed => use_texts(&login, vec![typed], None, mtm),
         CodeSource::ImageFile => {
-            let image = choose_image_file(mtm);
-            if image.is_some() || !cancelled_panel() {
+            if let Some(image) = choose_image_file(mtm) {
                 use_picture(&login, image.as_deref(), None, mtm);
             }
         }
@@ -194,8 +193,7 @@ pub fn import_codes(mtm: MainThreadMarker) {
     match source {
         CodeSource::Typed => import_from_texts(&logins, vec![typed], mtm),
         CodeSource::ImageFile => {
-            let image = choose_image_file(mtm);
-            if image.is_some() || !cancelled_panel() {
+            if let Some(image) = choose_image_file(mtm) {
                 import_from_picture(&logins, image.as_deref(), mtm);
             }
         }
@@ -393,24 +391,17 @@ fn snapshot_width(points: f64, scale: f64) -> f64 {
     (points / scale).max(1.0).floor()
 }
 
-thread_local! {
-    /// Whether the last image panel was cancelled (so no "no picture"
-    /// sentence follows a cancel). Main thread only.
-    static PANEL_CANCELLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-fn cancelled_panel() -> bool {
-    PANEL_CANCELLED.get()
-}
-
 /// The picture file the user picks (PNG, JPEG, HEIC, TIFF, GIF…), read
-/// into memory; `None` when cancelled or unreadable.
-fn choose_image_file(mtm: MainThreadMarker) -> Option<Retained<NSData>> {
-    let path = choose_image_path(mtm);
-    PANEL_CANCELLED.set(path.is_none());
-    qr::image_file(&path?)
+/// into memory: `None` when the panel was cancelled (nothing more is
+/// said), `Some(None)` when the file could not be read (the caller says
+/// so).
+fn choose_image_file(mtm: MainThreadMarker) -> Option<Option<Retained<NSData>>> {
+    choose_image_path(mtm).map(|path| qr::image_file(&path))
 }
 
+/// The path the open panel answered, `None` when cancelled. A debug build
+/// started with the test panel answer reads it instead
+/// (`settings_window::test_panel_answer`).
 fn choose_image_path(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(answer) = crate::ui::settings_window::test_panel_answer() {

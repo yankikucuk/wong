@@ -44,9 +44,8 @@ define_class!(
 
     impl LockEventObserver {
         #[unsafe(method(lockPasswords:))]
-        fn lock_passwords(&self, notification: &NSNotification) {
+        fn lock_passwords(&self, _notification: &NSNotification) {
             crate::services::crash_journal::note("passwords locked");
-            let _ = notification;
             super::lock_now();
         }
     }
