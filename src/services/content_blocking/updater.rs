@@ -238,9 +238,25 @@ fn test_base_address(arguments: impl IntoIterator<Item = String>) -> Option<Stri
             .map(str::to_string)
     })?;
     let rest = base.strip_prefix("https://")?;
-    let host = rest.split(['/', ':']).next()?;
+    // The authority runs to the first `/`, `?` or `#`. User information
+    // (`localhost:x@other.example`) would make another host the real
+    // one, so any `@` is refused (security review L5).
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.contains('@') {
+        return None;
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((host, port))
+            if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            host
+        }
+        Some(_) => return None,
+        None => authority,
+    };
     let local = matches!(host, "127.0.0.1" | "localhost");
-    (local && base.ends_with('/')).then_some(base)
+    let plain = !base.contains(['?', '#']);
+    (local && plain && base.ends_with('/')).then_some(base)
 }
 
 /// The lists `scope` covers. With every category off, "in use" means
@@ -693,6 +709,12 @@ mod tests {
             "--wong-test-filter-list-base=http://127.0.0.1:8443/",
             "--wong-test-filter-list-base=https://127.0.0.1.example/",
             "--wong-test-filter-list-base=https://127.0.0.1:8443",
+            "--wong-test-filter-list-base=https://localhost:x@easylist.example/",
+            "--wong-test-filter-list-base=https://127.0.0.1@easylist.example/",
+            "--wong-test-filter-list-base=https://127.0.0.1:8443@easylist.example/",
+            "--wong-test-filter-list-base=https://127.0.0.1:/",
+            "--wong-test-filter-list-base=https://localhost:8443/?x=/",
+            "--wong-test-filter-list-base=https://[::1]:8443/",
             "https://127.0.0.1:8443/",
         ] {
             assert_eq!(base(refused), None, "{refused}");
