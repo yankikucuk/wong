@@ -1151,7 +1151,7 @@ pub fn text(key: Text) -> &'static str {
             "Bazı kullanıcı adları =, +, -, @ ya da sekme ile başlıyor: bir hesap tablosu bunları formül olarak çalıştırır. Dosya geri aktarılabilsin diye değiştirilmeden yazılırlar."
         }
         Text::PasswordExportWarning => {
-            "Dosya şifrelenmemiştir: kayıtlı her şifreyi düz metin olarak içerir ve dosyayı okuyabilen her şey onları kullanabilir. Eşitlenen klasörlerin dışına kaydet, gereken yere aktar, sonra sil: o zamana kadar Spotlight içeriğini dizinleyebilir. Bir hesap tablosunda açma. Kilidi yeniden açman istenecek."
+            "Dosya şifrelenmemiştir: kayıtlı her şifreyi ve kodu olan girişlerin iki adımlı doğrulama gizli anahtarlarını düz metin olarak içerir; dosyayı okuyabilen her şey iki adıma birden ulaşır. Eşitlenen klasörlerin dışına kaydet, gereken yere aktar, sonra sil: o zamana kadar Spotlight içeriğini dizinleyebilir. Bir hesap tablosunda açma. Kilidi yeniden açman istenecek."
         }
         Text::PasswordExportConfirm => "Dışa Aktar…",
         Text::PasswordExportPanelMessage => {
