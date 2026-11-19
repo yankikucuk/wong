@@ -6,20 +6,25 @@
 //! they point to and the user confirms every proposal before anything is
 //! saved. The rule never guesses silently:
 //!
-//! - the **issuer** points to a login when it names the login's host: the
-//!   issuer, in lower case with only its letters and digits, equals one of
-//!   the host's labels (`GitHub` → `github.com`, `Google` →
-//!   `accounts.google.com`), or the issuer is itself the host or a parent
-//!   of it (`example.com`);
+//! - the **issuer** names a login's site *strongly* when it names the
+//!   host's registrable label, the label left of the public suffix
+//!   ([`registrable_label`]: `github` in `api.github.com`, `example` in
+//!   `shop.example.co.uk`), compared in lower case with letters and digits
+//!   only (`GitHub` → `github.com`, `Google` → `accounts.google.com`), or
+//!   when an issuer written as a domain (`example.com`) is the host's
+//!   registrable domain; it names it *weakly* when it only equals another
+//!   label of the host (`accounts`, `google` in `google.evil.example`), is
+//!   contained in the registrable label, or is a domain with the same
+//!   label under another suffix (`github.com` and `github.io`). A weak
+//!   match is never proposed on its own (security review L1);
 //! - the **account** points to a login when it equals the login's user
 //!   name, ignoring case;
-//! - a login both point to is a **match**; when the issuer points to a
-//!   login and the code or the login has no name to compare, that is a
-//!   match too; two names that differ are not;
+//! - a login the issuer names strongly and whose user name does not
+//!   differ from the account (or one of them has none) is a **match**;
 //! - one match is proposed; several are **ambiguous** and the user picks
-//!   one; with only the account to go on (no issuer, or one that names no
-//!   saved host) the candidates are ambiguous even when there is one,
-//!   since nothing ties the code to that site;
+//!   one; with only weak issuer matches or the account to go on, the
+//!   candidates are ambiguous even when there is one, since nothing ties
+//!   the code to that site firmly enough;
 //! - a login that already has a code is never proposed for another
 //!   (it is not overwritten), and two codes proposed for the same login
 //!   both become ambiguous;
@@ -51,15 +56,95 @@ fn token(text: &str) -> String {
         .collect()
 }
 
-/// Whether `issuer` names `login`'s host.
-pub fn issuer_names_host(issuer: &str, login: &LoginMetadata) -> bool {
-    let host = login.origin.host();
+/// Public suffixes of two labels that the registrable-label rule knows.
+/// wong carries no public suffix list (ADR 0048, 4A rules it out), so this
+/// short, built-in list covers the common country second levels; for any
+/// other host the last label is taken as the suffix. A host under an
+/// unknown two-part suffix (`example.ac.jp`) then names `ac` as its
+/// registrable label, which matches no issuer: the code goes to the user
+/// as unmatched or ambiguous, never to a wrong login.
+const TWO_PART_SUFFIXES: [&str; 24] = [
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.tr", "org.tr", "gov.tr", "edu.tr", "com.au",
+    "net.au", "org.au", "co.nz", "co.jp", "ne.jp", "co.kr", "com.br", "com.cn", "com.mx", "co.in",
+    "co.za", "com.sg", "com.hk", "co.il", "com.ar",
+];
+
+/// The label left of the public suffix (`github` in `api.github.com`,
+/// `example` in `www.example.co.uk`), and its index among the host's
+/// labels. A one-label host (`localhost`) is its own registrable label; an
+/// IP address has none.
+pub fn registrable_label(login: &LoginMetadata) -> Option<(usize, String)> {
+    if login.origin.host_is_ip_address() {
+        return None;
+    }
+    let labels: Vec<&str> = login.origin.host().split('.').collect();
+    let count = labels.len();
+    let last_two = (count >= 2).then(|| format!("{}.{}", labels[count - 2], labels[count - 1]));
+    let index = match count {
+        0 => return None,
+        1 => 0,
+        _ if count >= 3
+            && last_two.is_some_and(|suffix| TWO_PART_SUFFIXES.contains(&suffix.as_str())) =>
+        {
+            count - 3
+        }
+        _ => count - 2,
+    };
+    Some((index, labels[index].to_string()))
+}
+
+/// How firmly an issuer names a login's site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IssuerMatch {
+    /// It does not.
+    None,
+    /// Another label of the host, part of the registrable label, or the
+    /// same label under another suffix: never proposed on its own.
+    Weak,
+    /// The registrable label (or, written as a domain, the registrable
+    /// domain).
+    Strong,
+}
+
+/// How firmly `issuer` names `login`'s host.
+pub fn issuer_match(issuer: &str, login: &LoginMetadata) -> IssuerMatch {
     let issuer = issuer.trim().to_ascii_lowercase();
+    let Some((index, registrable)) = registrable_label(login) else {
+        return IssuerMatch::None;
+    };
+    let host = login.origin.host();
+    let labels: Vec<&str> = host.split('.').collect();
+    let registrable_domain = labels[index..].join(".");
     if issuer.contains('.') {
-        return host == issuer || host.ends_with(&format!(".{issuer}"));
+        if issuer == registrable_domain {
+            return IssuerMatch::Strong;
+        }
+        let first = issuer.split('.').next().unwrap_or_default();
+        let named = host == issuer
+            || host.ends_with(&format!(".{issuer}"))
+            || token(first) == token(&registrable);
+        return if named {
+            IssuerMatch::Weak
+        } else {
+            IssuerMatch::None
+        };
     }
     let wanted = token(&issuer);
-    !wanted.is_empty() && host.split('.').any(|label| token(label) == wanted)
+    if wanted.is_empty() {
+        return IssuerMatch::None;
+    }
+    if wanted == token(&registrable) {
+        return IssuerMatch::Strong;
+    }
+    // Labels left of the registrable one (`accounts` in
+    // `accounts.google.com`) and partial names; never the suffix's labels.
+    let in_subdomain = labels[..index].iter().any(|label| token(label) == wanted);
+    let partial = wanted.len() >= 3 && token(&registrable).contains(&wanted);
+    if in_subdomain || partial {
+        IssuerMatch::Weak
+    } else {
+        IssuerMatch::None
+    }
 }
 
 /// Whether the code's account and the login's user name are the same.
@@ -81,25 +166,36 @@ pub fn propose(
     logins: &[LoginMetadata],
     has_code: impl Fn(&LoginId) -> bool,
 ) -> Proposal {
-    let by_issuer: Vec<&LoginMetadata> = logins
-        .iter()
-        .filter(|login| issuer_names_host(issuer, login))
-        .filter(|login| !accounts_conflict(account, login))
-        .collect();
-    let candidates: Vec<&LoginMetadata> = if by_issuer.is_empty() {
+    let named = |strength: IssuerMatch| -> Vec<&LoginMetadata> {
         logins
             .iter()
-            .filter(|login| same_account(account, login))
+            .filter(|login| issuer_match(issuer, login) == strength)
+            .filter(|login| !accounts_conflict(account, login))
             .collect()
-    } else {
-        by_issuer.clone()
     };
-    let ids: Vec<LoginId> = candidates.iter().map(|login| login.id.clone()).collect();
-    match (by_issuer.len(), ids.as_slice()) {
-        (_, []) => Proposal::Unmatched,
-        (1, [only]) if has_code(only) => Proposal::HasCode(only.clone()),
-        (1, [only]) => Proposal::Match(only.clone()),
-        _ => Proposal::Ambiguous(ids),
+    let strong = named(IssuerMatch::Strong);
+    if let [only] = strong.as_slice() {
+        return if has_code(&only.id) {
+            Proposal::HasCode(only.id.clone())
+        } else {
+            Proposal::Match(only.id.clone())
+        };
+    }
+    let candidates: Vec<&LoginMetadata> = if strong.is_empty() {
+        let mut weak = named(IssuerMatch::Weak);
+        for login in logins.iter().filter(|login| same_account(account, login)) {
+            if !weak.iter().any(|seen| seen.id == login.id) {
+                weak.push(login);
+            }
+        }
+        weak
+    } else {
+        strong
+    };
+    if candidates.is_empty() {
+        Proposal::Unmatched
+    } else {
+        Proposal::Ambiguous(candidates.iter().map(|login| login.id.clone()).collect())
     }
 }
 
@@ -231,9 +327,10 @@ mod tests {
             propose("Example Shop", "x", &logins, none),
             Proposal::Unmatched
         );
+        // A subdomain label is a weak match: the user picks.
         assert_eq!(
             propose("shop", "anyone", &logins, none),
-            Proposal::Match(id(5))
+            Proposal::Ambiguous(vec![id(5)])
         );
         // A different account on the same site is not that login.
         assert_eq!(
@@ -273,6 +370,73 @@ mod tests {
             propose("GitHub", "alice", &logins, has),
             Proposal::HasCode(id(1))
         );
+    }
+
+    /// Security review L1: only the registrable label names a site
+    /// firmly; every other label, a partial name or another suffix is
+    /// left to the user.
+    #[test]
+    fn only_the_registrable_label_is_a_match() {
+        let logins = vec![
+            login(1, "https://google.evil.example", "alice"),
+            login(2, "https://accounts.google.example-login.net", "alice"),
+        ];
+        assert_eq!(
+            propose("Google", "alice", &logins, none),
+            Proposal::Ambiguous(vec![id(1), id(2)])
+        );
+        let google = vec![login(3, "https://accounts.google.com", "alice")];
+        assert_eq!(
+            propose("Google", "alice", &google, none),
+            Proposal::Match(id(3))
+        );
+        for generic in ["accounts", "login", "com"] {
+            let found = propose(generic, "", &google, none);
+            assert!(!matches!(found, Proposal::Match(_)), "{generic}: {found:?}");
+        }
+        assert_eq!(propose("com", "", &google, none), Proposal::Unmatched);
+        let io = vec![login(4, "https://github.io", "alice")];
+        assert_eq!(
+            propose("github.com", "alice", &io, none),
+            Proposal::Ambiguous(vec![id(4)])
+        );
+        let api = vec![login(5, "https://api.github.com", "alice")];
+        assert_eq!(
+            propose("github.com", "alice", &api, none),
+            Proposal::Match(id(5))
+        );
+        let uk = vec![login(6, "https://www.example.co.uk", "")];
+        assert_eq!(propose("Example", "", &uk, none), Proposal::Match(id(6)));
+        assert_eq!(propose("co", "", &uk, none), Proposal::Unmatched);
+        let local = vec![login(7, "https://localhost:8453", "erin")];
+        assert_eq!(
+            propose("localhost", "erin", &local, none),
+            Proposal::Match(id(7))
+        );
+        let ip = vec![login(8, "https://127.0.0.1", "erin")];
+        assert_eq!(
+            propose("127", "erin", &ip, none),
+            Proposal::Ambiguous(vec![id(8)]),
+            "an address only by the account"
+        );
+    }
+
+    #[test]
+    fn registrable_labels_follow_the_short_suffix_list() {
+        let label =
+            |address: &str| registrable_label(&login(1, address, "")).map(|(_, label)| label);
+        assert_eq!(label("https://api.github.com").as_deref(), Some("github"));
+        assert_eq!(
+            label("https://www.example.co.uk").as_deref(),
+            Some("example")
+        );
+        assert_eq!(
+            label("https://shop.example.com.tr").as_deref(),
+            Some("example")
+        );
+        assert_eq!(label("https://co.uk").as_deref(), Some("co"));
+        assert_eq!(label("https://localhost").as_deref(), Some("localhost"));
+        assert_eq!(label("https://10.0.0.1"), None);
     }
 
     #[test]
