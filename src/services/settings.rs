@@ -62,7 +62,9 @@ const VERIFICATION_CODE_COPY_KEY: &str = "VerificationCodeCopyAfterFill";
 /// How long visits stay in the history (project decisions 16 and 23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryRetention {
+    /// Visits older than this many days are removed at launch.
     Days(i64),
+    /// Nothing is removed by age.
     Forever,
 }
 
@@ -76,6 +78,7 @@ impl HistoryRetention {
         HistoryRetention::Forever,
     ];
 
+    /// The stored value: the number of days, or `forever`.
     fn code(self) -> String {
         match self {
             HistoryRetention::Days(days) => days.to_string(),
@@ -83,6 +86,8 @@ impl HistoryRetention {
         }
     }
 
+    /// Reads a stored value; `None` for anything [`Self::code`] does not
+    /// write (zero or negative days included).
     fn from_code(code: &str) -> Option<HistoryRetention> {
         match code {
             "forever" => Some(HistoryRetention::Forever),
@@ -105,6 +110,7 @@ pub enum TabLayout {
 }
 
 impl TabLayout {
+    /// The stored value.
     fn code(self) -> &'static str {
         match self {
             TabLayout::Top => "top",
@@ -112,6 +118,7 @@ impl TabLayout {
         }
     }
 
+    /// Reads a stored value.
     fn from_code(code: &str) -> Option<TabLayout> {
         match code {
             "top" => Some(TabLayout::Top),
@@ -126,10 +133,11 @@ impl TabLayout {
 pub enum LanguagePreference {
     /// Follow the macOS language list (the default).
     System,
+    /// The language picked in Settings.
     Fixed(Language),
 }
 
-/// The saved tab layout. Classic top tabs until the user picks otherwise.
+/// The saved tab layout; the sidebar until the user picks otherwise.
 pub fn tab_layout() -> TabLayout {
     read_string(TAB_LAYOUT_KEY)
         .and_then(|code| TabLayout::from_code(&code))
@@ -137,16 +145,20 @@ pub fn tab_layout() -> TabLayout {
         .unwrap_or(TabLayout::Sidebar)
 }
 
+/// Saves the tab layout.
 pub fn set_tab_layout(layout: TabLayout) {
     write_string(TAB_LAYOUT_KEY, Some(layout.code()));
 }
 
+/// The saved interface language choice; following macOS when none is
+/// saved or the saved code is not a supported language.
 pub fn language_preference() -> LanguagePreference {
     read_string(LANGUAGE_KEY)
         .and_then(|code| Language::from_code(&code))
         .map_or(LanguagePreference::System, LanguagePreference::Fixed)
 }
 
+/// Saves the interface language choice; following macOS removes the key.
 pub fn set_language_preference(preference: LanguagePreference) {
     match preference {
         LanguagePreference::System => write_string(LANGUAGE_KEY, None),
@@ -176,6 +188,8 @@ pub fn history_retention() -> HistoryRetention {
         .unwrap_or(HistoryRetention::Days(30))
 }
 
+/// Saves the history retention. Settings prunes at once after saving
+/// (`library::prune_history`); launch and a daily timer do too.
 pub fn set_history_retention(retention: HistoryRetention) {
     write_string(HISTORY_RETENTION_KEY, Some(&retention.code()));
 }
@@ -186,6 +200,8 @@ pub fn protection_enabled() -> bool {
     read_string(PROTECTION_ENABLED_KEY).is_none_or(|value| value != "off")
 }
 
+/// Saves the blocking switch. `content_blocking::set_enabled` calls this
+/// and also loads or drops the lists.
 pub fn set_protection_enabled(enabled: bool) {
     write_string(
         PROTECTION_ENABLED_KEY,
@@ -202,6 +218,7 @@ pub fn workspaces() -> crate::model::workspaces::Workspaces {
     )
 }
 
+/// Saves the workspaces as JSON.
 pub fn set_workspaces(workspaces: &crate::model::workspaces::Workspaces) {
     write_string(WORKSPACES_KEY, Some(&workspaces.to_json()));
 }
@@ -237,6 +254,7 @@ pub fn sleep_tabs_after() -> crate::model::tab_sleep::SleepAfter {
         .unwrap_or(crate::model::tab_sleep::SleepAfter::DEFAULT)
 }
 
+/// Saves how long tabs may stay unseen.
 pub fn set_sleep_tabs_after(choice: crate::model::tab_sleep::SleepAfter) {
     write_string(SLEEP_TABS_AFTER_KEY, Some(&choice.code()));
 }
@@ -246,6 +264,7 @@ pub fn site_routes() -> crate::model::site_routes::Routes {
     crate::model::site_routes::Routes::from_json(read_string(SITE_ROUTES_KEY).as_deref())
 }
 
+/// Saves the site routes as JSON.
 pub fn set_site_routes(routes: &crate::model::site_routes::Routes) {
     write_string(SITE_ROUTES_KEY, Some(&routes.to_json()));
 }
@@ -255,6 +274,7 @@ pub fn live_folders() -> crate::model::live_folders::LiveFolders {
     crate::model::live_folders::LiveFolders::from_json(read_string(LIVE_FOLDERS_KEY).as_deref())
 }
 
+/// Saves the live folders as JSON (their entries are never stored).
 pub fn set_live_folders(folders: &crate::model::live_folders::LiveFolders) {
     write_string(LIVE_FOLDERS_KEY, Some(&folders.to_json()));
 }
@@ -264,6 +284,7 @@ pub fn site_styles() -> crate::model::site_styles::SiteStyles {
     crate::model::site_styles::SiteStyles::from_json(read_string(SITE_STYLES_KEY).as_deref())
 }
 
+/// Saves the Boosts and Zaps as JSON.
 pub fn set_site_styles(styles: &crate::model::site_styles::SiteStyles) {
     write_string(SITE_STYLES_KEY, Some(&styles.to_json()));
 }
@@ -273,6 +294,7 @@ pub fn shortcut_overrides() -> crate::model::shortcuts::Overrides {
     crate::model::shortcuts::Overrides::from_json(read_string(SHORTCUTS_KEY).as_deref())
 }
 
+/// Saves the changed shortcuts as JSON.
 pub fn set_shortcut_overrides(overrides: &crate::model::shortcuts::Overrides) {
     write_string(SHORTCUTS_KEY, Some(&overrides.to_json()));
 }
@@ -283,6 +305,7 @@ pub fn github_login() -> Option<String> {
     read_string(GITHUB_LOGIN_KEY).filter(|login| !login.is_empty())
 }
 
+/// Saves the GitHub user name, or removes it with `None`.
 pub fn set_github_login(login: Option<&str>) {
     write_string(GITHUB_LOGIN_KEY, login);
 }
@@ -295,6 +318,7 @@ pub fn password_lock_timeout() -> crate::model::passwords::lock::LockTimeout {
         .unwrap_or(crate::model::passwords::lock::LockTimeout::DEFAULT)
 }
 
+/// Saves the password manager's lock timeout.
 pub fn set_password_lock_timeout(timeout: crate::model::passwords::lock::LockTimeout) {
     write_string(PASSWORD_LOCK_TIMEOUT_KEY, Some(&timeout.code()));
 }
@@ -308,6 +332,7 @@ pub fn password_never_list() -> crate::model::passwords::never_list::NeverList {
     )
 }
 
+/// Saves the "Never" sites as JSON.
 pub fn set_password_never_list(list: &crate::model::passwords::never_list::NeverList) {
     write_string(PASSWORD_NEVER_SITES_KEY, Some(&list.to_json()));
 }
@@ -338,6 +363,7 @@ pub fn verification_code_lock() -> crate::model::passwords::codes::access::CodeL
         .unwrap_or(CodeLock::DEFAULT)
 }
 
+/// Saves the verification code lock.
 pub fn set_verification_code_lock(lock: crate::model::passwords::codes::access::CodeLock) {
     write_string(VERIFICATION_CODE_LOCK_KEY, Some(lock.code()));
 }
@@ -348,6 +374,7 @@ pub fn verification_code_copy_after_fill() -> bool {
     read_string(VERIFICATION_CODE_COPY_KEY).is_none_or(|value| value != "off")
 }
 
+/// Saves whether a password fill copies the login's code.
 pub fn set_verification_code_copy_after_fill(on: bool) {
     write_string(
         VERIFICATION_CODE_COPY_KEY,
@@ -360,6 +387,7 @@ pub fn welcome_shown() -> bool {
     read_string(WELCOME_SHOWN_KEY).is_some()
 }
 
+/// Remembers that the welcome window was shown.
 pub fn set_welcome_shown() {
     write_string(WELCOME_SHOWN_KEY, Some("yes"));
 }
@@ -370,6 +398,7 @@ pub fn sidebar_width() -> Option<f64> {
     read_string(SIDEBAR_WIDTH_KEY).and_then(|value| value.parse().ok())
 }
 
+/// Saves the sidebar width, rounded to whole points.
 pub fn set_sidebar_width(width: f64) {
     write_string(SIDEBAR_WIDTH_KEY, Some(&format!("{width:.0}")));
 }
@@ -381,6 +410,7 @@ pub fn window_size() -> Option<crate::model::window_size::WindowSize> {
         .and_then(|text| crate::model::window_size::WindowSize::parse(&text))
 }
 
+/// Saves the browser window size.
 pub fn set_window_size(size: crate::model::window_size::WindowSize) {
     write_string(WINDOW_SIZE_KEY, Some(&size.to_text()));
 }
@@ -430,6 +460,7 @@ pub fn site_choices() -> crate::model::site_settings::SiteChoicesBook {
     crate::model::site_settings::SiteChoicesBook::from_stored(&read_string_map(SITE_SETTINGS_KEY))
 }
 
+/// Saves the per-site choices.
 pub fn set_site_choices(book: &crate::model::site_settings::SiteChoicesBook) {
     write_string_map(SITE_SETTINGS_KEY, &book.to_stored());
 }
@@ -452,6 +483,7 @@ pub fn minimum_font_size() -> crate::model::minimum_font_size::MinimumFontSize {
     })
 }
 
+/// Saves the minimum font size.
 pub fn set_minimum_font_size(choice: crate::model::minimum_font_size::MinimumFontSize) {
     write_string(MINIMUM_FONT_SIZE_KEY, Some(&choice.code()));
 }
@@ -510,6 +542,8 @@ pub fn block_autoplay_with_sound() -> bool {
     read_string(BLOCK_AUTOPLAY_KEY).is_none_or(|value| value != "off")
 }
 
+/// Saves whether media with sound waits for a click; web views made
+/// from now on follow it (`make_configuration`).
 pub fn set_block_autoplay_with_sound(block: bool) {
     write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
 }
@@ -520,6 +554,7 @@ pub fn compact_density() -> bool {
     read_string(COMPACT_DENSITY_KEY).is_some_and(|value| value == "on")
 }
 
+/// Saves the density choice.
 pub fn set_compact_density(compact: bool) {
     write_string(
         COMPACT_DENSITY_KEY,
@@ -533,6 +568,7 @@ pub fn sidebar_hides_to_rail() -> bool {
     read_string(SIDEBAR_RAIL_KEY).is_some_and(|value| value == "on")
 }
 
+/// Saves whether hiding the sidebar keeps the icon rail.
 pub fn set_sidebar_hides_to_rail(rail: bool) {
     write_string(SIDEBAR_RAIL_KEY, Some(if rail { "on" } else { "off" }));
 }
@@ -587,6 +623,7 @@ pub fn last_settings_pane() -> Option<String> {
     read_string(SETTINGS_PANE_KEY)
 }
 
+/// Remembers the Settings pane shown.
 pub fn set_last_settings_pane(identifier: &str) {
     write_string(SETTINGS_PANE_KEY, Some(identifier));
 }
@@ -598,6 +635,7 @@ pub fn last_library_section() -> usize {
         .unwrap_or(0)
 }
 
+/// Remembers the library panel's section.
 pub fn set_last_library_section(index: usize) {
     write_string(LIBRARY_SECTION_KEY, Some(&index.to_string()));
 }
@@ -608,6 +646,7 @@ pub fn control_tab_in_tab_order() -> bool {
     read_string(CONTROL_TAB_ORDER_KEY).is_some_and(|value| value == "tabs")
 }
 
+/// Saves the ⌃Tab order choice.
 pub fn set_control_tab_in_tab_order(in_order: bool) {
     write_string(
         CONTROL_TAB_ORDER_KEY,
@@ -620,6 +659,7 @@ pub fn format_json() -> bool {
     read_string(FORMAT_JSON_KEY).is_none_or(|value| value != "off")
 }
 
+/// Saves the JSON formatting switch.
 pub fn set_format_json(format: bool) {
     write_string(FORMAT_JSON_KEY, Some(if format { "on" } else { "off" }));
 }
@@ -634,6 +674,8 @@ pub fn search_engines() -> SearchEngines {
     )
 }
 
+/// Saves the default engine and the custom engines; no custom engine
+/// removes their key.
 pub fn set_search_engines(engines: &SearchEngines) {
     // Engines are written without keywords now: the keywords must have
     // become search shortcuts before that (decision 60d).
@@ -662,6 +704,7 @@ pub fn search_shortcuts() -> SearchShortcuts {
         .unwrap_or_else(|| SearchShortcuts::stock(resolved_language()))
 }
 
+/// Saves the search shortcuts as JSON.
 pub fn set_search_shortcuts(shortcuts: &SearchShortcuts) {
     write_string(SEARCH_SHORTCUTS_KEY, Some(&shortcuts.to_json()));
 }
@@ -695,6 +738,7 @@ pub fn private_window_proxy_source() -> Option<ProxyScope> {
     read_string(PRIVATE_WINDOW_PROXY_KEY).map(|code| ProxyScope::from_code(&code))
 }
 
+/// Saves the private windows' proxy choice; `None` removes the key.
 pub fn set_private_window_proxy_source(source: Option<&ProxyScope>) {
     write_string(PRIVATE_WINDOW_PROXY_KEY, source.map(ProxyScope::code));
 }
@@ -727,6 +771,7 @@ pub fn location_requests_allowed() -> bool {
     read_string(LOCATION_REQUESTS_KEY).is_some_and(|value| value == "ask")
 }
 
+/// Saves whether sites may ask for the location.
 pub fn set_location_requests_allowed(allowed: bool) {
     write_string(
         LOCATION_REQUESTS_KEY,
@@ -734,7 +779,8 @@ pub fn set_location_requests_allowed(allowed: bool) {
     );
 }
 
-/// Every remembered camera/microphone answer, sorted by site.
+/// Every remembered permission answer (camera, microphone, location,
+/// downloads), sorted by site.
 pub fn media_permissions() -> Vec<site_permissions::Entry> {
     let mut entries: Vec<_> = read_site_permissions()
         .iter()
@@ -824,6 +870,8 @@ pub fn protection_disabled_sites() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The string stored under `key`; `None` when there is none, or the
+/// value is not a string.
 fn read_string(key: &str) -> Option<String> {
     NSUserDefaults::standardUserDefaults()
         .stringForKey(&NSString::from_str(key))
