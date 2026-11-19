@@ -312,18 +312,18 @@ pub fn text(key: Text) -> &'static str {
 
         Text::AuthTitle => "{site} sitesine giriş yap",
         Text::AuthRealm => "Site diyor ki: “{realm}”",
-        Text::AuthRetry => "Kullanıcı adı ya da parola kabul edilmedi. Tekrar dene.",
-        Text::AuthInsecure => "Bu bağlantı güvenli değil: parola şifrelenmeden gönderilir.",
+        Text::AuthRetry => "Kullanıcı adı ya da şifre kabul edilmedi. Tekrar dene.",
+        Text::AuthInsecure => "Bu bağlantı güvenli değil: şifre şifrelenmeden gönderilir.",
         Text::AuthUser => "Kullanıcı adı",
-        Text::AuthPassword => "Parola",
+        Text::AuthPassword => "Şifre",
         Text::AuthLogIn => "Giriş Yap",
 
         Text::SecurityNotSecure => "Güvenli Değil",
         Text::SecurityTitle => "{site} ile bağlantın güvenli değil",
         Text::SecurityDetail => {
-            "Bu sayfaya gönderdiğin her şey, örneğin parolalar ya da kart bilgileri, ağdaki başkaları tarafından okunabilir."
+            "Bu sayfaya gönderdiğin her şey, örneğin şifreler ya da kart bilgileri, ağdaki başkaları tarafından okunabilir."
         }
-        Text::SecurityPasswordDetail => "Bu sayfada parola alanı var. Buraya parola girme.",
+        Text::SecurityPasswordDetail => "Bu sayfada şifre alanı var. Buraya şifre girme.",
 
         Text::SettingsSearchEngine => "Arama motoru:",
         Text::SettingsSearchEngines => "Arama motorların:",
@@ -717,7 +717,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsProxyButton => "Proxy…",
         Text::SettingsSharedStore => "Kapsayıcı yok (ortak)",
         Text::SettingsProxiesNote => {
-            "Bir proxy yalnızca kendi satırının trafiğini taşır. Proxy'ye ulaşılamazsa sayfalar açılmaz; wong proxy'yi atlayıp doğrudan bağlanmaz. Parolalar Anahtar Zinciri'nde saklanır."
+            "Bir proxy yalnızca kendi satırının trafiğini taşır. Proxy'ye ulaşılamazsa sayfalar açılmaz; wong proxy'yi atlayıp doğrudan bağlanmaz. Şifreler Anahtar Zinciri'nde saklanır."
         }
         Text::ProxyDialogTitle => "{name} için proxy",
         Text::ProxyDialogNote => {
@@ -730,7 +730,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyServer => "Sunucu:",
         Text::ProxyPort => "Port:",
         Text::ProxyUsername => "Kullanıcı adı:",
-        Text::ProxyPassword => "Parola:",
+        Text::ProxyPassword => "Şifre:",
         Text::ProxyExcluded => "Hariç:",
         Text::ProxyServerExample => "127.0.0.1 ya da proxy.example",
         Text::ProxyPortExample => "1080",
@@ -746,11 +746,11 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyProblemUsername => {
             "Kullanıcı adı en fazla 255 bayt olabilir ve satır sonu içeremez."
         }
-        Text::ProxyProblemPassword => "Parola en fazla 255 bayt olabilir ve satır sonu içeremez.",
-        Text::ProxyProblemPasswordWithoutUsername => "Parola için bir kullanıcı adı gerekir.",
+        Text::ProxyProblemPassword => "Şifre en fazla 255 bayt olabilir ve satır sonu içeremez.",
+        Text::ProxyProblemPasswordWithoutUsername => "Şifre için bir kullanıcı adı gerekir.",
         Text::ProxyProblemExcludedDomain => "“{domain}” bir alan adı ya da IP adresi değil.",
         Text::ProxyProblemKeychain => {
-            "Parola Anahtar Zinciri'ne kaydedilemedi; hiçbir şey değiştirilmedi."
+            "Şifre Anahtar Zinciri'ne kaydedilemedi; hiçbir şey değiştirilmedi."
         }
         Text::DialogSave => "Kaydet",
         Text::ProxyRestartTitle => "Değişikliği tamamlamak için wong yeniden başlatılsın mı?",
@@ -931,7 +931,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPrivateWindowProxy => "Gizli pencereler:",
         Text::SettingsPrivateWindowProxyNone => "Proxy yok",
         Text::SettingsPrivateWindowProxyNote => {
-            "Gizli pencereler burada seçtiğin proxy'nin bir kopyasıyla, parolası dahil açılır ve o değişince onu izler. Proxy yoksa eskisi gibi doğrudan bağlanırlar. Açık gizli pencereler bir değişiklikten önce kurdukları bağlantıları sürdürebilir."
+            "Gizli pencereler burada seçtiğin proxy'nin bir kopyasıyla, şifresi dahil açılır ve o değişince onu izler. Proxy yoksa eskisi gibi doğrudan bağlanırlar. Açık gizli pencereler bir değişiklikten önce kurdukları bağlantıları sürdürebilir."
         }
         Text::SettingsGroupBrowsing => "Gezinme",
         Text::SettingsGroupPrivacy => "Gizlilik ve Güvenlik",
