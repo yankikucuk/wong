@@ -297,15 +297,18 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
         && unsafe { web_view.URL() }.is_some_and(|shown| is_internal_url(&shown));
 
     // The source this tab shows, when it is a source tab. Only the tab
-    // the source was kept for gets it.
-    let page_source = PAGE_SOURCES.with_borrow(|sources| sources.get(&tab_key(web_view)).cloned());
-    let response = routes::respond(&routes::Request {
-        method: &method,
-        page: &page,
-        path: &path,
-        query,
-        from_internal_page,
-        page_source: page_source.as_ref(),
+    // the source was kept for gets it, lent rather than copied: a page's
+    // source can be megabytes, and the page and its style sheet are two
+    // requests. `routes` never changes the kept sources.
+    let response = PAGE_SOURCES.with_borrow(|sources| {
+        routes::respond(&routes::Request {
+            method: &method,
+            page: &page,
+            path: &path,
+            query,
+            from_internal_page,
+            page_source: sources.get(&tab_key(web_view)),
+        })
     });
 
     let headers = NSDictionary::from_retained_objects(
