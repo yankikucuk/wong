@@ -42,21 +42,28 @@ function foldCharacter(character, caseSensitive) {
 
 /// Folds a whole string, collapsing runs of spaces, and keeps for every
 /// folded character the offset in `text` it came from.
+///
+/// The pieces are joined once at the end, and whether the last one was a
+/// space is remembered: asking the growing string `endsWith` made the
+/// engine flatten it on every character, which grew with the square of
+/// the page's length.
 function fold(text, caseSensitive) {
-  let folded = "";
+  const pieces = [];
   const origins = [];
+  let lastWasSpace = false;
   for (let offset = 0; offset < text.length; ) {
     const codePoint = text.codePointAt(offset);
     const character = String.fromCodePoint(codePoint);
     const piece = character === BLOCK_BREAK ? BLOCK_BREAK : foldCharacter(character, caseSensitive);
     for (const part of piece) {
-      if (part === " " && folded.endsWith(" ")) continue;
-      folded += part;
+      if (part === " " && lastWasSpace) continue;
+      lastWasSpace = part === " ";
+      pieces.push(part);
       for (let unit = 0; unit < part.length; unit++) origins.push(offset);
     }
     offset += character.length;
   }
-  return { folded, origins };
+  return { folded: pieces.join(""), origins };
 }
 
 /// The nearest ancestor of `element` that is laid out as a block.
@@ -91,7 +98,6 @@ function isShown(element, shown) {
 /// Reads the page's visible text: one string, with a block break between
 /// text in different blocks, and where each text node starts in it.
 function readPage() {
-  const nodes = [];
   const starts = new Map();
   const blocks = new Map();
   const shown = new Map();
@@ -107,7 +113,6 @@ function readPage() {
     if (lastBlock && block !== lastBlock) text += BLOCK_BREAK;
     lastBlock = block;
     starts.set(node, text.length);
-    nodes.push(node);
     text += node.data;
   }
   return { text, starts };
