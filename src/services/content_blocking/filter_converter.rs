@@ -61,7 +61,8 @@ use serde_json::{Value, json};
 /// 2: plain filters no longer block pages and pop-ups; `$document` and
 /// `$popup` blocks are converted (ADR 0035, F25).
 /// 3: one set of lists per category, whole-site exceptions of every
-/// category in each, long lists split instead of cut (ADR 0050).
+/// category in each, long lists split instead of cut, malformed
+/// selectors skipped (ADR 0050).
 pub const CONVERTER_VERSION: u32 = 3;
 
 /// WebKit refuses lists with more rules than this.
@@ -739,6 +740,49 @@ fn is_supported_selector(selector: &str) -> bool {
         && !UNSUPPORTED_SELECTOR_MARKERS
             .iter()
             .any(|marker| selector.contains(marker))
+        && is_well_formed_selector(selector)
+}
+
+/// Whether `selector` is at least shaped like CSS: brackets, parentheses
+/// and quotes closed, no braces or semicolons outside quotes, and no
+/// combinator or comma left hanging at its end.
+///
+/// WebKit compiles a hiding rule whose selector list it cannot parse,
+/// and then hides nothing with that rule: one broken selector cost every
+/// other selector batched with it (measured 2026-11-19 with a test copy
+/// of EasyList Cookie, ADR 0050). This is no CSS parser; it keeps out
+/// the broken shapes a list can bring, and a braces check also keeps a
+/// selector from closing wong's own `display: none` rule.
+fn is_well_formed_selector(selector: &str) -> bool {
+    let mut open: Vec<char> = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for character in selector.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if character == '\\' {
+            escaped = true;
+            continue;
+        }
+        if let Some(closing) = quote {
+            if character == closing {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            '"' | '\'' => quote = Some(character),
+            '[' | '(' => open.push(character),
+            ']' if open.pop() != Some('[') => return false,
+            ')' if open.pop() != Some('(') => return false,
+            '{' | '}' | ';' => return false,
+            _ => {}
+        }
+    }
+    let dangling = selector.trim_end().ends_with([',', '>', '+', '~']);
+    open.is_empty() && quote.is_none() && !escaped && !dangling
 }
 
 fn hide_rule(selectors: &[String], condition: Option<&DomainCondition>) -> Value {
@@ -1576,6 +1620,39 @@ mod tests {
         // Enough room: one list, nothing changed.
         let one = convert(&lines).network.into_webkit_lists(17).unwrap();
         assert_eq!(one.len(), 1);
+    }
+
+    /// A broken selector would make WebKit drop its whole batch of
+    /// selectors, so it is skipped and the others stay.
+    #[test]
+    fn broken_selectors_are_skipped_and_spare_their_batch() {
+        for broken in [
+            "div[[",
+            "a:not(",
+            ".a { color: red; }",
+            "div]",
+            "a)",
+            "[title=\"x]",
+            ".a >",
+            ".a,",
+        ] {
+            assert!(!is_well_formed_selector(broken), "{broken}");
+        }
+        for fine in [
+            "#cookie-banner",
+            "div[style*=\"color: red;\"]",
+            "a[href^='https://ads.example/'] > img",
+            "div:not(.x):has(> .ad)",
+            ".a\\]b",
+        ] {
+            assert!(is_well_formed_selector(fine), "{fine}");
+        }
+        let rules = convert(&["##div[[", "##.ad", "##.banner"]);
+        assert_eq!(rules.skipped, 1);
+        assert_eq!(
+            rules.cosmetic.rules()[0]["action"]["selector"],
+            ".ad, .banner"
+        );
     }
 
     /// Exceptions alone cancel nothing, so they make no list.
