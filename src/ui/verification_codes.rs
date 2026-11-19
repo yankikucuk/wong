@@ -187,12 +187,7 @@ pub fn import_codes(mtm: MainThreadMarker) {
         tell(text(Text::CodeImportNoLogins), mtm);
         return;
     }
-    logins.sort_by(|left, right| {
-        left.origin
-            .display_host()
-            .cmp(&right.origin.display_host())
-            .then_with(|| left.username.cmp(&right.username))
-    });
+    logins.sort_by_cached_key(|login| (login.origin.display_host(), login.username.clone()));
     let Some((source, typed)) = code_dialogs::ask_import_source(mtm) else {
         return;
     };

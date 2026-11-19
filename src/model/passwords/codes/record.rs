@@ -77,9 +77,10 @@ pub fn login_of_account(account: &str) -> Option<LoginId> {
 /// program). wong never removes them on its own; Settings lists them and
 /// the user removes them (ADR 0049, "Orphan codes").
 pub fn orphans(codes: &[CodeMetadata], logins: &[LoginMetadata]) -> Vec<LoginId> {
+    let known: std::collections::HashSet<&LoginId> = logins.iter().map(|login| &login.id).collect();
     codes
         .iter()
-        .filter(|code| !logins.iter().any(|login| login.id == code.login))
+        .filter(|code| !known.contains(&code.login))
         .map(|code| code.login.clone())
         .collect()
 }

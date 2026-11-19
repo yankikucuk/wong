@@ -29,6 +29,8 @@
 //! The rules are in `model::passwords`; the store and the lock in
 //! `services::passwords`. This file shows, asks and calls them.
 
+use std::collections::HashMap;
+
 use super::form::{empty_row, note_row};
 use super::*;
 use crate::model::passwords::codes::access::{CodeLock, CodeRead};
@@ -232,21 +234,26 @@ impl SettingsWindowController {
     ) -> Vec<Retained<NSView>> {
         let query = self.ivars().password_query.borrow().trim().to_lowercase();
         let flagged_only = self.ivars().password_flagged_only.get();
-        let mut shown: Vec<&LoginMetadata> = logins
+        // Each login's host is made once, not once per comparison: the
+        // list is rebuilt on every keystroke in the search field.
+        let mut shown: Vec<(String, &LoginMetadata)> = logins
             .iter()
-            .filter(|login| {
+            .map(|login| (login.origin.display_host(), login))
+            .filter(|(host, login)| {
                 query.is_empty()
-                    || login.origin.display_host().contains(&query)
+                    || host.contains(&query)
                     || login.username.to_lowercase().contains(&query)
             })
-            .filter(|login| !flagged_only || report.is_none_or(|report| report.flags(&login.id)))
+            .filter(|(_, login)| {
+                !flagged_only || report.is_none_or(|report| report.flags(&login.id))
+            })
             .collect();
-        shown.sort_by(|left, right| {
-            left.origin
-                .display_host()
-                .cmp(&right.origin.display_host())
+        shown.sort_by(|(left_host, left), (right_host, right)| {
+            left_host
+                .cmp(right_host)
                 .then_with(|| left.username.cmp(&right.username))
         });
+        let shown: Vec<&LoginMetadata> = shown.into_iter().map(|(_, login)| login).collect();
         *self.ivars().password_rows.borrow_mut() =
             shown.iter().map(|login| login.id.clone()).collect();
         if logins.is_empty() {
@@ -255,12 +262,19 @@ impl SettingsWindowController {
         if shown.is_empty() {
             return vec![empty_row(Text::SettingsPasswordsNoMatch, mtm)];
         }
-        let codes = passwords::with(|manager| manager.code_listing())
-            .map(|listing| listing.codes)
-            .unwrap_or_default();
+        let codes: HashMap<LoginId, CodeMetadata> =
+            passwords::with(|manager| manager.code_listing())
+                .map(|listing| {
+                    listing
+                        .codes
+                        .into_iter()
+                        .map(|code| (code.login.clone(), code))
+                        .collect()
+                })
+                .unwrap_or_default();
         let mut rows = Vec::new();
         for (position, login) in shown.iter().enumerate() {
-            let code = codes.iter().find(|code| code.login == login.id);
+            let code = codes.get(&login.id);
             rows.push(self.login_row(login, position, report, code.is_some(), mtm));
             if let Some(code) = code {
                 rows.push(self.code_row(login, code, position, mtm));
