@@ -648,6 +648,7 @@ fn is_forgotten(state: DownloadState, started_at: i64, cutoff: i64) -> bool {
 }
 
 impl DownloadManager {
+    /// Applies `change` to the record of `download`, if it is listed.
     fn update_record(&self, download: &WKDownload, change: impl FnOnce(&mut DownloadRecord)) {
         let mut records = self.ivars().records.borrow_mut();
         if let Some(record) = records
@@ -658,6 +659,7 @@ impl DownloadManager {
         }
     }
 
+    /// Reads from the record of `download`; `None` when it is not listed.
     fn read_record<Value>(
         &self,
         download: &WKDownload,
@@ -670,14 +672,11 @@ impl DownloadManager {
             .map(read)
     }
 
-    fn update_record_with_id(&self, id: u64, change: impl FnOnce(&mut DownloadRecord)) -> bool {
+    /// Applies `change` to the record with `id`, if it is still listed.
+    fn update_record_with_id(&self, id: u64, change: impl FnOnce(&mut DownloadRecord)) {
         let mut records = self.ivars().records.borrow_mut();
-        match records.iter_mut().find(|record| record.id == id) {
-            Some(record) => {
-                change(record);
-                true
-            }
-            None => false,
+        if let Some(record) = records.iter_mut().find(|record| record.id == id) {
+            change(record);
         }
     }
 
@@ -777,15 +776,25 @@ impl DownloadManager {
 
     /// WebKit started the download that goes on from a pause; it takes
     /// the paused one's place in the list. When the record is gone by
-    /// now (its private window closed), nothing lists the download, so
-    /// it is stopped.
+    /// now, or was stopped or paused again while WebKit was starting the
+    /// transfer (those reached the old, finished `WKDownload`), the new
+    /// transfer is unwanted: it is stopped and what it wrote is removed,
+    /// as [`cancel`] does.
     fn resume_started(&self, id: u64, download: &WKDownload) {
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
-        let listed = self.update_record_with_id(id, |record| {
-            record.download = download.retain();
+        let mut wanted = false;
+        let mut unwanted_file = None;
+        self.update_record_with_id(id, |record| {
+            if record.state.has_ended() {
+                unwanted_file = record.destination.clone();
+            } else {
+                record.download = download.retain();
+                wanted = true;
+            }
         });
-        if !listed {
+        if !wanted {
             unsafe { download.cancel(None) };
+            remove_partial_file(unwanted_file.as_deref());
         }
         self.downloads_changed();
     }
