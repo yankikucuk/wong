@@ -37,28 +37,33 @@ const COMMAND_ROW_HEIGHT: f64 = 40.0;
 /// A menu's name over its card: the words and the gap under them.
 const HEADING_HEIGHT: f64 = 26.0;
 
-/// Key codes the recorder treats specially.
+/// Key codes the recorder treats specially (physical keys, the same on
+/// every layout): Escape cancels recording; Delete and Forward Delete
+/// remove the main shortcut.
 pub(super) const ESCAPE_KEY_CODE: u16 = 53;
-
 pub(super) const DELETE_KEY_CODE: u16 = 51;
-
 pub(super) const FORWARD_DELETE_KEY_CODE: u16 = 117;
 
 /// The filter pop-up's choices, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ShortcutFilter {
+    /// Every command.
     All,
+    /// Commands whose shortcuts differ from the built-in ones.
     Changed,
+    /// Commands with no shortcut at all.
     Unassigned,
 }
 
 impl ShortcutFilter {
+    /// The choices in pop-up order; the pop-up's index is a place here.
     pub(super) const ALL: [ShortcutFilter; 3] = [
         ShortcutFilter::All,
         ShortcutFilter::Changed,
         ShortcutFilter::Unassigned,
     ];
 
+    /// The choice's name in the pop-up.
     fn title(self) -> Text {
         match self {
             ShortcutFilter::All => Text::SettingsShortcutFilterAll,
@@ -67,6 +72,7 @@ impl ShortcutFilter {
         }
     }
 
+    /// Whether the list shows `entry` under this filter.
     fn keeps(self, entry: &crate::app::menu_shortcuts::Entry) -> bool {
         match self {
             ShortcutFilter::All => true,

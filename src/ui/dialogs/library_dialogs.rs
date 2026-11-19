@@ -171,10 +171,10 @@ fn folder_picker(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
     popup
 }
 
-/// Label/control rows stacked vertically, sized for an alert accessory.
-/// An alert lays its accessory view out by its frame, so the form's frame
-/// is set from what its rows need: forms of two rows and of three, with
-/// fields or with a pop-up, all get the room they ask for.
+/// Label/control rows stacked vertically, for a dialog's accessory. A
+/// dialog keeps the size an accessory's frame gives it, so the form's
+/// frame is set from what its rows need: forms of two rows and of three,
+/// with fields or with a pop-up, all get the room they ask for.
 pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> Retained<NSView> {
     form_with_widths(rows, DIALOG_LABEL_WIDTH, DIALOG_CONTROL_WIDTH, mtm)
 }

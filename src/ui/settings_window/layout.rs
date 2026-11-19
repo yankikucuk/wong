@@ -72,6 +72,7 @@ pub struct PaneContent {
 }
 
 impl PaneContent {
+    /// An empty column.
     pub fn new(mtm: MainThreadMarker) -> PaneContent {
         let column = NSStackView::new(mtm);
         column.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -117,6 +118,7 @@ impl PaneContent {
         self.column.addArrangedSubview(view);
     }
 
+    /// The filled column, for `window_content`.
     pub fn into_view(self) -> Retained<NSStackView> {
         self.column
     }
@@ -517,6 +519,7 @@ fn rounded_mask(corner_radius: f64) -> Retained<NSImage> {
     image
 }
 
+/// Turns every one of `constraints` on.
 fn activate(constraints: &[Retained<NSLayoutConstraint>]) {
     for constraint in constraints {
         constraint.setActive(true);

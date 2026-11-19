@@ -490,16 +490,19 @@ define_class!(
             self.toggle_search_shortcut(&id, sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// Settings > Search > Export….
         #[unsafe(method(exportSearchShortcuts:))]
         fn export_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
             self.export_search_shortcuts();
         }
 
+        /// Settings > Search > Import….
         #[unsafe(method(importSearchShortcuts:))]
         fn import_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
             self.import_search_shortcuts();
         }
 
+        /// Settings > Search > Restore Defaults….
         #[unsafe(method(restoreSearchShortcuts:))]
         fn restore_search_shortcuts_action(&self, _sender: Option<&AnyObject>) {
             self.restore_search_shortcuts();
@@ -512,17 +515,19 @@ define_class!(
             self.choose_private_window_proxy(sender.indexOfSelectedItem());
         }
 
-        /// "Remove" next to a site route; its identifier is the domain.
+        /// Settings > Privacy > GitHub > Sign In (decision 42).
         #[unsafe(method(signInToGitHub:))]
         fn sign_in_to_github(&self, _sender: Option<&AnyObject>) {
             crate::services::github_auth::start_sign_in();
         }
 
+        /// Cancel while GitHub's code is shown.
         #[unsafe(method(cancelGitHubSignIn:))]
         fn cancel_github_sign_in(&self, _sender: Option<&AnyObject>) {
             crate::services::github_auth::cancel_sign_in();
         }
 
+        /// Sign Out: deletes wong's GitHub token from the Keychain.
         #[unsafe(method(signOutOfGitHub:))]
         fn sign_out_of_github(&self, _sender: Option<&AnyObject>) {
             crate::services::github_auth::sign_out();
@@ -594,6 +599,8 @@ define_class!(
             }
         }
 
+        /// Settings > Shortcuts' search field: the list is rebuilt for
+        /// each change, and typing goes on in the new field.
         #[unsafe(method(shortcutSearchChanged:))]
         fn shortcut_search_changed(&self, sender: &objc2_app_kit::NSSearchField) {
             *self.ivars().shortcut_query.borrow_mut() = sender.stringValue().to_string();
@@ -601,27 +608,32 @@ define_class!(
             self.keep_typing_in_shortcut_search();
         }
 
+        /// The filter pop-up (`shortcuts_pane::ShortcutFilter`).
         #[unsafe(method(shortcutFilterChanged:))]
         fn shortcut_filter_changed(&self, sender: &NSPopUpButton) {
             self.ivars().shortcut_filter.set(usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0));
             self.rebuild();
         }
 
+        /// The preset pop-up: only remembered; Apply uses it.
         #[unsafe(method(shortcutPresetChosen:))]
         fn shortcut_preset_chosen(&self, sender: &NSPopUpButton) {
             self.ivars().shortcut_preset.set(usize::try_from(sender.indexOfSelectedItem()).unwrap_or(0));
         }
 
+        /// Apply beside the preset pop-up.
         #[unsafe(method(applyShortcutPreset:))]
         fn apply_shortcut_preset_action(&self, _sender: Option<&AnyObject>) {
             self.apply_shortcut_preset();
         }
 
+        /// Settings > Shortcuts > Export….
         #[unsafe(method(exportShortcuts:))]
         fn export_shortcuts_action(&self, _sender: Option<&AnyObject>) {
             self.export_shortcuts();
         }
 
+        /// Settings > Shortcuts > Import….
         #[unsafe(method(importShortcuts:))]
         fn import_shortcuts_action(&self, _sender: Option<&AnyObject>) {
             self.import_shortcuts();
@@ -635,6 +647,7 @@ define_class!(
             self.rebuild();
         }
 
+        /// Settings > Shortcuts > Reset All.
         #[unsafe(method(resetAllShortcuts:))]
         fn reset_all_shortcuts(&self, _sender: Option<&AnyObject>) {
             crate::app::menu_shortcuts::reset_all(self.mtm());
@@ -661,6 +674,7 @@ define_class!(
             self.rebuild();
         }
 
+        /// "Remove" next to a site route; its identifier is the domain.
         #[unsafe(method(removeSiteRoute:))]
         fn remove_site_route(&self, sender: &NSButton) {
             let domain = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
@@ -936,7 +950,8 @@ pub fn show(mtm: MainThreadMarker) {
     controller.bring_forward();
 }
 
-/// Rebuilds the window if it exists (after the language changed elsewhere).
+/// Rebuilds the window if it exists, so it shows a change made elsewhere
+/// (the language, an extension loaded, the passwords or account).
 pub fn refresh_if_created() {
     CONTROLLER.with(|cell| {
         if let Some(controller) = cell.get() {
@@ -975,6 +990,8 @@ impl SettingsWindowController {
 }
 
 impl SettingsWindowController {
+    /// The controller and its window, not yet shown; it opens on the pane
+    /// shown last time.
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SettingsWindowState {
             window: OnceCell::new(),

@@ -487,7 +487,9 @@ pub struct ExtensionTabRequest<'a> {
     pub index: Option<usize>,
     /// Whether the new tab is selected (`tabs.create({active})`).
     pub active: bool,
+    /// Whether it opens pinned (`tabs.create({pinned})`).
     pub pinned: bool,
+    /// Whether it opens muted (`tabs.create({muted})`, WebKit's own).
     pub muted: bool,
 }
 
@@ -774,6 +776,8 @@ fn confirm_install(extension: &WKWebExtension, mtm: MainThreadMarker) -> bool {
         .is_confirmed()
 }
 
+/// Says that an extension could not be installed, with WebKit's or the
+/// file system's reason.
 fn show_failure(message: &str, mtm: MainThreadMarker) {
     Dialog::new(text(Text::ExtensionLoadFailed))
         .icon(DialogIcon::Warning("exclamationmark.triangle"))
@@ -793,6 +797,7 @@ pub fn tab_for(web_view: &WKWebView, window: &BrowserWindowController) -> Retain
     })
 }
 
+/// Runs `action` with the shared controller, once `start` made it.
 fn with_controller(action: impl FnOnce(&WKWebExtensionController)) {
     CONTROLLER.with(|cell| {
         if let Some(controller) = cell.get() {
@@ -801,11 +806,15 @@ fn with_controller(action: impl FnOnce(&WKWebExtensionController)) {
     });
 }
 
+/// A tab of a standard window opened (`tabs.onCreated`).
 pub fn tab_opened(web_view: &WKWebView, window: &BrowserWindowController) {
     let tab = tab_for(web_view, window);
     with_controller(|controller| unsafe { controller.didOpenTab(ProtocolObject::from_ref(&*tab)) });
 }
 
+/// A tab of a standard window closed or left it for another window
+/// (`tabs.onRemoved`); its tab object is dropped, so a later web view at
+/// the same address gets a fresh one.
 pub fn tab_closed(web_view: &WKWebView, window_is_closing: bool) {
     let key = web_view as *const WKWebView as usize;
     if let Some(tab) = TABS.with_borrow_mut(|tabs| tabs.remove(&key)) {
@@ -872,12 +881,15 @@ pub fn tab_changed(web_view: &WKWebView, window: &BrowserWindowController) {
     });
 }
 
+/// A standard window opened (`windows.onCreated`).
 pub fn window_opened(window: &BrowserWindowController) {
     with_controller(|controller| unsafe {
         controller.didOpenWindow(ProtocolObject::from_ref(window))
     });
 }
 
+/// A standard window closed (`windows.onRemoved`); its remembered
+/// selected tab goes with it.
 pub fn window_closed(window: &BrowserWindowController) {
     let window_key = window as *const BrowserWindowController as usize;
     ACTIVE_TABS.with_borrow_mut(|active| active.remove(&window_key));
@@ -886,6 +898,7 @@ pub fn window_closed(window: &BrowserWindowController) {
     });
 }
 
+/// A standard window became key (`windows.onFocusChanged`).
 pub fn window_focused(window: &BrowserWindowController) {
     with_controller(|controller| unsafe {
         controller.didFocusWindow(Some(ProtocolObject::from_ref(window)))
@@ -1520,6 +1533,7 @@ impl ExtensionHost {
         }
     }
 
+    /// The controller's one delegate (`start`).
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
         unsafe { msg_send![super(this), init] }

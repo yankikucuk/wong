@@ -33,6 +33,8 @@ impl SettingsWindowController {
         )]);
     }
 
+    /// The interface language: "System" first, then `Language::ALL` in
+    /// each language's own name (`languageChanged:` reads that order).
     pub(super) fn language_popup(&self, mtm: MainThreadMarker) -> Retained<NSView> {
         let mut languages = vec![text(Text::MenuLanguageSystem)];
         languages.extend(Language::ALL.iter().map(|language| language.native_name()));

@@ -18,12 +18,14 @@
 //!    commands need one of them (as in Chrome), and text fields and pages
 //!    keep plain keys and ⇧.
 //! 4. **Extension commands**: everything else is offered to each loaded
-//!    extension in install order; the first whose command matches runs it
-//!    and the key goes no further.
+//!    extension in load order (usually install order; one turned off and
+//!    on again comes last); the first whose command matches runs it and
+//!    the key goes no further.
 //! 5. **The page** gets the keys no extension took, as before.
 //!
-//! Keys are offered only while a standard browser window is the key
-//! window: never in a private window (extensions never see those), never
+//! With no extension loaded, nothing is offered and the menus are not
+//! walked. Keys are offered only while a standard browser window is the
+//! key window: never in a private window (extensions never see those), never
 //! in Settings or a dialog (the shortcut recorder must get every key).
 //!
 //! The rules are a pure function ([`owner`]) and unit tested.
@@ -36,10 +38,15 @@ use objc2_foundation::MainThreadMarker;
 /// an upper-case letter read as ⇧ plus that letter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyChord {
+    /// The key's characters without modifiers, in lower case.
     pub key: String,
+    /// ⌘ is held.
     pub command: bool,
+    /// ⌥ is held.
     pub option: bool,
+    /// ⌃ is held.
     pub control: bool,
+    /// ⇧ is held (or the key was an upper-case letter).
     pub shift: bool,
 }
 
@@ -56,6 +63,7 @@ impl KeyChord {
         }
     }
 
+    /// A chord from a key string and AppKit's modifier flags.
     fn from_flags(key: &str, flags: NSEventModifierFlags) -> KeyChord {
         KeyChord::new(
             key,

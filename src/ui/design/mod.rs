@@ -41,6 +41,19 @@
 //! - `controls`: builders for the controls that repeat across windows:
 //!   symbol buttons with a tooltip and a spoken label, labels in the type
 //!   scale, keycaps, tags, hairlines, quiet push buttons.
+//! - `shape`: the view that draws one rounded fill, gradient or rim, which
+//!   most of the components below are made of.
+//! - `grouped`: Settings' layout (ADR 0040): section headers, cards of
+//!   rows, navigation rows and help paragraphs.
+//! - `buttons`: filled buttons (secondary, primary, destructive) and the
+//!   shortcut recorder capsule.
+//! - `switch`: the redesign's switch, a toggle button in the palette's
+//!   accent rather than the system's.
+//! - `popup`: the borderless pop-up with its chevron disc, for Settings
+//!   rows and dialog forms.
+//! - `choice_tiles`: a visual choice as thumbnail tiles over captions.
+//! - `icon_tiles`: the gradient tile (navigation) and grey circle
+//!   (settings) that lead a row.
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only

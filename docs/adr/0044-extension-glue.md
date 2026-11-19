@@ -57,8 +57,11 @@ refreshes them when its selected tab changes. Each button reads
 ### 2. Keyboard shortcuts (`ui/extensions/commands.rs`)
 
 A local key-down monitor offers keys to every loaded extension's
-`performCommandForEvent:`, in install order, before AppKit dispatches
-them. Precedence, highest first:
+`performCommandForEvent:`, in load order, before AppKit dispatches
+them. Load order is usually install order, but WebKit reads extensions
+asynchronously at launch and one turned off and on again comes last.
+With no extension loaded the monitor offers nothing and walks no menus.
+Precedence, highest first:
 
 1. **System shortcuts** (⌘Q, ⌘H, ⌘⌥H, ⌘M, ⌘Tab, ⌘`, ⌘Space, ⌘⇧3/4/5,
    ⌘⌥Esc, ⌘⌥D, ⌃⌘Q, ⌃⌘F, ⌃ with an arrow or Space) are never offered.
@@ -145,7 +148,9 @@ empty new tab) no longer covers them.
   `webkit-extension://` origin. WebKit picks a new host at every load, so
   wong takes it from the loaded context, or from
   `last_origin_host`, which the registry keeps when an extension is
-  turned off.
+  turned off. Since every extension has a fixed origin (below), an
+  extension known by neither falls back to that fixed host
+  (`webkit-extension://<id>/`).
 
 WebKit's `State.plist` for the identifier stays; it holds only the name,
 version and last base URL and has no public API.
@@ -169,7 +174,8 @@ version and last base URL and has no public API.
 - A tab put to sleep or rebuilt for another autoplay rule gets a new web
   view, which extensions see as a close and an open
   (`didReplaceTab:withTab:` is not used yet; KNOWN-ISSUES).
-- The key monitor walks the menu bar for every key with ⌘, ⌥ or ⌃
+- While an extension is loaded, the key monitor walks the menu bar for
+  every key with ⌘, ⌥ or ⌃
   (plain typing returns before that), so a shortcut changed in Settings
   is respected at once. On keyboard layouts where macOS adapts a
   built-in shortcut (⌘, read as ⌘Ö on a Turkish keyboard), the adapted

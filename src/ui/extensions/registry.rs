@@ -18,11 +18,15 @@ pub struct ExtensionEntry {
     pub id: String,
     /// The copied folder or `.zip` inside the entry's folder.
     pub file_name: String,
+    /// Whether it is loaded at launch (Settings > Extensions' switch).
     pub enabled: bool,
     /// The host of the extension pages' origin (`webkit-extension://<host>/`)
-    /// when it was last turned off. WebKit picks a new host at every load,
-    /// so removing a turned-off extension needs this to find its pages'
-    /// website data (`data_removal`). Absent while the extension runs.
+    /// when it was last turned off, so removing a turned-off extension
+    /// finds its pages' website data (`data_removal`). Before 2026-11-18
+    /// WebKit picked a new host at every load; since then the host is the
+    /// id (`base_url_for`), so this matters for entries from before that.
+    /// Kept after the extension is turned on again; absent when it was
+    /// never turned off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_origin_host: Option<String>,
     /// Settings > Extensions switch for the service-worker-as-page
@@ -34,6 +38,7 @@ pub struct ExtensionEntry {
     pub background_as_page: bool,
 }
 
+/// The workaround's switch for entries saved without it: on.
 fn background_as_page_by_default() -> bool {
     true
 }
@@ -67,19 +72,23 @@ fn is_single_path_component(name: &str) -> bool {
 /// All installed extensions, in install order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registry {
+    /// The entries, oldest install first.
     pub entries: Vec<ExtensionEntry>,
 }
 
 impl Registry {
+    /// The entry with `id`.
     pub fn get(&self, id: &str) -> Option<&ExtensionEntry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
 
+    /// Adds `entry` at the end, replacing an entry with the same id.
     pub fn add(&mut self, entry: ExtensionEntry) {
         self.entries.retain(|existing| existing.id != entry.id);
         self.entries.push(entry);
     }
 
+    /// Takes the entry with `id` out of the list and returns it.
     pub fn remove(&mut self, id: &str) -> Option<ExtensionEntry> {
         let index = self.entries.iter().position(|entry| entry.id == id)?;
         Some(self.entries.remove(index))
@@ -99,6 +108,7 @@ impl Registry {
         }
     }
 
+    /// Turns the extension `id` on or off for the next loads.
     pub fn set_enabled(&mut self, id: &str, enabled: bool) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
             entry.enabled = enabled;
@@ -127,6 +137,8 @@ pub fn load(path: &Path) -> Registry {
     registry
 }
 
+/// Writes the registry to `path` through a `.partial` file renamed into
+/// place, so a crash mid-write never leaves a half-written list.
 pub fn save(path: &Path, registry: &Registry) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;

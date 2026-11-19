@@ -164,6 +164,10 @@ impl SettingsWindowController {
             .collect()
     }
 
+    /// "Remove All Website Data…": after asking, removes every kind of
+    /// website data of the shared store and every container's, and the
+    /// site icons kept on disk. Private windows' stores are in memory only
+    /// and are left alone.
     pub(super) fn confirm_and_clear_website_data(&self) {
         let mtm = self.mtm();
         let answer = crate::ui::design::dialog_window::Dialog::titled(Text::ClearWebsiteDataTitle)

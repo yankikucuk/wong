@@ -70,6 +70,7 @@ const HEADER_ICON_SIZE: f64 = 24.0;
 pub const ROW_ICON_SIZE: f64 = 16.0;
 /// The switch: a capsule with a round knob.
 pub const SWITCH_WIDTH: f64 = 34.0;
+/// The switch's height; the knob is this tall less twice its inset.
 pub const SWITCH_HEIGHT: f64 = 20.0;
 /// Between the switch's edge and its knob.
 const SWITCH_KNOB_INSET: f64 = space::HAIRLINE;

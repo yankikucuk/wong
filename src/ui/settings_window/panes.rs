@@ -36,6 +36,7 @@ pub enum Pane {
 pub struct SidebarGroup {
     /// The group's header; the first group has none, as in LookAway.
     pub header: Option<Text>,
+    /// The group's panes, top to bottom.
     pub panes: &'static [Pane],
 }
 
@@ -99,6 +100,8 @@ impl Pane {
         }
     }
 
+    /// The pane remembered as `identifier`; `None` for a name no pane has
+    /// (one saved by another version).
     pub fn from_identifier(identifier: &str) -> Option<Pane> {
         Pane::ALL
             .into_iter()
@@ -196,10 +199,12 @@ impl PaneHistory {
         self.position = self.visited.len() - 1;
     }
 
+    /// Whether a pane was shown before this one.
     pub fn can_go_back(&self) -> bool {
         self.position > 0
     }
 
+    /// Whether going back left a pane ahead.
     pub fn can_go_forward(&self) -> bool {
         self.position + 1 < self.visited.len()
     }

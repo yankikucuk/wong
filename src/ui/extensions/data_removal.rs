@@ -15,10 +15,11 @@
 //!   (`services::web_view_configuration::extension_pages_data_store`),
 //!   under the origin `webkit-extension://<host>/`. Since 2026-11-18 the
 //!   host is the extension's id (`super::base_url_for`); before, WebKit
-//!   picked a new random host at every load. wong still takes the host
-//!   from the loaded context's base URL, or from the one remembered in the
+//!   picked a new random host at every load. wong takes the host from the
+//!   loaded context's base URL, or from the one remembered in the
 //!   registry when the extension was turned off
-//!   ([`super::registry::ExtensionEntry::last_origin_host`]).
+//!   ([`super::registry::ExtensionEntry::last_origin_host`]), or else the
+//!   fixed one.
 //!
 //! - **The service-worker-as-page copy** (`super::page_background`,
 //!   ADR 0047) and its remembered outcome: wong's own files next to the
