@@ -21,6 +21,7 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSNotification, NSURL};
 use crate::app::library_menus;
 use crate::app::main_menu;
 use crate::localization::{self, Language};
+use crate::model::launch_arguments;
 use crate::model::session;
 use crate::services::change_notices::{self, Change};
 use crate::services::content_blocking;
@@ -87,14 +88,13 @@ define_class!(
             let mtm = self.mtm();
             // `wong apple.com example.org` opens each address in its own
             // tab, which also makes the app scriptable from a terminal.
-            let initial_inputs: Vec<String> = std::env::args()
-                .skip(1)
-                // Finder passes "-psn_..." to apps started by double-click
-                // on older systems; it is not an address.
-                .filter(|argument| !argument.starts_with("-psn_"))
-                // A debug build's test switch is not an address.
-                .filter(|argument| !is_test_switch(argument))
-                .map(|argument| absolute_if_file(&argument))
+            // Switches (anything starting with "-", in every build, with
+            // the value of a Cocoa "-Name value" switch) are never opened
+            // as addresses: they would become searches.
+            let arguments: Vec<String> = std::env::args().skip(1).collect();
+            let initial_inputs: Vec<String> = launch_arguments::addresses(&arguments)
+                .iter()
+                .map(|argument| absolute_if_file(argument))
                 .collect();
             // Addresses given at launch win; otherwise the windows open at
             // the last quit come back.
@@ -531,24 +531,6 @@ fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
     if !addresses.is_empty() {
         BrowserWindowController::open_in_front_window(&addresses, mtm);
     }
-}
-
-/// What every debug-only test switch starts with.
-#[cfg(debug_assertions)]
-const TEST_SWITCH_PREFIX: &str = "--wong-test-";
-
-/// Whether `argument` is a switch for test runs that only debug builds
-/// know (every `--wong-test-` argument: the test authenticator, the test
-/// certificate, the panel answer; ADR 0048). Such an argument is never
-/// opened as an address, so it can never become a search; release builds
-/// have none.
-fn is_test_switch(argument: &str) -> bool {
-    #[cfg(debug_assertions)]
-    if argument.starts_with(TEST_SWITCH_PREFIX) {
-        return true;
-    }
-    let _ = argument;
-    false
 }
 
 /// A launch argument naming an existing file (`wong notes.html`) becomes

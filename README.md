@@ -1100,6 +1100,7 @@ src/
     library_list.rs          the library's sections and history day headings (tested)
     workspaces.rs            the workspace list and its rules (tested)
     icons.rs                 the icons workspaces and containers pick from (tested)
+    launch_arguments.rs      which launch arguments are addresses: never a switch (tested)
     workspace_themes.rs      workspace gradients and ready-made themes (tested)
     containers.rs            containers (separate cookie jars) and their rules (tested)
     proxies.rs               a store's proxy setting and its checks (tested)

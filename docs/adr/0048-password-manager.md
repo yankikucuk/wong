@@ -764,9 +764,12 @@ Debug builds only, besides the phase 1 switches:
 save panels with the path written in that file (the system's panels draw
 in a process of their own that input posted to wong cannot reach), and
 the reasons auto-fill skipped a page are written to standard error
-(reasons only, never a site, a name or a password). Every `--wong-test-`
-argument is now kept out of the addresses a launch opens; before, an
-unknown one would have been searched for.
+(reasons only, never a site, a name or a password). In every build, an
+argument starting with `-` is never opened as an address
+(`model::launch_arguments`; a Cocoa `-Name value` switch takes its value
+with it), so neither a test switch nor `-AppleLanguages '(en)'` can
+become a search sent to the search engine (security review L1; a debug
+build did that once during the phase 2 GUI check).
 
 ### Not chosen (phase 2)
 
