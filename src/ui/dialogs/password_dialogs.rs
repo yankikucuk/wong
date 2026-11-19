@@ -1,6 +1,7 @@
 //! The password manager's dialogs (project decision 80; ADR 0048,
-//! "Settings > Passwords" and "Import from Bitwarden"): editing a login,
-//! deleting one, and the questions and answers of an import.
+//! "Settings > Passwords", "Import from Bitwarden" and "Phase 2"):
+//! editing a login, deleting one, the questions and answers of an import,
+//! and the warning and answer of an export.
 //!
 //! Like every dialog of wong they are wong's own dialog window
 //! (`design::dialog_window`) with the redesign's fields and switches.
@@ -29,6 +30,7 @@ pub struct EditedLogin {
     pub password: Secret,
     pub all_containers: bool,
     pub subdomains: bool,
+    pub auto_fill: bool,
 }
 
 /// Asks for a login's new user name, password and switches, starting from
@@ -58,12 +60,15 @@ pub fn edit(
     );
     // IP addresses and one-word hosts have no subdomains to cover.
     subdomains.setEnabled(subdomains_allowed(&login.origin));
+    let (auto_fill_row, auto_fill) =
+        dialog::switch_row(text(Text::PasswordEditAutoFillSwitch), login.auto_fill, mtm);
     let accessory = form_with_label_width(
         &[
             (Text::PasswordEditUsername, username.surface),
             (Text::PasswordEditPassword, secret.surface),
             (Text::PasswordEditAllContainers, everywhere_row),
             (Text::PasswordEditSubdomains, subdomains_row),
+            (Text::PasswordEditAutoFill, auto_fill_row),
         ],
         LABEL_WIDTH,
         mtm,
@@ -92,6 +97,7 @@ pub fn edit(
         all_containers: everywhere.state() == NSControlStateValueOn,
         subdomains: subdomains.state() == NSControlStateValueOn
             && subdomains_allowed(&login.origin),
+        auto_fill: auto_fill.state() == NSControlStateValueOn,
     })
 }
 
@@ -210,6 +216,35 @@ pub fn tell_imported(saved: usize, plan: &ImportPlan, failed: bool, mtm: MainThr
         .button(text(Text::PasswordImportKeepFile), ButtonRole::Cancel)
         .run_modal(mtm)
         .is_confirmed()
+}
+
+/// Warns that an export is not encrypted before anything else happens.
+/// `true` to go on (the save panel, then a fresh unlock).
+pub fn confirm_export(mtm: MainThreadMarker) -> bool {
+    Dialog::new(text(Text::PasswordExportTitle))
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
+        .message(text(Text::PasswordExportWarning))
+        .confirm(text(Text::PasswordExportConfirm))
+        .cancel()
+        .run_modal(mtm)
+        .is_confirmed()
+}
+
+/// What an export wrote: `exported` logins to the file named `file`, and
+/// `left_out` damaged or unreadable ones.
+pub fn tell_exported(exported: usize, left_out: usize, file: &str, mtm: MainThreadMarker) {
+    let mut message = text(Text::PasswordExportDone)
+        .replace("{count}", &exported.to_string())
+        .replace("{file}", file);
+    if left_out > 0 {
+        message.push('\n');
+        message
+            .push_str(&text(Text::PasswordExportLeftOut).replace("{count}", &left_out.to_string()));
+    }
+    Dialog::new(text(Text::PasswordExportDoneTitle))
+        .icon(DialogIcon::Warning("exclamationmark.triangle"))
+        .message(&message)
+        .run_modal(mtm);
 }
 
 /// A plain sentence in a dialog with a warning icon.

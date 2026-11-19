@@ -1,14 +1,20 @@
-//! Settings > Passwords (project decision 80, phase 1; ADR 0048,
-//! "Settings > Passwords").
+//! Settings > Passwords (project decision 80, phases 1 and 2; ADR 0048,
+//! "Settings > Passwords" and "Phase 2").
 //!
-//! Three sections (ADR 0040):
+//! Five sections (ADR 0040):
 //!
-//! - **Saved Passwords**, with Import Passwords… and Export Passwords… in its header: a
-//!   search field, then one row per login (site, user name, container;
-//!   Show/Hide, Copy, Edit…, Delete…). Show, Copy and Edit ask the lock
-//!   gate first. A shown password stays in its row for
-//!   [`REVEAL_SECONDS`], until Hide, another pane, or the manager locks;
-//!   a copied one is cleared from the pasteboard after a minute.
+//! - **Saved Passwords**, with Import Passwords… and Export Passwords…
+//!   in its header: a search field, then one row per login (site, user
+//!   name, container, and tags: auto-fill, weak, reused; Show/Hide, Copy,
+//!   Edit…, Delete…). Show, Copy and Edit ask the lock gate first. A shown
+//!   password stays in its row for [`REVEAL_SECONDS`], until Hide, another
+//!   pane, or the manager locks; a copied one is cleared from the
+//!   pasteboard after a minute. Export asks for a fresh unlock, every
+//!   time, after a warning that the file is not encrypted.
+//! - **Security**: Check Passwords (after an unlock), then the counts of
+//!   weak and reused passwords and a switch that shows only those.
+//! - **Password Generator**: length, readable groups, symbols, and an
+//!   example with its strength.
 //! - **Lock**: how long the manager stays unlocked.
 //! - **Never Saved**: the sites answered "Never", per container, each
 //!   with Remove.
@@ -18,12 +24,14 @@
 
 use super::form::{empty_row, note_row};
 use super::*;
+use crate::model::passwords::generator::{GeneratorSettings, SiteRules};
 use crate::model::passwords::import::{self, ImportError, ImportTarget, ParsedImport};
 use crate::model::passwords::lock::LockTimeout;
 use crate::model::passwords::login::{LoginId, LoginMetadata};
 use crate::model::passwords::never_list::NeverEntry;
 use crate::model::passwords::secret::Secret;
-use crate::services::passwords::{self, clipboard};
+use crate::model::passwords::strength::SecurityReport;
+use crate::services::passwords::{self, clipboard, export_file};
 use crate::ui::design::fields;
 use crate::ui::dialogs::password_dialogs::{self, TargetChoice};
 
@@ -35,6 +43,17 @@ const IMPORT_SIZE_LIMIT: u64 = 20 * 1024 * 1024;
 
 /// The longest user name the edit dialog accepts.
 const USERNAME_LIMIT: usize = 512;
+
+/// The lengths the generator's pop-up offers: every fourth from the
+/// shortest to the longest (decision 80, 7A: 12 to 64).
+fn generator_lengths() -> Vec<usize> {
+    (GeneratorSettings::MINIMUM_LENGTH..=GeneratorSettings::MAXIMUM_LENGTH)
+        .step_by(4)
+        .collect()
+}
+
+/// The name an export file is offered under.
+const EXPORT_FILE_NAME: &str = "wong-passwords.csv";
 
 /// A password shown in its row, and which reveal it is (a timer started
 /// for an older one must not hide a newer one).
@@ -48,16 +67,25 @@ impl SettingsWindowController {
     /// The whole pane.
     pub(super) fn passwords_pane(&self, content: &mut PaneContent, mtm: MainThreadMarker) {
         let listing = passwords::with(|manager| manager.listing());
+        let report = passwords::with(|manager| manager.security_report());
         let (import_fill, _) = self.row_button(
             text(Text::SettingsPasswordsImport),
             sel!(importPasswords:),
             mtm,
         );
-        content.section_with(text(Text::SettingsPasswordsTitle), vec![import_fill]);
+        let (export_fill, _) = self.row_button(
+            text(Text::SettingsPasswordsExport),
+            sel!(exportPasswords:),
+            mtm,
+        );
+        content.section_with(
+            text(Text::SettingsPasswordsTitle),
+            vec![import_fill, export_fill],
+        );
         let mut rows = vec![self.password_search_row(mtm)];
         match &listing {
             Ok(listing) => {
-                rows.extend(self.login_rows(&listing.logins, mtm));
+                rows.extend(self.login_rows(&listing.logins, report.as_ref(), mtm));
                 if listing.unreadable > 0 {
                     rows.push(grouped::text_row(
                         &text(Text::SettingsPasswordsUnreadable)
@@ -71,6 +99,12 @@ impl SettingsWindowController {
         }
         rows.push(note_row(Text::SettingsPasswordsNote, mtm));
         content.card(rows);
+
+        content.section(text(Text::SettingsPasswordsSecurityTitle));
+        content.card(self.security_rows(report.as_ref(), mtm));
+
+        content.section(text(Text::SettingsPasswordsGeneratorTitle));
+        content.card(self.generator_rows(mtm));
 
         content.section(text(Text::SettingsPasswordsLockTitle));
         content.card(vec![
@@ -108,10 +142,17 @@ impl SettingsWindowController {
         grouped::content_row(&surface, CONTENT_WIDTH, space::SMALL + 1.0, mtm)
     }
 
-    /// One row per login the search lets through, sorted by site and
-    /// user name; the tags of their buttons index `password_rows`.
-    fn login_rows(&self, logins: &[LoginMetadata], mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+    /// One row per login the search (and the Security filter) lets
+    /// through, sorted by site and user name; the tags of their buttons
+    /// index `password_rows`.
+    fn login_rows(
+        &self,
+        logins: &[LoginMetadata],
+        report: Option<&SecurityReport>,
+        mtm: MainThreadMarker,
+    ) -> Vec<Retained<NSView>> {
         let query = self.ivars().password_query.borrow().trim().to_lowercase();
+        let flagged_only = self.ivars().password_flagged_only.get();
         let mut shown: Vec<&LoginMetadata> = logins
             .iter()
             .filter(|login| {
@@ -119,6 +160,7 @@ impl SettingsWindowController {
                     || login.origin.display_host().contains(&query)
                     || login.username.to_lowercase().contains(&query)
             })
+            .filter(|login| !flagged_only || report.is_none_or(|report| report.flags(&login.id)))
             .collect();
         shown.sort_by(|left, right| {
             left.origin
@@ -137,7 +179,7 @@ impl SettingsWindowController {
         shown
             .iter()
             .enumerate()
-            .map(|(position, login)| self.login_row(login, position, mtm))
+            .map(|(position, login)| self.login_row(login, position, report, mtm))
             .collect()
     }
 
@@ -147,6 +189,7 @@ impl SettingsWindowController {
         &self,
         login: &LoginMetadata,
         position: usize,
+        report: Option<&SecurityReport>,
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
         let revealed = self.ivars().revealed.borrow();
@@ -158,6 +201,9 @@ impl SettingsWindowController {
         let mut subtitle = login_subtitle(login);
         if passwords::with(|manager| manager.is_damaged(&login.id)) {
             subtitle = format!("{subtitle} · {}", text(Text::SettingsPasswordDamaged));
+        }
+        for tag in security_tags(login, report) {
+            subtitle = format!("{subtitle} · {}", text(tag));
         }
         let mut row = Row::new(&host)
             .with_title_weight(Weight::Medium)
@@ -195,6 +241,162 @@ impl SettingsWindowController {
         button.setTag(tag);
         name_row_button(&button, Text::SettingsPasswordDelete, &host);
         row.with_trailing(delete).build(CONTENT_WIDTH, mtm)
+    }
+
+    /// The Security card: Check Passwords until a check was made (it
+    /// needs an unlock), then its counts and the filter.
+    fn security_rows(
+        &self,
+        report: Option<&SecurityReport>,
+        mtm: MainThreadMarker,
+    ) -> Vec<Retained<NSView>> {
+        let mut rows = Vec::new();
+        let (check_fill, _) = self.row_button(
+            text(Text::SettingsPasswordsSecurityCheck),
+            sel!(checkPasswordSecurity:),
+            mtm,
+        );
+        match report {
+            None => {
+                self.ivars().password_flagged_only.set(false);
+                rows.push(
+                    Row::new(text(Text::SettingsPasswordsSecurityUnchecked))
+                        .with_trailing(check_fill)
+                        .build(CONTENT_WIDTH, mtm),
+                );
+            }
+            Some(report) => {
+                let (weak, reused, either) = report.counts();
+                let summary = if either == 0 {
+                    text(Text::SettingsPasswordsSecurityFine)
+                        .replace("{count}", &report.checked.to_string())
+                } else {
+                    text(Text::SettingsPasswordsSecurityCounts)
+                        .replace("{weak}", &weak.to_string())
+                        .replace("{reused}", &reused.to_string())
+                        .replace("{count}", &report.checked.to_string())
+                };
+                rows.push(
+                    Row::new(&summary)
+                        .with_title_weight(Weight::Medium)
+                        .with_trailing(check_fill)
+                        .build(CONTENT_WIDTH, mtm),
+                );
+                if either > 0 {
+                    rows.push(self.switch_row(
+                        text(Text::SettingsPasswordsSecurityFilter),
+                        None,
+                        self.ivars().password_flagged_only.get(),
+                        sel!(passwordSecurityFilterToggled:),
+                        mtm,
+                    ));
+                }
+            }
+        }
+        rows.push(note_row(Text::SettingsPasswordsSecurityNote, mtm));
+        rows
+    }
+
+    /// The generator's card: length, groups, symbols, and an example made
+    /// with them (no unlock: it shows nothing saved).
+    fn generator_rows(&self, mtm: MainThreadMarker) -> Vec<Retained<NSView>> {
+        let current = passwords::with(|manager| manager.generator_settings());
+        let lengths = generator_lengths();
+        let titles: Vec<String> = lengths.iter().map(usize::to_string).collect();
+        let title_refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let selected = lengths
+            .iter()
+            .position(|length| *length >= current.length)
+            .unwrap_or(0);
+        let popup = self.popup(&title_refs, selected, sel!(generatorLengthChanged:), mtm);
+        let mut rows = vec![
+            self.popup_row(
+                Text::SettingsPasswordsGeneratorLength,
+                Some(Text::SettingsPasswordsGeneratorLengthSubtitle),
+                popup,
+                mtm,
+            ),
+            self.switch_row(
+                text(Text::SettingsPasswordsGeneratorGroups),
+                Some(Text::SettingsPasswordsGeneratorGroupsSubtitle),
+                current.groups,
+                sel!(generatorGroupsToggled:),
+                mtm,
+            ),
+            self.switch_row(
+                text(Text::SettingsPasswordsGeneratorSymbols),
+                Some(Text::SettingsPasswordsGeneratorSymbolsSubtitle),
+                current.symbols,
+                sel!(generatorSymbolsToggled:),
+                mtm,
+            ),
+        ];
+        if let Some(example) = passwords::with(|manager| manager.generate(&SiteRules::default())) {
+            let line = text(Text::SettingsPasswordsGeneratorExample)
+                .replace("{password}", example.password.expose())
+                .replace("{bits}", &format!("{:.0}", example.bits.floor()));
+            let label = controls::label(&line, type_size::BODY, Weight::Regular, mtm);
+            label.setFont(Some(&controls::monospaced_font(
+                type_size::BODY,
+                Weight::Regular,
+            )));
+            label.setSelectable(true);
+            rows.push(grouped::content_row(
+                &label,
+                CONTENT_WIDTH,
+                space::MEDIUM,
+                mtm,
+            ));
+        }
+        rows.push(note_row(Text::SettingsPasswordsGeneratorNote, mtm));
+        rows
+    }
+
+    /// The generator's length pop-up chose the item at `index`.
+    pub(super) fn change_generator_length(&self, index: isize) {
+        let Some(length) = usize::try_from(index)
+            .ok()
+            .and_then(|index| generator_lengths().get(index).copied())
+        else {
+            return;
+        };
+        self.update_generator(|generator| generator.length = length);
+    }
+
+    /// The generator's groups switch.
+    pub(super) fn change_generator_groups(&self, on: bool) {
+        self.update_generator(|generator| generator.groups = on);
+    }
+
+    /// The generator's symbols switch.
+    pub(super) fn change_generator_symbols(&self, on: bool) {
+        self.update_generator(|generator| generator.symbols = on);
+    }
+
+    fn update_generator(&self, change: impl FnOnce(&mut GeneratorSettings)) {
+        passwords::with(|manager| {
+            let mut generator = manager.generator_settings();
+            change(&mut generator);
+            manager.set_generator_settings(generator);
+        });
+        self.rebuild();
+    }
+
+    /// Check Passwords: after the lock gate, every password is read once,
+    /// judged and hashed in memory (`PasswordManager::check_security`).
+    pub(super) fn check_password_security(&self) {
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.check_security(text(Text::PasswordReasonSecurity), move |_made| {
+                controller.rebuild();
+            });
+        });
+    }
+
+    /// The Security filter switch.
+    pub(super) fn filter_flagged_passwords(&self, on: bool) {
+        self.ivars().password_flagged_only.set(on);
+        self.rebuild();
     }
 
     /// "Stay unlocked for" with its pop-up.
@@ -415,6 +617,7 @@ impl SettingsWindowController {
             changed.username = edited.username.trim().to_string();
             changed.all_containers = edited.all_containers;
             changed.subdomains = edited.subdomains;
+            changed.auto_fill = edited.auto_fill;
             let result = passwords::with(|manager| {
                 manager.update_metadata(&changed)?;
                 if !edited.password.same_as(password) {
@@ -542,6 +745,45 @@ impl SettingsWindowController {
         });
     }
 
+    /// Export Passwords…: the warning that the file is not encrypted, the
+    /// place to save it, a fresh unlock (asked every time, even while
+    /// unlocked), then the file, readable by the user only.
+    pub(super) fn export_passwords(&self) {
+        let mtm = self.mtm();
+        if !password_dialogs::confirm_export(mtm) {
+            return;
+        }
+        let Some(path) = choose_export_destination(mtm) else {
+            return;
+        };
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.export(text(Text::PasswordReasonExport), move |export| {
+                if let Some(export) = export {
+                    controller.finish_export(&path, &export);
+                }
+                // The text, with every password, is wiped as it drops.
+            });
+        });
+    }
+
+    fn finish_export(&self, path: &std::path::Path, export: &passwords::ExportText) {
+        let mtm = self.mtm();
+        if export_file::write_private(path, export.bytes()).is_err() {
+            password_dialogs::tell(
+                Text::PasswordExportFailedTitle,
+                text(Text::PasswordExportFailed),
+                mtm,
+            );
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        password_dialogs::tell_exported(export.exported, export.left_out, &name, mtm);
+    }
+
     fn finish_import(&self, parsed: &ParsedImport, target: &ImportTarget, path: &std::path::Path) {
         let mtm = self.mtm();
         let (plan, (saved, error)) = passwords::with(|manager| {
@@ -554,6 +796,24 @@ impl SettingsWindowController {
             move_to_trash(path);
         }
     }
+}
+
+/// The tags a login's row adds: auto-fill when it is on, weak and reused
+/// when the last check found so.
+fn security_tags(login: &LoginMetadata, report: Option<&SecurityReport>) -> Vec<Text> {
+    let mut tags = Vec::new();
+    if login.auto_fill {
+        tags.push(Text::PasswordTagAutoFill);
+    }
+    if let Some(report) = report {
+        if report.weak.contains_key(&login.id) {
+            tags.push(Text::PasswordTagWeak);
+        }
+        if report.reused.contains(&login.id) {
+            tags.push(Text::PasswordTagReused);
+        }
+    }
+    tags
 }
 
 /// The user name and where the login applies, for its row.
@@ -633,8 +893,69 @@ fn import_targets() -> Vec<TargetChoice> {
     choices
 }
 
+/// Where the user saves an export: a save panel that starts in the
+/// Downloads folder, not in Documents or on the Desktop, which iCloud may
+/// sync. The user may still choose a synced folder; the panel and the
+/// warning before it say not to.
+fn choose_export_destination(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(answer) = test_panel_answer() {
+        return answer;
+    }
+    let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+    panel.setMessage(Some(&NSString::from_str(text(
+        Text::PasswordExportPanelMessage,
+    ))));
+    panel.setNameFieldStringValue(&NSString::from_str(EXPORT_FILE_NAME));
+    panel.setCanCreateDirectories(true);
+    let downloads = objc2_foundation::NSFileManager::defaultManager()
+        .URLsForDirectory_inDomains(
+            objc2_foundation::NSSearchPathDirectory::DownloadsDirectory,
+            objc2_foundation::NSSearchPathDomainMask::UserDomainMask,
+        )
+        .firstObject();
+    if let Some(downloads) = downloads {
+        panel.setDirectoryURL(Some(&downloads));
+    }
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return None;
+    }
+    panel
+        .URL()
+        .and_then(|url| url.path())
+        .map(|path| std::path::PathBuf::from(path.to_string()))
+}
+
+/// The launch argument that answers this pane's open and save panels in a
+/// debug build.
+#[cfg(debug_assertions)]
+const TEST_PANEL_ARGUMENT: &str = "--wong-test-panel-answer=";
+
+/// Debug builds only: when started with `--wong-test-panel-answer=<file>`,
+/// the import and export panels of this pane are not shown; the path
+/// written in `<file>` is the answer (an empty file is "cancelled"). The
+/// system's panels draw in a process of their own, which input posted to
+/// wong cannot reach, so a test run could not otherwise pick its fake
+/// fixtures. `None` when the argument is not given (the panel shows).
+#[cfg(debug_assertions)]
+fn test_panel_answer() -> Option<Option<std::path::PathBuf>> {
+    let file = std::env::args().find_map(|argument| {
+        argument
+            .strip_prefix(TEST_PANEL_ARGUMENT)
+            .map(std::path::PathBuf::from)
+    })?;
+    let answer = std::fs::read_to_string(file).unwrap_or_default();
+    let answer = answer.trim();
+    eprintln!("wong test panel answer: {answer}");
+    Some((!answer.is_empty()).then(|| std::path::PathBuf::from(answer)))
+}
+
 /// The export file the user picks.
 fn choose_export_file(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(answer) = test_panel_answer() {
+        return answer;
+    }
     let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
     panel.setCanChooseDirectories(false);
     panel.setAllowsMultipleSelection(false);
@@ -714,12 +1035,52 @@ mod tests {
     }
 
     #[test]
+    fn generator_lengths_run_from_12_to_64() {
+        let lengths = generator_lengths();
+        assert_eq!(lengths.first(), Some(&12));
+        assert_eq!(lengths.last(), Some(&64));
+        assert!(lengths.contains(&GeneratorSettings::DEFAULT.length));
+    }
+
+    #[test]
+    fn rows_carry_their_tags() {
+        use crate::model::passwords::login::LoginId;
+        use crate::model::passwords::origin::Origin;
+        let mut login = LoginMetadata::new(
+            LoginId::from_random_bytes([1; 16]),
+            Origin::parse("https://example.com").unwrap(),
+            "alice",
+            "",
+            1,
+        );
+        assert!(security_tags(&login, None).is_empty());
+        login.auto_fill = true;
+        let report = SecurityReport::from_checks([
+            (
+                login.id.clone(),
+                Some(crate::model::passwords::strength::Weakness::Short),
+                1,
+            ),
+            (LoginId::from_random_bytes([2; 16]), None, 1),
+        ]);
+        assert_eq!(
+            security_tags(&login, Some(&report)),
+            [
+                Text::PasswordTagAutoFill,
+                Text::PasswordTagWeak,
+                Text::PasswordTagReused
+            ]
+        );
+    }
+
+    #[test]
     fn edits_without_a_password_are_refused() {
         let edited = password_dialogs::EditedLogin {
             username: "alice".to_string(),
             password: Secret::new(String::new()),
             all_containers: false,
             subdomains: false,
+            auto_fill: false,
         };
         assert_eq!(edit_problem(&edited), Some(Text::PasswordEditEmpty));
         let fine = password_dialogs::EditedLogin {

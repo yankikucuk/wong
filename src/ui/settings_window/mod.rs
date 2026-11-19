@@ -201,6 +201,42 @@ define_class!(
             self.rebuild();
         }
 
+        /// Export Passwords… (decision 80, 8A).
+        #[unsafe(method(exportPasswords:))]
+        fn export_passwords_action(&self, _sender: Option<&AnyObject>) {
+            self.export_passwords();
+        }
+
+        /// Check Passwords: the weak and reused check.
+        #[unsafe(method(checkPasswordSecurity:))]
+        fn check_password_security_action(&self, _sender: Option<&AnyObject>) {
+            self.check_password_security();
+        }
+
+        /// "Show only weak and reused".
+        #[unsafe(method(passwordSecurityFilterToggled:))]
+        fn password_security_filter_toggled(&self, sender: &NSButton) {
+            self.filter_flagged_passwords(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        /// The generator's length pop-up.
+        #[unsafe(method(generatorLengthChanged:))]
+        fn generator_length_changed(&self, sender: &NSPopUpButton) {
+            self.change_generator_length(sender.indexOfSelectedItem());
+        }
+
+        /// The generator's readable-groups switch.
+        #[unsafe(method(generatorGroupsToggled:))]
+        fn generator_groups_toggled(&self, sender: &NSButton) {
+            self.change_generator_groups(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
+        /// The generator's symbols switch.
+        #[unsafe(method(generatorSymbolsToggled:))]
+        fn generator_symbols_toggled(&self, sender: &NSButton) {
+            self.change_generator_symbols(sender.state() == objc2_app_kit::NSControlStateValueOn);
+        }
+
         /// Import Passwords… (Bitwarden, Chrome, Firefox, Safari).
         #[unsafe(method(importPasswords:))]
         fn import_passwords_action(&self, _sender: Option<&AnyObject>) {
@@ -807,6 +843,8 @@ pub struct SettingsWindowState {
     never_rows: RefCell<Vec<crate::model::passwords::never_list::NeverEntry>>,
     revealed: RefCell<Option<passwords_pane::Revealed>>,
     reveal_generation: Cell<u64>,
+    /// Settings > Passwords > Security: show only weak and reused logins.
+    password_flagged_only: Cell<bool>,
 }
 
 thread_local! {
@@ -910,6 +948,7 @@ impl SettingsWindowController {
             never_rows: RefCell::new(Vec::new()),
             revealed: RefCell::new(None),
             reveal_generation: Cell::new(0),
+            password_flagged_only: Cell::new(false),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         let window = unsafe {
@@ -1046,11 +1085,13 @@ impl SettingsWindowController {
 }
 
 /// The password manager locked: a password shown in Settings > Passwords
-/// is hidden at once (decision 80, 2A).
+/// is hidden at once (decision 80, 2A), and so is the weak and reused
+/// check, which the manager has dropped.
 pub fn passwords_locked() {
     CONTROLLER.with(|cell| {
         if let Some(controller) = cell.get() {
             controller.hide_revealed_password();
+            controller.rebuild();
         }
     });
 }
