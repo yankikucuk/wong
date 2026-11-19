@@ -951,7 +951,8 @@ fn test_panel_answer() -> Option<Option<std::path::PathBuf>> {
     })?;
     let answer = std::fs::read_to_string(file).unwrap_or_default();
     let answer = answer.trim();
-    eprintln!("wong test panel answer: {answer}");
+    // The path is not logged: a test log should not hold where files are.
+    eprintln!("wong test panel answer used");
     Some((!answer.is_empty()).then(|| std::path::PathBuf::from(answer)))
 }
 
