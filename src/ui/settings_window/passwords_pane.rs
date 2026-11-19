@@ -455,8 +455,17 @@ impl SettingsWindowController {
     }
 
     /// The "Copy the code after filling a password" switch.
+    /// Turning it on asks for a fresh unlock (security review L6); refused,
+    /// the switch goes back.
     pub(super) fn change_code_copy_after_fill(&self, on: bool) {
-        passwords::with(|manager| manager.set_copies_code_after_fill(on));
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.set_copies_code_after_fill(
+                on,
+                text(Text::PasswordReasonCodeCopyAfterFill),
+                move |_| controller.rebuild(),
+            );
+        });
     }
 
     /// Import Codes…: a Google Authenticator export.

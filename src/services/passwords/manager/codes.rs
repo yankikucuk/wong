@@ -26,6 +26,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{PasswordManager, now_seconds, with};
 use crate::model::passwords::codes::access::{
     Authentication, CodeLock, CodeRead, FillGrant, authentication_for,
+    enabling_copy_needs_authentication,
 };
 use crate::model::passwords::codes::record::CodeMetadata;
 use crate::model::passwords::codes::totp::{self, CurrentCode};
@@ -111,7 +112,29 @@ impl PasswordManager {
         self.copy_after_fill.get()
     }
 
-    pub fn set_copies_code_after_fill(&self, on: bool) {
+    /// Switches the copy after a password fill. Turning it on asks for a
+    /// fresh authentication first (`enabling_copy_needs_authentication`);
+    /// `then` gets whether the switch now has the value asked for.
+    pub fn set_copies_code_after_fill(
+        &self,
+        on: bool,
+        reason: &str,
+        then: impl FnOnce(bool) + 'static,
+    ) {
+        if !enabling_copy_needs_authentication(self.copy_after_fill.get(), on) {
+            self.apply_copy_after_fill(on);
+            then(true);
+            return;
+        }
+        self.gate.with_fresh_access(reason, move |allowed| {
+            if allowed {
+                with(|manager| manager.apply_copy_after_fill(on));
+            }
+            then(allowed);
+        });
+    }
+
+    fn apply_copy_after_fill(&self, on: bool) {
         self.copy_after_fill.set(on);
         if self.persists_settings {
             settings::set_verification_code_copy_after_fill(on);
@@ -634,6 +657,17 @@ mod tests {
         assert_eq!(prompts.get(), 1);
         with(|manager| manager.set_code_lock(CodeLock::AskEveryTime, "lock", |done| assert!(done)));
         assert_eq!(prompts.get(), 1, "making it stricter needs nothing");
+    }
+
+    #[test]
+    fn turning_the_copy_back_on_asks_first() {
+        let (_, prompts) = setup(CodeLock::AskEveryTime);
+        with(|manager| manager.set_copies_code_after_fill(false, "copy", |done| assert!(done)));
+        assert_eq!(prompts.get(), 0, "turning it off needs nothing");
+        assert!(!with(|manager| manager.copies_code_after_fill()));
+        with(|manager| manager.set_copies_code_after_fill(true, "copy", |done| assert!(done)));
+        assert_eq!(prompts.get(), 1);
+        assert!(with(|manager| manager.copies_code_after_fill()));
     }
 
     #[test]

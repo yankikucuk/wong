@@ -1298,5 +1298,8 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeImportNoLogins => "Kodların bağlanacağı kayıtlı bir giriş henüz yok.",
         Text::CodeImportNothing => "Bu dışa aktarımda wong'un desteklediği bir kod yok.",
         Text::CodeAddContinue => "Devam",
+        Text::PasswordReasonCodeCopyAfterFill => {
+            "şifre doldurulunca doğrulama kodlarını kopyalamak"
+        }
     }
 }

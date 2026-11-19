@@ -65,6 +65,14 @@ impl CodeLock {
     }
 }
 
+/// Whether changing the "copy the code after a password fill" switch from
+/// `from` to `to` needs a fresh authentication first: turning it on puts
+/// codes on the pasteboard without a prompt, so it weakens the lock like a
+/// longer timeout does (security review L6). Turning it off needs nothing.
+pub fn enabling_copy_needs_authentication(from: bool, to: bool) -> bool {
+    !from && to
+}
+
 /// Why a code is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodeRead {
@@ -304,6 +312,14 @@ mod tests {
             filled: true,
             has_code: true,
         }
+    }
+
+    #[test]
+    fn only_turning_the_copy_on_asks() {
+        assert!(enabling_copy_needs_authentication(false, true));
+        assert!(!enabling_copy_needs_authentication(true, false));
+        assert!(!enabling_copy_needs_authentication(true, true));
+        assert!(!enabling_copy_needs_authentication(false, false));
     }
 
     #[test]

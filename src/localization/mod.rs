@@ -1112,6 +1112,7 @@ pub enum Text {
     CodeImportNoLogins,
     CodeImportNothing,
     CodeAddContinue,
+    PasswordReasonCodeCopyAfterFill,
 }
 
 thread_local! {
