@@ -17,6 +17,9 @@ Status: accepted
   wong as the default browser; `application:openURLs:` opens them as tabs.
 - No entitlements: wong is not sandboxed (Developer ID distribution does not
   require it) and WebKit's JIT runs in Apple's web content processes.
+  Updated: the hardened runtime needs `packaging/wong.entitlements` for
+  the camera, the microphone and location, which sites use only when the
+  user allows it (decision 31); wong is still not sandboxed.
 
 ## Distribution (project decision 22)
 
