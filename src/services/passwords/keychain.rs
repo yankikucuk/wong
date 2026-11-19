@@ -90,6 +90,8 @@ pub struct KeychainStore {
 }
 
 impl KeychainStore {
+    /// The store of this build's service ([`service_name`]). A debug build
+    /// also switches the Keychain's own prompts off here.
     pub fn new() -> KeychainStore {
         #[cfg(debug_assertions)]
         silence_keychain_prompts();

@@ -51,6 +51,7 @@ impl NeverList {
         NeverList { entries }
     }
 
+    /// The list as the settings store it, sorted.
     pub fn to_json(&self) -> String {
         let entries: Vec<&NeverEntry> = self.entries.iter().collect();
         serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
@@ -86,6 +87,7 @@ impl NeverList {
         self.entries.iter()
     }
 
+    /// Whether no site was answered "Never".
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

@@ -69,6 +69,7 @@ pub struct MigrationSkips {
 }
 
 impl MigrationSkips {
+    /// Every entry skipped, whatever the reason.
     pub fn total(&self) -> usize {
         self.hotp + self.unsupported + self.bad_secret + self.malformed
     }

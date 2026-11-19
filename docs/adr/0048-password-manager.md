@@ -5,8 +5,9 @@ Status: phase 1 built (project decision 80, answers 1A to 8A); the
 findings of its independent security review (M1 to M5, L1 to L11) are
 fixed, see "Security review". Phase 2 (generator, per-site auto-fill,
 weak and reused warnings, Chrome, Firefox and Safari CSV imports, export;
-decision 81) is built, see "Phase 2", and waits for its own independent
-security review before it is merged. Phase 3 (verification codes, and
+decision 81) is built and merged; the findings of its own independent
+security review (H1, M1 to M3, L1 to L7) are fixed, see "Security review
+(phase 2)". Phase 3 (verification codes, and
 what wong says about passkeys; decisions 82 and 83) is
 [ADR 0049](0049-verification-codes-and-passkeys.md).
 
@@ -369,7 +370,7 @@ close button for "not now".
   logins.
 
 Phase 1 has no automatic fill. Its two triggers are the field menu and
-⌘\\ (View > Fill Password, listed in Settings > Shortcuts). On layouts
+⌘\\ (Edit > Fill Password, listed in Settings > Shortcuts). On layouts
 where `\` needs Option (Turkish Q, for example), the shortcut is pressed
 as ⌘⌥ plus the key that types `\`. Phase 2 adds an opt-in auto-fill per
 login under its own rules (see "Phase 2").

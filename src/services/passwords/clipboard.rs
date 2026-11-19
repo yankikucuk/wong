@@ -1,5 +1,7 @@
-//! Copying a password to the pasteboard, from Settings only (ADR 0048,
-//! "Data flow").
+//! Copying a password or a verification code to the pasteboard (ADR 0048,
+//! "Data flow"; ADR 0049, "Delivery"): Copy and Copy Code in Settings >
+//! Passwords, and the copy of a login's code right after a password fill
+//! the user chose.
 //!
 //! The copy stays on this Mac (`NSPasteboardContentsCurrentHostOnly`, so
 //! Universal Clipboard does not carry it to other devices).

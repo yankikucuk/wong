@@ -336,6 +336,7 @@ impl PasswordManager {
         settings::password_generator()
     }
 
+    /// Stores the generator's settings, kept within their limits.
     pub fn set_generator_settings(&self, generator: GeneratorSettings) {
         settings::set_password_generator(generator.clamped());
     }
@@ -440,10 +441,14 @@ impl PasswordManager {
         self.gate.is_unlocked()
     }
 
+    /// How long the manager stays unlocked after an authentication.
     pub fn lock_timeout(&self) -> LockTimeout {
         self.gate.timeout()
     }
 
+    /// Stores `timeout` and applies it to the unlock in progress too. A
+    /// longer one weakens the lock: the caller asks the gate first
+    /// (security review L10).
     pub fn set_lock_timeout(&self, timeout: LockTimeout) {
         settings::set_password_lock_timeout(timeout);
         self.gate.set_timeout(timeout);

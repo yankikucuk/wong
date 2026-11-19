@@ -19,7 +19,8 @@
 //!
 //! The same bar carries a short note with only its close button (phase 3,
 //! ADR 0049): "Code copied" after a password fill copied the login's
-//! verification code ([`PasswordBar::show_note`]).
+//! verification code, or "Code not copied" when the one authentication
+//! asked for the code was refused ([`PasswordBar::show_note`]).
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -256,6 +257,7 @@ impl PasswordBar {
         !self.root.isHidden() && self.answers.iter().all(|answer| answer.isHidden())
     }
 
+    /// Hides the bar, whatever it shows.
     pub fn hide(&self) {
         self.root.setHidden(true);
     }

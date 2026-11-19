@@ -635,7 +635,7 @@ impl BrowserWindowController {
 
     // MARK: Filling
 
-    /// View > Fill Password (⌘\): the field menu at the login field that
+    /// Edit > Fill Password (⌘\): the field menu at the login field that
     /// had focus last, or for the page itself when none did.
     pub(super) fn fill_password_command(&self) {
         let Some(web_view) = self.selected_web_view() else {

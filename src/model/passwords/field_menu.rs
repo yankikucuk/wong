@@ -78,6 +78,7 @@ impl GeneratorChoice {
         format!("{}:{action}", self.generation)
     }
 
+    /// The choice an item's text stands for, or `None` for anything else.
     pub fn decode(text: &str) -> Option<GeneratorChoice> {
         let (generation, action) = text.split_once(':')?;
         let action = match action {
@@ -122,6 +123,8 @@ impl CodeChoice {
         format!("{}:{action}:{}", self.generation, self.login.as_str())
     }
 
+    /// The choice an item's text stands for, or `None` for anything else
+    /// (a part more or less, an unknown action, a malformed id).
     pub fn decode(text: &str) -> Option<CodeChoice> {
         let mut parts = text.split(':');
         let generation = parts.next()?.parse().ok()?;

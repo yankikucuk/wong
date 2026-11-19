@@ -45,6 +45,8 @@ pub const GROUP_SEPARATOR: char = '-';
 /// The longest a readable group is.
 pub const GROUP_SIZE: usize = 6;
 
+/// The letters and digits a random run draws from (the readable groups
+/// use their own, smaller sets without look-alikes).
 pub const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
 pub const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 pub const DIGITS: &str = "0123456789";
@@ -64,18 +66,22 @@ const ATTEMPTS: usize = 1000;
 pub struct CharacterSet(BTreeSet<char>);
 
 impl CharacterSet {
+    /// The set of the characters in `characters`.
     pub fn of(characters: &str) -> CharacterSet {
         CharacterSet(characters.chars().collect())
     }
 
+    /// How many characters a position drawn from this set can be.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether the set has no character (a rule nothing can meet).
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
+    /// Whether `character` is in the set.
     pub fn contains(&self, character: char) -> bool {
         self.0.contains(&character)
     }
@@ -85,10 +91,12 @@ impl CharacterSet {
         self.0.iter().nth(index).copied()
     }
 
+    /// Every character of either set.
     pub fn union(&self, other: &CharacterSet) -> CharacterSet {
         CharacterSet(self.0.union(&other.0).copied().collect())
     }
 
+    /// The characters both sets hold.
     pub fn intersection(&self, other: &CharacterSet) -> CharacterSet {
         CharacterSet(self.0.intersection(&other.0).copied().collect())
     }
@@ -117,6 +125,7 @@ pub struct GeneratorSettings {
 }
 
 impl GeneratorSettings {
+    /// The shortest and longest length Settings offers (decision 80, 7A).
     pub const MINIMUM_LENGTH: usize = 12;
     pub const MAXIMUM_LENGTH: usize = 64;
     /// Decision 80, 7A.

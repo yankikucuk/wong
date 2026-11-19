@@ -43,6 +43,8 @@ pub const KEYED_HASH_BYTES: usize = 32;
 pub struct EphemeralKey([u8; KEYED_HASH_BYTES]);
 
 impl EphemeralKey {
+    /// A new key from the system's secure random source; the error is
+    /// its status code.
     pub fn new() -> Result<EphemeralKey, i32> {
         let mut key = [0u8; KEYED_HASH_BYTES];
         fill(&mut key)?;

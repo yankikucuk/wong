@@ -9,7 +9,8 @@
 //!   Copy, Edit…, Delete…, and Add Code… for a login without a code). A
 //!   login with a verification code has a second row under it: the code's
 //!   issuer, account and kind, with Copy Code, Replace… and Delete Code…
-//!   (phase 3, ADR 0049). Show, Copy and Edit ask the lock gate first;
+//!   (phase 3, ADR 0049). Show, Copy, Edit and Delete ask the lock gate
+//!   first;
 //!   Copy Code asks the code lock (by default a fresh Touch ID). A shown
 //!   password stays in its row for [`REVEAL_SECONDS`], until Hide, another
 //!   pane, or the manager locks; a copied one is cleared from the

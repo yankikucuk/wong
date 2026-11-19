@@ -50,6 +50,7 @@ impl Secret {
         }
     }
 
+    /// Whether the password is empty (nothing typed).
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }

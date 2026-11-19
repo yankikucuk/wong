@@ -59,6 +59,7 @@ impl Origin {
         Origin::from_parts(scheme, host, port)
     }
 
+    /// The scheme in lower case.
     pub fn scheme(&self) -> &str {
         &self.scheme
     }
@@ -68,6 +69,7 @@ impl Origin {
         &self.host
     }
 
+    /// The port, written out even when it is the scheme's default.
     pub fn port(&self) -> u16 {
         self.port
     }

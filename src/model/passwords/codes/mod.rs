@@ -92,6 +92,8 @@ impl CodeKind {
         }
     }
 
+    /// The kind a record's name stands for, exactly as [`Self::name`]
+    /// writes it.
     pub fn from_name(name: &str) -> Option<CodeKind> {
         match name {
             "totp" => Some(CodeKind::Totp),
@@ -176,10 +178,12 @@ impl CodeParameters {
         }
     }
 
+    /// TOTP or Steam Guard.
     pub fn kind(&self) -> CodeKind {
         self.kind
     }
 
+    /// The HMAC hash (always SHA-1 for Steam).
     pub fn algorithm(&self) -> Algorithm {
         self.algorithm
     }

@@ -1,6 +1,8 @@
 //! wong's password manager, the system side (project decision 80,
-//! ADR 0048): the Keychain store, the LocalAuthentication prompt, the
-//! events that lock it, and copying to the pasteboard. The rules are in
+//! ADR 0048 and 0049): the Keychain store, the LocalAuthentication
+//! prompt, the events that lock it, copying to the pasteboard, the system
+//! random source and HMAC, the private export file, and reading QR codes
+//! with Vision. The rules are in
 //! `model::passwords`; the page script, the bar, the field menu and the
 //! Settings pane are in `ui`.
 //!

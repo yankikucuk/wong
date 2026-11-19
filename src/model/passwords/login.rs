@@ -32,6 +32,7 @@ impl LoginId {
         well_formed.then(|| LoginId(text.to_string()))
     }
 
+    /// The id as the Keychain item's account holds it.
     pub fn as_str(&self) -> &str {
         &self.0
     }

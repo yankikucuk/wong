@@ -10,12 +10,15 @@
 //! - `save_offer`: what the bar offers after a submit (save, update,
 //!   nothing), and `never_list`: the sites answered "Never".
 //! - `frames`: which frames are listened to and filled.
+//! - `field_menu`: when the field menu may open and which choice in it
+//!   counts (generations, the 400 ms grace, the pause after a dismissal).
 //! - `page_messages`: reading what the form script posts.
 //! - `lock`: the unlock timeout and the gate in front of every password.
 //! - `secret`: a password in memory, wiped when dropped.
 //! - `store`, `keychain_record`: the store trait, an in-memory store for
 //!   tests, and how metadata is written into a Keychain item.
-//! - `import`: Bitwarden's JSON and CSV exports.
+//! - `import`: Bitwarden's JSON export and the CSV exports of Bitwarden,
+//!   Chrome, Firefox and Safari.
 //! - `generator`, `password_rules`: new passwords and the site rules they
 //!   follow (phase 2).
 //! - `export`: the CSV export (phase 2).

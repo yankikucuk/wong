@@ -188,6 +188,7 @@ pub struct LockGate<C: Clock, A: Authenticator> {
 }
 
 impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
+    /// A locked gate: nothing is unlocked until the first authentication.
     pub fn new(clock: C, authenticator: A, timeout: LockTimeout) -> LockGate<C, A> {
         LockGate {
             state: Rc::new(RefCell::new(LockState::default())),
@@ -275,6 +276,7 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
             .is_unlocked(self.clock.now(), self.timeout.get())
     }
 
+    /// The timeout in force.
     pub fn timeout(&self) -> LockTimeout {
         self.timeout.get()
     }
