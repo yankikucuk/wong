@@ -139,6 +139,19 @@ impl LockState {
         })
     }
 
+    /// A request that must authenticate now, unlocked or not ("every
+    /// time" for one operation: an export). Refused while another prompt
+    /// is on screen, like any request.
+    pub fn request_fresh(&mut self) -> Access {
+        if self.asking {
+            return Access::Busy;
+        }
+        self.asking = true;
+        Access::Ask(Ticket {
+            generation: self.generation,
+        })
+    }
+
     /// The answer to the authentication `ticket` started. Returns whether
     /// the request that asked may go ahead.
     pub fn finish(&mut self, ticket: Ticket, passed: bool, now: Instant) -> bool {
@@ -182,6 +195,27 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
     pub fn with_access(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
         let now = self.clock.now();
         let access = self.state.borrow_mut().request(now, self.timeout.get());
+        self.answer(access, reason, then);
+    }
+
+    /// Like [`Self::with_access`], but always asks, even while unlocked:
+    /// for an operation that hands out every password at once (an
+    /// export, decision 80, 8A). A passed prompt also unlocks the gate
+    /// for the usual time, as any authentication does.
+    pub fn with_fresh_access(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
+        let access = self.state.borrow_mut().request_fresh();
+        self.answer(access, reason, then);
+    }
+
+    /// Calls `then(true)` only when the gate is open now, never asking:
+    /// for what must not prompt on its own (auto-fill on page load).
+    pub fn if_unlocked(&self, then: impl FnOnce(bool)) {
+        then(self.is_unlocked());
+    }
+
+    /// Hands `access` to `then`, asking the authenticator first when it
+    /// says so.
+    fn answer(&self, access: Access, reason: &str, then: impl FnOnce(bool) + 'static) {
         match access {
             Access::Granted => then(true),
             Access::Busy => then(false),
@@ -321,6 +355,60 @@ mod tests {
         harness.wait(60);
         harness.request();
         assert_eq!(harness.prompts(), 1, "15 minutes are over");
+    }
+
+    #[test]
+    fn a_fresh_request_asks_even_while_unlocked() {
+        let harness = Harness::new(LockTimeout::Minutes(60));
+        harness.request();
+        harness.answer(true);
+        assert!(harness.gate.is_unlocked());
+        let answers = harness.answers.clone();
+        harness
+            .gate
+            .with_fresh_access("export", move |allowed| answers.borrow_mut().push(allowed));
+        assert_eq!(harness.prompts(), 1, "asked although unlocked");
+        harness.answer(false);
+        assert_eq!(harness.answers(), [true, false]);
+    }
+
+    #[test]
+    fn a_fresh_request_is_refused_while_a_prompt_is_on_screen() {
+        let harness = Harness::new(LockTimeout::DEFAULT);
+        harness.request();
+        let answers = harness.answers.clone();
+        harness
+            .gate
+            .with_fresh_access("export", move |allowed| answers.borrow_mut().push(allowed));
+        assert_eq!(harness.prompts(), 1);
+        assert_eq!(harness.answers(), [false]);
+    }
+
+    #[test]
+    fn a_lock_during_a_fresh_prompt_refuses_it() {
+        let harness = Harness::new(LockTimeout::DEFAULT);
+        let answers = harness.answers.clone();
+        harness
+            .gate
+            .with_fresh_access("export", move |allowed| answers.borrow_mut().push(allowed));
+        harness.gate.lock();
+        harness.answer(true);
+        assert_eq!(harness.answers(), [false]);
+    }
+
+    #[test]
+    fn the_unprompted_check_never_asks() {
+        let harness = Harness::new(LockTimeout::DEFAULT);
+        let seen = Rc::new(Cell::new(None));
+        let record = seen.clone();
+        harness.gate.if_unlocked(move |open| record.set(Some(open)));
+        assert_eq!(seen.get(), Some(false));
+        assert_eq!(harness.prompts(), 0);
+        harness.request();
+        harness.answer(true);
+        let record = seen.clone();
+        harness.gate.if_unlocked(move |open| record.set(Some(open)));
+        assert_eq!(seen.get(), Some(true));
     }
 
     #[test]
