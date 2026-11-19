@@ -1014,3 +1014,32 @@ Performance:
   unchanged, so a password starting with `=` reads as a formula if the
   file is opened in a spreadsheet; the warning says not to open it
   there.
+
+### From the password manager, phase 3 (decisions 82 and 83, ADR 0049)
+
+- **Passkeys are not supported.** WebAuthn needs Apple's web-browser
+  public-key-credential entitlement, which wong does not have (requested
+  by the account holder, decision 82 1C). A field marked
+  `autocomplete="webauthn"` says so in its menu; a page that asks for a
+  passkey without such a field gets WebKit's error, which wong cannot
+  see or explain. wong is not a system-wide password provider (2A), and
+  Apple's credential exchange between password managers waits for one.
+- **Codes and passwords together.** Whoever unlocks wong reaches both
+  factors of a login with a code. "Ask every time" (the default) asks
+  again for every code, but the copy right after a password fill is
+  covered by that fill (decision 83).
+- **Code fields wong does not recognise.** Only `one-time-code` fields
+  and single fields named like a code (ADR 0049 lists the words) get the
+  code menu; six one-digit boxes, or a field named just `code`, do not.
+  Settings > Passwords > Copy Code works for those.
+- **A wrong Mac clock makes wrong codes.** Codes follow the wall clock,
+  as the site does.
+- **Older builds and code items.** A phase 1 or 2 build lists code items
+  as unreadable until phase 3 is installed again.
+- **⌘\ in the GUI check.** A raw ⌘\ key event posted to the test build
+  by pid did not reach the menu's key equivalent; the same command,
+  pressed as Edit > Fill Password, opened the code menu. The real key
+  works (owner, phase 1).
+- **One QR code at a time.** A Google Authenticator export of several QR
+  codes is imported one code picture or link at a time; the mapping
+  dialog says which one of how many it is.

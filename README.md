@@ -820,7 +820,31 @@ threat model).
   only and left out of backups; delete it once imported (until then
   Spotlight may index it).
 
-Not built yet (phase 3 of decision 80): one-time codes and passkeys.
+- **Verification codes** (two-step, TOTP; [ADR 0049](docs/adr/0049-verification-codes-and-passkeys.md)).
+  A login can keep its code: SHA-1, SHA-256 or SHA-512, 6 to 8 digits,
+  any period from 1 to 300 seconds, and Steam Guard codes (no
+  counter-based HOTP). Add one with **Add Code…** on a login in Settings
+  > Passwords, or **Add Code for …** in a code field's menu, from the
+  setup key or `otpauth://` link, a QR image file, a QR image on the
+  clipboard, or the QR code in the current tab (read on this Mac, no
+  screen-recording permission); wong shows what it read and saves after
+  you confirm. In a one-time-code field, click it (or press ↓, or ⌘\) and
+  the menu offers the code with its countdown. By default every code asks
+  for Touch ID again, even while passwords are unlocked (Settings >
+  Passwords > Verification codes: **Ask every time** or **Same as
+  passwords**). After you fill a password whose login has a code, the
+  code is copied (concealed, this Mac only, cleared after 60 seconds) and
+  the page says **Code copied**; that copy needs no second Touch ID, and
+  never happens in private windows or on auto-fill (a switch in
+  Settings). Imports bring Bitwarden's codes (`login.totp`) with their
+  logins; **Import Codes…** reads a Google Authenticator export QR code
+  and lets you confirm which login each code belongs to. The export
+  writes codes back as `otpauth` links. Keeping a code next to its
+  password means whoever unlocks wong has both; keep recovery codes
+  elsewhere.
+- **Passkeys are not supported yet.** They need an Apple entitlement
+  wong does not have; until then a field that asks for a passkey says so
+  in its menu, and sites fall back to their password or report an error.
 
 ## Site logins
 

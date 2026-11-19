@@ -1,0 +1,311 @@
+# 0049: Two-step verification codes, and what wong says about passkeys
+
+Date: 2026-11-19
+Status: built (project decision 82, answers 1C 2A 3B 4C 5C 6B 7A 8A, with
+decision 83); waits for its independent security review before merge.
+Phase 3 of the password manager whose threat model, storage, lock and
+fill rules are [ADR 0048](0048-password-manager.md). Every guarantee of
+ADR 0048 holds unchanged; this record says what phase 3 adds and how it
+keeps them.
+
+## Context
+
+A site that asks for a second step usually takes a time-based code
+(TOTP, RFC 6238) from an authenticator app. Keeping the code beside its
+password makes signing in one step shorter, and is what Bitwarden,
+1Password and Apple's Passwords app offer. It also weakens two-step
+verification: whoever unlocks wong gets both factors ("1.5-factor"). The
+decision page put that trade-off to the owner; decision 82 answered with
+a separate code lock (4C), and decision 83 settled the one exception.
+
+Passkeys (WebAuthn) are a separate question: WebKit answers them itself,
+in the app's process, only for an app that holds Apple's web-browser
+public-key-credential entitlement (WebKit's
+`WebAuthenticatorCoordinatorProxy`; webkit.org bugs 220559 and 237380).
+wong does not hold it yet.
+
+## Decision
+
+### What is supported (8A)
+
+TOTP with HMAC-SHA-1, SHA-256 or SHA-512, 6 to 8 digits, any period from
+1 to 300 seconds, and Steam Guard codes (five characters of
+`23456789BCDFGHJKMNPQRTVWXY`, SHA-1, 30 seconds). Counter-based codes
+(HOTP) are not supported. A key must have at least 80 bits; under 128
+wong warns before saving (RFC 4226 asks for 128, but issuers still hand
+out 80-bit secrets). Anything outside that is refused and counted, never
+guessed (`model::passwords::codes`).
+
+### The engine
+
+`codes::totp`, written from RFC 4226 (dynamic truncation) and RFC 6238
+(time steps). The time step is `floor(t / period)` of the **wall clock**:
+a code is valid for the server's idea of the time, so a monotonic clock
+would be wrong here (the lock still uses one, ADR 0048). The countdown is
+`period - t mod period`. The HMAC is the system's: CommonCrypto's
+`CCHmac` through FFI (`services::passwords::hmac`), which the weak and
+reused check already used for SHA-256; no crate was added. Tests: the RFC
+6238 Appendix B vectors for all three hashes, RFC 4226 Appendix D through
+a period of one second, RFC 2202 and RFC 4231 HMAC vectors, and the
+public Steam vector of Bitwarden's open source SDK (checked independently
+with Python's `hmac`; the SDK's code, which is GPL, was read for facts
+only and not copied).
+
+### Parsing
+
+`codes::uri::parse` takes `otpauth://totp/Issuer:account?secret=…&issuer=…&algorithm=…&digits=…&period=…`
+(scheme, type, parameter and algorithm names in any case; label and
+values percent-decoded, `+` a space in values), `steam://SECRET`, a bare
+Base32 secret (SHA-1, 6 digits, 30 seconds), and so Bitwarden's
+`login.totp`, which is any of them. Base32 (`codes::base32`, RFC 4648)
+accepts either case, spaces and dashes between groups and trailing `=`;
+any other character, padding inside, an impossible length or non-zero
+left-over bits is refused, because a mistyped secret makes wrong codes
+the user would discover only at the next sign-in. Refused: `hotp`, other
+algorithms, digits or periods out of range, a missing or short secret, a
+parameter given twice (which would count?), names with control
+characters or longer than 256 characters, more than 32 parameters, input
+over 4 KiB.
+
+**Google Authenticator** exports `otpauth-migration://offline?data=…`,
+Base64 of a protobuf message whose schema Google does not publish (the
+community's `otpauth-migration.proto`). `codes::migration` reads it with
+a small protobuf reader of its own: every length is checked against what
+is left, varints stop at ten bytes (the tenth may carry one bit), groups
+and unknown wire types are refused, field number 0 is refused, a known
+field with the wrong wire type refuses the payload, unknown fields are
+stepped over, nesting goes one level deep only, the URI is at most
+16 KiB and a payload at most 100 entries. A broken message is refused
+whole; an entry wong does not support (HOTP, MD5, an unknown type or
+digit count, a short secret, a field given twice, a name that is not
+clean UTF-8) is skipped and counted. Google's export has no period: 30
+seconds. Tests include every truncation and single-byte change of a
+valid payload and two thousand pseudo-random inputs.
+
+### Storage (3B)
+
+One generic-password item per code, in the **same Keychain service** as
+the logins (so a debug build's `com.playerberry.wong.passwords.dev.<exe>`
+covers codes too), account `code.<login id>`: a login has at most one
+code, found without listing anything else. The login listing skips code
+items; the code listing reads only them. A phase 1 or 2 build reads a
+code item's account as no login id and lists it as unreadable (left
+alone), so going back to an older build shows "N items could not be
+read" until phase 3 is installed again.
+
+The secret (`codes::record::encode_secret`) is the authority:
+
+```json
+{"version":1,"login_id":"…","origin":"https://example.com","container":"",
+ "issuer":"Example","label":"alice@example.com","algorithm":"SHA1",
+ "digits":6,"period":30,"kind":"totp","secret":"BASE32…"}
+```
+
+The generic attribute repeats what Settings lists without reading any
+secret: `{v, login_id, issuer, label, algorithm, digits, period, kind,
+created}` (the login id must be the account's). Every read (fill, copy,
+the copy after a fill, export) first checks the **login's** own binding
+(`LoginStore::verify_binding`: its attributes against its secret, ADR
+0048 M5), then the **code's**: the secret's login id, origin and container
+must be the login's as listed, and its issuer, account and parameters the
+code item's attributes (`codes::record::binding_holds`). Any difference is
+`Damaged`: never used, a fixed sentence (no site or name) to the crash
+journal and standard error, and "code damaged" in Settings. So another
+program that changes an attribute cannot move a code to another site,
+container or login, nor change how it is computed. Only the creation
+time is not bound.
+
+Deleting a login deletes its code first; if the code cannot be deleted,
+the login stays too, so no code is left without its login. A code can be
+deleted alone (Settings, after the gate). Private windows never write:
+adding a code is not offered there.
+
+### The lock (4C) and the exception (decision 83)
+
+Settings > Passwords > Verification codes: **Ask every time** (the
+default) or **Same as passwords**. The rule is `codes::access`, pure and
+tested:
+
+| Read | Ask every time | Same as passwords |
+|---|---|---|
+| fill (code menu, ⌘\\) | fresh authentication (`with_fresh_access`), even while unlocked | the passwords' gate |
+| copy (Settings) | fresh | the passwords' gate |
+| shown in the menu before a choice | never shown (countdown only) | only while unlocked, never a prompt |
+| export | covered by the export's own fresh authentication | same |
+| copy right after a password fill | covered by that fill (`FillGrant`) | same |
+
+A fresh authentication for a code also unlocks passwords for their
+timeout, as any authentication does. Weakening the code lock (to "same
+as passwords") asks for a fresh authentication; making it stricter needs
+nothing.
+
+**Decision 83, the exception.** The automatic copy after a password fill
+never asks a second time. It is modelled as a `FillGrant`: only
+`PasswordManager::with_password_for_fill` issues one, after its gate let
+that fill through; it names the login and the fill operation; it is not
+`Clone` and is moved into the fill's completion block (taken out of a
+`Cell` the first time WebKit calls it), so it is used once; it is
+refused for another login, once a newer fill was let through, and after
+10 seconds (`GRANT_LIFETIME`; a clock that went backwards refuses too).
+It reads only that login's code, only to put it on the pasteboard. It
+opens no window: it unlocks nothing, is not stored, and nothing else
+accepts it.
+
+### Delivery (5C)
+
+**Code fields** (`isCodeField` in `passwords.js`):
+
+1. `autocomplete="one-time-code"` on a text, tel, number or (so marked)
+   password field; or
+2. a bounded guess: a text, tel or number field with no other
+   `autocomplete` purpose, `maxlength` unset or from 5 to 10 (one whole
+   code, not one of six one-digit boxes), whose name or id, split into
+   words (`loginOTP` and `login-otp` both read `login_otp`), contains
+   `otp`, `totp`, `mfa`, `2fa`, `one_time_code|password|pin`,
+   `verification_code`, `auth_code`, `authentication_code`,
+   `security_code`, `two_factor` or `dogrulama(_kodu)`, and whose form has
+   no visible password field (that is a login form, whose text field is a
+   user name).
+
+Nothing else is guessed: split boxes, a field named only `code` or
+`token`, and fields labelled some other way get no code menu. A code
+field is never taken for a user name field by a password fill.
+
+**The code menu** opens under exactly the password menu's rules: the
+user's own trusted click or ↓ on the field, or ⌘\\ (Edit > Fill
+Password) when the field focused last is a code field; a generation per
+request; items disabled for the 400 ms grace; the tab on screen; the
+frame's origin from `WKFrameInfo` only (https, same origin as the top
+page); the container rules of `matching` (exact origin, or "also
+subdomains"). It lists the matching logins that have a code ("Verification
+code for alice", the site and the seconds left, counting down once a
+second while the menu is open; under "same as passwords" while unlocked
+the code itself), then "Add Code for …" for matching logins without one
+(not in private windows). Choosing a code asks the code lock, then calls
+`wongPasswordsFillCode(expectedOrigin, expectedTop, code)` in that frame
+and the `wong-passwords` world with the code as an argument; the script
+checks `location.origin`, `self.origin` and the top origin live, that the
+field is still a fillable code field, and that the code fits its
+`maxlength`. A code fill writes nothing (no last use).
+
+**The copy after a password fill**: when a fill the user chose succeeds
+(the script answered "filled") and the login has a code, the code goes to
+the pasteboard as passwords do (this Mac only, `ConcealedType` and
+`TransientType`, cleared after 60 seconds or when wong quits, unless
+something else was copied since), and the page bar says **Code copied**
+for five seconds. On by default; Settings switches it off. Never in a
+private window (nothing is written there; the pasteboard is kept out too,
+to stay on the safe side), and never on auto-fill after a page load,
+which is not a user action (`codes::access::auto_copy`, tested as a
+table; the auto-fill path has no grant at all).
+
+**Settings** has **Copy Code** per code (under the code lock).
+
+### Adding codes (6B, 7A)
+
+From **Add Code…** on a login in Settings (**Replace…** when it has one)
+or **Add Code for …** in a code field's menu (`ui::verification_codes`).
+Sources: the setup key or `otpauth://` link typed into the dialog; a QR
+image file (`NSOpenPanel`); a QR image on the pasteboard; the QR code in
+the current tab, a snapshot of wong's own web view
+(`takeSnapshotWithConfiguration`; from Settings the tab on screen in the
+front standard window, never a private one). QR codes are read by
+Vision's `VNDetectBarcodesRequest`, on this Mac, called through the
+Objective-C runtime as LocalAuthentication is; no ScreenCaptureKit and no
+Screen Recording permission (7B was not chosen). Exactly one code must be
+found; none or several are said in a dialog. wong then shows the issuer,
+the account, how the code is made, the login and host, a warning under
+128 bits and when it replaces a code, and saves only after the user
+confirms and the lock gate lets it through.
+
+### Imports and export (6B)
+
+- **Bitwarden** JSON `login.totp` and CSV `login_totp`: a code travels
+  with its login and is attached to the login made from it, or to the
+  same login already saved (same site, user name and password) when that
+  one has no code yet. A code is never put over one that is there; a code
+  wong cannot read is counted ("not supported"), and its login imported
+  without it. The import dialog says how many logins come with a code and
+  how many of those are under 128 bits.
+- **Google Authenticator**: **Import Codes…** reads one export QR code at
+  a time (a picture of it or its pasted link). `codes::mapping` proposes a
+  login for each code: the issuer names the login's host (its letters and
+  digits equal one of the host's labels, or it is the host or a parent of
+  it) and the account names the user name, or one of them has no name to
+  compare. One such login is proposed; several are "choose"; an account
+  alone (no issuer that names a saved host) is "choose" even with one
+  candidate; a login with a code is not proposed; two codes proposed for
+  one login both become "choose". The user sees every line with a pop-up
+  (Skip or any login) before anything is saved; unmatched codes can be
+  attached by hand. Saving asks the lock gate; logins with a code or
+  chosen twice are left out and counted.
+- **Export**: `login_totp` holds the code as an `otpauth` URI with every
+  parameter written out (`steam://` for Steam, as Bitwarden writes it),
+  which wong and Bitwarden read back the same (tested as a round trip).
+
+### Passkeys (1C, interim; 2A)
+
+wong cannot answer WebAuthn without Apple's entitlement, and must not
+override `navigator.credentials` in the page world: a script there is
+visible to the page and its own scripts, could be raced or replaced by
+them, and would put wong's answers where the page reads them, against
+ADR 0048's isolated content world. What wong does, with public API only:
+the isolated world reads `autocomplete` tokens; a field asking for a
+passkey (`webauthn`, the conditional-mediation hint) puts the line "This
+field asks for a passkey: wong cannot use passkeys yet" at the top of the
+field menu when it opens. A page that calls `navigator.credentials`
+without such a field gets WebKit's own error, which wong cannot see.
+Settings > Passwords says "Passkeys need an Apple entitlement wong does
+not have yet."; README and KNOWN-ISSUES say the same.
+
+The entitlement path (decision 82, 1C): the Account Holder of the Apple
+developer account requests `com.apple.developer.web-browser.public-key-credential`
+with Apple's form; macOS requests have been pending for months (Apple
+developer forums threads 829169 and 852550). When it is granted: a
+Developer ID provisioning profile with the entitlement, embedded by
+`scripts/bundle.sh`; WebKit then shows macOS's own passkey sheet (iCloud
+Keychain passkeys, a phone over QR, security keys). The same profile
+would also allow item-level Touch ID in the Keychain (ADR 0048, "Can the
+item carry Touch ID itself?").
+
+**2A:** wong is not a system-wide credential provider: that is an
+AutoFill credential provider extension (Swift, a separate process and
+review), not built. **6C is deferred** (decision 83): Apple's credential
+exchange between password managers needs such an extension.
+
+## Not chosen
+
+- One item for login and code (3A): a code could not be locked or deleted
+  apart from its password.
+- Codes under the passwords' lock only (4A) or always asking (4B without
+  a setting).
+- Reading the whole screen for QR codes (7B): needs Screen Recording.
+- HOTP, MD5, other digit counts (8B would have been SHA-1 only).
+- A page-world `navigator.credentials` shim, for the reasons above.
+
+## Testing
+
+Unit tests (928 in all, 70 more than phase 2, in `codes`, the store, the
+manager and the UI helpers): the RFC vectors; Base32; every parser, with hostile and
+malformed input and every prefix of a valid URI; the protobuf decoder,
+fuzz-style; the record's binding, every changed attribute damaging it;
+the lock table; the grant (other login, older fill, too late, clock
+backwards); the auto-copy table; the manager's doors with a counting
+authenticator (two codes under "ask every time" are two prompts; the copy
+after a fill is none); the mapping; the Bitwarden import with codes; the
+export round trip. The Keychain round trip (ignored by default) adds a
+code item to the debug service: listed apart, read back, damaged by a
+changed period, deleted.
+
+The GUI check used the local https page of phases 1 and 2 (a
+self-signed certificate on 127.0.0.1 and localhost, port 8453, accepted
+only by the debug-only pin), the debug-only test authenticator, the
+debug-only panel answer for the image file, and a throwaway HOME whose
+`Library/Keychains` points at the real one.
+
+## Found while building
+
+- A raw ⌘\\ key event posted to wong's pid did not reach the menu's key
+  equivalent in the GUI check; the same command pressed as Edit > Fill
+  Password through accessibility opened the code menu. The real key was
+  confirmed by the owner in phase 1 (decision 81 note); not changed.

@@ -6,8 +6,9 @@ findings of its independent security review (M1 to M5, L1 to L11) are
 fixed, see "Security review". Phase 2 (generator, per-site auto-fill,
 weak and reused warnings, Chrome, Firefox and Safari CSV imports, export;
 decision 81) is built, see "Phase 2", and waits for its own independent
-security review before it is merged. Phase 3 (TOTP, passkeys) is not
-built and starts with research and a decision page.
+security review before it is merged. Phase 3 (verification codes, and
+what wong says about passkeys; decisions 82 and 83) is
+[ADR 0049](0049-verification-codes-and-passkeys.md).
 
 Decision 53a once closed passwords ("wong keeps no passwords"). Decision
 80 reopens them on the owner's word, with the rules below. This record
