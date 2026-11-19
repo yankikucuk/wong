@@ -34,9 +34,10 @@ use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentCont
 
 use crate::services::settings;
 
-/// The bundled filter lists. See `filter-lists/README.md` for sources and
-/// licences.
+/// The bundled EasyList (ads). See `filter-lists/README.md` for sources
+/// and licences; `scripts/update-filter-lists.sh` refreshes the files.
 pub const EASYLIST: &str = include_str!("../../../filter-lists/easylist.txt");
+/// The bundled EasyPrivacy (trackers), from the same source as [`EASYLIST`].
 pub const EASYPRIVACY: &str = include_str!("../../../filter-lists/easyprivacy.txt");
 
 /// Prefix of every rule list identifier wong stores, used to clean up lists
@@ -50,6 +51,7 @@ pub enum ProtectionState {
     Off,
     /// Still compiling (first launch or after an update).
     Starting,
+    /// The lists are loaded and attached to every protected page.
     Ready,
     /// WebKit rejected the rules; pages load unprotected and the toolbar
     /// says so.
@@ -81,6 +83,8 @@ fn change_compiled_lists(change: impl FnOnce(&mut Vec<Retained<WKContentRuleList
     LISTS_GENERATION.set(LISTS_GENERATION.get() + 1);
 }
 
+/// Where protection stands now. The window code holds page loads back
+/// while it is [`ProtectionState::Starting`].
 pub fn state() -> ProtectionState {
     STATE.get()
 }
@@ -315,7 +319,7 @@ fn finish_one(
         STATE.set(ProtectionState::Failed);
     } else {
         STATE.set(ProtectionState::Ready);
-        remove_stale_lists();
+        remove_stale_lists(&preparation.store, preparation.content_hash);
     }
     // The user may have turned protection off while the lists compiled.
     if !settings::protection_enabled() {
@@ -329,15 +333,10 @@ fn finish_one(
     }
 }
 
-/// Deletes compiled lists left behind by older list versions.
-fn remove_stale_lists() {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else {
-        return;
-    };
-    let hash = content_hash();
+/// Deletes compiled lists left behind by older list versions from
+/// `store`. `hash` is the current lists' [`content_hash`], passed in
+/// because computing it reads all 3.6 MB of list text on the main thread.
+fn remove_stale_lists(store: &Retained<WKContentRuleListStore>, hash: u64) {
     let current: Vec<String> = RuleListKind::ALL
         .iter()
         .map(|kind| kind.identifier(hash))
