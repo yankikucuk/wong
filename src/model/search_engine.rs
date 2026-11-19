@@ -46,6 +46,7 @@ impl SearchEngine {
         SearchEngine::Ecosia,
     ];
 
+    /// The engine of a fresh install (decision 7).
     pub const DEFAULT: SearchEngine = SearchEngine::DuckDuckGo;
 
     /// The engine's name as shown in Settings (brand names, not translated).
@@ -70,6 +71,8 @@ impl SearchEngine {
         }
     }
 
+    /// The built-in engine stored as `code`; `None` for a code this build
+    /// does not ship (`SearchEngines::set_default` then changes nothing).
     pub fn from_code(code: &str) -> Option<SearchEngine> {
         SearchEngine::ALL
             .into_iter()

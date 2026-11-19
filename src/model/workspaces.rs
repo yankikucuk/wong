@@ -21,6 +21,8 @@ pub const FIRST_ID: &str = "main";
 /// Longest name kept, in characters.
 const MAXIMUM_NAME_LENGTH: usize = 40;
 
+/// One workspace: a named, iconed group of tabs that every standard
+/// window can show.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
     pub id: String,
@@ -83,14 +85,19 @@ impl Workspaces {
         }
     }
 
+    /// The list as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// The workspace with `id`.
     pub fn get(&self, id: &str) -> Option<&Workspace> {
         self.list.iter().find(|workspace| workspace.id == id)
     }
 
+    /// The first workspace's id: where a window without a known workspace
+    /// goes. [`FIRST_ID`] for an empty list, which [`Workspaces::from_json`]
+    /// never returns.
     pub fn first_id(&self) -> &str {
         self.list
             .first()
@@ -152,6 +159,8 @@ impl Workspaces {
         }
     }
 
+    /// Renames workspace `id` and changes its icon, cleaned as [`Workspaces::add`]
+    /// cleans them; an unknown id changes nothing.
     pub fn edit(&mut self, id: &str, name: &str, symbol: &str) {
         if let Some(workspace) = self.list.iter_mut().find(|workspace| workspace.id == id) {
             workspace.name = clean_name(name);

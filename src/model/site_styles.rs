@@ -154,15 +154,18 @@ pub struct SiteStyles {
 }
 
 impl SiteStyles {
+    /// The stored styles; nothing stored, or anything unreadable, is none.
     pub fn from_json(json: Option<&str>) -> SiteStyles {
         json.and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default()
     }
 
+    /// The styles as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// The style of `site`; the page's own look when it has none.
     pub fn get(&self, site: &str) -> SiteStyle {
         self.sites.get(site).cloned().unwrap_or_default()
     }

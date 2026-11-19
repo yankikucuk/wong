@@ -65,6 +65,7 @@ pub enum Decision {
 }
 
 impl Decision {
+    /// How the answer is stored in the settings.
     pub fn code(self) -> &'static str {
         match self {
             Decision::Allow => "allow",
@@ -72,6 +73,8 @@ impl Decision {
         }
     }
 
+    /// The answer stored as `code`; `None` for anything else, which counts
+    /// as no remembered answer.
     pub fn from_code(code: &str) -> Option<Decision> {
         match code {
             "allow" => Some(Decision::Allow),

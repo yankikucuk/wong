@@ -136,11 +136,14 @@ pub struct Overrides {
 }
 
 impl Overrides {
+    /// The stored set; nothing stored, or anything unreadable, is no change
+    /// at all, so a damaged setting can never take away the built-in keys.
     pub fn from_json(json: Option<&str>) -> Overrides {
         json.and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default()
     }
 
+    /// The set as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
@@ -214,6 +217,7 @@ pub enum Preset {
 }
 
 impl Preset {
+    /// Every preset, in the order Settings offers them.
     pub const ALL: [Preset; 3] = [Preset::Wong, Preset::Chrome, Preset::Arc];
 
     /// The changes this preset makes to the built-in shortcuts.

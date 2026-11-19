@@ -46,6 +46,7 @@ impl Setting {
         }
     }
 
+    /// The setting stored as `code`.
     pub fn from_code(code: &str) -> Option<Setting> {
         Setting::ALL
             .into_iter()
@@ -89,6 +90,7 @@ impl Choice {
         }
     }
 
+    /// The choice stored as `code`; `None` for anything else.
     pub fn from_code(code: &str) -> Option<Choice> {
         [Choice::Default, Choice::Ask, Choice::Allow, Choice::Block]
             .into_iter()

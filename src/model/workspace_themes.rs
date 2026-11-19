@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub const MAXIMUM_COLORS: usize = 3;
 /// Strength range, in percent.
 pub const MINIMUM_INTENSITY: u8 = 10;
+/// The strongest a theme's tint can be, in percent.
 pub const MAXIMUM_INTENSITY: u8 = 100;
 const DEFAULT_INTENSITY: u8 = 60;
 

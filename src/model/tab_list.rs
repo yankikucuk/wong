@@ -52,6 +52,7 @@ pub enum AfterClose<T> {
 }
 
 impl<T> TabList<T> {
+    /// An empty list.
     pub const fn new() -> Self {
         TabList {
             items: Vec::new(),
@@ -76,6 +77,7 @@ impl<T> TabList<T> {
         self.items.get(index)
     }
 
+    /// Where the selected tab is; `None` only when the list is empty.
     pub fn selected_index(&self) -> Option<usize> {
         (!self.is_empty()).then_some(self.selected)
     }
@@ -84,6 +86,7 @@ impl<T> TabList<T> {
         self.items.get(self.selected)
     }
 
+    /// Where the first tab `predicate` accepts is.
     pub fn position(&self, predicate: impl Fn(&T) -> bool) -> Option<usize> {
         self.items.iter().position(predicate)
     }
@@ -225,6 +228,7 @@ impl<T> TabList<T> {
         self.pinned_count
     }
 
+    /// Whether the tab at `index` is in the pinned group.
     pub fn is_pinned(&self, index: usize) -> bool {
         index < self.pinned_count
     }

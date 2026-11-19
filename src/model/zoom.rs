@@ -10,6 +10,7 @@ pub const LEVELS: [f64; 13] = [
     0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0,
 ];
 
+/// The page's own size (⌘0).
 pub const ACTUAL_SIZE: f64 = 1.0;
 
 /// The next larger level, or the largest when already there.

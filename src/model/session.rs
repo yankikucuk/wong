@@ -230,6 +230,8 @@ impl Session {
         Session { windows }
     }
 
+    /// Whether no window is saved: a launch then opens a new window instead
+    /// of restoring.
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }

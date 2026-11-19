@@ -7,6 +7,7 @@
 
 /// The smallest and largest minimum that can be chosen, in points.
 pub const SMALLEST: u8 = 9;
+/// The largest minimum Settings offers, in points.
 pub const LARGEST: u8 = 24;
 
 /// The user's choice.

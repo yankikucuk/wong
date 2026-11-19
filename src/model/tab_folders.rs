@@ -40,10 +40,12 @@ impl Folders {
         }
     }
 
+    /// The folder with `id`.
     pub fn get(&self, id: &str) -> Option<&Folder> {
         self.list.iter().find(|folder| folder.id == id)
     }
 
+    /// Every folder, in the order they were added.
     pub fn all(&self) -> &[Folder] {
         &self.list
     }
@@ -72,12 +74,14 @@ impl Folders {
         }
     }
 
+    /// Renames the folder with `id`; an unknown id changes nothing.
     pub fn rename(&mut self, id: &str, name: &str) {
         if let Some(folder) = self.list.iter_mut().find(|folder| folder.id == id) {
             folder.name = name.to_string();
         }
     }
 
+    /// Opens or closes the folder with `id` in the sidebar.
     pub fn toggle_collapsed(&mut self, id: &str) {
         if let Some(folder) = self.list.iter_mut().find(|folder| folder.id == id) {
             folder.collapsed = !folder.collapsed;

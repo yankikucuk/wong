@@ -102,28 +102,34 @@ impl LiveFolders {
             .unwrap_or_default()
     }
 
+    /// The list as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// The live folder with `id`.
     pub fn get(&self, id: &str) -> Option<&LiveFolder> {
         self.list.iter().find(|folder| folder.id == id)
     }
 
+    /// Adds `folder` at the end of the list.
     pub fn add(&mut self, folder: LiveFolder) {
         self.list.push(folder);
     }
 
+    /// Removes the live folder with `id`, if there is one.
     pub fn remove(&mut self, id: &str) {
         self.list.retain(|folder| folder.id != id);
     }
 
+    /// Renames the live folder with `id`; an unknown id changes nothing.
     pub fn rename(&mut self, id: &str, name: &str) {
         if let Some(folder) = self.list.iter_mut().find(|folder| folder.id == id) {
             folder.name = name.to_string();
         }
     }
 
+    /// Opens or closes the live folder with `id` in the sidebar.
     pub fn toggle_collapsed(&mut self, id: &str) {
         if let Some(folder) = self.list.iter_mut().find(|folder| folder.id == id) {
             folder.collapsed = !folder.collapsed;
@@ -135,6 +141,7 @@ impl LiveFolders {
         self.list.retain(|folder| folder.workspace != workspace);
     }
 
+    /// The live folders shown in `workspace`, in list order.
     pub fn in_workspace<'a>(&'a self, workspace: &'a str) -> impl Iterator<Item = &'a LiveFolder> {
         self.list
             .iter()

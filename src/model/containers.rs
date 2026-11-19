@@ -57,6 +57,8 @@ const DEFAULTS: [(&str, &str, &str); 4] = [
 
 const MAXIMUM_NAME_LENGTH: usize = 40;
 
+/// One container (decision 38): a named cookie jar with a data store of
+/// its own, which workspaces can use.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Container {
     /// A UUID; also the identifier of the container's data store.
@@ -77,6 +79,8 @@ pub struct Container {
     pub proxy: Option<Proxy>,
 }
 
+/// Every container, as stored in the settings, with the deleted ones
+/// whose data is still to be removed and the shared store's proxy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Containers {
     pub list: Vec<Container>,
@@ -184,10 +188,12 @@ impl Containers {
         containers
     }
 
+    /// The list as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// The container whose store identifier is `id`.
     pub fn get(&self, id: &str) -> Option<&Container> {
         self.list.iter().find(|container| container.id == id)
     }

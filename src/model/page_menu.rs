@@ -64,9 +64,7 @@ impl Click {
             editable: reported.editable,
         })
     }
-}
 
-impl Click {
     /// The link under the pointer when it is a web address: the only
     /// kind of link the menu opens, downloads or bookmarks.
     pub fn web_link(&self) -> Option<&str> {
@@ -199,6 +197,8 @@ impl Command {
             .unwrap_or(0) as isize
     }
 
+    /// The command a menu item's tag names ([`Command::code`]); `None` for
+    /// a tag that is not one, such as WebKit's own items.
     pub fn from_code(code: isize) -> Option<Command> {
         usize::try_from(code)
             .ok()

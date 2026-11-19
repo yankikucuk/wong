@@ -45,6 +45,9 @@ impl Language {
         }
     }
 
+    /// The language whose [`Language::code`] is `code`; `None` for a code
+    /// wong has no translation for, so a stored choice from a newer build
+    /// falls back to the system language.
     pub fn from_code(code: &str) -> Option<Language> {
         Language::ALL
             .into_iter()
@@ -1136,6 +1139,7 @@ pub fn set_active_language(language: Language) {
     ACTIVE_LANGUAGE.set(language);
 }
 
+/// The language [`text`] currently answers in.
 pub fn active_language() -> Language {
     ACTIVE_LANGUAGE.get()
 }

@@ -2,7 +2,10 @@
 //!
 //! Opens the first window at launch, reopens one when the Dock icon is clicked
 //! with no windows, and handles actions that are not tied to one window: new
-//! window, new private window, tab layout and language.
+//! window, new private window, Open File, the library dialogs, Settings,
+//! the Help items, tab layout and language. It also starts the app-wide
+//! timers (session autosave, the minute check for sleeping tabs and live
+//! folders) and saves the session at quit.
 //!
 //! Menu items have no explicit target. AppKit walks the responder chain, which
 //! ends at the application delegate, so the methods below receive an action
@@ -36,6 +39,8 @@ use crate::ui::dialogs::{download_dialogs, library_dialogs};
 define_class!(
     // SAFETY: NSObject has no subclassing requirements and AppDelegate does
     // not implement Drop.
+ /// The application delegate: launch, quit, links from other apps and
+ /// the menu actions that need no window.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WongAppDelegate"]
@@ -335,6 +340,8 @@ define_class!(
 );
 
 impl AppDelegate {
+    /// Makes the delegate and keeps it for [`reapply_language`]; `main`
+    /// creates exactly one.
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };

@@ -3,6 +3,8 @@
 
 use super::Text;
 
+/// The Turkish string for `key`; the exhaustive `match` makes a missing
+/// string a compile error.
 pub fn text(key: Text) -> &'static str {
     match key {
         Text::MenuAbout => "wong Hakkında",

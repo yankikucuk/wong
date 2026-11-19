@@ -10,6 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
+/// One route: pages of `domain` opened from the address field or from
+/// another app go to `workspace`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
     /// Lower case, without a leading `www.`.
@@ -17,12 +19,15 @@ pub struct Route {
     pub workspace: String,
 }
 
+/// Every route, as stored in the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Routes {
     pub list: Vec<Route>,
 }
 
 impl Routes {
+    /// The stored routes without the broken ones; nothing stored, or
+    /// anything unreadable, is none.
     pub fn from_json(json: Option<&str>) -> Routes {
         let mut routes: Routes = json
             .and_then(|json| serde_json::from_str(json).ok())
@@ -33,6 +38,7 @@ impl Routes {
         routes
     }
 
+    /// The routes as stored in the settings.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
@@ -50,6 +56,7 @@ impl Routes {
         });
     }
 
+    /// Removes the route of `domain` (as stored, see [`Route::domain`]).
     pub fn remove(&mut self, domain: &str) {
         self.list.retain(|route| route.domain != domain);
     }

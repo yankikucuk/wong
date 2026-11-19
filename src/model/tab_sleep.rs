@@ -29,8 +29,10 @@ impl SleepAfter {
         SleepAfter::Minutes(120),
     ];
 
+    /// The setting of a fresh install.
     pub const DEFAULT: SleepAfter = SleepAfter::Minutes(30);
 
+    /// How the setting is stored: `never` or the minutes.
     pub fn code(self) -> String {
         match self {
             SleepAfter::Never => "never".to_string(),
@@ -38,6 +40,8 @@ impl SleepAfter {
         }
     }
 
+    /// The setting stored as `code`; `None` for anything else, which the
+    /// caller reads as [`SleepAfter::DEFAULT`].
     pub fn from_code(code: &str) -> Option<SleepAfter> {
         if code == "never" {
             return Some(SleepAfter::Never);

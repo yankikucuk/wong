@@ -5,10 +5,11 @@
 //! Standard selectors (`copy:`, `performClose:` and so on)
 //! are answered by AppKit itself.
 //!
-//! Titles come from `localization`; when the language changes the whole menu
-//! bar is rebuilt with [`install`]. The shortcuts set here are the built-in
-//! ones; `menu_shortcuts` applies the user's changes on top. Check marks (tab layout, language) are set
-//! by `validateMenuItem:` in the application delegate.
+//! Titles come from `localization`; when the language changes the whole
+//! menu bar is rebuilt with [`install`]. The shortcuts set here are the
+//! built-in ones; `menu_shortcuts` applies the user's changes on top. Check
+//! marks (tab layout, language) are set by `validateMenuItem:` in the
+//! application delegate.
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;

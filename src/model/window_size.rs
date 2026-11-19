@@ -13,6 +13,7 @@ pub struct WindowSize {
 }
 
 impl WindowSize {
+    /// A size of `width` by `height` points.
     pub const fn new(width: f64, height: f64) -> WindowSize {
         WindowSize { width, height }
     }
