@@ -1288,5 +1288,14 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeProblemTooLarge => {
             "The picture is too large to read: at most 8192 by 8192 pixels and 40 MB."
         }
+        Text::CodeConfirmFromTab => {
+            "Read from the tab on {host}. The picture also shows frames that other sites embed in that page."
+        }
+        Text::CodeConfirmTabElsewhere => {
+            "Warning: the tab shows {host}, not {login_host}, the site of this login. Save it only if you are sure the code belongs to this login."
+        }
+        Text::CodeConfirmIssuerElsewhere => {
+            "Warning: the issuer \"{issuer}\" does not name {login_host}. Check that the code belongs to this login."
+        }
     }
 }

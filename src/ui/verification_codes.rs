@@ -26,9 +26,10 @@ use crate::model::passwords::codes::mapping;
 use crate::model::passwords::codes::migration::{self, MigrationBatch, MigrationError};
 use crate::model::passwords::codes::{CodeEntry, uri};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
+use crate::model::passwords::origin::Origin;
 use crate::model::passwords::secret::wipe_string;
 use crate::services::passwords::{self, qr};
-use crate::ui::dialogs::code_dialogs::{self, CodeSource, MappingLine};
+use crate::ui::dialogs::code_dialogs::{self, CodeSource, MappingLine, TabSource};
 use crate::ui::dialogs::password_dialogs;
 
 /// Adds a code to `login`: asks for the source, reads it, shows what it
@@ -39,18 +40,24 @@ pub fn add_code(login: LoginMetadata, tab: Option<Retained<WKWebView>>, mtm: Mai
         return;
     };
     match source {
-        CodeSource::Typed => use_texts(&login, vec![typed], mtm),
+        CodeSource::Typed => use_texts(&login, vec![typed], None, mtm),
         CodeSource::ImageFile => {
             let image = choose_image_file(mtm);
             if image.is_some() || !cancelled_panel() {
-                use_picture(&login, image.as_deref(), mtm);
+                use_picture(&login, image.as_deref(), None, mtm);
             }
         }
-        CodeSource::Clipboard => use_picture(&login, qr::pasteboard_image().as_deref(), mtm),
+        CodeSource::Clipboard => use_picture(&login, qr::pasteboard_image().as_deref(), None, mtm),
         CodeSource::CurrentTab => match tab {
-            Some(web_view) => snapshot(&web_view, move |image| {
-                use_picture(&login, image.as_deref(), mtm);
-            }),
+            Some(web_view) => {
+                // Where the tab is when its picture is taken: the
+                // confirmation names it and warns when it is not the
+                // login's site (security review L2).
+                let source = tab_source(&web_view);
+                snapshot(&web_view, move |image| {
+                    use_picture(&login, image.as_deref(), Some(source), mtm);
+                });
+            }
             None => tell(text(Text::CodeProblemNoTab), mtm),
         },
     }
@@ -58,7 +65,12 @@ pub fn add_code(login: LoginMetadata, tab: Option<Retained<WKWebView>>, mtm: Mai
 
 /// The QR codes in `image` (searched on a thread of their own), then the
 /// code they hold.
-fn use_picture(login: &LoginMetadata, image: Option<&NSData>, mtm: MainThreadMarker) {
+fn use_picture(
+    login: &LoginMetadata,
+    image: Option<&NSData>,
+    tab: Option<TabSource>,
+    mtm: MainThreadMarker,
+) {
     let Some(image) = image else {
         tell(text(Text::CodeProblemNoPicture), mtm);
         return;
@@ -66,7 +78,7 @@ fn use_picture(login: &LoginMetadata, image: Option<&NSData>, mtm: MainThreadMar
     let login = login.clone();
     qr::scan_in_background(image, move |scanned| {
         if let Some(payloads) = found_payloads(scanned, mtm) {
-            use_texts(&login, payloads, mtm);
+            use_texts(&login, payloads, tab.as_ref(), mtm);
         }
     });
 }
@@ -105,7 +117,12 @@ fn wipe_texts(texts: &mut [String]) {
 /// The one code among `texts` (typed, or read from QR codes): confirmed
 /// and saved. None, or more than one, is said in a dialog; a text that is
 /// not a code is said with its reason. The texts are wiped once parsed.
-fn use_texts(login: &LoginMetadata, mut texts: Vec<String>, mtm: MainThreadMarker) {
+fn use_texts(
+    login: &LoginMetadata,
+    mut texts: Vec<String>,
+    tab: Option<&TabSource>,
+    mtm: MainThreadMarker,
+) {
     let mut first_problem = None;
     let mut codes: Vec<CodeEntry> = Vec::new();
     for candidate in &texts {
@@ -124,7 +141,7 @@ fn use_texts(login: &LoginMetadata, mut texts: Vec<String>, mtm: MainThreadMarke
         ),
         1 => {
             if let Some(code) = codes.pop() {
-                confirm_and_save(login, code, mtm);
+                confirm_and_save(login, code, tab, mtm);
             }
         }
         _ => tell(text(Text::CodeProblemSeveral), mtm),
@@ -133,9 +150,14 @@ fn use_texts(login: &LoginMetadata, mut texts: Vec<String>, mtm: MainThreadMarke
 
 /// Shows `code` for `login` and saves it once confirmed (replacing the
 /// login's code, which the dialog says).
-fn confirm_and_save(login: &LoginMetadata, code: CodeEntry, mtm: MainThreadMarker) {
+fn confirm_and_save(
+    login: &LoginMetadata,
+    code: CodeEntry,
+    tab: Option<&TabSource>,
+    mtm: MainThreadMarker,
+) {
     let replacing = passwords::with(|manager| manager.has_code(&login.id));
-    if !code_dialogs::confirm_code(login, &code, replacing, mtm) {
+    if !code_dialogs::confirm_code(login, &code, replacing, tab, mtm) {
         return;
     }
     passwords::with(|manager| {
@@ -306,6 +328,20 @@ fn with_skipped(sentence: &str, batch: &MigrationBatch) -> String {
 /// A plain sentence in a dialog, titled "No verification code".
 fn tell(sentence: &str, mtm: MainThreadMarker) {
     password_dialogs::tell(Text::CodeFailedTitle, sentence, mtm);
+}
+
+/// The origin and host of the page `web_view` shows now.
+fn tab_source(web_view: &WKWebView) -> TabSource {
+    let address = unsafe { web_view.URL() }
+        .and_then(|url| url.absoluteString())
+        .map(|address| address.to_string())
+        .unwrap_or_default();
+    let origin = Origin::parse(&address);
+    let host = origin.as_ref().map_or_else(
+        || text(Text::CodeUnknownName).to_string(),
+        Origin::display_host,
+    );
+    TabSource { origin, host }
 }
 
 /// Takes a picture of what `web_view` shows and hands its TIFF data to

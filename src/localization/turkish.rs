@@ -1305,5 +1305,14 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeProblemTooLarge => {
             "Resim okunamayacak kadar büyük: en fazla 8192 × 8192 piksel ve 40 MB."
         }
+        Text::CodeConfirmFromTab => {
+            "{host} sekmesinden okundu. Resim, o sayfaya başka sitelerin yerleştirdiği çerçeveleri de içerir."
+        }
+        Text::CodeConfirmTabElsewhere => {
+            "Uyarı: sekme {host} gösteriyor; bu girişin sitesi ise {login_host}. Kodun bu girişe ait olduğundan eminsen kaydet."
+        }
+        Text::CodeConfirmIssuerElsewhere => {
+            "Uyarı: veren \"{issuer}\", {login_host} sitesini adlandırmıyor. Kodun bu girişe ait olduğunu kontrol et."
+        }
     }
 }

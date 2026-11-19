@@ -11,10 +11,11 @@ use objc2_app_kit::{NSPopUpButton, NSStackView, NSUserInterfaceLayoutOrientation
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
-use crate::model::passwords::codes::mapping::{Choice, Proposal};
+use crate::model::passwords::codes::mapping::{Choice, Proposal, SiteCheck, check_site};
 use crate::model::passwords::codes::uri::CodeProblem;
 use crate::model::passwords::codes::{CodeEntry, CodeKind, CodeParameters};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
+use crate::model::passwords::origin::Origin;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
@@ -172,6 +173,7 @@ pub fn confirm_code(
     login: &LoginMetadata,
     entry: &CodeEntry,
     replacing: bool,
+    tab: Option<&TabSource>,
     mtm: MainThreadMarker,
 ) -> bool {
     let none = text(Text::CodeUnknownName);
@@ -188,6 +190,12 @@ pub fn confirm_code(
         .replace("{summary}", &summary(&entry.parameters))
         .replace("{username}", &shown_name(login))
         .replace("{host}", &login.origin.display_host());
+    let check = check_site(login, &entry.issuer, tab.map(|tab| tab.origin.as_ref()));
+    let warnings = site_lines(login, entry, tab, check);
+    for line in &warnings {
+        message.push_str("\n\n");
+        message.push_str(line);
+    }
     if entry.key.is_short() {
         message.push_str("\n\n");
         message.push_str(
@@ -200,13 +208,56 @@ pub fn confirm_code(
     }
     message.push_str("\n\n");
     message.push_str(text(Text::CodeConfirmUnlockNote));
+    let warned = check.tab_elsewhere || check.issuer_elsewhere;
     Dialog::new(text(Text::CodeConfirmTitle))
-        .icon(DialogIcon::Symbol("timer"))
+        .icon(if warned {
+            DialogIcon::Warning("exclamationmark.triangle")
+        } else {
+            DialogIcon::Symbol("timer")
+        })
         .message(&message)
         .confirm(text(Text::DialogSave))
         .cancel()
         .run_modal(mtm)
         .is_confirmed()
+}
+
+/// The tab a code's QR code was read from: its origin when it had one, and
+/// the host as people read it.
+pub struct TabSource {
+    pub origin: Option<Origin>,
+    pub host: String,
+}
+
+/// The confirmation's lines about where the code came from (security
+/// review L2): the tab's host and that its picture includes embedded
+/// frames, and the warnings `check` found.
+fn site_lines(
+    login: &LoginMetadata,
+    entry: &CodeEntry,
+    tab: Option<&TabSource>,
+    check: SiteCheck,
+) -> Vec<String> {
+    let login_host = login.origin.display_host();
+    let mut lines = Vec::new();
+    if let Some(tab) = tab {
+        lines.push(text(Text::CodeConfirmFromTab).replace("{host}", &tab.host));
+        if check.tab_elsewhere {
+            lines.push(
+                text(Text::CodeConfirmTabElsewhere)
+                    .replace("{host}", &tab.host)
+                    .replace("{login_host}", &login_host),
+            );
+        }
+    }
+    if check.issuer_elsewhere {
+        lines.push(
+            text(Text::CodeConfirmIssuerElsewhere)
+                .replace("{issuer}", &entry.issuer)
+                .replace("{login_host}", &login_host),
+        );
+    }
+    lines
 }
 
 /// Asks before `login`'s code is deleted. `true` to delete.
@@ -414,6 +465,32 @@ mod tests {
             "{line}"
         );
         assert!(summary(&CodeParameters::STEAM).contains("Steam"));
+    }
+
+    #[test]
+    fn a_tab_of_another_site_is_said() {
+        let login = LoginMetadata::new(
+            LoginId::from_random_bytes([2; 16]),
+            Origin::parse("https://github.com").unwrap(),
+            "alice",
+            "",
+            1,
+        );
+        let entry = CodeEntry {
+            issuer: "Evil".to_string(),
+            account: "alice".to_string(),
+            parameters: CodeParameters::STEAM,
+            key: CodeKey::new(vec![1; 20]).unwrap(),
+        };
+        let tab = TabSource {
+            origin: Origin::parse("https://evil.example"),
+            host: "evil.example".to_string(),
+        };
+        let check = check_site(&login, &entry.issuer, Some(tab.origin.as_ref()));
+        let lines = site_lines(&login, &entry, Some(&tab), check);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines.iter().all(|line| !line.contains('{')), "{lines:?}");
+        assert!(lines[1].contains("evil.example") && lines[1].contains("github.com"));
     }
 
     #[test]

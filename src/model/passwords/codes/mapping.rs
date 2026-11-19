@@ -199,6 +199,35 @@ pub fn propose(
     }
 }
 
+/// What the confirmation of a new code warns about (security review L2):
+/// the tab its QR code was read from shows another site than the login's,
+/// or its issuer does not name the login's site.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SiteCheck {
+    pub tab_elsewhere: bool,
+    pub issuer_elsewhere: bool,
+}
+
+/// Checks a code with `issuer`, about to be added to `login`. `tab` is
+/// `None` when the code was not read from a tab, and `Some(None)` when the
+/// tab had no web origin (it is then elsewhere).
+pub fn check_site(
+    login: &LoginMetadata,
+    issuer: &str,
+    tab: Option<Option<&crate::model::passwords::origin::Origin>>,
+) -> SiteCheck {
+    let tab_elsewhere = tab.is_some_and(|origin| {
+        !origin
+            .is_some_and(|origin| crate::model::passwords::matching::origin_matches(login, origin))
+    });
+    let issuer_elsewhere =
+        !issuer.trim().is_empty() && issuer_match(issuer, login) != IssuerMatch::Strong;
+    SiteCheck {
+        tab_elsewhere,
+        issuer_elsewhere,
+    }
+}
+
 /// The proposals for every code of an import, in order. Two codes that
 /// would go to the same login are both made ambiguous.
 pub fn propose_all(
@@ -419,6 +448,32 @@ mod tests {
             Proposal::Ambiguous(vec![id(8)]),
             "an address only by the account"
         );
+    }
+
+    /// Security review L2: a code read from a tab of another site, or
+    /// named for another site, is said before it is saved.
+    #[test]
+    fn a_code_from_elsewhere_is_flagged() {
+        use crate::model::passwords::origin::Origin;
+        let github = login(1, "https://github.com", "alice");
+        let same = Origin::parse("https://github.com").unwrap();
+        let other = Origin::parse("https://evil.example").unwrap();
+        assert_eq!(
+            check_site(&github, "GitHub", Some(Some(&same))),
+            SiteCheck::default()
+        );
+        assert_eq!(check_site(&github, "GitHub", None), SiteCheck::default());
+        assert!(check_site(&github, "GitHub", Some(Some(&other))).tab_elsewhere);
+        assert!(check_site(&github, "GitHub", Some(None)).tab_elsewhere);
+        assert!(check_site(&github, "Evil", None).issuer_elsewhere);
+        assert!(
+            !check_site(&github, "", None).issuer_elsewhere,
+            "no issuer, nothing to compare"
+        );
+        let mut covering = login(2, "https://example.com", "alice");
+        covering.subdomains = true;
+        let sub = Origin::parse("https://accounts.example.com").unwrap();
+        assert!(!check_site(&covering, "Example", Some(Some(&sub))).tab_elsewhere);
     }
 
     #[test]

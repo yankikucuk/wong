@@ -24,7 +24,7 @@ pub fn login_matches(login: &LoginMetadata, page: &Origin, place: &Place) -> boo
 
 /// The site part of [`login_matches`]: exact origin, or a subdomain when
 /// the login allows it.
-fn origin_matches(login: &LoginMetadata, page: &Origin) -> bool {
+pub fn origin_matches(login: &LoginMetadata, page: &Origin) -> bool {
     let saved = &login.origin;
     if saved == page {
         return true;

@@ -1115,6 +1115,9 @@ pub enum Text {
     PasswordReasonCodeCopyAfterFill,
     CodeImportShortKey,
     CodeProblemTooLarge,
+    CodeConfirmFromTab,
+    CodeConfirmTabElsewhere,
+    CodeConfirmIssuerElsewhere,
 }
 
 thread_local! {
