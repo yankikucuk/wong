@@ -5,7 +5,8 @@
 //!
 //! The requests go through `own_requests`: https only, no cookies, no
 //! cache (so no `If-None-Match` or `If-Modified-Since`), the plain
-//! User-Agent "wong", and redirects followed only on the same https host.
+//! User-Agent "wong", a fixed `Accept-Language: en` instead of the
+//! interface languages, and redirects followed only on the same https host.
 //! Each list is fetched from the one address `catalog` names for it.
 //! A server learns the Mac's IP address and the time; Settings says so
 //! next to the button.
@@ -247,7 +248,9 @@ fn fetch_next(run: Rc<Run>) {
         return;
     };
     run.next.set(index + 1);
-    let request = Request::get(request_address(list));
+    // The system would send the interface languages; one fixed value
+    // says nothing about this Mac (measured against the test server).
+    let request = Request::get(request_address(list)).header("Accept-Language", "en");
     let answered = run.clone();
     own_requests::send_with_limit(request, size_cap(list), move |response| {
         let outcome = match response {
