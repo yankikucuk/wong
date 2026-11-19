@@ -305,8 +305,14 @@ impl<T> TabList<T> {
     /// selected, showed and (for a sleeping tab) started loading each tab
     /// that was closed a moment later (ADR 0035, F09).
     pub fn close_many(&mut self, indices: &[usize]) -> Vec<T> {
-        let closing = |index: usize| indices.contains(&index);
         let count = self.items.len();
+        // A mark per tab: looking each index up in `indices` made closing
+        // most of a long list quadratic.
+        let mut marked = vec![false; count];
+        for &index in indices.iter().filter(|&&index| index < count) {
+            marked[index] = true;
+        }
+        let closing = |index: usize| marked[index];
         // Where the selection goes, as an index in the list before anything
         // is removed.
         let kept_selection = (self.selected..count)
