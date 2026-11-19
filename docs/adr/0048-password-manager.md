@@ -706,7 +706,9 @@ and per login.
   under a 32-byte key from `SecRandomCopyBytes` made for this one check
   and wiped when it ends; logins with equal values share a password.
   Only login ids and reasons are kept (`SecurityReport`), never a
-  password or a hash.
+  password or a hash. The lower-case and "leet" copies made for the
+  list comparison are wiped right after it, and the estimate reads the
+  password in place (security review L4).
 - **Kept:** in memory only, until the manager locks, the unlock runs out
   (a minute with "every time") or any login changes. Nothing is written.
 - **Shown:** counts ("1 weak · 2 reused · 4 checked"), a switch **Show
@@ -756,7 +758,9 @@ as not logins. The menu item is now **Import Passwords…**.
    agreed to replace is removed first; the new one is created with
    `O_CREAT | O_EXCL` and mode 0600 (no symbolic link followed), synced,
    and excluded from backups (`NSURLIsExcludedFromBackupKey`). The text
-   is wiped from memory when dropped. Nothing of it is logged; the crash
+   is made in one buffer sized for the worst case, so it never grows and
+   leaves no copies behind (security review L4), and is wiped from
+   memory when dropped. Nothing of it is logged; the crash
    journal says "passwords exported".
 
 ### Testing (phase 2)

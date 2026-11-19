@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use super::login::LoginId;
+use super::secret::wipe_string;
 
 /// The common passwords, one per line, lower case.
 const COMMON_PASSWORDS: &str = include_str!("common-passwords.txt");
@@ -71,15 +72,19 @@ pub fn weakness(password: &str) -> Option<Weakness> {
 }
 
 /// Whether `password`, its "leet" reading, or its core without leading and
-/// trailing digits and symbols is on the common list.
+/// trailing digits and symbols is on the common list. The two copies made
+/// for the comparison are wiped before returning (security review L4).
 fn is_common(password: &str) -> bool {
-    let lower = password.to_lowercase();
-    let unleet: String = lower.chars().map(unleet).collect();
+    let mut lower = password.to_lowercase();
+    let mut unleet: String = lower.chars().map(unleet).collect();
     let set = common_set();
-    [lower.as_str(), unleet.as_str()].into_iter().any(|form| {
+    let found = [lower.as_str(), unleet.as_str()].into_iter().any(|form| {
         let core = form.trim_matches(|character: char| !character.is_alphabetic());
         set.contains(form) || (core.chars().count() >= CORE_MINIMUM && set.contains(core))
-    })
+    });
+    wipe_string(&mut lower);
+    wipe_string(&mut unleet);
+    found
 }
 
 /// The letter a "leet" digit or symbol stands for.
@@ -99,24 +104,22 @@ fn unleet(character: char) -> char {
 /// each character adds log2 of the pool its classes span (lower case 26,
 /// upper case 26, digits 10, ASCII symbols 33, anything else 100), except
 /// one that repeats the one before or continues a run (`abc`, `321`),
-/// which adds one bit.
+/// which adds one bit. Reads the password in place, copying nothing.
 pub fn estimated_bits(password: &str) -> f64 {
-    let characters: Vec<char> = password.chars().collect();
-    let pool = pool_size(&characters) as f64;
+    let pool = pool_size(password) as f64;
     let mut bits = 0.0;
-    for (index, character) in characters.iter().enumerate() {
-        let predictable = index > 0 && {
-            let previous = characters[index - 1] as i64;
-            let current = *character as i64;
-            (current - previous).abs() <= 1
-        };
+    let mut previous: Option<char> = None;
+    for character in password.chars() {
+        let predictable =
+            previous.is_some_and(|before| (character as i64 - before as i64).abs() <= 1);
         bits += if predictable { 1.0 } else { pool.log2() };
+        previous = Some(character);
     }
     bits
 }
 
-fn pool_size(characters: &[char]) -> usize {
-    let has = |test: fn(&char) -> bool| characters.iter().any(test);
+fn pool_size(password: &str) -> usize {
+    let has = |test: fn(&char) -> bool| password.chars().any(|character| test(&character));
     let mut pool = 0;
     if has(char::is_ascii_lowercase) {
         pool += 26;

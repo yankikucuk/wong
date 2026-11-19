@@ -37,11 +37,15 @@ pub const BITWARDEN_COLUMNS: [&str; 11] = [
 ];
 
 /// The CSV text of `logins` with their passwords. The caller wipes the
-/// text once it is written (`secret::wipe_string`).
+/// text once it is written (`secret::wipe_string`). The text is made in
+/// one buffer sized for the worst case first, so it never grows: a growing
+/// `String` would leave copies of earlier passwords in freed memory
+/// (security review L4).
 pub fn bitwarden_csv<'a>(
     logins: impl IntoIterator<Item = (&'a LoginMetadata, &'a Secret)>,
 ) -> String {
-    let mut text = String::new();
+    let logins: Vec<(&LoginMetadata, &Secret)> = logins.into_iter().collect();
+    let mut text = String::with_capacity(worst_case_size(&logins));
     push_row(&mut text, &BITWARDEN_COLUMNS);
     for (login, password) in logins {
         let name = login.origin.display_host();
@@ -64,6 +68,27 @@ pub fn bitwarden_csv<'a>(
         );
     }
     text
+}
+
+/// The most bytes the CSV of `logins` can take: every field quoted with
+/// every character doubled (a field of quotes), plus the commas and line
+/// ends.
+fn worst_case_size(logins: &[(&LoginMetadata, &Secret)]) -> usize {
+    let row = |fields: usize, text: usize| 2 * text + 3 * fields + 2;
+    let header: usize = BITWARDEN_COLUMNS.iter().map(|column| column.len()).sum();
+    let rows: usize = logins
+        .iter()
+        .map(|(login, password)| {
+            let text = login.origin.display_host().len()
+                + login.origin.serialized().len()
+                + login.username.len()
+                + password.expose().len()
+                + "login".len()
+                + "0".len();
+            row(BITWARDEN_COLUMNS.len(), text)
+        })
+        .sum();
+    row(BITWARDEN_COLUMNS.len(), header) + rows
 }
 
 /// Appends one row, every field quoted.
@@ -138,6 +163,23 @@ mod tests {
             assert_eq!(imported.username, login.username);
             assert_eq!(imported.password.expose(), password.expose());
         }
+    }
+
+    #[test]
+    fn the_buffer_never_grows() {
+        let logins = [
+            login(1, "https://example.com", "\"\"\"\""),
+            login(2, "https://example.org", "bob"),
+        ];
+        let passwords = [
+            Secret::new("\"\"\"\"\"\"".to_string()),
+            Secret::new("fake-plain".to_string()),
+        ];
+        let pairs: Vec<(&LoginMetadata, &Secret)> = logins.iter().zip(passwords.iter()).collect();
+        let capacity = worst_case_size(&pairs);
+        let text = bitwarden_csv(pairs);
+        assert!(text.len() <= capacity);
+        assert_eq!(text.capacity(), capacity, "one allocation, never grown");
     }
 
     #[test]
