@@ -175,9 +175,13 @@ fn take_report(web_view: &WKWebView) -> Option<Click> {
 
 /// The click a page menu was opened for, kept while its items can be
 /// chosen: the tab it happened in and what was under the pointer.
+///
+/// The tab is held weakly: the click stays until the next page menu
+/// opens, and a strong reference kept a closed tab's web view (and its
+/// page's memory) alive until then.
 #[derive(Clone)]
 pub struct MenuClick {
-    web_view: Retained<WKWebView>,
+    web_view: objc2::rc::Weak<WKWebView>,
     click: Click,
     /// Where the pointer was, in the web view's coordinates: where the
     /// share picker points.
@@ -228,7 +232,7 @@ impl BrowserWindowController {
             page_menu::menu_entries(click.as_ref(), self.page_menu_state(web_view), &described);
         // The commands act on this click until the next menu opens.
         *self.ivars().page_menu_click.borrow_mut() = Some(MenuClick {
-            web_view: web_view.retain(),
+            web_view: objc2::rc::Weak::new(web_view),
             click: click.unwrap_or_default(),
             location,
         });
@@ -270,13 +274,18 @@ impl BrowserWindowController {
     /// Whether the page menu's own `item` can be chosen now: Back and
     /// Forward follow the clicked tab's history.
     pub(super) fn page_menu_item_is_enabled(&self, item: &NSMenuItem) -> bool {
-        let click = self.ivars().page_menu_click.borrow();
-        let Some(click) = click.as_ref() else {
+        let web_view = self
+            .ivars()
+            .page_menu_click
+            .borrow()
+            .as_ref()
+            .and_then(|click| click.web_view.load());
+        let Some(web_view) = web_view else {
             return false;
         };
         match Command::from_code(item.tag()) {
-            Some(Command::Back) => unsafe { click.web_view.canGoBack() },
-            Some(Command::Forward) => unsafe { click.web_view.canGoForward() },
+            Some(Command::Back) => unsafe { web_view.canGoBack() },
+            Some(Command::Forward) => unsafe { web_view.canGoForward() },
             Some(_) => true,
             None => false,
         }
@@ -296,9 +305,9 @@ impl BrowserWindowController {
             return;
         };
         // The tab may have closed while the menu was open.
-        if !self.holds_web_view(&web_view) {
+        let Some(web_view) = web_view.load().filter(|tab| self.holds_web_view(tab)) else {
             return;
-        }
+        };
         match command {
             Command::OpenLinkInNewTab => self.open_from_page_menu(click.web_link(), true),
             Command::OpenLinkInBackgroundTab => self.open_from_page_menu(click.web_link(), false),
