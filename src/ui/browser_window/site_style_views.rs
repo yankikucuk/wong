@@ -90,6 +90,20 @@ pub fn install(configuration: &WKWebViewConfiguration, mode: BrowsingMode, mtm: 
 
 /// Boosts or Zaps changed: every open page of every window is restyled.
 pub fn styles_changed(mtm: MainThreadMarker) {
+    restyle_pages(None, mtm);
+}
+
+/// The Boost or Zaps of `site` changed: its open pages in every window
+/// are restyled. Other sites' sheets did not change, so their pages are
+/// left alone; a Boost slider reports many times a second, and each
+/// report used to run a script in every tab of every window.
+fn site_style_changed(site: &str, mtm: MainThreadMarker) {
+    restyle_pages(Some(site), mtm);
+}
+
+/// Restyles the open pages of standard windows: all of them, or only
+/// those of `only_site`.
+fn restyle_pages(only_site: Option<&str>, mtm: MainThreadMarker) {
     let styles = settings::site_styles();
     let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
     for controller in windows {
@@ -97,7 +111,10 @@ pub fn styles_changed(mtm: MainThreadMarker) {
             continue;
         }
         for web_view in controller.every_web_view() {
-            restyle(&web_view, &styles, mtm);
+            let wanted = only_site.is_none_or(|site| site_of(&web_view).as_deref() == Some(site));
+            if wanted {
+                restyle(&web_view, &styles, mtm);
+            }
         }
     }
 }
@@ -202,7 +219,7 @@ impl BrowserWindowController {
         style.zaps.clear();
         styles.set(&site, style);
         settings::set_site_styles(&styles);
-        styles_changed(self.mtm());
+        site_style_changed(&site, self.mtm());
     }
 
     /// Whether the shown site has zapped elements.
@@ -222,7 +239,7 @@ impl BrowserWindowController {
         change(&mut style.boost);
         styles.set(&site, style);
         settings::set_site_styles(&styles);
-        styles_changed(self.mtm());
+        site_style_changed(&site, self.mtm());
     }
 
     pub(super) fn boost_font_changed(&self, index: isize) {
@@ -305,7 +322,7 @@ fn pick_zap(web_view: &WKWebView, mtm: MainThreadMarker) {
             let mut styles = settings::site_styles();
             styles.add_zap(&site, &selector);
             settings::set_site_styles(&styles);
-            styles_changed(mtm);
+            site_style_changed(&site, mtm);
             pick_zap(&target, mtm);
         },
     );
