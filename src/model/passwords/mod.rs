@@ -18,10 +18,12 @@
 //! - `import`: Bitwarden's JSON and CSV exports.
 //! - `generator`, `password_rules`: new passwords and the site rules they
 //!   follow (phase 2).
+//! - `export`: the CSV export (phase 2).
 //! - `auto_fill`: when a login is filled without a click (phase 2, opt-in).
 //! - `strength`: weak and reused passwords, found locally (phase 2).
 
 pub mod auto_fill;
+pub mod export;
 pub mod field_menu;
 pub mod frames;
 pub mod generator;
