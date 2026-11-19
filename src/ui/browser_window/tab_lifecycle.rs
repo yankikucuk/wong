@@ -317,6 +317,18 @@ impl BrowserWindowController {
         internal_pages::forget_page_source(web_view);
         self.forget_password_state(web_view);
         unsafe { web_view.stopLoading() };
+        // Each tab has a content controller of its own (`make_tab`), and
+        // WebKit kept it alive, with its scripts, as long as wong's message
+        // handlers stayed registered on it: one controller per closed or
+        // slept tab for the rest of the run (measured 2026-11-19,
+        // docs/KNOWN-ISSUES.md). A released web view never loads again, so
+        // nothing listens on these channels any more.
+        unsafe {
+            web_view
+                .configuration()
+                .userContentController()
+                .removeAllScriptMessageHandlers();
+        }
         self.unwire_web_view(web_view);
     }
 
