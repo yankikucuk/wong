@@ -81,10 +81,13 @@ pub fn script_applies(conditions: ScriptConditions<'_>) -> bool {
         && conditions.host.is_some_and(is_youtube_host)
 }
 
-/// Whether `host` is one of [`YOUTUBE_HOSTS`] (any case, a trailing dot
-/// ignored).
+/// Whether `host` is one of [`YOUTUBE_HOSTS`], in any case. A host with a
+/// trailing dot (`www.youtube.com.`) is not: the script compares
+/// `location.hostname` exactly and the rules' `if-top-url` patterns end
+/// the host with `/`, so neither would act there, and the script is not
+/// attached where it would do nothing (review L7).
 pub fn is_youtube_host(host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let host = host.to_ascii_lowercase();
     YOUTUBE_HOSTS.contains(&host.as_str())
 }
 
@@ -334,9 +337,12 @@ mod tests {
     }
 
     #[test]
-    fn youtube_hosts_ignore_case_and_a_trailing_dot() {
+    fn youtube_hosts_ignore_case_but_not_a_trailing_dot() {
         assert!(is_youtube_host("WWW.YouTube.com"));
-        assert!(is_youtube_host("m.youtube.com."));
+        assert!(is_youtube_host("m.youtube.com"));
+        // As in the script, which compares `location.hostname` exactly.
+        assert!(!is_youtube_host("m.youtube.com."));
+        assert!(!is_youtube_host("www.youtube.com."));
         assert!(!is_youtube_host("youtube.com"));
         assert!(!is_youtube_host(""));
     }

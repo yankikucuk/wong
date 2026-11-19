@@ -204,6 +204,28 @@ function snapshot(context) {
     JSON.parse(reused[0]).request === 1 && JSON.parse(reused[1]).request === 2 && !reused[1].includes("adPlacements"),
   );
 
+  // responseText of a JSON request behaves as without the script (review L7).
+  const jsonText = vm.runInContext(
+    `(() => {
+      const xhr = new XMLHttpRequest();
+      Object.defineProperty(xhr, "responseType", { value: "json" });
+      xhr.fakeBody = { adPlacements: [1], playabilityStatus: {} };
+      xhr.open("POST", "/youtubei/v1/player");
+      const response = xhr.response;
+      let text = "no throw";
+      try { text = xhr.responseText; } catch (error) { text = "threw"; }
+      return [!("adPlacements" in response), typeof text === "object" ? "object" : text];
+    })()`,
+    context,
+  );
+  check("XMLHttpRequest json: response cleaned, responseText passed through", jsonText[0] === true && jsonText[1] === "object");
+
+  // A resource whose string form throws reaches the original fetch untouched.
+  const throwing = { toString() { throw new Error("no string"); } };
+  const fetchesBefore = record.fetches.length;
+  await vm.runInContext("(resource) => fetch(resource)", context)(throwing).catch(() => {});
+  check("fetch: an unreadable resource still goes out as given", record.fetches.length === fetchesBefore + 1 && record.fetches.at(-1).resource === throwing);
+
   check("no cookies or storage read", record.cookieReads === 0 && record.storageReads === 0);
 }
 

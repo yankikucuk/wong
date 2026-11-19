@@ -123,8 +123,10 @@ these hold (`youtube_ads::script_applies`, tested as a table):
 - the switch for all blocking is on,
 - the per-site switch is not off for the destination,
 - the destination is an `https` page whose host is `www.youtube.com` or
-  `m.youtube.com` (bare `youtube.com` redirects to `www`, and the
-  redirect is decided again).
+  `m.youtube.com`, in any case but exactly (bare `youtube.com` redirects
+  to `www`, and the redirect is decided again; `www.youtube.com.` with a
+  trailing dot is not YouTube for the script's `location.hostname` test
+  or the rules' `if-top-url`, so it gets nothing; review L7).
 
 It is attached and removed by the same per-navigation step that attaches
 the rule lists (`content_blocking::configure_for_page`, ADR 0004), so it
@@ -155,8 +157,11 @@ and are not affected.
   own content worlds, so none is even visible from the page world.
 - It sends no request of its own and reads no cookies or storage.
 - It never edits a request the page sends: request arguments go to the
-  original `fetch` and `open` unchanged (decision 88 note: no request-side
-  edits of player requests).
+  original `fetch` and `open` unchanged, and the address is read before
+  the request goes out (a resource that cannot be turned into text is
+  simply not cleaned; decision 88 note: no request-side edits of player
+  requests). `responseText` of a JSON request is passed to the original
+  getter, which throws as it would without the script (review L7).
 - It leaves no global of its own. The only properties it defines on
   `window` are YouTube's own two bootstrap names; it replaces `fetch` and
   `JSON.parse` and three members of `XMLHttpRequest.prototype` with

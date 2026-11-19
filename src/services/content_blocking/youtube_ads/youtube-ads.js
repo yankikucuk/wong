@@ -290,9 +290,17 @@
   //    answer of an ad-bearing endpoint is replaced by a cleaned copy;
   //    every other answer is returned untouched and never read.
   window.fetch = wrapFunction(originalFetch, (target, thisArgument, argumentList) => {
+    // The address is read before the request goes out, and a resource
+    // whose string form throws is simply not cleaned: the original fetch
+    // then meets it exactly as it would without the script.
+    let address = "";
+    try {
+      const request = argumentList[0];
+      address = request instanceof Request ? request.url : String(request);
+    } catch (error) {
+      address = "";
+    }
     const pending = reflectApply(target, thisArgument, argumentList);
-    const request = argumentList[0];
-    const address = request instanceof Request ? request.url : String(request);
     if (!isAdBearingAddress(address)) {
       return pending;
     }
@@ -344,12 +352,12 @@
       enumerable: true,
       get: wrapFunction(originalGetter, (target, thisArgument, argumentList) => {
         const cleaned = cleanedXhrBody(thisArgument);
-        if (cleaned === undefined) {
+        // `responseText` of a JSON request is not a string body: the
+        // original getter throws there, and must keep doing so.
+        if (cleaned === undefined || (property === "responseText" && typeof cleaned !== "string")) {
           return reflectApply(target, thisArgument, argumentList);
         }
-        return property === "responseText" && typeof cleaned !== "string"
-          ? reflectApply(originalStringify, JSON, [cleaned])
-          : cleaned;
+        return cleaned;
       }),
     });
   }
