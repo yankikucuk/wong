@@ -193,7 +193,7 @@ schedule, no check at launch, no reminder.
 
 **Requests** go through `own_requests`, wong's own request session:
 https only; one fixed address per list, built into wong (`catalog`);
-redirects followed only to https on the same host (`redirect_allowed`),
+redirects followed only to https on the same host and port (`redirect_allowed`),
 because CDNs may move a file within their host but a list must never come
 from a server wong did not name; an ephemeral session with no cookie
 store, no cache and no credential store, so no cookie, `If-None-Match` or

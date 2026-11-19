@@ -6,7 +6,7 @@
 //! The requests go through `own_requests`: https only, no cookies, no
 //! cache (so no `If-None-Match` or `If-Modified-Since`), the plain
 //! User-Agent "wong", a fixed `Accept-Language: en` instead of the
-//! interface languages, and redirects followed only on the same https host.
+//! interface languages, and redirects followed only to https on the same host and port.
 //! Each list is fetched from the one address `catalog` names for it.
 //! A server learns the Mac's IP address and the time; Settings says so
 //! next to the button.

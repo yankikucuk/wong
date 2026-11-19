@@ -6,7 +6,7 @@
 //! store, no cache and no credential store, so nothing from the user's
 //! browsing is sent and nothing is written to disk. Only `https` addresses
 //! are requested, and redirects are followed only to `https` on the same
-//! host, so a header such as GitHub's `Authorization` never reaches another
+//! host and port, so a header such as GitHub's `Authorization` never reaches another
 //! server ([`redirect_allowed`]). Bodies are read as they arrive and the
 //! request is cancelled once it passes its size limit
 //! (`MAXIMUM_RESPONSE_BYTES` unless the caller sets another), so a huge
@@ -247,19 +247,15 @@ define_class!(
             request: &NSURLRequest,
             completion_handler: &DynBlock<dyn Fn(*mut NSURLRequest)>,
         ) {
-            let original_host = task
+            let original = task
                 .originalRequest()
                 .and_then(|original| original.URL())
-                .and_then(|url| url.host())
-                .map(|host| host.to_string());
-            let target = request.URL();
-            let allowed = target.as_ref().is_some_and(|target| {
-                redirect_allowed(
-                    original_host.as_deref(),
-                    target.scheme().map(|scheme| scheme.to_string()).as_deref(),
-                    target.host().map(|host| host.to_string()).as_deref(),
-                )
-            });
+                .map(|url| Endpoint::of(&url));
+            let target = request.URL().map(|url| Endpoint::of(&url));
+            let allowed = match (original, target) {
+                (Some(original), Some(target)) => redirect_allowed(&original, &target),
+                _ => false,
+            };
             if allowed {
                 // The handler copies the request it is given; `request` is
                 // alive for the whole call.
@@ -384,17 +380,48 @@ fn read_response(response: Option<&NSURLResponse>, body: Vec<u8>) -> Option<Resp
     Some(Response { status, body })
 }
 
-/// Whether a redirect may be followed: only to `https` on the host the
-/// request was sent to, so no answer ever comes from a server the caller
-/// did not name (and no header the caller set reaches another one).
-pub fn redirect_allowed(
-    original_host: Option<&str>,
-    target_scheme: Option<&str>,
-    target_host: Option<&str>,
-) -> bool {
-    target_scheme == Some("https")
-        && original_host.is_some()
-        && target_host.map(str::to_ascii_lowercase) == original_host.map(str::to_ascii_lowercase)
+/// The parts of an address a redirect is judged by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    /// Lowercase scheme.
+    pub scheme: Option<String>,
+    /// Lowercase host.
+    pub host: Option<String>,
+    /// The port written in the address, if any.
+    pub port: Option<i64>,
+}
+
+impl Endpoint {
+    /// The endpoint of `url`.
+    fn of(url: &NSURL) -> Endpoint {
+        Endpoint {
+            scheme: url
+                .scheme()
+                .map(|scheme| scheme.to_string().to_ascii_lowercase()),
+            host: url.host().map(|host| host.to_string().to_ascii_lowercase()),
+            port: url.port().map(|port| port.integerValue() as i64),
+        }
+    }
+
+    /// The port used: the written one, or the scheme's own.
+    fn effective_port(&self) -> Option<i64> {
+        self.port.or(match self.scheme.as_deref() {
+            Some("https") => Some(443),
+            Some("http") => Some(80),
+            _ => None,
+        })
+    }
+}
+
+/// Whether a redirect may be followed: only to `https` on the host and
+/// port the request was sent to (security review L2), so no answer ever
+/// comes from a server the caller did not name (and no header the caller
+/// set reaches another one).
+pub fn redirect_allowed(original: &Endpoint, target: &Endpoint) -> bool {
+    target.scheme.as_deref() == Some("https")
+        && original.host.is_some()
+        && target.host == original.host
+        && target.effective_port() == original.effective_port()
 }
 
 /// Percent-encodes a form value (RFC 3986 unreserved characters stay).
@@ -443,23 +470,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn redirects_stay_on_the_same_https_host() {
-        let host = Some("easylist.to");
-        assert!(redirect_allowed(host, Some("https"), Some("easylist.to")));
-        assert!(redirect_allowed(host, Some("https"), Some("EasyList.to")));
-        assert!(!redirect_allowed(host, Some("http"), Some("easylist.to")));
-        assert!(!redirect_allowed(
-            host,
-            Some("https"),
-            Some("mirror.example")
+    fn redirects_stay_on_the_same_https_host_and_port() {
+        let endpoint = |scheme: &str, host: &str, port: Option<i64>| Endpoint {
+            scheme: Some(scheme.to_string()),
+            host: Some(host.to_string()),
+            port,
+        };
+        let original = endpoint("https", "easylist.to", None);
+        assert!(redirect_allowed(
+            &original,
+            &endpoint("https", "easylist.to", None)
+        ));
+        assert!(redirect_allowed(
+            &original,
+            &endpoint("https", "easylist.to", Some(443))
         ));
         assert!(!redirect_allowed(
-            host,
-            Some("https"),
-            Some("cdn.easylist.to")
+            &original,
+            &endpoint("http", "easylist.to", None)
         ));
-        assert!(!redirect_allowed(None, Some("https"), Some("easylist.to")));
-        assert!(!redirect_allowed(host, Some("https"), None));
+        assert!(!redirect_allowed(
+            &original,
+            &endpoint("https", "mirror.example", None)
+        ));
+        assert!(!redirect_allowed(
+            &original,
+            &endpoint("https", "cdn.easylist.to", None)
+        ));
+        // Another port on the same host is another server.
+        assert!(!redirect_allowed(
+            &original,
+            &endpoint("https", "easylist.to", Some(8443))
+        ));
+        let local = endpoint("https", "127.0.0.1", Some(8443));
+        assert!(redirect_allowed(
+            &local,
+            &endpoint("https", "127.0.0.1", Some(8443))
+        ));
+        assert!(!redirect_allowed(
+            &local,
+            &endpoint("https", "127.0.0.1", None)
+        ));
+        let no_host = Endpoint {
+            scheme: Some("https".into()),
+            host: None,
+            port: None,
+        };
+        assert!(!redirect_allowed(&no_host, &no_host));
     }
 
     #[test]
