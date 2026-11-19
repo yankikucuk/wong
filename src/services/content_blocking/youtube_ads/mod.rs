@@ -393,16 +393,19 @@ mod tests {
         }
     }
 
-    /// The hiding list only hides, and only on YouTube.
+    /// The hiding list only hides, and only on www.youtube.com and
+    /// m.youtube.com.
     #[test]
     fn every_hiding_rule_hides_on_youtube_only() {
         let rules: Vec<serde_json::Value> = serde_json::from_str(HIDING_RULES).unwrap();
         assert!(!rules.is_empty());
         for rule in &rules {
             assert_eq!(rule["action"]["type"], "css-display-none", "{rule}");
+            // Exactly the two hosts the script acts on, not every
+            // subdomain (review L3).
             assert_eq!(
                 rule["trigger"]["if-domain"],
-                serde_json::json!(["*youtube.com"])
+                serde_json::json!(["www.youtube.com", "m.youtube.com"])
             );
             assert!(rule["trigger"].get("if-top-url").is_none(), "{rule}");
             let selector = rule["action"]["selector"].as_str().unwrap();

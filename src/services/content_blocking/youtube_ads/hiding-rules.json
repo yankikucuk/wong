@@ -3,7 +3,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -15,7 +16,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -27,7 +29,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -39,7 +42,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -51,7 +55,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -63,7 +68,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -75,7 +81,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -87,7 +94,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -99,7 +107,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -111,7 +120,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -123,7 +133,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -135,7 +146,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -147,7 +159,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -159,7 +172,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {
@@ -171,7 +185,8 @@
     "trigger": {
       "url-filter": ".*",
       "if-domain": [
-        "*youtube.com"
+        "www.youtube.com",
+        "m.youtube.com"
       ]
     },
     "action": {

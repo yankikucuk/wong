@@ -56,7 +56,9 @@ existed (a stored value lists the categories that are on). It has:
     list cannot block anything on any other site (a test says so);
   - `hiding-rules.json`: hides ad cards and slots (`ytd-ad-slot-renderer`,
     promoted results, the masthead, companion and overlay ads, and the
-    `m.youtube.com` equivalents), limited with `if-domain` to YouTube;
+    `m.youtube.com` equivalents), limited with `if-domain` to exactly
+    `www.youtube.com` and `m.youtube.com` (review L3: `*youtube.com`
+    reached every subdomain);
 - **a page script**, `youtube-ads.js`.
 
 The lists are not Adblock Plus text, so they are not converted: the
