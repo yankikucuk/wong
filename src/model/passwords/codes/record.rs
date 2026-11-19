@@ -72,6 +72,18 @@ pub fn login_of_account(account: &str) -> Option<LoginId> {
     LoginId::parse(account.strip_prefix(ACCOUNT_PREFIX)?)
 }
 
+/// The logins named by `codes` that are not among `logins`: code items
+/// left without their login (deleted by an older build, or by another
+/// program). wong never removes them on its own; Settings lists them and
+/// the user removes them (ADR 0049, "Orphan codes").
+pub fn orphans(codes: &[CodeMetadata], logins: &[LoginMetadata]) -> Vec<LoginId> {
+    codes
+        .iter()
+        .filter(|code| !logins.iter().any(|login| login.id == code.login))
+        .map(|code| code.login.clone())
+        .collect()
+}
+
 /// The item's label, which Keychain Access lists.
 pub fn label(login: &LoginMetadata) -> String {
     format!("wong code: {}", login.origin.display_host())
@@ -331,6 +343,19 @@ mod tests {
 
     fn key() -> CodeKey {
         CodeKey::new(b"12345678901234567890".to_vec()).unwrap()
+    }
+
+    #[test]
+    fn codes_without_their_login_are_orphans() {
+        let kept = login();
+        let mut gone = login();
+        gone.id = LoginId::from_random_bytes([0x77; 16]);
+        let codes = [code(&kept), code(&gone)];
+        assert_eq!(
+            orphans(&codes, std::slice::from_ref(&kept)),
+            [gone.id.clone()]
+        );
+        assert!(orphans(&codes, &[kept, gone]).is_empty());
     }
 
     #[test]

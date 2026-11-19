@@ -1314,5 +1314,13 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeConfirmIssuerElsewhere => {
             "Uyarı: veren \"{issuer}\", {login_host} sitesini adlandırmıyor. Kodun bu girişe ait olduğunu kontrol et."
         }
+        Text::SettingsCodesOrphans => "{count} kod hiçbir kayıtlı girişe ait değil",
+        Text::SettingsCodesOrphansSubtitle => {
+            "Girişleri wong'un bu sürümü dışında silinmiş; hiç kullanılmazlar"
+        }
+        Text::CodeOrphansTitle => "Hiçbir girişe ait olmayan kodlar kaldırılsın mı?",
+        Text::CodeOrphansNote => {
+            "Gizli anahtarları Anahtar Zinciri'nden silinir. O sitelere başka bir yolla girebildiğinden emin ol."
+        }
     }
 }

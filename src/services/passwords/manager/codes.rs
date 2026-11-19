@@ -28,7 +28,7 @@ use crate::model::passwords::codes::access::{
     Authentication, CodeLock, CodeRead, FillGrant, authentication_for,
     enabling_copy_needs_authentication,
 };
-use crate::model::passwords::codes::record::CodeMetadata;
+use crate::model::passwords::codes::record::{self, CodeMetadata};
 use crate::model::passwords::codes::totp::{self, CurrentCode};
 use crate::model::passwords::codes::{CodeEntry, CodeKey, uri};
 use crate::model::passwords::login::{LoginId, LoginMetadata};
@@ -284,6 +284,39 @@ impl PasswordManager {
             created: now_seconds(),
         };
         self.store.add_code(login, &code, &entry.key)
+    }
+
+    /// The logins named by code items whose login is gone (orphans). Empty
+    /// when either listing cannot be read: nothing is called an orphan on
+    /// a partial view.
+    pub fn orphan_codes(&self) -> Vec<LoginId> {
+        match (self.listing(), self.code_listing()) {
+            (Ok(logins), Ok(codes)) => record::orphans(&codes.codes, &logins.logins),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Deletes the orphan code items after the lock gate, the user having
+    /// asked; `then` gets how many were removed. The orphans are worked out
+    /// again after the unlock, so a login added meanwhile keeps its code.
+    pub fn delete_orphan_codes(&self, reason: &str, then: impl FnOnce(usize) + 'static) {
+        self.gate.with_access(reason, move |allowed| {
+            if !allowed {
+                then(0);
+                return;
+            }
+            let removed = with(|manager| {
+                let orphans = manager.orphan_codes();
+                let removed = orphans
+                    .iter()
+                    .filter(|login| manager.store.delete_code(login).is_ok())
+                    .count();
+                manager.changed();
+                removed
+            });
+            crate::services::crash_journal::note("orphan verification codes removed");
+            then(removed);
+        });
     }
 
     /// Deletes the code of `login` after the lock gate (deleting cannot be
@@ -657,6 +690,30 @@ mod tests {
         assert_eq!(prompts.get(), 1);
         with(|manager| manager.set_code_lock(CodeLock::AskEveryTime, "lock", |done| assert!(done)));
         assert_eq!(prompts.get(), 1, "making it stricter needs nothing");
+    }
+
+    #[test]
+    fn orphan_codes_are_listed_and_removed_only_when_asked() {
+        let (login, prompts) = setup(CodeLock::AskEveryTime);
+        assert!(with(|manager| manager.orphan_codes()).is_empty());
+        // Another program removes the login item and leaves the code.
+        with(|manager| {
+            manager.store.delete(&login.id).unwrap();
+            manager.changed();
+        });
+        assert_eq!(with(|manager| manager.orphan_codes()), vec![login.id.clone()]);
+        assert!(
+            with(|manager| manager.has_code(&login.id)),
+            "kept until asked"
+        );
+        with(|manager| manager.delete_orphan_codes("remove", |removed| assert_eq!(removed, 1)));
+        assert!(with(|manager| manager.orphan_codes()).is_empty());
+        assert!(with(|manager| manager
+            .code_listing()
+            .unwrap()
+            .codes
+            .is_empty()));
+        assert!(prompts.get() <= 1);
     }
 
     #[test]

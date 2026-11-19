@@ -1118,6 +1118,10 @@ pub enum Text {
     CodeConfirmFromTab,
     CodeConfirmTabElsewhere,
     CodeConfirmIssuerElsewhere,
+    SettingsCodesOrphans,
+    SettingsCodesOrphansSubtitle,
+    CodeOrphansTitle,
+    CodeOrphansNote,
 }
 
 thread_local! {

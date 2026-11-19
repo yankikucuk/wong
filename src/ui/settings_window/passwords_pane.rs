@@ -178,6 +178,19 @@ impl SettingsWindowController {
                 mtm,
             ));
         }
+        let orphans = passwords::with(|manager| manager.orphan_codes()).len();
+        if orphans > 0 {
+            let (remove, _) =
+                self.destructive_button(text(Text::SettingsRemove), sel!(removeOrphanCodes:), mtm);
+            rows.push(
+                Row::new(
+                    &text(Text::SettingsCodesOrphans).replace("{count}", &orphans.to_string()),
+                )
+                .with_subtitle(text(Text::SettingsCodesOrphansSubtitle))
+                .with_trailing(remove)
+                .build(CONTENT_WIDTH, mtm),
+            );
+        }
         rows.push(note_row(Text::SettingsCodesNote, mtm));
         rows.push(note_row(Text::SettingsPasskeysNote, mtm));
         rows
@@ -465,6 +478,30 @@ impl SettingsWindowController {
                 text(Text::PasswordReasonCodeCopyAfterFill),
                 move |_| controller.rebuild(),
             );
+        });
+    }
+
+    /// Remove beside the orphan codes: asks, then the lock gate, then the
+    /// code items whose login is gone are deleted.
+    pub(super) fn remove_orphan_codes(&self) {
+        let mtm = self.mtm();
+        let confirmed = crate::ui::design::dialog_window::Dialog::titled(Text::CodeOrphansTitle)
+            .icon(crate::ui::design::dialog_window::DialogIcon::Danger(
+                "trash",
+            ))
+            .message(text(Text::CodeOrphansNote))
+            .destructive(text(Text::SettingsRemove))
+            .cancel()
+            .run_modal(mtm)
+            .is_confirmed();
+        if !confirmed {
+            return;
+        }
+        let controller = self.retain();
+        passwords::with(|manager| {
+            manager.delete_orphan_codes(text(Text::PasswordReasonCodeDelete), move |_| {
+                controller.rebuild();
+            });
         });
     }
 

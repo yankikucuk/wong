@@ -1297,5 +1297,13 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeConfirmIssuerElsewhere => {
             "Warning: the issuer \"{issuer}\" does not name {login_host}. Check that the code belongs to this login."
         }
+        Text::SettingsCodesOrphans => "{count} codes belong to no saved login",
+        Text::SettingsCodesOrphansSubtitle => {
+            "Their login was deleted outside this version of wong; they are never used"
+        }
+        Text::CodeOrphansTitle => "Remove the codes that belong to no login?",
+        Text::CodeOrphansNote => {
+            "Their secrets are deleted from the Keychain. Make sure you can still sign in to those sites another way."
+        }
     }
 }

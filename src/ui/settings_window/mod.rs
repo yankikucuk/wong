@@ -216,6 +216,12 @@ define_class!(
             );
         }
 
+        /// Remove beside the codes whose login is gone.
+        #[unsafe(method(removeOrphanCodes:))]
+        fn remove_orphan_codes_action(&self, _sender: Option<&AnyObject>) {
+            self.remove_orphan_codes();
+        }
+
         /// Import Codes… (Google Authenticator).
         #[unsafe(method(importCodes:))]
         fn import_codes_action(&self, _sender: Option<&AnyObject>) {
