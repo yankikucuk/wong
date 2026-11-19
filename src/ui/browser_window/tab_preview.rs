@@ -6,8 +6,8 @@
 //! Half a second after entering, if the pointer is still there and the
 //! tab is not the one on screen, a transient surface appears beside the
 //! row (under it with tabs on top; decisions 65/3A and 66, ADR 0042): a
-//! picture of the page for an awake tab, the page's title and its host. A sleeping tab is not
-//! woken; its card has no picture.
+//! picture of the page for an awake tab, the page's title and its host.
+//! A sleeping tab is not woken; its card has no picture.
 //!
 //! The picture is taken when the card opens and lives in the card's
 //! image view only. Nothing is cached, written or shared between

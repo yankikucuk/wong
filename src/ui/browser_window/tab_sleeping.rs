@@ -116,6 +116,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Whether `web_view`'s tab is asleep (an empty web view waiting to
+    /// be shown).
     pub(super) fn is_asleep(&self, web_view: &WKWebView) -> bool {
         self.ivars()
             .sleep
@@ -195,6 +197,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// The tab closed: what was kept for its sleep goes.
     pub(super) fn forget_sleep(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         let mut book = self.ivars().sleep.borrow_mut();

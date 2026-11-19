@@ -6,10 +6,13 @@ use super::*;
 /// The top layout's tab strip, hosted as a titlebar accessory so it sits
 /// inside the window's glass titlebar area right under the toolbar.
 pub struct TabStrip {
+    /// Added to the window in the top layout, removed in the sidebar one.
     pub accessory: Retained<NSTitlebarAccessoryViewController>,
+    /// The pills, in tab order.
     pub stack: Retained<NSStackView>,
 }
 
+/// Builds the strip, empty; `rebuild` fills it.
 pub fn make_tab_strip(mtm: MainThreadMarker) -> TabStrip {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);

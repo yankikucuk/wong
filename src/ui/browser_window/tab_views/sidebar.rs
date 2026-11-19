@@ -182,6 +182,9 @@ fn spaced_title(title: &str) -> String {
     format!(" {title}")
 }
 
+/// Builds the sidebar layout's views; their buttons send their actions to
+/// `target`. A private window (`is_private`) shows its "Private" label
+/// where the workspace switcher would be.
 pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMarker) -> TabSidebar {
     let root = NSView::new(mtm);
     root.setFrameSize(NSSize::new(240.0, 600.0));
@@ -997,8 +1000,7 @@ pub(super) fn workspace_menu(
 /// Replaces the sidebar's bookmark rows with one per top-level bookmark or
 /// folder. A bookmark shows its site's icon when `icon_of` has one (the
 /// window loaded it, or it is kept on disk) and the neutral placeholder
-/// otherwise; a
-/// folder shows a folder. Each row is a button whose tag is the node id;
+/// otherwise; a folder shows a folder. Each row is a button whose tag is the node id;
 /// clicks go to the controller's `openSidebarBookmark:`.
 pub fn rebuild_bookmarks(
     sidebar: &TabSidebar,
@@ -1122,9 +1124,9 @@ pub fn rebuild_rail_list(
 }
 
 /// Replaces the sidebar's pinned-tab grid with one tile per pinned tab,
-/// `columns` to a row ([`PINNED_GRID_COLUMNS`], or 1 in the icon rail). `tabs` are the pinned tabs, which are
-/// always the first tabs, so their indices start at 0. The grid hides when
-/// there are none.
+/// `columns` to a row ([`PINNED_GRID_COLUMNS`], or 1 in the icon rail).
+/// `tabs` are the pinned tabs, which are always the first tabs, so their
+/// indices start at 0. The grid hides when there are none.
 pub fn rebuild_pinned_grid(
     grid: &NSStackView,
     tabs: &[TabSummary],

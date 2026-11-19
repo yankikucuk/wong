@@ -10,9 +10,9 @@
 //!
 //! This module holds the bookkeeping, generic over the frame handle so it
 //! is unit tested without WebKit, plus the one message handler shared by
-//! all tabs. The handler keeps no state and refers to no window, so web
-//! views sharing a content controller (pop-ups share their opener's) never
-//! keep a window alive.
+//! all tabs. The handler keeps no state and refers to no window: it finds
+//! the window that holds the reporting web view when a message comes, so
+//! it never keeps a window alive.
 
 use std::collections::HashMap;
 
@@ -164,6 +164,7 @@ impl<Frame: Clone> TabAudio<Frame> {
             .collect()
     }
 
+    /// Whether the user muted the tab (kept across its page loads).
     pub fn is_muted(&self, tab: usize) -> bool {
         self.tabs.get(&tab).is_some_and(|state| state.muted)
     }

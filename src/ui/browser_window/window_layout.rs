@@ -49,6 +49,8 @@ const MARGIN_UNDER_TAB_STRIP: f64 = space::HAIRLINE;
 /// Next to the sidebar half a margin is enough: the sidebar has its own
 /// inner padding.
 const MARGIN_BESIDE_SIDEBAR: f64 = space::EXTRA_SMALL;
+/// The narrowest and widest the user can drag the sidebar, and its width
+/// until they do.
 pub const SIDEBAR_MINIMUM_WIDTH: f64 = 180.0;
 pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 420.0;
 const SIDEBAR_DEFAULT_WIDTH: f64 = 248.0;
@@ -78,6 +80,8 @@ pub enum SidebarState {
     Floating,
 }
 
+/// The window's content view and the constraints that place the sidebar
+/// and the page card in each layout and mode.
 pub struct WindowLayout {
     /// The window's content view.
     pub root: Retained<NSView>,

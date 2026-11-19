@@ -87,6 +87,7 @@ impl BrowserWindowController {
         Self::live_folders_changed();
     }
 
+    /// A live folder's header: opens or closes it.
     pub(super) fn toggle_live_folder(&self, id: &str) {
         let mut folders = settings::live_folders();
         folders.toggle_collapsed(id);
@@ -94,6 +95,7 @@ impl BrowserWindowController {
         Self::live_folders_changed();
     }
 
+    /// A live folder's menu > Refresh: fetches its entries again now.
     pub(super) fn refresh_live_folder(&self, id: &str) {
         if let Some(folder) = settings::live_folders().get(id) {
             live_folder_fetch::fetch(folder);
@@ -101,6 +103,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// A live folder's menu > Rename…: asks for the new name.
     pub(super) fn rename_live_folder(&self, id: &str) {
         let mut folders = settings::live_folders();
         let Some(current) = folders.get(id).map(|folder| folder.name.clone()) else {
@@ -115,6 +118,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// A live folder's menu > Remove ([`remove_live_folder`]).
     pub(super) fn remove_live_folder(&self, id: &str) {
         remove_live_folder(id);
     }

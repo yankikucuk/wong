@@ -6,6 +6,8 @@
 use super::*;
 
 impl BrowserWindowController {
+    /// Whether this window's downloads list has anything: the top
+    /// layout's toolbar shows its downloads button only then.
     pub(super) fn shows_downloads(&self) -> bool {
         !downloads::summaries(self.download_list(), self.mtm()).is_empty()
     }

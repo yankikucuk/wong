@@ -58,6 +58,8 @@ impl BrowserWindowController {
         self.schedule_refresh();
     }
 
+    /// Ends a selection of several tabs (a plain click, or after acting
+    /// on it).
     pub(super) fn clear_multi_selection(&self) {
         let had_selection = !self.ivars().multi_selection.borrow().is_empty();
         self.ivars().multi_selection.borrow_mut().clear();
@@ -136,6 +138,7 @@ impl BrowserWindowController {
         over_page
     }
 
+    /// A tab drag ended: the split hint goes.
     pub(super) fn tab_drag_finished(&self) {
         self.show_split_hint(false);
     }

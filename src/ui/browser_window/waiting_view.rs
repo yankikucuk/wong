@@ -23,6 +23,7 @@ const MESSAGE_WIDTH: f64 = 340.0;
 
 /// The overlay and the parts whose text follows the language.
 pub struct WaitingView {
+    /// The note, over the page container.
     pub root: Retained<NSBox>,
     title: Retained<NSTextField>,
     detail: Retained<NSTextField>,
@@ -30,6 +31,7 @@ pub struct WaitingView {
 }
 
 impl WaitingView {
+    /// Builds the note, hidden, on `fill` (the window's card colour).
     pub fn new(fill: crate::ui::design::colors::Token, mtm: MainThreadMarker) -> WaitingView {
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);

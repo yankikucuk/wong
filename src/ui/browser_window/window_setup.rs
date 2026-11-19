@@ -24,7 +24,8 @@ impl BrowserWindowController {
     }
 
     /// Re-applies the tab layout and language to every open window. Called
-    /// after the user changes either setting.
+    /// after the user changes either setting, and when protection is
+    /// switched for a site.
     pub fn apply_settings_to_all_windows() {
         let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
         for controller in windows {
@@ -137,6 +138,9 @@ impl BrowserWindowController {
     }
 
     // MARK: Building the window
+    /// Creates the window and every view the controller keeps (sidebar,
+    /// page card, address field, waiting note, loading line, find and
+    /// password bars, address palette), then applies the tab layout.
     pub(super) fn build_window(&self, mtm: MainThreadMarker) {
         let ivars = self.ivars();
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), INITIAL_WINDOW_SIZE);
@@ -318,6 +322,8 @@ impl BrowserWindowController {
         self.apply_layout(ivars.layout.get());
     }
 
+    /// The address field, with the shield inside it; Enter sends
+    /// `navigateFromAddressField:`.
     pub(super) fn make_address_field(&self, mtm: MainThreadMarker) -> Retained<NSTextField> {
         // Shows the site only until focused, with the shield inside
         // (decision 43).
@@ -358,6 +364,7 @@ impl BrowserWindowController {
     }
 
     // MARK: Settings
+    /// Applies the stored tab layout and the language to this window.
     pub(super) fn apply_settings(&self) {
         self.apply_layout(settings::tab_layout());
         if let Some(sidebar) = self.ivars().sidebar.get() {

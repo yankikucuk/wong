@@ -140,6 +140,7 @@ impl BrowserWindowController {
         LAST_CLOSED_WINDOW.set(None);
     }
 
+    /// Whether Reopen Closed Tab has anything to bring back.
     pub fn has_closed_tabs() -> bool {
         CLOSED_TABS.with_borrow(|closed| !closed.is_empty())
     }

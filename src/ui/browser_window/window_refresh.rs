@@ -15,6 +15,9 @@ use super::*;
 const LATER_REFRESH_SECONDS: f64 = 0.3;
 
 impl BrowserWindowController {
+    /// Whether the menu item or button with `action` can act now (menu and
+    /// toolbar validation, the sidebar's buttons). Actions not listed are
+    /// always available.
     pub(super) fn can_perform(&self, action: Option<objc2::runtime::Sel>) -> bool {
         let Some(action) = action else { return true };
         let selected = self.selected_web_view();
@@ -434,6 +437,7 @@ impl BrowserWindowController {
         hasher.finish()
     }
 
+    /// Whether the selected tab's page is loading (Reload turns into Stop).
     pub(super) fn selected_is_loading(&self) -> bool {
         self.selected_web_view()
             .is_some_and(|web_view| unsafe { web_view.isLoading() })
@@ -501,6 +505,8 @@ impl BrowserWindowController {
             .unwrap_or_else(|| self.surfaces().accent.color())
     }
 
+    /// The window's title (Window menu, Mission Control): the shown tab's
+    /// name, marked in a private window.
     pub(super) fn refresh_window_title(&self) {
         let Some(window) = self.ivars().window.get() else {
             return;

@@ -6,14 +6,14 @@
 //! actions such as ⌘T, ⌘L and ⌘W), the toolbar delegate, and the navigation
 //! and UI delegate of every web view in the window.
 //!
-//! View structure:
+//! View structure (`window_layout`):
 //!
 //! ```text
-//! NSWindow (full-size content, glass toolbar)
-//! └─ NSSplitViewController
-//!    ├─ sidebar item   tab list            (sidebar layout only)
-//!    └─ content item   page container      holds the selected tab's WKWebView
-//! titlebar accessory   tab strip           (top layout only)
+//! NSWindow (full-size content; a toolbar only with tabs on top)
+//! └─ content view      the window's ground and the workspace's tint
+//!    ├─ sidebar        header, address field, tab list, footer (sidebar layout)
+//!    └─ page card      the selected tab's WKWebView, or its split group
+//! titlebar accessory   tab strip                               (top layout)
 //! ```
 //!
 //! Lifetime: AppKit and WebKit keep only weak references to delegates, so open
@@ -38,18 +38,20 @@
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
 //!   `page_sharing` (the share picker), `developer_tools` (inspectable
-//!   pages, View Page Source), `password_fill` and `password_bar` (saving
-//!   and filling logins, ADR 0048),
-//!   `reader_view`, `find_bar`, `find_in_page`,
-//!   `printing`, `error_page`, `waiting_view`, `glance`
+//!   pages, View Page Source), `password_fill`, `password_bar` and
+//!   `code_fill` (saving and filling logins and codes, ADR 0048, 0049),
+//!   `reader_view`, `reader_detection`, `find_bar`, `find_in_page`,
+//!   `json_viewer`, `local_files`, `printing`, `error_page`,
+//!   `waiting_view`, `glance`
 //! - address: `address_bar`, `address_field`, `address_palette`,
 //!   `address_suggestions`
 //! - workspaces and panels: `workspace_*`, `floating_panel` (how a panel
 //!   is shown), `site_panel`, `site_style_views`, `theme_panel`,
 //!   `certificate_panel`, `downloads_panel`, `library_panel`, `share_actions`,
 //!   `extension_bridge`
-//! - look and motion: `page_card`, `page_scroll`, `sidebar_metrics`,
-//!   `motion`, `focus_mode`, `download_animation`, `media_card`
+//! - look and motion: `page_card`, `page_scroll`, `page_theme`,
+//!   `sidebar_metrics`, `motion`, `focus_mode`, `download_animation`,
+//!   `media_card`, `keyboard_commands`, `keyboard_focus`
 
 mod address_bar;
 mod address_field;
@@ -432,7 +434,6 @@ pub struct BrowserWindowState {
     later_refresh_scheduled: Cell<bool>,
     /// The list under the address field while typing.
     suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
-    /// Recreated with the toolbar; see `toolbar_item`.
     /// Which tabs are muted or playing sound, and their reporting frames.
     tab_audio: RefCell<tab_audio::TabAudio<Retained<objc2_web_kit::WKFrameInfo>>>,
 }
@@ -477,6 +478,8 @@ define_class!(
             self.remember_window_size();
         }
 
+        /// Everything that points back at the controller is detached
+        /// (`tear_down`).
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &NSNotification) {
             self.hide_suggestions();
@@ -485,6 +488,7 @@ define_class!(
     }
 
     unsafe impl NSToolbarDelegate for BrowserWindowController {
+        /// Builds the top layout's toolbar items (`make_toolbar_item`).
         #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
         fn toolbar_item(
             &self,
@@ -495,11 +499,13 @@ define_class!(
             self.make_toolbar_item(identifier)
         }
 
+        /// The items of the top layout's toolbar (`toolbar::item_identifiers`).
         #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
         fn toolbar_default_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
             toolbar::item_identifiers(self.shows_downloads(), &self.extension_ids(), self.is_private())
         }
 
+        /// The same items: the toolbar cannot be customised.
         #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
         fn toolbar_allowed_item_identifiers(&self, _toolbar: &NSToolbar) -> Retained<NSArray<NSString>> {
             toolbar::item_identifiers(self.shows_downloads(), &self.extension_ids(), self.is_private())
@@ -517,6 +523,8 @@ define_class!(
             }
         }
 
+        /// Editing ended in the rename field (the name is kept) or the
+        /// address field (the suggestions and the palette go).
         #[unsafe(method(controlTextDidEndEditing:))]
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
             if self.notification_is_rename_field(notification) {
@@ -570,6 +578,7 @@ define_class!(
 
     /// A browser window as WebKit's extension API sees it.
     unsafe impl WKWebExtensionWindow for BrowserWindowController {
+        /// The shown workspace's tabs.
         #[unsafe(method_id(tabsForWebExtensionContext:))]
         fn extension_tabs(&self, _context: &WKWebExtensionContext) -> Retained<NSArray<ProtocolObject<dyn WKWebExtensionTab>>> {
             let tabs: Vec<Retained<WKWebView>> = self.ivars().tabs.borrow().iter().cloned().collect();
@@ -580,12 +589,15 @@ define_class!(
             NSArray::from_retained_slice(&objects)
         }
 
+        /// The selected tab.
         #[unsafe(method_id(activeTabForWebExtensionContext:))]
         fn extension_active_tab(&self, _context: &WKWebExtensionContext) -> Option<Retained<ProtocolObject<dyn WKWebExtensionTab>>> {
             self.selected_web_view()
                 .map(|web_view| ProtocolObject::from_retained(extensions::tab_for(&web_view, self)))
         }
 
+        /// Extensions never see private windows (`standard_windows`);
+        /// answered for completeness.
         #[unsafe(method(isPrivateForWebExtensionContext:))]
         fn extension_is_private(&self, _context: &WKWebExtensionContext) -> bool {
             self.ivars().mode == BrowsingMode::Private
@@ -598,11 +610,13 @@ define_class!(
             objc2_web_kit::WKWebExtensionWindowType::Normal
         }
 
+        /// Normal, minimised, maximised or full screen.
         #[unsafe(method(windowStateForWebExtensionContext:))]
         fn extension_window_state(&self, _context: &WKWebExtensionContext) -> objc2_web_kit::WKWebExtensionWindowState {
             self.current_extension_window_state()
         }
 
+        /// `windows.update({state})`.
         #[unsafe(method(setWindowState:forWebExtensionContext:completionHandler:))]
         fn extension_set_window_state(&self, state: objc2_web_kit::WKWebExtensionWindowState, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
             self.set_extension_window_state(state);
@@ -637,6 +651,7 @@ define_class!(
             completion.call((ptr::null_mut(),));
         }
 
+        /// `windows.update({focused: true})`.
         #[unsafe(method(focusForWebExtensionContext:completionHandler:))]
         fn extension_focus(&self, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
             if let Some(window) = self.ivars().window.get() {
@@ -645,6 +660,7 @@ define_class!(
             completion.call((ptr::null_mut(),));
         }
 
+        /// `windows.remove`: closes the window as its close button does.
         #[unsafe(method(closeForWebExtensionContext:completionHandler:))]
         fn extension_close(&self, _context: &WKWebExtensionContext, completion: &DynBlock<dyn Fn(*mut NSError)>) {
             if let Some(window) = self.ivars().window.get() {
@@ -704,6 +720,9 @@ define_class!(
             self.password_navigation_redirected(web_view);
         }
 
+        /// The main frame committed a new page: what the window kept
+        /// about the old one goes, and the new page gets its zoom, font
+        /// size, Boosts and sound rule.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             self.update_page_overrides_on_commit(web_view, navigation);
@@ -775,12 +794,14 @@ define_class!(
             });
         }
 
+        /// A link or form became a download (decision 53b allowed it).
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
             downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
             self.animate_download_start();
         }
 
+        /// A response became a download (`should_download`).
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
             downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
@@ -828,6 +849,8 @@ define_class!(
             self.page_process_ended(web_view);
         }
 
+        /// The main frame finished loading: the visit is recorded and the
+        /// page is looked at (password field, site icon, reader, Boosts).
         #[unsafe(method(webView:didFinishNavigation:))]
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             crate::services::crash_journal::note(format!(
@@ -1258,13 +1281,13 @@ define_class!(
             self.move_focus_between_areas(true);
         }
 
-        /// File > Close Other Tabs (⌥⌘W).
         /// The sidebar's "Clear" and Window > Clear Tabs.
         #[unsafe(method(clearWorkspaceTabs:))]
         fn clear_workspace_tabs_action(&self, _sender: Option<&AnyObject>) {
             self.clear_workspace_tabs();
         }
 
+        /// File > Close Other Tabs (⌥⌘W).
         #[unsafe(method(closeOtherTabs:))]
         fn close_other_tabs_action(&self, _sender: Option<&AnyObject>) {
             self.close_other_tabs();
@@ -1438,11 +1461,13 @@ define_class!(
             self.toggle_reader_for_selected_tab();
         }
 
+        /// "Show Downloads Folder" in the downloads panel and the library.
         #[unsafe(method(showDownloadsFolder:))]
         fn show_downloads_folder(&self, _sender: Option<&AnyObject>) {
             downloads::show_downloads_folder();
         }
 
+        /// "Clear" in the downloads panel: forgets finished downloads.
         #[unsafe(method(clearDownloads:))]
         fn clear_downloads(&self, _sender: Option<&AnyObject>) {
             downloads::clear_finished(self.download_list(), self.mtm());
@@ -1622,6 +1647,7 @@ define_class!(
             }
         }
 
+        /// Tab menu > Remove from Folder; the tag is the tab index.
         #[unsafe(method(removeTabFromFolder:))]
         fn remove_tab_from_folder_menu(&self, sender: &NSMenuItem) {
             if let Ok(index) = usize::try_from(sender.tag()) {
@@ -1637,6 +1663,7 @@ define_class!(
             }
         }
 
+        /// Folder menu > Rename Folder…; the identifier is the folder id.
         #[unsafe(method(renameFolderFromMenu:))]
         fn rename_folder_from_menu(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1644,6 +1671,7 @@ define_class!(
             }
         }
 
+        /// Folder menu > Remove Folder; the identifier is the folder id.
         #[unsafe(method(removeFolderFromMenu:))]
         fn remove_folder_from_menu(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1651,6 +1679,8 @@ define_class!(
             }
         }
 
+        /// Folder menu > Close Tabs in Folder; the identifier is the
+        /// folder id.
         #[unsafe(method(closeFolderTabsFromMenu:))]
         fn close_folder_tabs_from_menu(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1696,7 +1726,6 @@ define_class!(
             self.show_site_panel();
         }
 
-        /// Forget next to a remembered answer; the identifier names it.
         /// "Show Certificate…" in the site information panel.
         #[unsafe(method(showCertificate:))]
         fn show_certificate(&self, _sender: Option<&AnyObject>) {
@@ -1733,6 +1762,7 @@ define_class!(
             self.toggle_site_javascript(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// Forget next to a remembered answer; the identifier names it.
         #[unsafe(method(forgetSiteAnswer:))]
         fn forget_site_answer_action(&self, sender: &NSButton) {
             if let Some(code) = sender.identifier() {
@@ -1740,11 +1770,13 @@ define_class!(
             }
         }
 
+        /// The site information panel's reset of the site's zoom.
         #[unsafe(method(resetSiteZoom:))]
         fn reset_site_zoom_action(&self, _sender: Option<&AnyObject>) {
             self.reset_site_zoom();
         }
 
+        /// The site information panel's removal of the site's data.
         #[unsafe(method(removeSiteData:))]
         fn remove_site_data_action(&self, _sender: Option<&AnyObject>) {
             self.remove_site_data();
@@ -1764,6 +1796,7 @@ define_class!(
             }
         }
 
+        /// The library's history search field changed.
         #[unsafe(method(librarySearchChanged:))]
         fn library_search_changed_action(&self, _sender: Option<&AnyObject>) {
             self.refresh_library();
@@ -1799,11 +1832,13 @@ define_class!(
             }
         }
 
+        /// The theme panel's colour count, a colour well or its strength.
         #[unsafe(method(themeControlsChanged:))]
         fn theme_controls_changed_action(&self, _sender: Option<&AnyObject>) {
             self.theme_controls_changed();
         }
 
+        /// The theme panel's No Theme.
         #[unsafe(method(clearWorkspaceTheme:))]
         fn clear_workspace_theme_action(&self, _sender: Option<&AnyObject>) {
             self.clear_theme();
@@ -1843,6 +1878,7 @@ define_class!(
             self.show_boost_editor();
         }
 
+        /// The Boost editor's font menu.
         #[unsafe(method(boostFontChanged:))]
         fn boost_font_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
             self.boost_font_changed(sender.indexOfSelectedItem());
@@ -1854,11 +1890,13 @@ define_class!(
             self.boost_slider_changed(sender.tag(), sender.doubleValue().round() as i32);
         }
 
+        /// The Boost editor's Invert switch.
         #[unsafe(method(boostInvertToggled:))]
         fn boost_invert_toggled_action(&self, sender: &NSButton) {
             self.boost_invert_toggled(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
+        /// The Boost editor's own style sheet field.
         #[unsafe(method(boostCssChanged:))]
         fn boost_css_changed_action(&self, sender: &NSTextField) {
             self.boost_css_changed(sender.stringValue().to_string());
@@ -1924,6 +1962,7 @@ define_class!(
             }
         }
 
+        /// A live folder's menu > Refresh; the identifier is its id.
         #[unsafe(method(refreshLiveFolder:))]
         fn refresh_live_folder_action(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1931,6 +1970,7 @@ define_class!(
             }
         }
 
+        /// A live folder's menu > Rename…; the identifier is its id.
         #[unsafe(method(renameLiveFolder:))]
         fn rename_live_folder_action(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1938,6 +1978,7 @@ define_class!(
             }
         }
 
+        /// A live folder's menu > Remove; the identifier is its id.
         #[unsafe(method(removeLiveFolder:))]
         fn remove_live_folder_action(&self, sender: &NSMenuItem) {
             if let Some(id) = sender.identifier() {
@@ -1972,6 +2013,7 @@ define_class!(
             self.tab_drag_moved(point)
         }
 
+        /// The drag of a tab ended, wherever it was let go.
         #[unsafe(method(tabDragFinished))]
         fn tab_drag_finished_action(&self) {
             self.tab_drag_finished();
@@ -2121,11 +2163,14 @@ define_class!(
             }
         }
 
+        /// Compact mode: shortly after the pointer left the edge strip.
         #[unsafe(method(concealCompactSidebarIfAway:))]
         fn conceal_compact_sidebar_if_away(&self, _sender: Option<&AnyObject>) {
             self.conceal_floating_sidebar_when_idle();
         }
 
+        /// Compact mode: the pointer entered the floating sidebar. The
+        /// hover area reports entering too; only leaving matters.
         #[unsafe(method(compactSidebarEntered:))]
         fn compact_sidebar_entered(&self, _sender: Option<&AnyObject>) {}
 
@@ -2459,7 +2504,8 @@ impl BrowserWindowController {
 }
 
 impl BrowserWindowController {
-    /// The title button of the tab at `index` in the shown tab list.
+    /// The title button of the tab at `index` in the shown tab list: the
+    /// strip with tabs on top, the list and the pinned grid in the sidebar.
     fn tab_title_button(&self, index: usize) -> Option<Retained<NSButton>> {
         let ivars = self.ivars();
         let roots: Vec<Retained<NSView>> = match ivars.layout.get() {
@@ -2494,6 +2540,7 @@ impl BrowserWindowController {
         cancel
     }
 
+    /// Whether `notification` comes from the open rename field.
     fn notification_is_rename_field(&self, notification: &NSNotification) -> bool {
         notification
             .object()

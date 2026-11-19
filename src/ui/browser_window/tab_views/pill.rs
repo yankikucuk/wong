@@ -493,6 +493,10 @@ pub(super) enum PillStyle {
     PinnedTile,
 }
 
+/// The view of one tab in `style`: its surface (`TabRow`), the title
+/// button with the icon, and the indicators and close button that apply.
+/// `index` is the tab's place in the window's tab list, carried in every
+/// button's tag.
 pub(super) fn make_pill(
     tab: &TabSummary,
     index: usize,

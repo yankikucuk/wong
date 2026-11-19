@@ -102,6 +102,7 @@ impl BrowserWindowController {
         self.refresh_sidebar_controls();
     }
 
+    /// Whether the sidebar shows the library instead of the tabs.
     pub(super) fn is_library_open(&self) -> bool {
         self.ivars().library_panel.borrow().is_some()
     }

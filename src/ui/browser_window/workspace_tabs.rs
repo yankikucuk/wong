@@ -31,7 +31,9 @@ pub enum WaitingTabs {
     },
 }
 
+/// A workspace this window does not show right now, with its tabs.
 pub struct WaitingWorkspace {
+    /// The workspace's id (`model::workspaces`).
     pub id: String,
     pub tabs: WaitingTabs,
     /// The workspace's split view, for open tabs (decision 38); saved tabs

@@ -38,16 +38,21 @@ use objc2_foundation::{MainThreadMarker, NSString};
 use crate::localization::{Text, text};
 use crate::ui::design::{self, colors, radius, space};
 
+/// The sidebar layout's controls, which stand in for the toolbar.
 pub struct SidebarControls {
+    /// Back, forward and reload beside the window buttons, the reader at
+    /// the far end.
     pub navigation_row: Retained<NSStackView>,
     pub back: Retained<NSButton>,
     pub forward: Retained<NSButton>,
+    /// Turns into Stop while the page loads (`reload_look`).
     pub reload: Retained<NSButton>,
     /// Receives the address field container.
     pub address_row: Retained<NSStackView>,
     /// The empty shape of the address field, shown in the address row
     /// while the field itself floats in the address palette.
     pub address_slot: Retained<NSBox>,
+    /// Shown only for pages that read like articles.
     pub reader: Retained<NSButton>,
     /// The footer's leading end: the library button, then extension
     /// buttons; refilled by the window controller.
@@ -142,10 +147,10 @@ impl SidebarControls {
     }
 }
 
-/// The small label that marks a private window, in the private accent:
-/// in the middle of the sidebar's footer, and in the toolbar when tabs
-/// are on top (decision 55). Its tooltip says what a private window
-/// keeps.
+/// The small label that marks a private window, in the private accent,
+/// in the middle of the sidebar's footer (decision 55); the toolbar of
+/// the top layout has `private_toolbar_label`. Its tooltip says what a
+/// private window keeps.
 pub fn private_label(mtm: MainThreadMarker) -> Retained<NSView> {
     let label = design::controls::tag_label(
         text(Text::PrivateWindowLabel),

@@ -29,6 +29,7 @@ pub struct PinnedBook {
 }
 
 impl BrowserWindowController {
+    /// Whether `web_view`'s tab is an Essential.
     pub(super) fn is_essential(&self, web_view: &WKWebView) -> bool {
         self.ivars()
             .pinned_book
@@ -197,6 +198,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// The tab closed or left for another workspace: it is no longer an
+    /// Essential and has no home.
     pub(super) fn forget_pinned_state(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         let mut book = self.ivars().pinned_book.borrow_mut();

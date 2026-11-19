@@ -136,6 +136,9 @@ impl BrowserWindowController {
         }
     }
 
+    /// Closes the tab at `index` (pinned or not): its address is kept for
+    /// Reopen Closed Tab, its web view released, and the next tab shown,
+    /// or the window's next workspace with tabs when it was the last.
     pub(super) fn close_tab_at(&self, index: usize) {
         let address = self
             .ivars()
@@ -390,6 +393,8 @@ impl BrowserWindowController {
         web_view.removeFromSuperview();
     }
 
+    /// The selected tab's web view; `None` only while a window is being
+    /// built or torn down.
     pub fn selected_web_view(&self) -> Option<Retained<WKWebView>> {
         self.ivars().tabs.borrow().selected().cloned()
     }
@@ -605,6 +610,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Where `web_view` is in the shown tab list; `None` for a tab of a
+    /// waiting workspace, the link preview and other windows' tabs.
     pub fn index_of_web_view(&self, web_view: &WKWebView) -> Option<usize> {
         self.ivars()
             .tabs
@@ -612,11 +619,14 @@ impl BrowserWindowController {
             .position(|tab| ptr::eq(&**tab, web_view))
     }
 
+    /// Whether `web_view` is the selected tab.
     pub fn is_selected_web_view(&self, web_view: &WKWebView) -> bool {
         self.selected_web_view()
             .is_some_and(|selected| ptr::eq(&*selected, web_view))
     }
 
+    /// Selects and shows the tab of `web_view` when it is in the shown
+    /// tab list (web extensions, split panes).
     pub fn select_web_view(&self, web_view: &WKWebView) {
         if let Some(index) = self.index_of_web_view(web_view) {
             self.ivars().tabs.borrow_mut().select(index);
@@ -624,6 +634,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Closes the tab of `web_view` when it is in the shown tab list (web
+    /// extensions' `tabs.remove`).
     pub fn close_web_view(&self, web_view: &WKWebView) {
         if let Some(index) = self.index_of_web_view(web_view) {
             self.close_tab_at(index);

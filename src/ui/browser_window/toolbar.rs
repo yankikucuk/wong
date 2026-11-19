@@ -21,7 +21,8 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
 use crate::localization::{Text, text};
 use crate::ui::design::{colors, controls};
 
-/// Identifiers of wong's own toolbar items. AppKit compares them by value.
+/// Identifiers of wong's own toolbar items. AppKit compares them by value,
+/// and `toolbar_state` uses them to find an item again.
 pub const BACK: &str = "wong.toolbar.back";
 pub const FORWARD: &str = "wong.toolbar.forward";
 pub const RELOAD: &str = "wong.toolbar.reload";
@@ -112,6 +113,8 @@ pub struct ProtectionLook {
     pub menu: Retained<NSMenu>,
 }
 
+/// What the shield in the address field shows for `status`; the menu's
+/// items send their actions to `target`.
 pub fn protection_look(
     status: &ProtectionStatus,
     target: &AnyObject,

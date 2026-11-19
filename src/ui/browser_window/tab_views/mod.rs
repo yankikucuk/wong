@@ -28,7 +28,8 @@
 //! has a close button. A speaker button appears on tabs playing sound and on
 //! muted tabs, and a camera or microphone (or both) on a tab whose page
 //! holds one; clicking that stops the capture. Right-click (or
-//! Control-click) on a tab opens its menu: pin, mute, close.
+//! Control-click) on a tab opens its menu (`pill::tab_menu`), built when
+//! asked.
 //!
 //! Parts: `pill` (the tab view both layouts share and its menu), `strip`
 //! (the top layout), `sidebar` (the sidebar layout). This file keeps what

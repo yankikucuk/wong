@@ -3,9 +3,11 @@
 //!
 //! Each window remembers the order its tabs were last shown in. ⌃Tab opens
 //! a small list of up to seven tabs on a transient surface (decisions
-//! 65/3A and 66, ADR 0042), most recent first, with the previous tab highlighted; more Tab presses (⇧ to go back) move the
-//! highlight while ⌃ is held, and letting go of ⌃ shows the highlighted
-//! tab. Esc closes the list without switching.
+//! 65/3A and 66, ADR 0042), most recent first, with the previous tab
+//! highlighted; more Tab presses (⇧ to go back) move the highlight while
+//! ⌃ is held, and letting go of ⌃ shows the highlighted tab. Esc closes
+//! the list without switching. With ⌃Tab set to tab order in Settings
+//! (decision 50), it steps through the tabs like ⇧⌘] and no list opens.
 //!
 //! The keys are watched with an app-wide local event monitor, because a
 //! page's web view would otherwise receive ⌃Tab and the release of ⌃.

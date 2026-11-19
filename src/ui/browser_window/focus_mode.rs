@@ -20,6 +20,7 @@ pub const EDGE_DWELL: f64 = 0.6;
 const EDGE_WIDTH: f64 = 8.0;
 
 impl BrowserWindowController {
+    /// Whether the window is in focus mode.
     pub(super) fn is_focus_mode(&self) -> bool {
         self.ivars().focus_mode.get()
     }

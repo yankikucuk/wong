@@ -60,6 +60,8 @@ impl BrowserWindowController {
             .unwrap_or_default()
     }
 
+    /// Names `web_view`'s tab `name`, trimmed and cut to 120 characters;
+    /// an empty name gives the tab its page title back.
     pub(super) fn set_custom_title(&self, web_view: &WKWebView, name: &str) {
         let mut titles = self.ivars().custom_titles.borrow_mut();
         let name = name.trim();
@@ -70,6 +72,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// Whether a rename field is open (the tab list waits meanwhile).
     pub(super) fn is_renaming(&self) -> bool {
         self.ivars().renaming.borrow().is_some()
     }

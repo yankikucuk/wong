@@ -9,8 +9,8 @@
 //! Three buttons beside it: Close, Open as Tab (the preview becomes a real
 //! tab next to the current one, page and history kept) and Open in Split
 //! View. A click on the dimmed area, Esc, or selecting another tab closes
-//! it. The preview is a web view of the window's own configuration, so a
-//! private window's previews stay private. (Safari uses ⌥-click to
+//! it. The preview is made like a new tab of the window (the shown
+//! workspace's data store), so a private window's previews stay private. (Safari uses ⌥-click to
 //! download a link; Zen's choice was followed here, see ADR 0014.)
 
 use std::cell::Cell;
@@ -93,6 +93,7 @@ impl BrowserWindowController {
         install_escape_monitor();
     }
 
+    /// Whether a link preview is open.
     pub(super) fn is_glance_open(&self) -> bool {
         self.ivars().glance.borrow().is_some()
     }
@@ -154,6 +155,7 @@ impl BrowserWindowController {
         self.open_in_split_view(index);
     }
 
+    /// Hands the keyboard to the selected tab's page.
     pub(super) fn give_page_focus(&self) {
         if let (Some(window), Some(selected)) =
             (self.ivars().window.get(), self.selected_web_view())
