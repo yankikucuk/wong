@@ -1301,5 +1301,6 @@ pub fn text(key: Text) -> &'static str {
         Text::PasswordReasonCodeCopyAfterFill => {
             "şifre doldurulunca doğrulama kodlarını kopyalamak"
         }
+        Text::CodeImportShortKey => "kısa anahtar: {bits} bit, önerilen 128'in altında",
     }
 }

@@ -1284,5 +1284,6 @@ pub fn text(key: Text) -> &'static str {
         Text::CodeImportNothing => "This export holds no code wong supports.",
         Text::CodeAddContinue => "Continue",
         Text::PasswordReasonCodeCopyAfterFill => "copy verification codes after filling a password",
+        Text::CodeImportShortKey => "short key: {bits} bits, under the 128 recommended",
     }
 }

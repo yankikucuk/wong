@@ -349,6 +349,14 @@ fn mapping_label(line: &MappingLine<'_>) -> String {
         }
         Proposal::Match(_) | Proposal::Unmatched => {}
     }
+    // A key under 128 bits is said here too, as the typed and Bitwarden
+    // paths say it (security review L5).
+    if line.entry.key.is_short() {
+        label.push_str(" — ");
+        label.push_str(
+            &text(Text::CodeImportShortKey).replace("{bits}", &line.entry.key.bits().to_string()),
+        );
+    }
     label
 }
 
@@ -406,6 +414,25 @@ mod tests {
             "{line}"
         );
         assert!(summary(&CodeParameters::STEAM).contains("Steam"));
+    }
+
+    #[test]
+    fn a_short_key_is_marked_in_the_mapping() {
+        let entry = CodeEntry {
+            issuer: "Example".to_string(),
+            account: "alice".to_string(),
+            parameters: CodeParameters::STEAM,
+            key: CodeKey::new(vec![1; 10]).unwrap(),
+        };
+        let label = mapping_label(&MappingLine {
+            entry: &entry,
+            proposal: &Proposal::Unmatched,
+            choice: None,
+        });
+        assert!(
+            label.ends_with(&text(Text::CodeImportShortKey).replace("{bits}", "80")),
+            "{label}"
+        );
     }
 
     #[test]

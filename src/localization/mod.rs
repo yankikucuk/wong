@@ -1113,6 +1113,7 @@ pub enum Text {
     CodeImportNothing,
     CodeAddContinue,
     PasswordReasonCodeCopyAfterFill,
+    CodeImportShortKey,
 }
 
 thread_local! {
