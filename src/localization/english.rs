@@ -754,7 +754,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ProxyRestartLater => "Later",
         Text::ContainerNewTitle => "New Container",
         Text::ContainerEditTitle => "Edit Container",
-        Text::ContainerColor => "Color:",
+        Text::ContainerColor => "Colour:",
         Text::ContainerDeleteMessage => {
             "Its cookies and site data are removed the next time wong starts. Workspaces using it go back to shared cookies."
         }

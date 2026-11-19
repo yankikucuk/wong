@@ -233,7 +233,7 @@ pub fn text(key: Text) -> &'static str {
         Text::ErrorGenericDetail => "{site} açılırken bir sorun oluştu.",
         Text::ErrorFileTitle => "wong bu dosyayı gösteremiyor",
         Text::ErrorFileDetail => {
-            "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde, ama macOS'un bu dosya için kullandığı uygulama onu açabilir."
+            "{site}, wong'un gösteremediği ya da oynatamadığı bir biçimde, ama macOS'in bu dosya için kullandığı uygulama onu açabilir."
         }
         Text::ErrorOpenInDefaultApp => "Varsayılan Uygulamada Aç",
         Text::SuggestSearchFor => "“{query}” için ara",
@@ -356,7 +356,7 @@ pub fn text(key: Text) -> &'static str {
 
         Text::SettingsBlockAutoplay => "Sesli videoları kendiliğinden başlatma",
         Text::SettingsAutoplayNote => {
-            "Yeni sekmelerde, açık sekmelerde ise bir sonraki sayfadan itibaren geçerli olur. Sessiz önizlemeler oynamaya devam eder. Tek bir site Görünüm > Site Bilgisi… içinden ayrı tutulabilir."
+            "Yeni sekmelerde, açık sekmelerde ise bir sonraki sayfadan itibaren geçerli olur. Sessiz önizlemeler oynamaya devam eder. Tek bir site Görüntü > Site Bilgisi… içinden ayrı tutulabilir."
         }
         Text::SettingsDensity => "Yoğunluk:",
         Text::SettingsDensityAiry => "Ferah",
@@ -429,7 +429,7 @@ pub fn text(key: Text) -> &'static str {
         Text::StartFavourites => "Favoriler",
         Text::StartEmptyTitle => "Bu sayfayı kendine göre yap",
         Text::StartEmptyBody => {
-            "En sık girdiğin siteleri yer işaretlerine ekle (⌘D); burada favori olarak görünürler. Özelleştir ile son ziyaret ettiğin siteleri de ekleyebilirsin."
+            "En sık girdiğin siteleri yer imlerine ekle (⌘D); burada favori olarak görünürler. Özelleştir ile son ziyaret ettiğin siteleri de ekleyebilirsin."
         }
         Text::StartRecentlyVisited => "Son ziyaret edilenler",
         Text::StartCustomise => "Özelleştir",
@@ -458,7 +458,7 @@ pub fn text(key: Text) -> &'static str {
         Text::WelcomeBringBody => {
             "Başka bir tarayıcıdan HTML dosyası olarak dışa aktardığınız yer imlerini içe aktarın ve bağlantıları wong'un açmasını sağlayın."
         }
-        Text::WelcomeImportBookmarks => "Yer İşaretlerini İçe Aktar…",
+        Text::WelcomeImportBookmarks => "Yer İmlerini İçe Aktar…",
         Text::WelcomeBookmarksRow => "Başka bir tarayıcıdaki yer imleri",
         Text::WelcomeDefaultRow => "Varsayılan tarayıcı",
         Text::WelcomeTipsTitle => "Bilmekte fayda var",
@@ -507,7 +507,7 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::SettingsSiteSettings => "Site ayarları:",
         Text::SettingsSiteSettingsNote => {
-            "Açılır pencereler, otomatik oynatma, JavaScript ve yakınlaştırma site bazında Görünüm > Site Bilgisi… içinden ayarlanır. Gizli pencereler kendi ayarlarını kapanana kadar tutar."
+            "Açılır pencereler, otomatik oynatma, JavaScript ve yakınlaştırma site bazında Görüntü > Site Bilgisi… içinden ayarlanır. Gizli pencereler kendi ayarlarını kapanana kadar tutar."
         }
         Text::SiteSecure => "Güvenli bağlantı",
         Text::SiteNotSecure => "Bağlantı güvenli değil",
@@ -535,12 +535,12 @@ pub fn text(key: Text) -> &'static str {
         Text::MenuShowLibrary => "Kitaplığı Göster",
         Text::LibraryDownloads => "İndirmeler",
         Text::LibraryHistory => "Geçmiş",
-        Text::LibraryBookmarks => "Yer İşaretleri",
+        Text::LibraryBookmarks => "Yer İmleri",
         Text::LibraryBackToTabs => "Sekmelere Dön",
         Text::LibrarySearchHistory => "Geçmişte ara",
         Text::LibraryNoDownloads => "Bu oturumda indirme yok.",
         Text::LibraryNoHistory => "Bir şey bulunamadı.",
-        Text::LibraryNoBookmarks => "Henüz yer işareti yok.",
+        Text::LibraryNoBookmarks => "Henüz yer imi yok.",
         Text::LibraryFinished => "Bitti — Finder'da göstermek için tıklayın",
         Text::MenuWorkspaceTheme => "Çalışma Alanı Teması…",
         Text::ThemeTitle => "Tema: {name}",
@@ -621,7 +621,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsBoosted => "Boost",
         Text::SettingsZappedCount => "{count} gizli",
         Text::SettingsSiteLooksNote => {
-            "Bir sitenin görünümünü Görünüm > Siteyi Güçlendir… ile değiştirin."
+            "Bir sitenin görünümünü Görüntü > Siteyi Güçlendir… ile değiştirin ya da bazı bölümlerini Görüntü > Öğeleri Gizle… ile gizleyin."
         }
         Text::SettingsTabLayout => "Düzen:",
         Text::SettingsCookieJars => "Çerez kutuları:",
@@ -629,7 +629,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsPaneTabs => "Sekmeler",
         Text::SettingsPaneWebsites => "Web Siteleri",
         Text::SettingsPaneContainers => "Kapsayıcılar",
-        Text::SettingsPaneExtensions => "Uzantılar",
+        Text::SettingsPaneExtensions => "Eklentiler",
         Text::MenuNewLiveFolder => "Yeni Canlı Klasör…",
         Text::LiveFolderNewTitle => "Yeni Canlı Klasör",
         Text::LiveFolderNewMessage => {
@@ -946,7 +946,7 @@ pub fn text(key: Text) -> &'static str {
         Text::SettingsNewTabSearch => "Arama",
         Text::SettingsNewTabFavourites => "Favoriler",
         Text::SettingsNewTabFavouritesNote => {
-            "En üst düzeydeki yer işaretlerin, tek sıra kutucuk olarak."
+            "En üst düzeydeki yer imlerin, tek sıra kutucuk olarak."
         }
         Text::SettingsNewTabRecent => "Son ziyaret edilenler",
         Text::SettingsNewTabRecentNote => {
