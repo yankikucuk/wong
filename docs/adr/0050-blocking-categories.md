@@ -250,6 +250,14 @@ last-modified date from the header of the copy in use, the bundled copy's
 date, whether an updated copy is in use, how its last update ended, a
 Homepage button, and the time of the last check.
 
+**While protection is off.** Update Lists still converts and compiles
+the new copies of the lists it fetched, even with the switch for all
+blocking off or a category off: the user asked for the update, and the
+compile is the last check before a copy is kept (step 5). The compiled
+lists are stored, not attached; turning the category or protection on
+later finds them ready. Skipping the compile would keep copies nothing
+had checked (security review L6).
+
 **Testing without the real servers.** A debug build started with
 `--wong-test-filter-list-base=https://127.0.0.1:<port>/` fetches every
 list from that local server; anything that is not https on `127.0.0.1` or
