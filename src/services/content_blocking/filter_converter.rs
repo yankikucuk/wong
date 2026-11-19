@@ -1314,12 +1314,20 @@ mod tests {
         category.lists().iter().map(|list| list.bundled).collect()
     }
 
+    /// The categories made of filter lists; "YouTube ads" brings its own
+    /// WebKit rules and is not converted (ADR 0051).
+    fn converted_categories() -> impl Iterator<Item = Category> {
+        Category::ALL
+            .into_iter()
+            .filter(|category| !category.lists().is_empty())
+    }
+
     /// Every bundled category converts to one WebKit list per kind (at
     /// most), with valid filters. A refresh of the lists that needs a
     /// split is not wrong, but should be noticed: it costs compile time.
     #[test]
     fn every_bundled_category_fits_one_list_per_kind() {
-        for category in Category::ALL {
+        for category in converted_categories() {
             let rules = convert(&bundled(category));
             assert!(
                 rules.network.acting_count() + rules.cosmetic.acting_count() > 200,
@@ -1782,7 +1790,7 @@ mod tests {
     /// byte a character.
     #[test]
     fn the_bundled_lists_fit_the_buffer_sized_for_them() {
-        for category in Category::ALL {
+        for category in converted_categories() {
             let lists = bundled(category);
             let list_bytes: usize = lists.iter().map(|list| list.len()).sum();
             let rules = convert(&lists);

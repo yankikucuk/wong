@@ -178,6 +178,13 @@ pub enum Text {
     CategoryAnnoyancesNote,
     CategoryTurkish,
     CategoryTurkishNote,
+    CategoryYouTubeAds,
+    CategoryYouTubeAdsNote,
+    /// The note under the "YouTube ads" switch: honest that it can break.
+    SettingsYouTubeAdsNote,
+    /// The Filter lists row of wong's own YouTube rules (ADR 0051).
+    ListYouTubeAdsName,
+    ListUpdatedWithWong,
     CategoryPreparing,
     CategoryUpdating,
     /// Contains `{reason}`.

@@ -1,0 +1,110 @@
+[
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?youtube\\.com/pagead/",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?youtube\\.com/api/stats/ads",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?youtube\\.com/ptracking",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?youtube\\.com/get_midroll_",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?doubleclick\\.net/",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?googlesyndication\\.com/",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://([^/]+\\.)?googleadservices\\.com/",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://www\\.google\\.com/pagead/",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "block"
+    }
+  },
+  {
+    "trigger": {
+      "url-filter": "^https?://static\\.doubleclick\\.net/instream/ad_status\\.js",
+      "if-top-url": [
+        "^https?://www\\.youtube\\.com/",
+        "^https?://m\\.youtube\\.com/"
+      ]
+    },
+    "action": {
+      "type": "ignore-previous-rules"
+    }
+  }
+]

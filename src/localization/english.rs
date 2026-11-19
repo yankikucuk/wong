@@ -200,6 +200,15 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::CategoryTurkish => "Turkish sites",
         Text::CategoryTurkishNote => "Ads on Turkish-language sites (AdGuard Turkish).",
+        Text::CategoryYouTubeAds => "YouTube ads",
+        Text::CategoryYouTubeAdsNote => {
+            "Video ads, ad cards and ad requests on youtube.com (wong's own rules and script)."
+        }
+        Text::SettingsYouTubeAdsNote => {
+            "YouTube changes how ads are served often; if videos stop playing, turn this off. It only works on youtube.com."
+        }
+        Text::ListYouTubeAdsName => "YouTube ads rules and script",
+        Text::ListUpdatedWithWong => "Written for wong · updated with wong, not by Update Lists",
         Text::CategoryPreparing => "Getting ready…",
         Text::CategoryUpdating => "Updating…",
         Text::CategoryUnavailable => "Could not be used: {reason}",

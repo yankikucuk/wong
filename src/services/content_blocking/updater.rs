@@ -260,18 +260,23 @@ fn test_base_address(arguments: impl IntoIterator<Item = String>) -> Option<Stri
 }
 
 /// The lists `scope` covers. With every category off, "in use" means
-/// none, so all lists are fetched instead.
+/// none, so all lists are fetched instead. A category of wong's own rule
+/// lists ("YouTube ads", ADR 0051) has no list to fetch: it is skipped,
+/// and counts as none in use.
 fn lists_in(scope: Scope) -> Vec<&'static FilterList> {
+    lists_for(scope, &settings::blocking_categories())
+}
+
+/// [`lists_in`] for the categories `enabled`.
+fn lists_for(scope: Scope, enabled: &[Category]) -> Vec<&'static FilterList> {
+    let in_use: Vec<Category> = enabled
+        .iter()
+        .copied()
+        .filter(|category| !category.lists().is_empty())
+        .collect();
     let categories = match scope {
-        Scope::AllLists => Category::ALL.to_vec(),
-        Scope::CategoriesInUse => {
-            let enabled = settings::blocking_categories();
-            if enabled.is_empty() {
-                Category::ALL.to_vec()
-            } else {
-                enabled
-            }
-        }
+        Scope::CategoriesInUse if !in_use.is_empty() => in_use,
+        Scope::AllLists | Scope::CategoriesInUse => Category::ALL.to_vec(),
     };
     categories.into_iter().flat_map(Category::lists).collect()
 }
@@ -520,6 +525,30 @@ mod tests {
 
     fn easylist() -> &'static FilterList {
         catalog::list("easylist").unwrap()
+    }
+
+    /// "YouTube ads" has no list address (ADR 0051): Update Lists never
+    /// fetches anything for it, and with only it on, the button fetches
+    /// every list as with nothing on.
+    #[test]
+    fn update_lists_skips_youtube_ads() {
+        let ids = |lists: Vec<&'static FilterList>| -> Vec<&'static str> {
+            lists.into_iter().map(|list| list.id).collect()
+        };
+        assert_eq!(
+            ids(lists_for(
+                Scope::CategoriesInUse,
+                &[Category::Ads, Category::YouTubeAds]
+            )),
+            vec!["easylist"]
+        );
+        let every = ids(lists_for(Scope::AllLists, &[]));
+        assert_eq!(every.len(), catalog::LISTS.len());
+        assert_eq!(
+            ids(lists_for(Scope::CategoriesInUse, &[Category::YouTubeAds])),
+            every
+        );
+        assert_eq!(ids(lists_for(Scope::CategoriesInUse, &[])), every);
     }
 
     #[test]

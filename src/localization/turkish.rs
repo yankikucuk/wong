@@ -201,6 +201,17 @@ pub fn text(key: Text) -> &'static str {
         }
         Text::CategoryTurkish => "Türkçe siteler",
         Text::CategoryTurkishNote => "Türkçe sitelerdeki reklamlar (AdGuard Turkish).",
+        Text::CategoryYouTubeAds => "YouTube reklamları",
+        Text::CategoryYouTubeAdsNote => {
+            "youtube.com'daki video reklamları, reklam kartları ve reklam istekleri (wong'un kendi kuralları ve betiği)."
+        }
+        Text::SettingsYouTubeAdsNote => {
+            "YouTube reklamları sunma biçimini sık sık değiştirir; videolar oynamazsa bunu kapat. Yalnızca youtube.com'da çalışır."
+        }
+        Text::ListYouTubeAdsName => "YouTube reklam kuralları ve betiği",
+        Text::ListUpdatedWithWong => {
+            "wong için yazıldı · Listeleri Güncelle ile değil, wong ile güncellenir"
+        }
         Text::CategoryPreparing => "Hazırlanıyor…",
         Text::CategoryUpdating => "Güncelleniyor…",
         Text::CategoryUnavailable => "Kullanılamadı: {reason}",

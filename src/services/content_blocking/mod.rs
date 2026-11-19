@@ -30,6 +30,12 @@
 //! on the controller itself, so a navigation that wants what is already
 //! there changes nothing (`configure_for_page`).
 //!
+//! The "YouTube ads" category (decision 88, ADR 0051) is the exception
+//! to "converted from filter lists": its two rule lists are wong's own
+//! WebKit JSON (`Category::own_rule_lists`), compiled and attached like
+//! the others, and it adds a page script on YouTube pages, attached and
+//! removed by the same per-navigation step (`youtube_ads`).
+//!
 //! No page loads unprotected: while a category that is on has no lists
 //! yet, [`state`] is [`ProtectionState::Starting`] and the window holds
 //! main-frame loads back; [`preparing_category`] names the category the
@@ -41,6 +47,7 @@ pub mod catalog;
 pub mod filter_converter;
 pub mod list_store;
 pub mod updater;
+pub mod youtube_ads;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
@@ -783,6 +790,13 @@ impl Attempt {
     /// the largest category): the converter writes each rule into its
     /// list's text as it goes (`filter_converter::RuleList`).
     fn compile(self: &Rc<Self>) {
+        let own = self.category.own_rule_lists();
+        if !own.is_empty() {
+            // wong's own lists are WebKit rules already (ADR 0051).
+            let json: Vec<String> = own.iter().map(|list| list.to_string()).collect();
+            self.compile_all(json);
+            return;
+        }
         let texts = std::mem::take(&mut *self.texts.borrow_mut());
         let sources: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
         let rules = filter_converter::convert(&sources);
@@ -803,14 +817,18 @@ impl Attempt {
             network.extend(cosmetic.into_webkit_lists(limit)?);
             Ok(network)
         });
-        let json = match json {
-            Ok(json) => json,
+        match json {
+            Ok(json) => self.compile_all(json),
             Err(too_many) => {
                 *self.failure.borrow_mut() = Some(Unavailable::TooManyRules(too_many));
                 self.finish();
-                return;
             }
-        };
+        }
+    }
+
+    /// Hands `json`, the category's lists in order, to WebKit one at a
+    /// time.
+    fn compile_all(self: &Rc<Self>, json: Vec<String>) {
         *self.lists.borrow_mut() = vec![None; json.len()];
         let total = json.len();
         *self.waiting.borrow_mut() = json.into_iter().enumerate().collect();
@@ -975,7 +993,8 @@ fn complete_set(names: &[String], prefix: &str) -> Option<usize> {
     complete.then_some(total)
 }
 
-/// FNV-1a over the category's list texts and the converter version. Stable across Rust versions, unlike
+/// FNV-1a over the category's list texts, its own rule lists (ADR 0051)
+/// and the converter version. Stable across Rust versions, unlike
 /// `DefaultHasher`, so cached lists survive toolchain updates.
 fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -> u64 {
     const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -990,6 +1009,10 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
         hash = add(hash, list.id.as_bytes());
         hash = add(hash, &[0]);
         hash = add(hash, text.as_str().as_bytes());
+        hash = add(hash, &[0]);
+    }
+    for own in category.own_rule_lists() {
+        hash = add(hash, own.as_bytes());
         hash = add(hash, &[0]);
     }
     add(hash, &filter_converter::CONVERTER_VERSION.to_le_bytes())
@@ -1013,13 +1036,29 @@ fn content_hash(category: Category, texts: &[(&'static FilterList, ListText)]) -
 /// ADR 0035 F05, and on each category switch or update, security review
 /// M3) took the element hiding away from a page that stays. With
 /// protection off, in Settings or for the site, every list goes.
+///
+/// The same step attaches or removes the "YouTube ads" page script
+/// (`youtube_ads::script_applies`, ADR 0051), so it follows every switch
+/// and every navigation exactly like the lists.
 pub fn configure_for_page(controller: &WKUserContentController, url: Option<&NSURL>) {
     let scheme = url
         .and_then(|url| url.scheme())
         .map(|scheme| scheme.to_string().to_ascii_lowercase());
     let host = url.and_then(|url| url.host()).map(|host| host.to_string());
-    let disabled_for_site = !scheme_takes_lists(scheme.as_deref())
-        || host.is_some_and(|host| settings::is_protection_disabled_for(&site_key(&host)));
+    let site_switched_off = host
+        .as_deref()
+        .is_some_and(|host| settings::is_protection_disabled_for(&site_key(host)));
+    youtube_ads::configure_script(
+        controller,
+        youtube_ads::script_applies(youtube_ads::ScriptConditions {
+            category_on: settings::blocking_categories().contains(&Category::YouTubeAds),
+            protection_on: settings::protection_enabled(),
+            site_switched_off,
+            scheme: scheme.as_deref(),
+            host: host.as_deref(),
+        }),
+    );
+    let disabled_for_site = !scheme_takes_lists(scheme.as_deref()) || site_switched_off;
     let wanted: Vec<Retained<WKContentRuleList>> = if lists_apply(state(), disabled_for_site) {
         lists_in_use()
     } else {
@@ -1309,6 +1348,17 @@ mod tests {
         // The single pair of lists from before categories.
         assert!(is_stale("wong.network.00000000000000ff", &current));
         assert!(!is_stale("someone.else", &current));
+    }
+
+    /// wong's own rule lists are part of the hash, so a release that
+    /// changes them compiles them again.
+    #[test]
+    fn the_hash_of_own_rule_lists_is_stable_and_their_own() {
+        let youtube = content_hash(Category::YouTubeAds, &[]);
+        assert_eq!(youtube, content_hash(Category::YouTubeAds, &[]));
+        assert_ne!(youtube, content_hash(Category::Ads, &[]));
+        assert!(Category::YouTubeAds.lists().is_empty());
+        assert!(texts_of(Category::YouTubeAds, &[]).is_empty());
     }
 
     #[test]

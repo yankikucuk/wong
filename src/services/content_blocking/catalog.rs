@@ -13,6 +13,12 @@
 //! in the localization, and a test that it converts; see KNOWN-ISSUES
 //! for what that category needs first.
 //!
+//! One category is not made of filter lists: "YouTube ads" (decision 88,
+//! ADR 0051) brings rule lists wong wrote itself in WebKit's own format
+//! ([`Category::own_rule_lists`]) and a page script. It has no address,
+//! so "Update Lists" never fetches anything for it; it changes only with
+//! app releases.
+//!
 //! Lists that are never offered (decision 87/8A): Acceptable Ads, the
 //! anti-circumvention list, AdGuard Base and Tracking Protection, and
 //! uBlock Origin's own lists.
@@ -35,19 +41,24 @@ pub enum Category {
     Annoyances,
     /// AdGuard Turkish (Safari build): ads on Turkish-language sites.
     Turkish,
+    /// wong's own YouTube rules and page script (decision 88, ADR 0051).
+    /// Off by default: YouTube changes how it serves ads often, and this
+    /// can stop videos from playing until a wong release catches up.
+    YouTubeAds,
 }
 
 impl Category {
     /// Every category, in the order of the defaults first and then the
     /// optional ones (Settings reorders the optional ones by language,
     /// [`Category::settings_order`]).
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::Ads,
         Category::Trackers,
         Category::CookieNotices,
         Category::SocialWidgets,
         Category::Annoyances,
         Category::Turkish,
+        Category::YouTubeAds,
     ];
 
     /// The value stored in the settings and used in rule list
@@ -61,6 +72,7 @@ impl Category {
             Category::SocialWidgets => "social",
             Category::Annoyances => "annoyances",
             Category::Turkish => "turkish",
+            Category::YouTubeAds => "youtube",
         }
     }
 
@@ -87,9 +99,24 @@ impl Category {
             .collect()
     }
 
-    /// The lists the category is made of, in the order they are read.
+    /// The filter lists the category is made of, in the order they are
+    /// read; none for a category of [`Category::own_rule_lists`].
     pub fn lists(self) -> Vec<&'static FilterList> {
         LISTS.iter().filter(|list| list.category == self).collect()
+    }
+
+    /// The WebKit rule lists wong wrote itself for the category, used as
+    /// they are instead of converting filter lists: the network list
+    /// first, then the element hiding list. Empty for every category made
+    /// of filter lists. These change only with app releases.
+    pub fn own_rule_lists(self) -> &'static [&'static str] {
+        match self {
+            Category::YouTubeAds => &[
+                super::youtube_ads::NETWORK_RULES,
+                super::youtube_ads::HIDING_RULES,
+            ],
+            _ => &[],
+        }
     }
 
     /// The category's name in the interface.
@@ -101,6 +128,7 @@ impl Category {
             Category::SocialWidgets => Text::CategorySocialWidgets,
             Category::Annoyances => Text::CategoryAnnoyances,
             Category::Turkish => Text::CategoryTurkish,
+            Category::YouTubeAds => Text::CategoryYouTubeAds,
         }
     }
 
@@ -113,6 +141,7 @@ impl Category {
             Category::SocialWidgets => Text::CategorySocialWidgetsNote,
             Category::Annoyances => Text::CategoryAnnoyancesNote,
             Category::Turkish => Text::CategoryTurkishNote,
+            Category::YouTubeAds => Text::CategoryYouTubeAdsNote,
         }
     }
 
@@ -433,9 +462,15 @@ mod tests {
     #[test]
     fn every_category_has_lists_and_every_list_a_category() {
         for category in Category::ALL {
-            assert!(!category.lists().is_empty(), "{category:?}");
+            // Filter lists or its own rule lists, never both or neither.
+            assert_ne!(
+                category.lists().is_empty(),
+                category.own_rule_lists().is_empty(),
+                "{category:?}"
+            );
             assert_eq!(Category::from_code(category.code()), Some(category));
         }
+        assert_eq!(Category::YouTubeAds.own_rule_lists().len(), 2);
         let listed: usize = Category::ALL.iter().map(|c| c.lists().len()).sum();
         assert_eq!(listed, LISTS.len());
         assert_eq!(Category::from_code("malware"), None);
@@ -447,6 +482,30 @@ mod tests {
             Category::defaults(),
             vec![Category::Ads, Category::Trackers]
         );
+    }
+
+    /// "YouTube ads" is off in a new install, and stays off for anyone
+    /// whose choice was stored before it existed (decision 88): a stored
+    /// value lists only the categories that were on.
+    #[test]
+    fn youtube_ads_is_off_unless_turned_on() {
+        assert!(!Category::YouTubeAds.is_on_by_default());
+        assert!(!categories_from_stored(None).contains(&Category::YouTubeAds));
+        for stored in [
+            "",
+            "ads,trackers",
+            "ads,trackers,cookies,social,annoyances,turkish",
+        ] {
+            assert!(
+                !categories_from_stored(Some(stored)).contains(&Category::YouTubeAds),
+                "{stored}"
+            );
+        }
+        assert_eq!(
+            categories_from_stored(Some("ads,youtube")),
+            vec![Category::Ads, Category::YouTubeAds]
+        );
+        assert_eq!(Category::from_code("youtube"), Some(Category::YouTubeAds));
     }
 
     /// Someone who used wong before categories has no stored choice and
@@ -481,6 +540,7 @@ mod tests {
                 Category::CookieNotices,
                 Category::SocialWidgets,
                 Category::Annoyances,
+                Category::YouTubeAds,
             ]
         );
         assert_eq!(
