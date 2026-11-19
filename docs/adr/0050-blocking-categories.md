@@ -222,7 +222,13 @@ app bundle, written beside the old copy and renamed over it. That file is
 always the last good copy: on any failure it is left as it is (or the
 bundled copy stays in use when there is none) and `state.json` records
 which list failed and why (`list_store::Refusal`). At launch an updated
-copy is used only if its header still names its list. **Use Bundled
+copy is used only if its header still names its list and it is newer
+than the bundled copy (by `Version`, else by its last-modified date);
+an older one, left behind when a release brought newer lists, is
+deleted. If a category does not prepare with an updated copy (after a
+converter or WebKit change), wong deletes that copy and prepares the
+category from the bundled one instead of leaving it unavailable
+(security review M2). **Use Bundled
 Lists** deletes the updated copies and compiles the categories in use
 from the bundled ones, keeping the current lists attached meanwhile.
 

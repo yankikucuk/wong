@@ -53,7 +53,7 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSError, NSNumber, NSString};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKUserContentController};
 
 pub use self::catalog::Category;
-use self::catalog::FilterList;
+use self::catalog::{FilterList, ListHeader};
 use self::filter_converter::TooManyRules;
 use crate::services::settings;
 
@@ -219,9 +219,10 @@ pub fn start(on_change: fn()) {
     }
 }
 
-/// Reads the copies the user's last updates brought. A copy that is
-/// missing, unreadable or not the list it claims to be is ignored and
-/// the bundled one used (`list_store::ListStore::text`).
+/// Reads the copies the user's last updates brought. A copy is used only
+/// when it is newer than the bundled one (a later release may bring a
+/// newer list than an old update); an older, unreadable or wrong copy is
+/// deleted and the bundled one used (security review M2).
 fn load_updated_texts() {
     let Some(store) = list_store::ListStore::default_location() else {
         return;
@@ -229,12 +230,55 @@ fn load_updated_texts() {
     TEXTS.with_borrow_mut(|texts| {
         texts.clear();
         for list in &catalog::LISTS {
-            if let Some(text) = store.text(list) {
-                texts.insert(list.id, ListText::Updated(Rc::from(text)));
+            let text = store.text(list).filter(|text| {
+                ListHeader::parse(text).is_newer_than(&ListHeader::parse(list.bundled))
+            });
+            match text {
+                Some(text) => {
+                    texts.insert(list.id, ListText::Updated(Rc::from(text)));
+                }
+                None if store.has_copy(list) => {
+                    eprintln!(
+                        "wong: content blocking: the bundled {} is newer; the update is removed",
+                        list.id
+                    );
+                    if let Err(error) = store.remove(list) {
+                        eprintln!("wong: could not remove the update of {}: {error}", list.id);
+                    }
+                }
+                None => {}
             }
         }
     });
     texts_changed();
+}
+
+/// The lists of `category` that use an updated copy now.
+fn updated_lists_of(category: Category) -> Vec<&'static FilterList> {
+    texts_of(category, &[])
+        .into_iter()
+        .filter(|(_, text)| matches!(text, ListText::Updated(_)))
+        .map(|(list, _)| list)
+        .collect()
+}
+
+/// Goes back to the bundled copies of `lists` and deletes their stored
+/// updates: a category whose updated copy no longer prepares (after a
+/// converter or WebKit change) uses the bundled one rather than nothing.
+fn fall_back_to_bundled(lists: &[&'static FilterList]) {
+    TEXTS.with_borrow_mut(|texts| {
+        for list in lists {
+            texts.remove(list.id);
+        }
+    });
+    texts_changed();
+    if let Some(store) = list_store::ListStore::default_location() {
+        for list in lists {
+            if let Err(error) = store.remove(list) {
+                eprintln!("wong: could not remove the update of {}: {error}", list.id);
+            }
+        }
+    }
 }
 
 /// Queues a load of every category that is on and has nothing loaded.
@@ -460,6 +504,15 @@ fn run_prepare(category: Category) {
                         "wong: content blocking: {} unavailable: {failure}",
                         category.code()
                     );
+                    let updated = updated_lists_of(category);
+                    if !updated.is_empty() {
+                        // Try again with the bundled copies; the job
+                        // queued here keeps pages waiting meanwhile.
+                        fall_back_to_bundled(&updated);
+                        QUEUE.with_borrow_mut(|queue| queue.push_front(Job::Prepare(category)));
+                        job_finished();
+                        return;
+                    }
                     RUNTIME.with_borrow_mut(|runtime| {
                         let entry = runtime.entry(category).or_default();
                         entry.busy = false;

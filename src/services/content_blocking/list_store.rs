@@ -106,6 +106,20 @@ impl ListStore {
         (ListHeader::parse(&text).title.as_deref() == Some(list.title)).then_some(text)
     }
 
+    /// Whether a copy of `list` is stored, readable or not.
+    pub fn has_copy(&self, list: &FilterList) -> bool {
+        self.list_path(list).is_file()
+    }
+
+    /// Removes the stored copy of `list`, if there is one; the bundled
+    /// copy is used again.
+    pub fn remove(&self, list: &FilterList) -> io::Result<()> {
+        match fs::remove_file(self.list_path(list)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     /// Makes `text` the stored copy of `list`. The text is written beside
     /// the old copy and renamed over it, so the old copy stays whole until
     /// the new one is complete.
@@ -121,10 +135,7 @@ impl ListStore {
     /// too, except the time of the last check.
     pub fn remove_all(&self, lists: &[FilterList]) -> io::Result<()> {
         for list in lists {
-            match fs::remove_file(self.list_path(list)) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
+            self.remove(list)?;
         }
         let state = StoreState {
             last_check: self.state().last_check,
@@ -193,9 +204,13 @@ pub(crate) mod tests {
         // Something else written there is not taken for the list.
         fs::write(folder.0.join("easylist.txt"), "<html>").unwrap();
         assert_eq!(store.text(list), None);
-        assert!(folder.0.join("easylist.txt").is_file());
+        assert!(store.has_copy(list));
         store.remove_all(&catalog::LISTS).unwrap();
-        assert!(!folder.0.join("easylist.txt").exists());
+        assert!(!store.has_copy(list));
+        store.replace(list, "! Title: EasyList\n").unwrap();
+        store.remove(list).unwrap();
+        store.remove(list).unwrap();
+        assert!(!store.has_copy(list));
     }
 
     #[test]

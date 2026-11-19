@@ -343,6 +343,76 @@ impl ListHeader {
         }
         header
     }
+
+    /// Whether this copy is newer than `other` by its header: by
+    /// `Version` when both carry one, otherwise by the last-modified
+    /// date. A copy whose age cannot be told is not newer, so the
+    /// bundled copy wins when in doubt (security review M2).
+    pub fn is_newer_than(&self, other: &ListHeader) -> bool {
+        if let (Some(mine), Some(theirs)) = (&self.version, &other.version)
+            && let (Some(mine), Some(theirs)) = (version_parts(mine), version_parts(theirs))
+        {
+            return mine > theirs;
+        }
+        match (
+            self.last_modified.as_deref().and_then(moment),
+            other.last_modified.as_deref().and_then(moment),
+        ) {
+            (Some(mine), Some(theirs)) => mine > theirs,
+            _ => false,
+        }
+    }
+}
+
+/// `202611190918` or `2.0.70.2` as numbers to compare part by part.
+fn version_parts(version: &str) -> Option<Vec<u64>> {
+    version.split('.').map(|part| part.parse().ok()).collect()
+}
+
+/// A header date as (year, month, day, hour, minute, second), in the
+/// forms the bundled lists use: `19 Nov 2026 09:18 UTC`,
+/// `Thu, 19 Nov 2026 02:49:41 +0000`, `2026-11-18 20:50 UTC` and
+/// `2026-11-19T03:10:07+00:00`. The zone is ignored: every list writes
+/// UTC.
+fn moment(date: &str) -> Option<(u64, u64, u64, u64, u64, u64)> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    // The `T` of the ISO form separates the date from the time.
+    let date = date.replace('T', " ");
+    let tokens: Vec<&str> = date
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let month_name = tokens.iter().find_map(|token| {
+        let prefix = token.get(..3)?.to_ascii_lowercase();
+        MONTHS
+            .iter()
+            .position(|month| *month == prefix)
+            .map(|index| index as u64 + 1)
+    });
+    let numbers: Vec<u64> = tokens
+        .iter()
+        .filter_map(|token| token.parse().ok())
+        .collect();
+    let year_at = numbers.iter().position(|number| *number >= 1000)?;
+    let year = numbers[year_at];
+    let (month, day, time) = match month_name {
+        // `19 Nov 2026 09:18`: the day comes before the year.
+        Some(month) => (
+            month,
+            *numbers.get(year_at.checked_sub(1)?)?,
+            &numbers[year_at + 1..],
+        ),
+        // `2026-11-18 20:50`: month and day follow the year.
+        None => (
+            *numbers.get(year_at + 1)?,
+            *numbers.get(year_at + 2)?,
+            numbers.get(year_at + 3..).unwrap_or(&[]),
+        ),
+    };
+    let part = |index: usize| time.get(index).copied().unwrap_or(0);
+    Some((year, month, day, part(0), part(1), part(2)))
 }
 
 /// How many filters `list` has: lines that are neither empty, comments
@@ -432,6 +502,54 @@ mod tests {
             assert_eq!(header.title.as_deref(), Some(list.title), "{}", list.id);
             assert!(header.last_modified.is_some(), "{}", list.id);
             assert!(filter_count(list.bundled) > 100, "{}", list.id);
+        }
+    }
+
+    /// Security review M2: a stored update older than a newer release's
+    /// bundled copy must not win over it.
+    #[test]
+    fn copies_are_ordered_by_version_then_date() {
+        let header = |version: Option<&str>, modified: Option<&str>| ListHeader {
+            title: None,
+            version: version.map(str::to_string),
+            last_modified: modified.map(str::to_string),
+        };
+        let older = header(Some("202611190918"), Some("19 Nov 2026 09:18 UTC"));
+        let newer = header(Some("202611230100"), Some("23 Nov 2026 01:00 UTC"));
+        assert!(newer.is_newer_than(&older));
+        assert!(!older.is_newer_than(&newer));
+        assert!(!older.is_newer_than(&older));
+        assert!(header(Some("2.0.71.0"), None).is_newer_than(&header(Some("2.0.70.2"), None)));
+        assert!(header(Some("2.0.100.0"), None).is_newer_than(&header(Some("2.0.99.9"), None)));
+        for (later, earlier) in [
+            (
+                "Thu, 19 Nov 2026 02:49:41 +0000",
+                "Fri, 13 Nov 2026 20:03:01 +0000",
+            ),
+            ("2026-11-19 20:50 UTC", "2026-11-18 20:50 UTC"),
+            ("2026-11-19T03:10:07+00:00", "2026-11-19T03:10:06+00:00"),
+            ("1 Dec 2026 00:00 UTC", "30 Nov 2026 23:59 UTC"),
+        ] {
+            assert!(
+                header(None, Some(later)).is_newer_than(&header(None, Some(earlier))),
+                "{later} after {earlier}"
+            );
+            assert!(!header(None, Some(earlier)).is_newer_than(&header(None, Some(later))));
+        }
+        // Undated copies are never taken for newer.
+        assert!(!header(None, None).is_newer_than(&older));
+        assert!(!header(None, Some("soon")).is_newer_than(&header(None, Some("19 Nov 2026"))));
+        // Every bundled list has a date wong can read.
+        for list in &LISTS {
+            assert!(
+                ListHeader::parse(list.bundled)
+                    .last_modified
+                    .as_deref()
+                    .and_then(moment)
+                    .is_some(),
+                "{}",
+                list.id
+            );
         }
     }
 
