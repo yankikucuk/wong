@@ -37,13 +37,16 @@ const LOST_ANSWER_SECONDS: i64 = 2 * 60;
 pub enum FetchState {
     /// The first fetch is on its way; there is nothing to show yet.
     Loading,
+    /// The entries of the last fetch that worked.
     Ready(Vec<Item>),
     /// The last fetch failed and there are no earlier entries; the
     /// folder shows a short note.
     Failed,
 }
 
+/// One folder's place in the [`FetchBook`].
 struct Entry {
+    /// What the folder shows.
     state: FetchState,
     /// A fetch is on its way.
     in_flight: bool,
@@ -62,6 +65,7 @@ struct FetchBook {
 }
 
 impl FetchBook {
+    /// What folder `id` shows; `None` when it was never fetched.
     fn state(&self, id: &str) -> Option<FetchState> {
         self.entries.get(id).map(|entry| entry.state.clone())
     }
@@ -136,6 +140,7 @@ impl FetchBook {
         true
     }
 
+    /// Drops folder `id`; a late answer for it is then ignored.
     fn forget(&mut self, id: &str) {
         self.entries.remove(id);
     }

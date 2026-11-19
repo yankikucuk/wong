@@ -31,6 +31,7 @@ pub const MAXIMUM_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT_SECONDS: f64 = 20.0;
 
 thread_local! {
+    /// The one session, made on first use ([`session`]).
     static SESSION: RefCell<Option<Retained<NSURLSession>>> = const { RefCell::new(None) };
     /// Requests in flight, by task identifier.
     static PENDING: RefCell<HashMap<usize, Pending>> = RefCell::new(HashMap::new());
@@ -38,14 +39,19 @@ thread_local! {
 
 /// A request in flight: what to call at the end and what arrived so far.
 struct Pending {
+    /// The caller's completion, called once by [`finish`].
     done: Box<dyn Fn(Option<Response>)>,
+    /// The final response's head, once it arrived.
     response: Option<Retained<NSURLResponse>>,
+    /// The body so far, never more than [`MAXIMUM_RESPONSE_BYTES`].
     body: Vec<u8>,
+    /// The answer passed the size cap; the request is cancelled.
     too_large: bool,
 }
 
 /// One request.
 pub struct Request {
+    /// Must be `https`; anything else is refused without a request.
     pub address: String,
     /// `application/x-www-form-urlencoded` body; makes it a POST.
     pub form: Option<String>,
@@ -54,6 +60,7 @@ pub struct Request {
 }
 
 impl Request {
+    /// A GET of `address` with no extra header fields.
     pub fn get(address: impl Into<String>) -> Request {
         Request {
             address: address.into(),
@@ -62,6 +69,7 @@ impl Request {
         }
     }
 
+    /// Adds the header field `name: value`.
     pub fn header(mut self, name: &str, value: &str) -> Request {
         self.headers.push((name.to_string(), value.to_string()));
         self
@@ -70,11 +78,14 @@ impl Request {
 
 /// A response that passed the rules: its status and body.
 pub struct Response {
+    /// The HTTP status code of the final (`https`) response.
     pub status: isize,
+    /// The whole body, at most [`MAXIMUM_RESPONSE_BYTES`].
     pub body: Vec<u8>,
 }
 
 impl Response {
+    /// Whether the status is 2xx.
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
@@ -256,6 +267,8 @@ impl OwnRequestsDelegate {
     }
 }
 
+/// The [`Response`] for a finished request: `None` without an HTTP
+/// answer, or when the final answer did not come over `https`.
 fn read_response(response: Option<&NSURLResponse>, body: Vec<u8>) -> Option<Response> {
     let response = response?;
     let final_scheme = response.URL().and_then(|url| url.scheme())?;
