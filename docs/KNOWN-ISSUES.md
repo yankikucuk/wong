@@ -969,17 +969,28 @@ Performance:
   review before it is merged (decision 80).
 - **Auto-fill after a link from another site.** A login page reached by
   a link, a form or a script of another site is never auto-filled (wong
-  cannot tell the user's click from a script there); the field menu
-  still fills it. Back and forward from another site count the same
-  way. Seen in the GUI check 2026-11-19 (a link from 127.0.0.1:8444 to
-  127.0.0.1:8443: skipped; the same address typed: filled).
+  cannot tell the user's click from a script there), and the tab stays
+  tainted (reloads, back and forward, the site's own links) until wong
+  loads an address itself (the address field, a bookmark, the home page,
+  a restored tab); the field menu still fills it. Pop-ups and links
+  opened in a new tab start tainted too, even from a page of the same
+  site. Seen in the GUI check 2026-11-19 (link, then reload: skipped;
+  typed: filled).
+- **What clears the taint is wong's own load of any address,** also one
+  the tab already showed: restoring a session, or moving a tab into a
+  container workspace (which reloads its address on wong's behalf),
+  makes a tainted address clean again. Both need the user's action.
 - **WebKit names the page on screen as the source of wong's own loads.**
   Measured 2026-11-19: a typed address's navigation action had a
   `sourceFrame` with the previous page's origin. wong notes its own
-  loads (`password_fill::note_own_load`); a load that does not go
-  through `local_files::load_url` / `load_request` or the held loads
-  (extension pages' own loads, the reader) is not noted and so does not
-  auto-fill when it changes origin.
+  loads in `load_on_wongs_behalf` only; any other load (extension pages'
+  own loads, the reader, links opened in new tabs) counts as from
+  elsewhere, which only ever prevents an auto-fill.
+- **The bundled release binary cannot run outside its bundle.** Its
+  signature seals the bundle's Info.plist, so a copy under another name
+  is killed at launch; the review check of launch switches ran such a
+  copy re-signed ad hoc (the same compiled code), since the bundle
+  itself would use the owner's defaults and WebKit data.
 - **The system's open and save panels were not driven.** They draw in
   a process of their own (`openAndSavePanelService`) that key events
   posted to wong do not reach and that accessibility could not select

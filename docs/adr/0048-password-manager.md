@@ -807,3 +807,36 @@ build did that once during the phase 2 GUI check).
   script from a click there.
 - Storing the auto-fill choice outside the item (defaults): another
   program could turn it on without breaking any binding.
+
+### Security review (phase 2)
+
+An independent review of phase 2 ("merge after fixes") asked for these
+changes, each its own commit:
+
+| Finding | Fix |
+|---|---|
+| H1 auto-fill honoured "also subdomains", so a sibling subdomain someone else controls could reload itself and receive the parent's login | auto-fill only on the exact origin the login was saved on (`Skip::NotExactOrigin`); subdomains stay for fills the user chooses |
+| M1 rule 5 looked at the last hop only (a reflected script reloading its page, a landing page sending the tab on) | a sticky taint per tab: another origin's navigation or a cross-origin redirect sets it, the page's later navigations, reloads and back or forward keep it, only wong's own load clears it; fresh tabs start tainted |
+| M2 hostile lengths in `passwordrules` and patterns overflowed an allocation or froze the generator | every such length cut to 128; an unbounded maximum is the longer of the minimum and the user's length |
+| M3 loads a page asked for were marked as wong's own | only `load_on_wongs_behalf` notes a load (30 s, used only by an allowed navigation); the starter is `Unknown | Own | Page(origin)` and `Unknown` taints |
+| L1 test switches became addresses in release builds | in every build an argument starting with `-` is a switch (`model::launch_arguments`), a Cocoa `-Name value` switch takes its value |
+| L2 readable groups lost entropy under `maxlength` | groups only while they reach 80 bits, otherwise random letters and digits; any password under 80 bits is noted |
+| L3 the form-action guard read clobberable properties | getters from `HTMLFormElement.prototype` and `Element.prototype` taken at injection; the ADR says the guard covers scriptless markup only |
+| L4 password copies were not wiped | the weak check wipes its copies and reads in place; the export is built in one buffer that never grows |
+| L5 the weak and reused report outlived the unlock | shown only while unlocked (a minute with "every time") |
+| L6 formula injection in the export | the made-up `name` column is neutralised; a warning line when a user name starts like a formula; passwords and user names stay raw |
+| L7 Spotlight could index the export | the warning says so |
+| Info: the debug panel answer logged its path | it no longer does |
+| Info: a pending generated password waited for the next capture | a timer drops it after its 30 minutes |
+
+Checked in the app after the fixes (2026-11-19): auto-fill on the exact
+origin; a link from another site, then a reload: both skipped; the same
+address typed: filled; a `target=_blank` link and Open Link in New Tab
+from another site: skipped (the new tab's starter was unknown); a form
+posting elsewhere with an `<input name="action">` clobber: skipped; a
+hostile `passwordrules` and pattern page: no crash, no hang, a 128-
+character password, refused by the field's own pattern with the dialog;
+a copy of the bundled release binary started with `-AppleLanguages
+'(en)'`: one empty New Tab, no search. A subdomain refused could be shown
+by the model's tests only: the test certificate is accepted for
+`127.0.0.1` and `localhost`, which have no subdomains.

@@ -770,9 +770,11 @@ threat model).
   or with Edit… for one login) fills that login once after its page
   loads, only when wong is already unlocked (it never asks on page
   load), only in the page itself (never in a frame), only when that
-  login is the one login for the site, the form posts to the same site,
-  and the page was not reached from another site (a redirect, a link, a
-  script). Private windows never auto-fill. The rules are in
+  login is the one login for the site and was saved on exactly this
+  site (not through "Also subdomains"), the form posts to the same site,
+  and the tab was not sent there from another site (a redirect, a link,
+  a script; until you next type an address or open a bookmark in it).
+  Private windows never auto-fill. The rules are in
   [ADR 0048](docs/adr/0048-password-manager.md), "Phase 2".
 - **Which logins a page sees.** The exact origin it was saved on:
   scheme, host and port, https only (`www.example.com`,
