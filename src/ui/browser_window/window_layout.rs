@@ -103,6 +103,9 @@ pub struct WindowLayout {
     card: Retained<NSView>,
     /// Shared with the slide-out animation, which checks it when it ends.
     state: Rc<Cell<SidebarState>>,
+    /// Whether the docked sidebar is the icon rail (`set_rail`), whose
+    /// width is fixed: the resize handle stays hidden while it is.
+    rail: Cell<bool>,
 }
 
 impl WindowLayout {
@@ -252,6 +255,7 @@ impl WindowLayout {
             card_bottom,
             card: card.retain(),
             state: Rc::new(Cell::new(SidebarState::Docked)),
+            rail: Cell::new(false),
         }
     }
 
@@ -313,6 +317,7 @@ impl WindowLayout {
                 .clamp(SIDEBAR_MINIMUM_WIDTH, SIDEBAR_MAXIMUM_WIDTH)
         };
         self.sidebar_width.setConstant(width);
+        self.rail.set(on);
         self.handle.setHidden(on);
     }
 
@@ -344,7 +349,11 @@ impl WindowLayout {
             }
             TabLayout::Sidebar if sidebar_shown => {
                 self.sidebar.setHidden(false);
-                self.handle.setHidden(false);
+                // Docking again (after focus mode, or when the settings
+                // are applied) must not bring the handle back on the
+                // rail: dragging it there widened the rail and stored
+                // that width as the sidebar's.
+                self.handle.setHidden(self.rail.get());
                 self.reveal_edge.setHidden(true);
                 self.panel.setHidden(true);
                 self.set_floating_look(false);
