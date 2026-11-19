@@ -22,6 +22,7 @@ let strings = {};
 /** Id of the row being dragged. */
 let draggedId = 0;
 
+/** Reads the tree again and draws it, with the folders the user opened. */
 async function refresh() {
   const data = await loadPageData();
   strings = data.strings;
@@ -57,7 +58,8 @@ function appendNodes(list, nodes, parentId, depth) {
 }
 
 /**
- * One bookmark or folder row.
+ * One bookmark or folder row, indented for its `depth`: a folder opens
+ * and closes on click, a bookmark is a link to its address.
  */
 function bookmarkRow(node, parentId, position, depth) {
   const isFolder = node.kind === "folder";
@@ -114,6 +116,7 @@ function rowButton(symbol, title, action, destructive = false) {
   });
 }
 
+/** Opens or closes a folder, remembered for this tab only. */
 function toggleFolder(id) {
   if (openFolders.has(id)) {
     openFolders.delete(id);
@@ -150,6 +153,7 @@ function startRename(row, node) {
   field.select();
 }
 
+/** Deletes a bookmark, or a folder after asking when it holds anything. */
 async function remove(node) {
   const needsConfirmation = node.kind === "folder" && node.children.length > 0;
   if (needsConfirmation && !confirm(strings.deleteFolderConfirm)) {
