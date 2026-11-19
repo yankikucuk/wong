@@ -103,8 +103,7 @@ pub fn resource_to_load(entry: &ExtensionEntry, extensions_folder: &Path) -> Pat
             );
             entry_folder.join(COPY_FOLDER)
         }
-        Outcome::Prepared => original,
-        Outcome::NotApplicable => original,
+        Outcome::Prepared | Outcome::NotApplicable => original,
         Outcome::Refused { features } => {
             eprintln!(
                 "wong: extension {} keeps its service worker; it uses {}",

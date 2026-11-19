@@ -154,18 +154,15 @@ pub fn copy_into(source: &Path, destination_folder: &Path) -> std::io::Result<St
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| std::io::Error::other("the extension has no name"))?;
     std::fs::create_dir_all(destination_folder)?;
-    copy_recursively(source, &destination_folder.join(&name))?;
+    copy_tree(source, &destination_folder.join(&name))?;
     Ok(name)
 }
 
-/// Copies the folder `source` to `destination` (which it creates) the way
-/// installing does: files and folders only, links left out. The
-/// service-worker-as-page copy of a folder extension is made with it.
+/// Copies `source` (a folder, which it creates at `destination`, or a
+/// file) the way installing does: files and folders only, links left
+/// out. The service-worker-as-page copy of a folder extension is made
+/// with it.
 pub fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
-    copy_recursively(source, destination)
-}
-
-fn copy_recursively(source: &Path, destination: &Path) -> std::io::Result<()> {
     let metadata = std::fs::symlink_metadata(source)?;
     if metadata.file_type().is_symlink() {
         // Links could point anywhere on disk; extensions do not need them.
@@ -175,7 +172,7 @@ fn copy_recursively(source: &Path, destination: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(destination)?;
         for child in std::fs::read_dir(source)? {
             let child = child?;
-            copy_recursively(&child.path(), &destination.join(child.file_name()))?;
+            copy_tree(&child.path(), &destination.join(child.file_name()))?;
         }
         Ok(())
     } else {

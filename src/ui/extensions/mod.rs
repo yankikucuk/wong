@@ -493,13 +493,7 @@ pub struct ExtensionTabRequest<'a> {
 
 /// The extension's toolbar button was clicked in a tab.
 pub fn perform_action(id: &str, web_view: &WKWebView, window: &BrowserWindowController) {
-    let context = CONTEXTS.with_borrow(|contexts| {
-        contexts
-            .iter()
-            .find(|(existing, _)| existing == id)
-            .map(|(_, context)| context.clone())
-    });
-    if let Some(context) = context {
+    if let Some(context) = context_for(id) {
         let tab = tab_for(web_view, window);
         unsafe { context.performActionForTab(Some(ProtocolObject::from_ref(&*tab))) };
     }
