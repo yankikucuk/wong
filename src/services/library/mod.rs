@@ -157,14 +157,18 @@ impl Library {
             .map_err(|error| error.to_string())?;
         let result = work();
         let finish = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
-        self.connection
-            .execute_batch(finish)
-            .map_err(|error| error.to_string())?;
-        if result.is_err() {
+        let finished = self.connection.execute_batch(finish);
+        if finished.is_err() {
+            // A failed COMMIT leaves the transaction open, and every later
+            // write would join it and never be saved: end it here.
+            let _ = self.connection.execute_batch("ROLLBACK");
+        }
+        if result.is_err() || finished.is_err() {
             // What was read inside the transaction was rolled back with it.
             self.bookmark_tree.replace(None);
             self.visited_pages.replace(None);
         }
+        finished.map_err(|error| error.to_string())?;
         result
     }
 }
@@ -246,5 +250,35 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version as usize, MIGRATIONS.len());
+    }
+
+    #[test]
+    fn a_failed_commit_does_not_leave_the_transaction_open() {
+        let library = Library::open_in_memory();
+        // A deferred foreign key check fails at COMMIT, not at the insert.
+        let result = library.in_transaction(|| {
+            library
+                .connection
+                .execute_batch(
+                    "PRAGMA defer_foreign_keys = ON;
+                     INSERT INTO bookmarks (parent_id, kind, title, position, created_at)
+                     VALUES (999, 'folder', 'Orphan', 0, 0);",
+                )
+                .map_err(|error| error.to_string())
+        });
+        assert!(result.is_err());
+        assert!(library.connection.is_autocommit());
+        library.add_folder(None, "Saved").unwrap();
+        assert!(
+            library.connection.is_autocommit(),
+            "the write was committed"
+        );
+        let titles: Vec<String> = library
+            .bookmark_tree()
+            .unwrap()
+            .into_iter()
+            .map(|node| node.title)
+            .collect();
+        assert_eq!(titles, ["Saved"]);
     }
 }
