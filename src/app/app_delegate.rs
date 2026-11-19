@@ -533,13 +533,18 @@ fn open_urls(urls: &[Retained<NSURL>], mtm: MainThreadMarker) {
     }
 }
 
+/// What every debug-only test switch starts with.
+#[cfg(debug_assertions)]
+const TEST_SWITCH_PREFIX: &str = "--wong-test-";
+
 /// Whether `argument` is a switch for test runs that only debug builds
-/// know (the test authenticator, ADR 0048); release builds have none.
+/// know (every `--wong-test-` argument: the test authenticator, the test
+/// certificate, the panel answer; ADR 0048). Such an argument is never
+/// opened as an address, so it can never become a search; release builds
+/// have none.
 fn is_test_switch(argument: &str) -> bool {
     #[cfg(debug_assertions)]
-    if argument == crate::services::passwords::authenticator::TEST_AUTHENTICATOR_ARGUMENT
-        || crate::services::test_certificate::is_argument(argument)
-    {
+    if argument.starts_with(TEST_SWITCH_PREFIX) {
         return true;
     }
     let _ = argument;

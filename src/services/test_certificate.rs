@@ -76,8 +76,3 @@ pub fn credential_for(
         unsafe { msg_send![class!(NSURLCredential), credentialForTrust: trust] };
     credential.and_then(|credential| credential.downcast::<NSURLCredential>().ok())
 }
-
-/// Whether `argument` is this module's launch argument.
-pub fn is_argument(argument: &str) -> bool {
-    argument.starts_with(ARGUMENT_PREFIX)
-}
