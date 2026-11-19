@@ -112,15 +112,21 @@ pub fn read_icon_answer(answer: Option<&str>) -> IconAnswer {
 /// What [`DECLARED_ICONS_SCRIPT`] returns.
 #[derive(Debug, Deserialize)]
 pub struct DeclaredIcons {
+    /// `location.origin` of the page: `null` for pages not on the web.
     pub origin: String,
+    /// The page's `icon` and `apple-touch-icon` links, in document order.
     pub icons: Vec<DeclaredIcon>,
 }
 
+/// One `<link rel="icon">` (or `apple-touch-icon`) of a page.
 #[derive(Debug, Deserialize)]
 pub struct DeclaredIcon {
+    /// The absolute address, as the page's `link.href` resolves it.
     pub href: String,
+    /// The `type` attribute; empty when the page gave none.
     #[serde(rename = "type")]
     pub media_type: String,
+    /// The `sizes` attribute (`32x32 64x64`, `any`); empty when absent.
     pub sizes: String,
 }
 
@@ -202,6 +208,8 @@ fn registrable_domain(host: &str) -> &str {
     &host[skipped.min(host.len())..]
 }
 
+/// The host of an http or https address as written (no lower-casing);
+/// `None` for other schemes.
 fn host_of(address: &str) -> Option<&str> {
     let rest = address
         .strip_prefix("https://")
@@ -362,6 +370,13 @@ mod tests {
             icons: vec![],
         };
         assert_eq!(choose_icon("", &declared), None);
+    }
+
+    /// The script cannot read the constant, so it writes the number out.
+    #[test]
+    fn the_loading_script_uses_the_size_limit() {
+        let limit = MAXIMUM_ICON_BYTES.to_string();
+        assert_eq!(LOAD_ICON_SCRIPT.matches(limit.as_str()).count(), 2);
     }
 
     #[test]

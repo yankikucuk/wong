@@ -7,17 +7,23 @@ const READER_CSS: &str = include_str!("reader.css");
 /// What Readability extracted (only the fields wong shows).
 #[derive(Debug, Default, Deserialize)]
 pub struct Article {
+    /// The article's headline, shown escaped as the page title and `h1`.
     #[serde(default)]
     pub title: Option<String>,
+    /// The author line, shown escaped under the site name.
     #[serde(default)]
     pub byline: Option<String>,
+    /// The publication's name, shown escaped above the headline.
     #[serde(default, rename = "siteName")]
     pub site_name: Option<String>,
-    /// Cleaned article HTML.
+    /// Cleaned article HTML, placed as it is: the page's security policy,
+    /// not escaping, keeps its markup harmless.
     #[serde(default)]
     pub content: Option<String>,
+    /// The page's language tag; dropped unless it looks like one.
     #[serde(default)]
     pub lang: Option<String>,
+    /// The text direction; anything but `rtl` reads as `ltr`.
     #[serde(default)]
     pub dir: Option<String>,
 }
@@ -81,6 +87,7 @@ pub fn render(article: &Article) -> String {
     )
 }
 
+/// Escapes text for element content and attribute values.
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
