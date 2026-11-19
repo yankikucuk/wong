@@ -1133,3 +1133,94 @@ as they are, because a fix would change behaviour or needs a decision.
     they fire.
   - The form script's `lastSent` keeps the last captured user name and
     password in the page's content process, for its repeat check.
+
+### Performance measurements of 2026-11-19
+
+Measured on an Apple M5 Pro (24 GB, macOS 27.0.1) with the release
+build of main 6d03845 (`scripts/bundle.sh`), run as a copy with its own
+name, bundle identifier and data, and a temporary timing trace that is
+not in the repository. Pages came from a local server: heavy pages with
+1,500 articles, 12 pictures, a 400 KB script, 3,000 style rules and a
+frame each. Every figure is the median of 5 runs, with the range.
+Memory is the physical footprint of wong plus every process WebKit
+started for it (web content, networking, GPU and small helpers).
+
+"Cold" here means wong and its WebKit processes had quit and 15 seconds
+had passed; the system's file cache could not be emptied (that needs
+`sudo purge`), so system frameworks were already in memory. "Hot" is a
+relaunch straight after quitting.
+
+| Start (ms from launch) | Window ordered front | Window on screen | Start page loaded |
+|---|---|---|---|
+| First launch, empty data | 282 (267-433) | 379 (365-534) | 567 (557-613) |
+| Cold, lists compiled | 287 (255-293) | 366 (325-390) | 427 (391-488) |
+| Hot | 260 (245-263) | 337 (320-337) | 394 (377-396) |
+| New window (⌘N) while running | 66 (43-75) | | 160 (156-223) |
+| Restoring 50 sleeping tabs | 222 (218-227) | 480 (470-489) | 864 (837-878), first tab |
+
+- **First launch:** the blocking lists were ready after 28.1 s
+  (27.2-28.6) and wong's own process peaked at 643 MB (616-644) while
+  WebKit compiled them (before the icon change below). With the lists cached they are ready in
+  0.34 s (0.23-0.38), alongside the window.
+- **Where a launch goes:** about 45 ms until `main`, 38 ms for AppKit's
+  `NSApplication`, 53 ms to build the window, 5 ms for the first tab;
+  the library, the menus, the lists' hash and the extensions took
+  1-7 ms each. Setting the app icon from the bundled PNG took another
+  64 ms and kept 32 MB of decoded pictures; it is skipped in the app
+  bundle since 2026-11-19 (window ordered front 267 -> 226 ms, on screen
+  347 -> 304 ms, start page 418 -> 367 ms; wong's process at rest
+  78 -> 44 MB).
+
+| Memory (MB) | Protection on | Protection off |
+|---|---|---|
+| At rest, start page | 171 (164-174) | 159 (147-164) |
+| 10 heavy tabs | 919 (897-1002) | 793 (790-820) |
+| 20 heavy tabs | 1654 (1615-1793) | 1460 (1411-1534) |
+| Back to 1 tab, after 30 s | 189 (171-193) | 173 (160-177) |
+| Back to 1 tab, after 60 s | 178 (166-193) | 171 (164-177) |
+| 20 tabs restored asleep, 1 shown | 353 (266-383) | 223 (223-319) |
+
+These figures are from before the two changes of 2026-11-19 below, so
+wong's own process counts about 33 MB more than it does now. Each heavy
+tab has a web content process of its own (about 70 MB here); with
+protection on each such process is about 10 MB larger, because it holds
+the compiled blocking rules. After closing back to one tab the web
+content processes go, but wong's own process stays about 15 MB above
+where it started. WebKit's GPU process alone varied between about 15
+and 115 MB from run to run, which explains most of the spread.
+
+Found and fixed then:
+
+- **Closed tabs kept their content controller.** WebKit kept every
+  closed, slept or previewed tab's `WKUserContentController` alive, with
+  its scripts, while wong's message handlers were registered on it
+  (`release_web_view` now removes them). Opening and closing 40 tabs:
+  41 controllers left -> 1, heap growth 5.8 -> 1.9 MB, wong's process
+  61.8 -> 57.4 MB.
+
+Still open:
+
+- **The tab list costs about 0.9 ms per tab on each refresh.** A refresh
+  took 2-3 ms with one tab, about 20 ms with 21 and 45 ms (39-51) with 51.
+  Selecting a sleeping tab among 51 kept the main thread busy for about
+  300 ms in all (85 ms to show it, then about five refreshes while its
+  page loaded); the page was ready after 374 ms. A sample showed 98% of
+  that time rebuilding the rows: making buttons with
+  `buttonWithImage:target:action:` (its `sizeToFit` alone was a third),
+  making the placeholder symbol again for every row, and `NSBox`es.
+  Keeping the rows when nothing they show changed (as the workspace
+  header already does), or caching the placeholder symbol, would cut
+  it; see "The tab rows themselves are still made anew each time" above.
+- **A sleeping tab still has a web view.** It gives back its web content
+  process, but an empty `WKWebView` with its configuration and scripts
+  stays; with its row that is about 0.7 MB of wong's own process per
+  tab (50 sleeping tabs: 44 -> 78 MB), and restoring 50 tabs made 50 web views before the
+  window could draw (on screen after 480 ms instead of about 300 ms).
+  Making the web view when the tab wakes would remove both.
+- **One `WKBackForwardListItem` per closed tab stays in WebKit.** Its
+  only holder is WebKit itself; about 160 bytes each.
+- **The first launch converts the lists on the main thread.** The 65 ms
+  conversion runs before the first window is built, so the start page
+  arrives about 140 ms later on that one launch.
+- Not measured: typing in the address field (it needs key presses, and
+  the test sent none), and Safari for comparison.
