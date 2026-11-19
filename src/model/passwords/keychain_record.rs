@@ -20,8 +20,12 @@
 //! rewrites or deletes it on its own.
 //!
 //! Format 1 (the first phase-1 build) kept the bare password as the secret.
-//! Its items are read as [`SecretFormat::Legacy`] and rewritten in format 2
-//! by the store the first time their password is read.
+//! Its items are read as [`SecretFormat::Legacy`] and rewritten in the
+//! current format by the store the first time their password is read.
+//! Format 2 (phase 1) had no auto-fill switch; format 3 (phase 2) adds
+//! `auto_fill` to both parts. A format-2 item reads as "auto-fill off" in
+//! both parts, so it still matches its secret, and is written in format 3
+//! the next time wong changes it.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +34,10 @@ use super::origin::Origin;
 use super::secret::{Secret, wipe, wipe_string};
 
 /// The format this build writes.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
+
+/// The format of phase 1: bound, without the auto-fill switch.
+pub const PHASE_ONE_VERSION: u32 = 2;
 
 /// The format of the first phase-1 build: a bare password as the secret.
 pub const LEGACY_VERSION: u32 = 1;
@@ -60,6 +67,9 @@ struct StoredMetadata {
     container: String,
     all_containers: bool,
     subdomains: bool,
+    /// Present from format 3 on, absent before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_fill: Option<bool>,
     created: i64,
     last_used: Option<i64>,
 }
@@ -79,13 +89,24 @@ pub enum RecordProblem {
     BadOrigin,
 }
 
+/// The auto-fill switch as format `version` stores it: required from
+/// format 3 on, absent before (and then off). Anything else is not what
+/// wong writes.
+fn auto_fill_for_version(version: u32, stored: Option<bool>) -> Result<bool, RecordProblem> {
+    match (version >= FORMAT_VERSION, stored) {
+        (true, Some(auto_fill)) => Ok(auto_fill),
+        (false, None) => Ok(false),
+        _ => Err(RecordProblem::Malformed),
+    }
+}
+
 /// How an item's secret is written, which its generic attribute's version
 /// says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecretFormat {
     /// Format 1: the bare password, bound to nothing.
     Legacy,
-    /// Format 2: the password with its binding ([`encode_secret`]).
+    /// Format 2 or 3: the password with its binding ([`encode_secret`]).
     Bound,
 }
 
@@ -103,6 +124,7 @@ pub struct Binding {
     pub container: String,
     pub all_containers: bool,
     pub subdomains: bool,
+    pub auto_fill: bool,
     pub username: String,
 }
 
@@ -114,6 +136,7 @@ impl Binding {
             container: login.container.to_ascii_lowercase(),
             all_containers: login.all_containers,
             subdomains: login.subdomains,
+            auto_fill: login.auto_fill,
             username: login.username.clone(),
         }
     }
@@ -135,6 +158,7 @@ struct SecretOut<'a> {
     container: &'a str,
     all_containers: bool,
     subdomains: bool,
+    auto_fill: bool,
     username: &'a str,
     password: &'a str,
 }
@@ -148,13 +172,16 @@ struct SecretIn {
     container: String,
     all_containers: bool,
     subdomains: bool,
+    /// Present from format 3 on, absent in format 2.
+    #[serde(default)]
+    auto_fill: Option<bool>,
     username: String,
     password: String,
 }
 
 /// The secret for `login` with `password`:
-/// `{version, origin, container, all_containers, subdomains, username,
-/// password}`. The caller wipes the bytes once the Keychain has them.
+/// `{version, origin, container, all_containers, subdomains, auto_fill,
+/// username, password}`. The caller wipes the bytes once the Keychain has them.
 pub fn encode_secret(login: &LoginMetadata, password: &Secret) -> Vec<u8> {
     let origin = login.origin.serialized();
     let container = login.container.to_ascii_lowercase();
@@ -164,6 +191,7 @@ pub fn encode_secret(login: &LoginMetadata, password: &Secret) -> Vec<u8> {
         container: &container,
         all_containers: login.all_containers,
         subdomains: login.subdomains,
+        auto_fill: login.auto_fill,
         username: &login.username,
         password: password.expose(),
     };
@@ -171,7 +199,7 @@ pub fn encode_secret(login: &LoginMetadata, password: &Secret) -> Vec<u8> {
     serde_json::to_vec(&out).unwrap_or_default()
 }
 
-/// The record in a format-2 secret. `bytes` is wiped afterwards.
+/// The record in a format-2 or format-3 secret. `bytes` is wiped afterwards.
 pub fn decode_secret(mut bytes: Vec<u8>) -> Result<SecretRecord, RecordProblem> {
     let parsed = if bytes.len() <= SECRET_LIMIT {
         serde_json::from_slice::<SecretIn>(&bytes).map_err(|_| RecordProblem::Malformed)
@@ -186,9 +214,10 @@ pub fn decode_secret(mut bytes: Vec<u8>) -> Result<SecretRecord, RecordProblem> 
 }
 
 fn read_secret(stored: &SecretIn) -> Result<SecretRecord, RecordProblem> {
-    if stored.version != FORMAT_VERSION {
+    if stored.version != FORMAT_VERSION && stored.version != PHASE_ONE_VERSION {
         return Err(RecordProblem::UnknownVersion);
     }
+    let auto_fill = auto_fill_for_version(stored.version, stored.auto_fill)?;
     let origin = Origin::parse(&stored.origin)
         .filter(Origin::is_https)
         .ok_or(RecordProblem::BadOrigin)?;
@@ -198,6 +227,7 @@ fn read_secret(stored: &SecretIn) -> Result<SecretRecord, RecordProblem> {
             container: stored.container.to_ascii_lowercase(),
             all_containers: stored.all_containers,
             subdomains: stored.subdomains,
+            auto_fill,
             username: stored.username.clone(),
         },
         password: Secret::new(stored.password.clone()),
@@ -222,6 +252,7 @@ pub fn encode(login: &LoginMetadata) -> Vec<u8> {
         container: login.container.clone(),
         all_containers: login.all_containers,
         subdomains: login.subdomains,
+        auto_fill: Some(login.auto_fill),
         created: login.created,
         last_used: login.last_used,
     };
@@ -230,8 +261,8 @@ pub fn encode(login: &LoginMetadata) -> Vec<u8> {
 }
 
 /// The login an item lists: `account` is its account attribute and
-/// `generic` its generic attribute. Format 1 and 2 attributes have the
-/// same fields; the version says how the secret is written.
+/// `generic` its generic attribute. Formats 1 and 2 have the same fields,
+/// format 3 adds `auto_fill`; the version says how the secret is written.
 pub fn decode(account: &str, generic: Option<&[u8]>) -> Result<StoredLogin, RecordProblem> {
     let id = LoginId::parse(account).ok_or(RecordProblem::BadId)?;
     let generic = generic
@@ -239,9 +270,14 @@ pub fn decode(account: &str, generic: Option<&[u8]>) -> Result<StoredLogin, Reco
         .ok_or(RecordProblem::BadSize)?;
     let version: serde_json::Value =
         serde_json::from_slice(generic).map_err(|_| RecordProblem::Malformed)?;
-    let format = match version.get("v").and_then(serde_json::Value::as_u64) {
-        Some(number) if number == u64::from(FORMAT_VERSION) => SecretFormat::Bound,
-        Some(number) if number == u64::from(LEGACY_VERSION) => SecretFormat::Legacy,
+    let number = version
+        .get("v")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|number| u32::try_from(number).ok())
+        .ok_or(RecordProblem::UnknownVersion)?;
+    let format = match number {
+        FORMAT_VERSION | PHASE_ONE_VERSION => SecretFormat::Bound,
+        LEGACY_VERSION => SecretFormat::Legacy,
         _ => return Err(RecordProblem::UnknownVersion),
     };
     let stored: StoredMetadata =
@@ -254,6 +290,7 @@ pub fn decode(account: &str, generic: Option<&[u8]>) -> Result<StoredLogin, Reco
     if origin.host() != stored.host || stored.username.len() > USERNAME_LIMIT {
         return Err(RecordProblem::Malformed);
     }
+    let auto_fill = auto_fill_for_version(number, stored.auto_fill)?;
     let metadata = LoginMetadata {
         id,
         origin,
@@ -261,6 +298,7 @@ pub fn decode(account: &str, generic: Option<&[u8]>) -> Result<StoredLogin, Reco
         container: stored.container.to_ascii_lowercase(),
         all_containers: stored.all_containers,
         subdomains: stored.subdomains,
+        auto_fill,
         created: stored.created,
         last_used: stored.last_used,
     };
@@ -307,9 +345,10 @@ mod tests {
         let encoded = String::from_utf8(encode(&login())).unwrap();
         assert_eq!(
             encoded,
-            "{\"v\":2,\"scheme\":\"https\",\"host\":\"accounts.example.com\",\"port\":8443,\
+            "{\"v\":3,\"scheme\":\"https\",\"host\":\"accounts.example.com\",\"port\":8443,\
              \"username\":\"alice@example.com\",\"container\":\"0f0e0d0c-aaaa-bbbb-cccc-000000000001\",\
-             \"all_containers\":false,\"subdomains\":true,\"created\":1795046400,\"last_used\":1795050000}"
+             \"all_containers\":false,\"subdomains\":true,\"auto_fill\":false,\
+             \"created\":1795046400,\"last_used\":1795050000}"
         );
     }
 
@@ -338,12 +377,12 @@ mod tests {
             decode(id, Some(b"{not json")),
             Err(RecordProblem::Malformed)
         );
-        let newer = good.replace("\"v\":2", "\"v\":3");
+        let newer = good.replace("\"v\":3", "\"v\":4");
         assert_eq!(
             decode(id, Some(newer.as_bytes())),
             Err(RecordProblem::UnknownVersion)
         );
-        let extra = good.replace("\"v\":2,", "\"v\":2,\"extra\":true,");
+        let extra = good.replace("\"v\":3,", "\"v\":3,\"extra\":true,");
         assert_eq!(
             decode(id, Some(extra.as_bytes())),
             Err(RecordProblem::Malformed)
@@ -363,17 +402,51 @@ mod tests {
             decode(id, Some(missing.as_bytes())),
             Err(RecordProblem::Malformed)
         );
+        let no_switch = good.replace(",\"auto_fill\":false", "");
+        assert_eq!(
+            decode(id, Some(no_switch.as_bytes())),
+            Err(RecordProblem::Malformed),
+            "format 3 must say whether it auto-fills"
+        );
+        let early_switch = good.replace("\"v\":3", "\"v\":2");
+        assert_eq!(
+            decode(id, Some(early_switch.as_bytes())),
+            Err(RecordProblem::Malformed),
+            "format 2 never had the switch"
+        );
+    }
+
+    /// The attributes as an older format wrote them: no auto-fill switch.
+    fn older_metadata(login: &LoginMetadata, version: u32) -> String {
+        String::from_utf8(encode(login))
+            .unwrap()
+            .replace("\"v\":3", &format!("\"v\":{version}"))
+            .replace(",\"auto_fill\":false", "")
     }
 
     #[test]
     fn format_1_items_are_read_as_legacy() {
         let login = login();
-        let legacy = String::from_utf8(encode(&login))
-            .unwrap()
-            .replace("\"v\":2", "\"v\":1");
+        let legacy = older_metadata(&login, 1);
         let read = decode(login.id.as_str(), Some(legacy.as_bytes())).unwrap();
         assert_eq!(read.format, SecretFormat::Legacy);
         assert_eq!(read.metadata, login);
+    }
+
+    #[test]
+    fn phase_one_items_read_with_auto_fill_off() {
+        let login = login();
+        let attributes = older_metadata(&login, 2);
+        let read = decode(login.id.as_str(), Some(attributes.as_bytes())).unwrap();
+        assert_eq!(read.format, SecretFormat::Bound);
+        assert!(!read.metadata.auto_fill);
+        let secret = String::from_utf8(encode_secret(&login, &Secret::new("fake".to_string())))
+            .unwrap()
+            .replace("\"version\":3", "\"version\":2")
+            .replace(",\"auto_fill\":false", "");
+        let record = decode_secret(secret.into_bytes()).unwrap();
+        assert!(!record.binding.auto_fill);
+        assert!(binding_matches(&read.metadata, &record));
     }
 
     #[test]
@@ -383,9 +456,10 @@ mod tests {
         let text = String::from_utf8(bytes.clone()).unwrap();
         assert_eq!(
             text,
-            "{\"version\":2,\"origin\":\"https://accounts.example.com:8443\",\
+            "{\"version\":3,\"origin\":\"https://accounts.example.com:8443\",\
              \"container\":\"0f0e0d0c-aaaa-bbbb-cccc-000000000001\",\"all_containers\":false,\
-             \"subdomains\":true,\"username\":\"alice@example.com\",\"password\":\"fake-pass\"}"
+             \"subdomains\":true,\"auto_fill\":false,\"username\":\"alice@example.com\",\
+             \"password\":\"fake-pass\"}"
         );
         let record = decode_secret(bytes).unwrap();
         assert_eq!(record.password.expose(), "fake-pass");
@@ -407,7 +481,16 @@ mod tests {
         wider.subdomains = false;
         let mut renamed = login.clone();
         renamed.username = "mallory".to_string();
-        for changed in [moved, other_container, everywhere, wider, renamed] {
+        let mut filling_by_itself = login.clone();
+        filling_by_itself.auto_fill = true;
+        for changed in [
+            moved,
+            other_container,
+            everywhere,
+            wider,
+            renamed,
+            filling_by_itself,
+        ] {
             assert!(!binding_matches(&changed, &record), "{changed:?}");
         }
         let mut used = login.clone();
@@ -428,7 +511,7 @@ mod tests {
         let login = login();
         let good =
             String::from_utf8(encode_secret(&login, &Secret::new("fake".to_string()))).unwrap();
-        let newer = good.replace("\"version\":2", "\"version\":3");
+        let newer = good.replace("\"version\":3", "\"version\":4");
         assert_eq!(
             decode_secret(newer.into_bytes()).err(),
             Some(RecordProblem::UnknownVersion)
@@ -437,6 +520,11 @@ mod tests {
         assert_eq!(
             decode_secret(plain.into_bytes()).err(),
             Some(RecordProblem::BadOrigin)
+        );
+        let no_switch = good.replace(",\"auto_fill\":false", "");
+        assert_eq!(
+            decode_secret(no_switch.into_bytes()).err(),
+            Some(RecordProblem::Malformed)
         );
     }
 

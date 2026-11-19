@@ -193,7 +193,7 @@ impl LoginStore for KeychainStore {
 
     /// The password, after checking that the item's attributes say what
     /// its secret is bound to. A format-1 item (bare password) is
-    /// rewritten in format 2 on the way.
+    /// rewritten in the current format on the way.
     fn password(&self, id: &LoginId) -> Result<Secret, StoreError> {
         let (stored, password) = self.read_checked(id)?;
         if stored.format == SecretFormat::Legacy {
@@ -433,7 +433,8 @@ mod tests {
         let account = CFString::from_str(legacy.id.as_str());
         let old_generic = String::from_utf8(keychain_record::encode(&legacy))
             .unwrap()
-            .replace("\"v\":2", "\"v\":1");
+            .replace("\"v\":3", "\"v\":1")
+            .replace(",\"auto_fill\":false", "");
         let old_generic = CFData::from_bytes(old_generic.as_bytes());
         let bare = CFData::from_bytes(b"fake-legacy-password");
         let attributes = store.query(&[

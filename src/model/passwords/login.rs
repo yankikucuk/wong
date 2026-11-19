@@ -109,6 +109,11 @@ pub struct LoginMetadata {
     pub all_containers: bool,
     /// Also offered on hosts under the saved host (decision 80, 4A).
     pub subdomains: bool,
+    /// Filled once after a page of its site loads, without a click
+    /// (decision 80, 3A; opt-in, off by default). Only ever under the rules
+    /// of `model::passwords::auto_fill`; bound into the secret like the
+    /// other switches, so a changed attribute cannot turn it on.
+    pub auto_fill: bool,
     /// When it was saved, in seconds since 1970.
     pub created: i64,
     /// When it was last filled, in seconds since 1970.
@@ -131,6 +136,7 @@ impl LoginMetadata {
             container: container.to_ascii_lowercase(),
             all_containers: false,
             subdomains: false,
+            auto_fill: false,
             created,
             last_used: None,
         }
