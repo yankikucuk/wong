@@ -180,19 +180,8 @@ fn install_sidebar_monitor() {
         let Some(window) = event_ref.window(mtm) else {
             return event.as_ptr();
         };
-        let controller = OPEN_WINDOWS.with_borrow(|windows| {
-            windows
-                .iter()
-                .find(|controller| {
-                    controller.ivars().sidebar_has_keyboard.get()
-                        && controller
-                            .ivars()
-                            .window
-                            .get()
-                            .is_some_and(|own| ptr::eq(&**own, &*window))
-                })
-                .cloned()
-        });
+        let controller = BrowserWindowController::for_window(&window)
+            .filter(|controller| controller.ivars().sidebar_has_keyboard.get());
         let Some(controller) = controller else {
             return event.as_ptr();
         };

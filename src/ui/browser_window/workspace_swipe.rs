@@ -13,7 +13,6 @@
 //! through untouched.
 
 use std::cell::Cell;
-use std::ptr;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -21,7 +20,7 @@ use objc2::{DefinedClass, Message};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventPhase};
 use objc2_foundation::MainThreadMarker;
 
-use super::{BrowserWindowController, OPEN_WINDOWS, TabLayout};
+use super::{BrowserWindowController, TabLayout};
 
 /// Sideways distance (points) a swipe needs to switch.
 const SWITCH_DISTANCE: f64 = 70.0;
@@ -238,18 +237,7 @@ pub fn install_monitor() {
         let Some(window) = event_ref.window(mtm) else {
             return event.as_ptr();
         };
-        let controller = OPEN_WINDOWS.with_borrow(|windows| {
-            windows
-                .iter()
-                .find(|controller| {
-                    controller
-                        .ivars()
-                        .window
-                        .get()
-                        .is_some_and(|own| ptr::eq(&**own, &*window))
-                })
-                .cloned()
-        });
+        let controller = BrowserWindowController::for_window(&window);
         match controller {
             Some(controller) if controller.handle_gesture_event(event_ref) => std::ptr::null_mut(),
             _ => event.as_ptr(),

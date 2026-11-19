@@ -28,7 +28,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
 use super::page_card::fill;
-use super::{BrowserWindowController, OPEN_WINDOWS};
+use super::BrowserWindowController;
 use crate::localization::{Text, text};
 use crate::ui::design::colors::{self, Token};
 use crate::ui::design::controls::{self};
@@ -318,18 +318,7 @@ fn install_escape_monitor() {
         let Some(window) = event_ref.window(mtm) else {
             return event.as_ptr();
         };
-        let controller = OPEN_WINDOWS.with_borrow(|windows| {
-            windows
-                .iter()
-                .find(|controller| {
-                    controller
-                        .ivars()
-                        .window
-                        .get()
-                        .is_some_and(|own| ptr::eq(&**own, &*window))
-                })
-                .cloned()
-        });
+        let controller = BrowserWindowController::for_window(&window);
         match controller {
             Some(controller) if controller.is_glance_open() => {
                 controller.close_glance();

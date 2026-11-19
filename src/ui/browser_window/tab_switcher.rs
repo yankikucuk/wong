@@ -23,7 +23,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 use objc2_web_kit::WKWebView;
 
-use super::{BrowserWindowController, OPEN_WINDOWS, page_key};
+use super::{BrowserWindowController, page_key};
 use crate::ui::design::controls::Weight;
 use crate::ui::design::shape::ShapeView;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
@@ -283,18 +283,7 @@ pub fn install_monitor() {
         let Some(window) = event_ref.window(mtm) else {
             return event.as_ptr();
         };
-        let controller = OPEN_WINDOWS.with_borrow(|windows| {
-            windows
-                .iter()
-                .find(|controller| {
-                    controller
-                        .ivars()
-                        .window
-                        .get()
-                        .is_some_and(|own| ptr::eq(&**own, &*window))
-                })
-                .cloned()
-        });
+        let controller = BrowserWindowController::for_window(&window);
         let Some(controller) = controller else {
             return event.as_ptr();
         };

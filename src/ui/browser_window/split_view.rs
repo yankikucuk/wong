@@ -22,7 +22,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventMask, NSLayoutConstraint, NSView};
 use objc2_web_kit::WKWebView;
 
-use super::{BrowserWindowController, OPEN_WINDOWS};
+use super::BrowserWindowController;
 use crate::ui::design::{colors, radius};
 
 /// Most tabs in one split group.
@@ -310,19 +310,11 @@ fn install_click_monitor() {
         let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
             return event.as_ptr();
         };
-        if let Some(window) = event_ref.window(mtm) {
-            let point = event_ref.locationInWindow();
-            let windows = OPEN_WINDOWS.with_borrow(|windows| windows.clone());
-            for controller in windows {
-                let is_this_window = controller
-                    .ivars()
-                    .window
-                    .get()
-                    .is_some_and(|own| ptr::eq(&**own, &*window));
-                if is_this_window {
-                    controller.focus_pane_at(point);
-                }
-            }
+        if let Some(controller) = event_ref
+            .window(mtm)
+            .and_then(|window| BrowserWindowController::for_window(&window))
+        {
+            controller.focus_pane_at(event_ref.locationInWindow());
         }
         event.as_ptr()
     });

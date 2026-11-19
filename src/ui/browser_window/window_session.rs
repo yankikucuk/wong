@@ -287,6 +287,23 @@ impl BrowserWindowController {
         }
     }
 
+    /// The controller of `window` while it is an open browser window: for
+    /// the app-wide event monitors, which see events of every window.
+    pub(super) fn for_window(window: &NSWindow) -> Option<Retained<Self>> {
+        OPEN_WINDOWS.with_borrow(|windows| {
+            windows
+                .iter()
+                .find(|controller| {
+                    controller
+                        .ivars()
+                        .window
+                        .get()
+                        .is_some_and(|own| ptr::eq(&**own, window))
+                })
+                .cloned()
+        })
+    }
+
     /// Open standard windows (extensions never see private windows).
     pub fn standard_windows() -> Vec<Retained<BrowserWindowController>> {
         OPEN_WINDOWS.with_borrow(|windows| {

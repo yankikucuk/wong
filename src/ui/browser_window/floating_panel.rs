@@ -24,7 +24,7 @@ use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{NSButton, NSEvent, NSEventMask};
 use objc2_foundation::{MainThreadMarker, NSString};
 
-use super::{BrowserWindowController, OPEN_WINDOWS, TabLayout};
+use super::{BrowserWindowController, TabLayout};
 use crate::ui::design::panel::Panel;
 use crate::ui::design::space;
 
@@ -233,18 +233,7 @@ pub(super) fn install_escape_monitor() {
         let Some(window) = event_ref.window(mtm) else {
             return event.as_ptr();
         };
-        let controller = OPEN_WINDOWS.with_borrow(|windows| {
-            windows
-                .iter()
-                .find(|controller| {
-                    controller
-                        .ivars()
-                        .window
-                        .get()
-                        .is_some_and(|own| ptr::eq(&**own, &*window))
-                })
-                .cloned()
-        });
+        let controller = BrowserWindowController::for_window(&window);
         match controller {
             Some(controller) if controller.open_panel_kind().is_some() => {
                 controller.dismiss_panel();
