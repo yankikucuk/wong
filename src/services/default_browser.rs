@@ -9,10 +9,13 @@
 //! Info.plist) can be chosen. The rules are pure Rust and tested; the
 //! AppKit calls are thin.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSBundle, NSError, NSFileManager, NSString, NSURL};
+use objc2_foundation::{NSBundle, NSError, NSFileManager, NSOperationQueue, NSString, NSURL};
 
 /// wong's bundle identifier (decision 21).
 pub const BUNDLE_IDENTIFIER: &str = "com.playerberry.wong";
@@ -118,30 +121,87 @@ fn is_bundled() -> bool {
         .ends_with(".app")
 }
 
+/// A [`make_default`] call still waiting for macOS's answers: what to run
+/// on each answer, and how many answers are still to come.
+struct PendingRequest {
+    on_done: Box<dyn Fn()>,
+    answers_left: usize,
+}
+
+thread_local! {
+    /// The [`make_default`] calls macOS has not answered for every scheme
+    /// yet, by request number. Main thread only: `on_done` updates the
+    /// interface, so it never leaves the main thread.
+    static PENDING_REQUESTS: RefCell<HashMap<u64, PendingRequest>> =
+        RefCell::new(HashMap::new());
+    static NEXT_REQUEST: Cell<u64> = const { Cell::new(1) };
+}
+
 /// Asks macOS to make wong the handler of http and https. macOS shows its
-/// own confirmation first; `on_done` runs after each scheme's answer, so
-/// Settings can show the new state.
+/// own confirmation first; `on_done` runs on the main thread after each
+/// scheme's answer, so Settings can show the new state. Call on the main
+/// thread.
+///
+/// The completion handler may be called on a queue of LaunchServices'
+/// own, so it captures only the request number and carries the answer to
+/// the main queue (as `passwords::authenticator` does), where `on_done`
+/// is kept.
 pub fn make_default(on_done: impl Fn() + 'static) {
     let application: Retained<NSURL> = NSBundle::mainBundle().bundleURL();
     let workspace = NSWorkspace::sharedWorkspace();
-    let on_done = std::rc::Rc::new(on_done);
+    let request = register(Box::new(on_done), WEB_SCHEMES.len());
     for scheme in WEB_SCHEMES {
-        let on_done = on_done.clone();
         let completion = RcBlock::new(move |error: *mut NSError| {
-            // SAFETY: AppKit passes a valid error or null.
+            // SAFETY: AppKit passes a valid error or null. NSError is
+            // immutable and may be read on any thread.
             if let Some(error) = unsafe { error.as_ref() } {
                 eprintln!(
                     "wong: could not become the default browser: {}",
                     error.localizedDescription()
                 );
             }
-            on_done();
+            let on_main = RcBlock::new(move || answer(request));
+            // SAFETY: the block captures only a number, safe to send; the
+            // main queue runs it on the main thread.
+            unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&on_main) };
         });
         workspace.setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
             &application,
             &NSString::from_str(scheme),
             Some(&completion),
         );
+    }
+}
+
+/// Keeps `on_done` until `answers` answers have arrived; returns the
+/// request number the answers are carried back with.
+fn register(on_done: Box<dyn Fn()>, answers: usize) -> u64 {
+    let request = NEXT_REQUEST.get();
+    NEXT_REQUEST.set(request + 1);
+    PENDING_REQUESTS.with_borrow_mut(|pending| {
+        pending.insert(
+            request,
+            PendingRequest {
+                on_done,
+                answers_left: answers,
+            },
+        )
+    });
+    request
+}
+
+/// Runs the `on_done` of `request` for one scheme's answer, on the main
+/// thread, and forgets the request after its last answer.
+fn answer(request: u64) {
+    // Taken out while `on_done` runs, so it may start another request.
+    let Some(mut pending) = PENDING_REQUESTS.with_borrow_mut(|requests| requests.remove(&request))
+    else {
+        return;
+    };
+    (pending.on_done)();
+    pending.answers_left = pending.answers_left.saturating_sub(1);
+    if pending.answers_left > 0 {
+        PENDING_REQUESTS.with_borrow_mut(|requests| requests.insert(request, pending));
     }
 }
 
@@ -191,6 +251,22 @@ mod tests {
         assert_eq!(none, DefaultBrowserState::NoneSet);
         assert!(none.can_make_default());
         assert!(!DefaultBrowserState::IsDefault.can_make_default());
+    }
+
+    #[test]
+    fn each_scheme_answer_runs_on_done_once_and_the_last_forgets_it() {
+        let runs = std::rc::Rc::new(Cell::new(0));
+        let counted = runs.clone();
+        let request = register(Box::new(move || counted.set(counted.get() + 1)), 2);
+        answer(request);
+        assert_eq!(runs.get(), 1);
+        assert!(PENDING_REQUESTS.with_borrow(|pending| pending.contains_key(&request)));
+        answer(request);
+        assert_eq!(runs.get(), 2);
+        assert!(PENDING_REQUESTS.with_borrow(|pending| !pending.contains_key(&request)));
+        // A late or repeated answer finds nothing to run.
+        answer(request);
+        assert_eq!(runs.get(), 2);
     }
 
     #[test]
