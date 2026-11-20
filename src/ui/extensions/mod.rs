@@ -362,8 +362,19 @@ pub fn loaded() -> Vec<LoadedExtension> {
 
 /// The name a loaded extension's manifest gives, or `id` without one.
 fn display_name(id: &str, context: &WKWebExtensionContext) -> String {
-    unsafe { context.webExtension().displayName() }
-        .map_or_else(|| id.to_string(), |name| name.to_string())
+    let manifest_name =
+        unsafe { context.webExtension().displayName() }.map(|name| name.to_string());
+    name_or_id(manifest_name.as_deref(), id)
+}
+
+/// `manifest_name` when it has something to show, otherwise `id`. A
+/// manifest may give no name or a blank one; either would leave a dialog
+/// or a Settings row naming nobody.
+fn name_or_id(manifest_name: Option<&str>, id: &str) -> String {
+    match manifest_name {
+        Some(name) if !name.trim().is_empty() => name.to_string(),
+        _ => id.to_string(),
+    }
 }
 
 /// An installed extension as Settings lists it (loaded or not).
@@ -812,8 +823,15 @@ pub fn tab_opened(web_view: &WKWebView, window: &BrowserWindowController) {
 /// A tab of a standard window closed or left it for another window
 /// (`tabs.onRemoved`); its tab object is dropped, so a later web view at
 /// the same address gets a fresh one.
+///
+/// Its record as a window's last selected tab is dropped too. Tabs are
+/// keyed by their web view's address, and the allocator may hand that
+/// address to the next web view; a stale record would then make the new
+/// tab, possibly in another window, the `previousTabId` of a later
+/// activation.
 pub fn tab_closed(web_view: &WKWebView, window_is_closing: bool) {
     let key = web_view as *const WKWebView as usize;
+    ACTIVE_TABS.with_borrow_mut(|active| forget_selected_tab(active, key));
     if let Some(tab) = TABS.with_borrow_mut(|tabs| tabs.remove(&key)) {
         with_controller(|controller| unsafe {
             controller
@@ -822,9 +840,16 @@ pub fn tab_closed(web_view: &WKWebView, window_is_closing: bool) {
     }
 }
 
+/// Removes `tab_key` wherever it is recorded as a window's selected tab
+/// (`ACTIVE_TABS`, window key to tab key), so a closed tab is never
+/// reported as the previous tab.
+fn forget_selected_tab(active: &mut HashMap<usize, usize>, tab_key: usize) {
+    active.retain(|_window_key, selected_tab_key| *selected_tab_key != tab_key);
+}
+
 /// `web_view` became the selected tab of `window`. The tab selected in
 /// that window before is passed along (`tabs.onActivated`'s
-/// `previousTabId`), unless it has closed since.
+/// `previousTabId`), unless it has closed since (`tab_closed` forgets it).
 pub fn tab_activated(web_view: &WKWebView, window: &BrowserWindowController) {
     let tab = tab_for(web_view, window);
     let window_key = window as *const BrowserWindowController as usize;
@@ -1539,14 +1564,16 @@ impl ExtensionHost {
 }
 
 /// "“{name}” asks for more access: …" with Allow / Don't Allow.
+///
+/// An extension without a name is named by its identifier, so the
+/// question never reads as if nobody asked.
 fn ask_for_more_access(
     context: &WKWebExtensionContext,
     items: &[String],
     mtm: MainThreadMarker,
 ) -> bool {
-    let name = unsafe { context.webExtension().displayName() }
-        .map(|name| name.to_string())
-        .unwrap_or_default();
+    let id = unsafe { context.uniqueIdentifier() }.to_string();
+    let name = display_name(&id, context);
     Dialog::new(
         &text(Text::ExtensionPermissionRequest)
             .replace("{name}", &name)
@@ -1584,6 +1611,20 @@ mod tests {
             data_removal::origin_host(&base_url_for("Extension-1")).as_deref(),
             Some("extension-1")
         );
+    }
+
+    #[test]
+    fn an_extension_without_a_name_is_named_by_its_id() {
+        assert_eq!(name_or_id(Some("Bitwarden"), "extension-1"), "Bitwarden");
+        assert_eq!(name_or_id(None, "extension-1"), "extension-1");
+        assert_eq!(name_or_id(Some("  "), "extension-1"), "extension-1");
+    }
+
+    #[test]
+    fn a_closed_tab_is_no_window_s_selected_tab() {
+        let mut active = HashMap::from([(1, 10), (2, 20), (3, 10)]);
+        forget_selected_tab(&mut active, 10);
+        assert_eq!(active, HashMap::from([(2, 20)]));
     }
 
     #[test]
