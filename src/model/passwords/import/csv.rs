@@ -9,6 +9,8 @@
 //! with its line number, because guessing at a broken export could turn
 //! one password into two fields.
 
+use crate::model::passwords::secret::wipe_string;
+
 /// Why a file is not CSV wong can read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CsvError {
@@ -38,22 +40,19 @@ enum State {
 }
 
 /// The rows of `text`, each a list of fields. Blank lines are skipped.
+/// When the text is refused, every field read so far (passwords among
+/// them) is wiped before the error is returned.
 pub fn parse(text: &str) -> Result<Vec<Vec<String>>, CsvError> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = Reader::new();
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character == '\r' && reader.state != State::Quoted {
-            // CRLF (or a lone CR) ends the line.
-            if characters.peek() == Some(&'\n') {
-                characters.next();
-            }
-            reader.end_row()?;
-            continue;
-        }
-        reader.take(character)?;
+    reader.read_or_wipe(text)?;
+    Ok(std::mem::take(&mut reader.rows))
+}
+
+/// Wipes every field of `row` and empties them.
+fn wipe_row(row: &mut [String]) {
+    for field in row {
+        wipe_string(field);
     }
-    reader.finish()
 }
 
 /// The reader's progress through a file.
@@ -83,6 +82,44 @@ impl Reader {
             quote_line: 0,
             row_has_quotes: false,
         }
+    }
+
+    /// Reads all of `text` into the reader's rows. On an error, wipes
+    /// what it read (see [`Reader::wipe`]) before returning it.
+    fn read_or_wipe(&mut self, text: &str) -> Result<(), CsvError> {
+        let result = self.read(text);
+        if result.is_err() {
+            self.wipe();
+        }
+        result
+    }
+
+    /// Reads all of `text`, stopping at the first error.
+    fn read(&mut self, text: &str) -> Result<(), CsvError> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let mut characters = text.chars().peekable();
+        while let Some(character) = characters.next() {
+            if character == '\r' && self.state != State::Quoted {
+                // CRLF (or a lone CR) ends the line.
+                if characters.peek() == Some(&'\n') {
+                    characters.next();
+                }
+                self.end_row()?;
+                continue;
+            }
+            self.take(character)?;
+        }
+        self.finish()
+    }
+
+    /// Wipes and empties every field read so far: the finished rows, the
+    /// row being read and the field being read.
+    fn wipe(&mut self) {
+        for row in &mut self.rows {
+            wipe_row(row);
+        }
+        wipe_row(&mut self.row);
+        wipe_string(&mut self.field);
     }
 
     /// The line being read, counted from 1 as editors do, for errors.
@@ -134,11 +171,13 @@ impl Reader {
     fn end_row(&mut self) -> Result<(), CsvError> {
         self.end_field();
         self.line += 1;
-        let row = std::mem::take(&mut self.row);
+        let mut row = std::mem::take(&mut self.row);
         let blank = row.len() == 1 && row[0].is_empty() && !self.row_has_quotes;
         self.row_has_quotes = false;
         if !blank {
             if self.rows.len() >= ROW_LIMIT {
+                // The row is no longer the reader's, so its wipe is here.
+                wipe_row(&mut row);
                 return Err(CsvError::TooManyRows);
             }
             self.rows.push(row);
@@ -146,9 +185,9 @@ impl Reader {
         Ok(())
     }
 
-    /// The rows once the text has ended: an open quote is an error, and
-    /// a last row without a line break after it still counts.
-    fn finish(mut self) -> Result<Vec<Vec<String>>, CsvError> {
+    /// Ends the text: an open quote is an error, and a last row without
+    /// a line break after it still counts.
+    fn finish(&mut self) -> Result<(), CsvError> {
         if self.state == State::Quoted {
             return Err(CsvError::UnterminatedQuote {
                 line: self.quote_line,
@@ -157,7 +196,7 @@ impl Reader {
         if !self.field.is_empty() || !self.row.is_empty() || self.state == State::AfterQuote {
             self.end_row()?;
         }
-        Ok(self.rows)
+        Ok(())
     }
 }
 
@@ -214,6 +253,36 @@ mod tests {
             parse("\"done\"x,1\n"),
             Err(CsvError::StrayQuote { line: 1 })
         );
+    }
+
+    /// Whether the reader holds no text: every field it kept is empty.
+    fn holds_no_text(reader: &Reader) -> bool {
+        reader.field.is_empty()
+            && reader.row.iter().all(String::is_empty)
+            && reader.rows.iter().flatten().all(String::is_empty)
+    }
+
+    #[test]
+    fn a_refused_file_leaves_no_field_behind() {
+        for text in [
+            "name,password\nsite,fake-secret\n\"open,fake-other",
+            "name,password\nsite,fake-secret\nx,fake-\"stray\n",
+            "name,password\nsite,fake-secret\nnext,\"fake-other\"x\n",
+        ] {
+            let mut reader = Reader::new();
+            assert!(reader.read_or_wipe(text).is_err(), "{text}");
+            assert!(!reader.rows.is_empty(), "{text}");
+            assert!(holds_no_text(&reader), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_file_past_the_row_limit_leaves_no_field_behind() {
+        let text = "fake-secret\n".repeat(ROW_LIMIT + 1);
+        let mut reader = Reader::new();
+        assert_eq!(reader.read_or_wipe(&text), Err(CsvError::TooManyRows));
+        assert_eq!(reader.rows.len(), ROW_LIMIT);
+        assert!(holds_no_text(&reader));
     }
 
     #[test]
