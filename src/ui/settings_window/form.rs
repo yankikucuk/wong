@@ -156,9 +156,13 @@ impl SettingsWindowController {
         }
     }
 
-    /// A row that lists one item with its actions: `title` (cut at its
-    /// end when long, whole in the tooltip), an optional `subtitle`, and
-    /// `actions` at the far end.
+    /// A row that lists one item with its actions: `title`, an optional
+    /// `subtitle`, and `actions` at the far end.
+    ///
+    /// Nothing is cut: [`Row::build`] lays the title out as a wrapping
+    /// label (word wrapping, no line limit), so a long title takes as
+    /// many lines as it needs in the room the actions leave, and the row
+    /// grows with it. The whole title is also the row's tooltip.
     pub(super) fn item_row(
         &self,
         title: &str,
