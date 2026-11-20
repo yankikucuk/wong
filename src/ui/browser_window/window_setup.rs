@@ -442,6 +442,7 @@ impl BrowserWindowController {
                 window.setTitlebarAppearsTransparent(false);
                 window
                     .setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::Automatic);
+                self.forget_toolbar_items();
                 let toolbar = toolbar::make_toolbar(ProtocolObject::from_ref(self), self.mtm());
                 window.setToolbar(Some(&toolbar));
             }
@@ -449,6 +450,7 @@ impl BrowserWindowController {
                 // Single toolbar: the controls live in the sidebar and the
                 // page card runs up to the top of the window.
                 window.setToolbar(None);
+                self.forget_toolbar_items();
                 window.setTitlebarAppearsTransparent(true);
                 window.setTitlebarSeparatorStyle(objc2_app_kit::NSTitlebarSeparatorStyle::None);
                 self.install_sidebar_controls();

@@ -100,6 +100,14 @@ pub struct TabAudioState<Frame> {
     frames: HashMap<String, (bool, Frame)>,
 }
 
+impl<Frame> TabAudioState<Frame> {
+    /// Whether the user muted the tab, for a tab that moves to another
+    /// window without its page (and so without its frames).
+    pub fn is_muted(&self) -> bool {
+        self.muted
+    }
+}
+
 impl<Frame> Default for TabAudioState<Frame> {
     fn default() -> Self {
         TabAudioState {
@@ -354,6 +362,23 @@ mod tests {
         assert_eq!(audio.indicator(1), AudioIndicator::None);
         assert!(audio.playing_tabs().is_empty());
         assert_eq!(audio.frames(1), ["main"]);
+    }
+
+    #[test]
+    fn a_taken_state_still_says_whether_the_tab_was_muted() {
+        let mut audio = TabAudio::default();
+        audio.report(1, report("main", true), "main");
+        audio.set_muted(1, true);
+        audio.report(2, report("main", true), "main");
+        assert!(audio.take(1).is_some_and(|state| state.is_muted()));
+        assert!(audio.take(2).is_some_and(|state| !state.is_muted()));
+        // A tab that never reported has no state, and so is not muted.
+        assert!(audio.take(3).is_none());
+
+        // An arriving tab recorded as muted is muted before any frame
+        // reports, and its first frame is told so.
+        audio.set_muted(4, true);
+        assert!(audio.report(4, report("main", true), "main"));
     }
 
     #[test]

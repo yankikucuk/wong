@@ -25,6 +25,7 @@ use crate::model::workspace_themes::{
     MAXIMUM_COLORS, MAXIMUM_INTENSITY, MINIMUM_INTENSITY, PRESETS, Theme, parse_hex, to_hex,
 };
 use crate::services::settings;
+use crate::ui::design::colors as design_colors;
 use crate::ui::design::panel::{self, Panel, RowContent};
 use crate::ui::design::theme::shade::user_color;
 use crate::ui::design::{palette, radius, space};
@@ -340,6 +341,21 @@ fn intensity_of(strength: &NSSlider) -> u8 {
         .clamp(i32::from(MINIMUM_INTENSITY), i32::from(MAXIMUM_INTENSITY)) as u8
 }
 
+/// The colours a swatch's gradient runs through. A gradient needs at least
+/// two stops, so a single colour is doubled; a preset with no readable
+/// colour (empty, or every value malformed) shows a quiet neutral swatch
+/// instead of nothing.
+fn gradient_stops(colors: &[Retained<NSColor>]) -> Vec<Retained<NSColor>> {
+    match colors {
+        [] => {
+            let neutral = design_colors::HAIRLINE.color();
+            vec![neutral.clone(), neutral]
+        }
+        [only] => vec![only.clone(), only.clone()],
+        several => several.to_vec(),
+    }
+}
+
 /// A rounded swatch of a preset's gradient.
 fn swatch(colors: &[&str]) -> Retained<NSImage> {
     let colors: Vec<Retained<NSColor>> = colors
@@ -353,11 +369,7 @@ fn swatch(colors: &[&str]) -> Retained<NSImage> {
             radius::ROW,
             radius::ROW,
         );
-        let stops = if colors.len() == 1 {
-            vec![colors[0].clone(), colors[0].clone()]
-        } else {
-            colors.clone()
-        };
+        let stops = gradient_stops(&colors);
         if let Some(gradient) = objc2_app_kit::NSGradient::initWithColors(
             objc2_app_kit::NSGradient::alloc(),
             &objc2_foundation::NSArray::from_retained_slice(&stops),

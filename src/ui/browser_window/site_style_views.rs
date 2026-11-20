@@ -161,8 +161,15 @@ impl BrowserWindowController {
         views
     }
 
-    /// View > Boost Site…: opens the editor for the shown page's site.
+    /// View > Boost Site…: opens the editor for the shown page's site, or
+    /// closes it when it is open. The close comes first: the selected tab
+    /// may have moved on to a page without a site (a wong:// page, an empty
+    /// tab) while the panel stayed open, and the command must still close it.
     pub(super) fn show_boost_editor(&self) {
+        if self.open_panel_kind() == Some(PanelKind::Boost) {
+            self.dismiss_panel();
+            return;
+        }
         if self.ivars().mode == BrowsingMode::Private {
             return;
         }
@@ -172,10 +179,6 @@ impl BrowserWindowController {
         else {
             return;
         };
-        if self.open_panel_kind() == Some(PanelKind::Boost) {
-            self.dismiss_panel();
-            return;
-        }
         let boost = settings::site_styles().get(&site).boost;
         let panel = Panel::new(self.mtm());
         let icon = self

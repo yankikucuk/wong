@@ -29,12 +29,26 @@ impl BrowserWindowController {
                 && controller.ivars().downloads_item.borrow().is_some()
                     != controller.shows_downloads();
             if toolbar_is_stale {
-                // The toolbar delegate recreates the button if needed.
-                *controller.ivars().downloads_item.borrow_mut() = None;
+                // A fresh toolbar: its delegate recreates the button if
+                // needed.
                 controller.apply_layout(TabLayout::Top);
             }
             controller.refresh_downloads_panel();
         }
+    }
+
+    /// Drops the kept references to the reload, reader and downloads
+    /// toolbar items. Called whenever the toolbar is replaced or removed:
+    /// the old items are no longer on screen, so updating them (the reload
+    /// symbol, the reader state) would change nothing the user sees, and a
+    /// leftover downloads item would make `downloads_did_change` believe the
+    /// toolbar still has its button. A new toolbar's delegate calls
+    /// `make_toolbar_item`, which keeps the new items again.
+    pub(super) fn forget_toolbar_items(&self) {
+        let ivars = self.ivars();
+        *ivars.reload_item.borrow_mut() = None;
+        *ivars.reader_item.borrow_mut() = None;
+        *ivars.downloads_item.borrow_mut() = None;
     }
 
     /// Creates toolbar items for the toolbar delegate. The protection item is

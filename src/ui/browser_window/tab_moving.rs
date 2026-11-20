@@ -48,8 +48,14 @@ enum Carried {
         Retained<WKWebView>,
         Option<tab_audio::TabAudioState<Retained<WKFrameInfo>>>,
     ),
-    /// The address to open; `None` for a new tab page.
-    Address(Option<String>),
+    /// The address to open (`None` for a new tab page) and whether the
+    /// user had muted the tab. The page's frames stay behind, but muting is
+    /// the user's choice for the tab and lasts across its page loads, so
+    /// it travels like the tab's name does.
+    Address {
+        address: Option<String>,
+        muted: bool,
+    },
 }
 
 impl BrowserWindowController {
@@ -258,7 +264,10 @@ impl BrowserWindowController {
             }
             Carry::Address => {
                 self.release_web_view(&web_view);
-                Carried::Address(address)
+                Carried::Address {
+                    address,
+                    muted: audio.is_some_and(|state| state.is_muted()),
+                }
             }
         };
         Some(MovedTab {
@@ -292,9 +301,18 @@ impl BrowserWindowController {
                 }
                 (web_view, None)
             }
-            Carried::Address(address) => {
+            Carried::Address { address, muted } => {
                 let address = address.unwrap_or_else(|| self.start_page_address().to_string());
-                (self.make_tab(None), Some(address))
+                let web_view = self.make_tab(None);
+                if muted {
+                    // No frame has reported yet; each asks for the state
+                    // when it does, so recording it is enough.
+                    self.ivars()
+                        .tab_audio
+                        .borrow_mut()
+                        .set_muted(page_key(&web_view), true);
+                }
+                (web_view, Some(address))
             }
         };
         if let Some((host, icon)) = moved.icon {

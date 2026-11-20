@@ -422,6 +422,19 @@ impl BrowserWindowController {
     /// an internal page may open there. Loads that a page asked for
     /// (links, pop-ups, link hints) must use `load_url` instead.
     pub(super) fn load_on_wongs_behalf(&self, web_view: &WKWebView, url: &NSURL) {
+        self.trust_internal_load(web_view, url);
+        // Auto-fill counts this load as wong's own, which clears a tab's
+        // taint (ADR 0048, "Phase 2", rule 5).
+        super::password_fill::note_own_load(web_view, url);
+        load_url(web_view, url);
+    }
+
+    /// Notes that wong itself is about to take `web_view` to `url`: an
+    /// internal page there may open once (`may_open_internal_page`), and
+    /// any trust left from an earlier load of the tab goes when `url` is a
+    /// website. Used by every load wong starts, and by a sleeping tab that
+    /// wakes from its history, which is just as much wong's own doing.
+    pub(super) fn trust_internal_load(&self, web_view: &WKWebView, url: &NSURL) {
         let tab = page_key(web_view);
         let mut trusted = self.ivars().trusted_internal_loads.borrow_mut();
         if internal_pages::is_internal_url(url) {
@@ -429,11 +442,6 @@ impl BrowserWindowController {
         } else {
             trusted.forget(tab);
         }
-        drop(trusted);
-        // Auto-fill counts this load as wong's own, which clears a tab's
-        // taint (ADR 0048, "Phase 2", rule 5).
-        super::password_fill::note_own_load(web_view, url);
-        load_url(web_view, url);
     }
 
     // MARK: Pinned and muted tabs

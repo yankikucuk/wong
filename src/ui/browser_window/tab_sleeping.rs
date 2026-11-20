@@ -195,7 +195,16 @@ impl BrowserWindowController {
             // A local file needs its read access granted again, which a
             // restored history does not do; it loads afresh instead.
             (_, Some(url)) if url.isFileURL() => self.load_on_wongs_behalf(web_view, &url),
-            (Some(history), _) => unsafe { web_view.setInteractionState(Some(&history)) },
+            (Some(history), url) => {
+                // The restored history loads the page the tab slept on.
+                // A wong:// page there must be let in as when wong first
+                // loaded it; the trust it had belonged to the released
+                // web view.
+                if let Some(url) = url {
+                    self.trust_internal_load(web_view, &url);
+                }
+                unsafe { web_view.setInteractionState(Some(&history)) }
+            }
             (None, Some(url)) => self.load_on_wongs_behalf(web_view, &url),
             (None, None) => {}
         }
@@ -269,11 +278,18 @@ impl BrowserWindowController {
     }
 
     /// Puts the tab at `index` of the shown tab list to sleep, whatever
-    /// the rule says; callers check it first.
+    /// the rule says; callers check it first. A tab that already sleeps is
+    /// left as it is.
     fn sleep_tab(&self, index: usize) {
         let Some(old) = self.ivars().tabs.borrow().get(index).cloned() else {
             return;
         };
+        // An asleep tab's web view is empty: sleeping it again would keep
+        // that empty history in place of the one it slept with, and the
+        // tab would wake to nothing.
+        if self.is_asleep(&old) {
+            return;
+        }
         let new = self.asleep_replacement(&old);
         self.ivars().tabs.borrow_mut().replace(index, new.clone());
         self.report_tab_opened(&new);
