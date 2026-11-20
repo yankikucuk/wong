@@ -1636,6 +1636,35 @@ mod tests {
     }
 
     #[test]
+    fn the_visibility_walk_reads_ancestors_through_prototype_getters_only() {
+        // Every ancestor may be a form, whose named controls shadow these
+        // properties, so the walk never reads them on the node itself.
+        for clobberable in [
+            "node.getAttribute",
+            "node.hidden",
+            "node.inert",
+            "node.parentElement",
+            "node.nodeType",
+        ] {
+            assert!(!PASSWORDS_SCRIPT.contains(clobberable), "{clobberable}");
+        }
+        for captured in [
+            "prototypeGetter(Node.prototype, \"parentElement\")",
+            "prototypeGetter(HTMLElement.prototype, \"hidden\")",
+            "prototypeGetter(HTMLElement.prototype, \"inert\")",
+        ] {
+            assert!(PASSWORDS_SCRIPT.contains(captured), "{captured}");
+        }
+    }
+
+    #[test]
+    fn the_scale_check_has_its_own_minimum() {
+        assert!(PASSWORDS_SCRIPT.contains("const MINIMUM_SCALE = 0.1;"));
+        assert!(PASSWORDS_SCRIPT.contains("element.offsetWidth * MINIMUM_SCALE"));
+        assert!(!PASSWORDS_SCRIPT.contains("offsetWidth * MINIMUM_OPACITY"));
+    }
+
+    #[test]
     fn the_script_posts_only_to_its_own_channel_and_never_names_an_origin() {
         assert!(PASSWORDS_SCRIPT.contains("messageHandlers.wongPasswords"));
         assert!(!PASSWORDS_SCRIPT.contains("origin:"));

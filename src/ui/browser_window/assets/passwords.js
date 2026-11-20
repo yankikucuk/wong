@@ -48,6 +48,23 @@
   const getAttributeOf = Element.prototype.getAttribute;
   const querySelectorAllOf = Element.prototype.querySelectorAll;
   const addListenerTo = EventTarget.prototype.addEventListener;
+  // The same for what the visibility walk reads on every ancestor, forms
+  // included: an <input name="hidden">, "inert" or "parentElement" would
+  // otherwise stand in for the real property and could make a hidden
+  // ancestor look shown or move the walk off its path.
+  const parentElementGetter = prototypeGetter(Node.prototype, "parentElement");
+  const hiddenGetter = prototypeGetter(HTMLElement.prototype, "hidden");
+  const inertGetter = prototypeGetter(HTMLElement.prototype, "inert");
+
+  /**
+   * The getter of `prototype`'s own property `name`, or null when this
+   * WebKit does not define it (the caller then falls back to the
+   * attribute, so a missing getter never makes an element look shown).
+   */
+  function prototypeGetter(prototype, name) {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+    return descriptor && descriptor.get ? descriptor.get : null;
+  }
 
   /** The attribute `name` of `form`, read through the prototype's getAttribute. */
   function formAttribute(form, name) {
@@ -242,7 +259,31 @@
   // both transparent.
   const MINIMUM_SIZE = 4;
   const MINIMUM_OPACITY = 0.1;
+  /**
+   * The smallest share of its layout width a field may keep after CSS
+   * transforms: below it, a scale squashes the field to a sliver nobody
+   * can read or click (a trap), even though its layout box is full size.
+   */
+  const MINIMUM_SCALE = 0.1;
   const MAXIMUM_BLUR_PX = 2;
+
+  /**
+   * Whether the element `node` hides itself and what it holds: the
+   * hidden or inert property, or aria-hidden="true". Every read goes
+   * through the prototype, so a form's named controls cannot answer for
+   * it. Elements outside HTML (SVG) have neither property, as before.
+   */
+  function hidesItsContent(node) {
+    if (getAttributeOf.call(node, "aria-hidden") === "true") {
+      return true;
+    }
+    if (!(node instanceof HTMLElement)) {
+      return false;
+    }
+    const hidden = hiddenGetter ? hiddenGetter.call(node) : getAttributeOf.call(node, "hidden") !== null;
+    const inert = inertGetter ? inertGetter.call(node) : getAttributeOf.call(node, "inert") !== null;
+    return Boolean(hidden || inert);
+  }
 
   /** Whether `element` is visible by the rules above. */
   function isVisible(element) {
@@ -254,12 +295,12 @@
       return false;
     }
     // A transform that scales the field to almost nothing.
-    if (element.offsetWidth > 0 && rect.width < element.offsetWidth * MINIMUM_OPACITY) {
+    if (element.offsetWidth > 0 && rect.width < element.offsetWidth * MINIMUM_SCALE) {
       return false;
     }
     let opacity = 1;
-    for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
-      if (node.hidden || node.inert || node.getAttribute("aria-hidden") === "true") {
+    for (let node = element; node instanceof Element; node = parentElementGetter.call(node)) {
+      if (hidesItsContent(node)) {
         return false;
       }
       const style = getComputedStyle(node);
