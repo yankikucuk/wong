@@ -13,6 +13,12 @@
 #                            notarized and the ticket stapled, so other Macs
 #                            open it without warnings.
 #
+# Building:
+#   - CARGO_TARGET_DIR       honoured as cargo honours it: the release binary
+#                            is taken from there instead of target/. A
+#                            relative path is relative to the repository
+#                            root, where cargo runs.
+#
 # Usage: scripts/bundle.sh
 set -eu
 
@@ -20,6 +26,9 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 DIST="$ROOT/dist"
 APP="$DIST/wong.app"
+# Where cargo writes its output; the script runs cargo from $ROOT, so a
+# relative CARGO_TARGET_DIR resolves the same way for both.
+TARGET_DIR=${CARGO_TARGET_DIR:-target}
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 BUILD=$(git rev-list --count HEAD)
@@ -32,7 +41,7 @@ cargo build --release
 step "Assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/wong "$APP/Contents/MacOS/wong"
+cp "$TARGET_DIR/release/wong" "$APP/Contents/MacOS/wong"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" packaging/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
 cp -R packaging/en.lproj packaging/tr.lproj "$APP/Contents/Resources/"
