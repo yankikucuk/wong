@@ -143,7 +143,7 @@ impl BrowserWindowController {
 
     /// Second step of `load_site_icon`: fetches `icon_url` inside the page
     /// and keeps the image for `host`.
-    pub(super) fn load_icon_file(&self, web_view: &WKWebView, host: &str, icon_url: &str) {
+    fn load_icon_file(&self, web_view: &WKWebView, host: &str, icon_url: &str) {
         let controller = self.retain();
         let host = host.to_string();
         let completion =

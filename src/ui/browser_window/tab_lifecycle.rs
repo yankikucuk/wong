@@ -133,14 +133,29 @@ impl BrowserWindowController {
             None => {
                 // An empty tab shows the new tab page, with the cursor in
                 // the address field ready for typing.
-                let start = match self.ivars().mode {
-                    BrowsingMode::Standard => internal_pages::START_URL,
-                    BrowsingMode::Private => internal_pages::PRIVATE_START_URL,
-                };
-                self.load_in_selected_tab(start);
+                self.load_in_selected_tab(self.start_page_address());
                 self.focus_address();
             }
         }
+    }
+
+    /// The new tab page of this window's kind: a private window's says
+    /// that it is private.
+    pub(super) fn start_page_address(&self) -> &'static str {
+        match self.ivars().mode {
+            BrowsingMode::Standard => internal_pages::START_URL,
+            BrowsingMode::Private => internal_pages::PRIVATE_START_URL,
+        }
+    }
+
+    /// The web views of the tabs at `indices` in the shown tab list,
+    /// skipping indices that are out of range.
+    pub(super) fn web_views_at(&self, indices: &[usize]) -> Vec<Retained<WKWebView>> {
+        let tabs = self.ivars().tabs.borrow();
+        indices
+            .iter()
+            .filter_map(|index| tabs.get(*index).cloned())
+            .collect()
     }
 
     /// Closes the tab at `index` (pinned or not): its address is kept for
@@ -207,13 +222,7 @@ impl BrowserWindowController {
         let Some(plan) = self.clear_plan() else {
             return;
         };
-        let targets: Vec<Retained<WKWebView>> = {
-            let tabs = self.ivars().tabs.borrow();
-            plan.close
-                .iter()
-                .filter_map(|index| tabs.get(*index).cloned())
-                .collect()
-        };
+        let targets = self.web_views_at(&plan.close);
         if plan.opens_new_tab {
             self.open_new_tab(None);
         }
@@ -352,56 +361,31 @@ impl BrowserWindowController {
         self.forget_folder_membership(web_view);
         self.forget_pinned_state(web_view);
         self.forget_readable(web_view);
-        self.ivars()
-            .scrolled_pages
-            .borrow_mut()
-            .remove(&page_key(web_view));
-        self.ivars()
+        let ivars = self.ivars();
+        let key = page_key(web_view);
+        ivars.scrolled_pages.borrow_mut().remove(&key);
+        ivars
             .recent_tabs
             .borrow_mut()
-            .retain(|key| *key != page_key(web_view));
+            .retain(|recent| *recent != key);
         // A page key is the web view's address, which a later tab can get
         // again: left in the selection, a closed tab's key made that new
         // tab "selected" with the others (ADR 0035, F19).
-        self.ivars()
+        ivars
             .multi_selection
             .borrow_mut()
-            .retain(|key| *key != page_key(web_view));
-        if self.ivars().mode == BrowsingMode::Standard {
-            extensions::tab_closed(web_view, self.ivars().window_is_closing.get());
+            .retain(|selected| *selected != key);
+        if ivars.mode == BrowsingMode::Standard {
+            extensions::tab_closed(web_view, ivars.window_is_closing.get());
         }
-        self.ivars()
-            .reader_pages
-            .borrow_mut()
-            .forget(page_key(web_view));
-        self.ivars()
-            .password_pages
-            .borrow_mut()
-            .remove(&page_key(web_view));
-        self.ivars()
-            .error_pages
-            .borrow_mut()
-            .forget(page_key(web_view));
-        self.ivars()
-            .generated_page_loads
-            .borrow_mut()
-            .remove(&page_key(web_view));
-        self.ivars()
-            .failed_connections
-            .borrow_mut()
-            .remove(&page_key(web_view));
-        self.ivars()
-            .posted_pages
-            .borrow_mut()
-            .remove(&page_key(web_view));
-        self.ivars()
-            .trusted_internal_loads
-            .borrow_mut()
-            .forget(page_key(web_view));
-        self.ivars()
-            .tab_audio
-            .borrow_mut()
-            .forget(page_key(web_view));
+        ivars.reader_pages.borrow_mut().forget(key);
+        ivars.password_pages.borrow_mut().remove(&key);
+        ivars.error_pages.borrow_mut().forget(key);
+        ivars.generated_page_loads.borrow_mut().remove(&key);
+        ivars.failed_connections.borrow_mut().remove(&key);
+        ivars.posted_pages.borrow_mut().remove(&key);
+        ivars.trusted_internal_loads.borrow_mut().forget(key);
+        ivars.tab_audio.borrow_mut().forget(key);
         for key_path in OBSERVED_KEY_PATHS {
             unsafe { web_view.removeObserver_forKeyPath(self, &NSString::from_str(key_path)) };
         }
@@ -564,6 +548,10 @@ impl BrowserWindowController {
         }
     }
 
+    /// Asks each frame of `web_view` that last reported sound whether it
+    /// still plays, and forgets those that say no or cannot answer. When
+    /// that silences the tab, the speaker goes and extensions hear that
+    /// the tab is no longer audible, as when the script reports it.
     fn check_audible_frames(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         let frames = self.ivars().tab_audio.borrow().audible_frames(key);
@@ -571,6 +559,7 @@ impl BrowserWindowController {
         let call = NSString::from_str(tab_audio::IS_AUDIBLE_CALL);
         for (frame_id, frame) in frames {
             let controller = self.retain();
+            let page = web_view.retain();
             let answered =
                 block2::RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
                     // SAFETY: WebKit passes the script's value, or null with
@@ -587,6 +576,10 @@ impl BrowserWindowController {
                     let before = audio.borrow().indicator(key);
                     audio.borrow_mut().frame_fell_silent(key, &frame_id);
                     if audio.borrow().indicator(key) != before {
+                        controller.report_tab_state(
+                            &page,
+                            WKWebExtensionTabChangedProperties::PlayingAudio,
+                        );
                         controller.schedule_refresh();
                     }
                 });

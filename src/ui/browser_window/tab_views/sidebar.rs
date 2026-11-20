@@ -21,17 +21,12 @@ use crate::ui::browser_window::sidebar_metrics::{
 };
 use crate::ui::design::control_size;
 
-/// Space between the sidebar edges and its rows.
-pub(super) fn sidebar_padding() -> f64 {
-    sidebar_metrics::side_padding()
-}
-
 /// Room for the close, minimise and zoom buttons at the top left, until
 /// the window controller measures the real buttons (`align_navigation_row`).
-pub(super) const WINDOW_BUTTONS_WIDTH: f64 = 78.0;
+const WINDOW_BUTTONS_WIDTH: f64 = 78.0;
 
 /// The window buttons' centre line below the top, until measured.
-pub(super) const NAVIGATION_ROW_CENTRE: f64 = 16.0;
+const NAVIGATION_ROW_CENTRE: f64 = 16.0;
 
 /// The workspace switcher's marks: a dot per workspace, a short bar for
 /// the shown one, and the room around each that makes it easy to hit.
@@ -50,7 +45,7 @@ pub struct TabSidebar {
     /// The shown workspace's tabs (and its live folders above them).
     pub stack: Retained<NSStackView>,
     /// The quiet last row of the tab list; the rail shows its "+" alone.
-    pub new_tab_button: Retained<NSButton>,
+    new_tab_button: Retained<NSButton>,
     /// The label row above the tabs: the workspace's name and "Clear".
     section_row: Retained<NSView>,
     /// The shown workspace's name (decision 37) in that row.
@@ -334,7 +329,8 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
         .centerXAnchor()
         .constraintEqualToAnchor(&footer.centerXAnchor());
     switcher_centred.setPriority(objc2_app_kit::NSLayoutPriorityDefaultHigh);
-    let padding = sidebar_padding();
+    // Space between the sidebar edges and its rows.
+    let padding = sidebar_metrics::side_padding();
     let clip = scroll.contentView();
     activate(&[
         navigation_centre.clone(),
@@ -920,7 +916,7 @@ fn workspace_mark(color: Retained<NSColor>, width: f64, opacity: f64) -> Retaine
 /// icon in its colour, or a dot in that colour when it has no icon
 /// (`container_ui::mark`, decision 60 b). The mark is centred on the
 /// heading's capital letters, as the dot character was.
-pub(super) fn workspace_heading(
+fn workspace_heading(
     name: &str,
     container: Option<&crate::model::containers::Container>,
 ) -> Retained<objc2_foundation::NSAttributedString> {
@@ -966,27 +962,13 @@ pub(super) fn workspace_heading(
 
 /// Right-click menu of a workspace's mark: New Workspace, and for the
 /// shown workspace (`is_shown`) Edit and Delete before it.
-pub(super) fn workspace_menu(
+fn workspace_menu(
     is_shown: bool,
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<objc2_app_kit::NSMenu> {
     let menu = objc2_app_kit::NSMenu::new(mtm);
-    let own = [
-        (Text::MenuEditWorkspace, sel!(editWorkspace:)),
-        (Text::MenuDeleteWorkspace, sel!(deleteWorkspace:)),
-    ];
-    let entries = own
-        .into_iter()
-        .filter(|_| is_shown)
-        .map(Some)
-        .chain(is_shown.then_some(None))
-        .chain([Some((Text::MenuNewWorkspace, sel!(newWorkspace:)))]);
-    for entry in entries {
-        let Some((title, action)) = entry else {
-            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-            continue;
-        };
+    let add = |title: Text, action| {
         menu.addItem(&crate::ui::browser_window::folder_views::menu_item(
             text(title),
             action,
@@ -995,7 +977,13 @@ pub(super) fn workspace_menu(
             target,
             mtm,
         ));
+    };
+    if is_shown {
+        add(Text::MenuEditWorkspace, sel!(editWorkspace:));
+        add(Text::MenuDeleteWorkspace, sel!(deleteWorkspace:));
+        menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
     }
+    add(Text::MenuNewWorkspace, sel!(newWorkspace:));
     menu
 }
 

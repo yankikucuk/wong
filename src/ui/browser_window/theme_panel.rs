@@ -29,21 +29,27 @@ use crate::ui::design::panel::{self, Panel, RowContent};
 use crate::ui::design::theme::shade::user_color;
 use crate::ui::design::{palette, radius, space};
 
+/// Ready-made gradients in one row of the grid.
 const PRESETS_PER_ROW: usize = 4;
 /// Between two swatches of the ready-made gradients.
 const SWATCH_GAP: f64 = space::SMALL;
 /// Four swatches and their gaps fill the panel's width.
 const SWATCH_SIZE: f64 =
     (panel::CONTENT_WIDTH - (PRESETS_PER_ROW - 1) as f64 * SWATCH_GAP) / PRESETS_PER_ROW as f64;
-/// Width and height of a colour well in its row.
+/// Width of a colour well in its row.
 const WELL_WIDTH: f64 = 36.0;
+/// Height of a colour well in its row.
 const WELL_HEIGHT: f64 = 22.0;
 
 /// The open panel's workspace and the controls that are read back.
 pub struct ThemePanel {
+    /// The workspace the panel edits: the one shown when it opened.
     workspace: String,
+    /// How many colours the theme has (the selected index plus one).
     count: Retained<NSPopUpButton>,
+    /// One well per possible colour; only the first `count` are shown.
     wells: Vec<Retained<NSColorWell>>,
+    /// The theme's intensity.
     strength: Retained<NSSlider>,
 }
 
@@ -100,11 +106,7 @@ impl BrowserWindowController {
         };
         let mut theme = Theme::from_preset(preset);
         if let Some(open) = self.ivars().theme_panel.borrow().as_ref() {
-            theme.intensity = open
-                .strength
-                .intValue()
-                .clamp(i32::from(MINIMUM_INTENSITY), i32::from(MAXIMUM_INTENSITY))
-                as u8;
+            theme.intensity = intensity_of(&open.strength);
             show_theme(&open.count, &open.wells, &open.strength, &theme);
         }
         self.save_theme(Some(theme));
@@ -112,18 +114,15 @@ impl BrowserWindowController {
 
     /// The colour count, a colour well or the strength changed.
     pub(super) fn theme_controls_changed(&self) {
-        let theme = self
-            .ivars()
-            .theme_panel
-            .borrow()
-            .as_ref()
-            .map(read_controls);
-        if let Some(open) = self.ivars().theme_panel.borrow().as_ref() {
+        let theme = {
+            let open_panel = self.ivars().theme_panel.borrow();
+            let Some(open) = open_panel.as_ref() else {
+                return;
+            };
             show_wells(&open.count, &open.wells);
-        }
-        if let Some(theme) = theme {
-            self.save_theme(Some(theme));
-        }
+            read_controls(open)
+        };
+        self.save_theme(Some(theme));
     }
 
     /// No Theme: the workspace goes back to its plain colour.
@@ -131,6 +130,9 @@ impl BrowserWindowController {
         self.save_theme(None);
     }
 
+    /// Stores `theme` (`None`: no theme) for the panel's workspace and
+    /// redraws every window. Does nothing once the panel is closed, so a
+    /// late control action cannot change a workspace nobody is editing.
     fn save_theme(&self, theme: Option<Theme>) {
         let Some(workspace) = self
             .ivars()
@@ -326,12 +328,16 @@ fn read_controls(open: &ThemePanel) -> Theme {
         .collect();
     Theme {
         colors,
-        intensity: open
-            .strength
-            .intValue()
-            .clamp(i32::from(MINIMUM_INTENSITY), i32::from(MAXIMUM_INTENSITY))
-            as u8,
+        intensity: intensity_of(&open.strength),
     }
+}
+
+/// The strength slider's value as a theme intensity, kept within the
+/// model's limits.
+fn intensity_of(strength: &NSSlider) -> u8 {
+    strength
+        .intValue()
+        .clamp(i32::from(MINIMUM_INTENSITY), i32::from(MAXIMUM_INTENSITY)) as u8
 }
 
 /// A rounded swatch of a preset's gradient.

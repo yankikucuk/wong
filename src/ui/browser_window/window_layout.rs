@@ -49,17 +49,19 @@ const MARGIN_UNDER_TAB_STRIP: f64 = space::HAIRLINE;
 /// Next to the sidebar half a margin is enough: the sidebar has its own
 /// inner padding.
 const MARGIN_BESIDE_SIDEBAR: f64 = space::EXTRA_SMALL;
-/// The narrowest and widest the user can drag the sidebar, and its width
-/// until they do.
-pub const SIDEBAR_MINIMUM_WIDTH: f64 = 180.0;
-pub const SIDEBAR_MAXIMUM_WIDTH: f64 = 420.0;
+/// The narrowest the user can drag the sidebar.
+const SIDEBAR_MINIMUM_WIDTH: f64 = 180.0;
+/// The widest the user can drag the sidebar.
+const SIDEBAR_MAXIMUM_WIDTH: f64 = 420.0;
+/// The sidebar's width until the user drags it.
 const SIDEBAR_DEFAULT_WIDTH: f64 = 248.0;
 /// The icon rail (decision 50): wide enough for the window's three buttons
 /// at its top, with tab icons below.
-pub const RAIL_WIDTH: f64 = 76.0;
-/// How far the floating sidebar's shadow spreads and falls: less than a
-/// panel's, because the sidebar stands at the window's edge.
+const RAIL_WIDTH: f64 = 76.0;
+/// How far the floating sidebar's shadow spreads: less than a panel's,
+/// because the sidebar stands at the window's edge.
 const FLOATING_SHADOW_RADIUS: f64 = space::MEDIUM;
+/// How far the floating sidebar's shadow falls below it.
 const FLOATING_SHADOW_DROP: f64 = space::HAIRLINE;
 /// Width of the invisible drag area on the sidebar's right edge.
 const HANDLE_WIDTH: f64 = 6.0;
@@ -71,7 +73,7 @@ const PANEL_CORNER_RADIUS: f64 = radius::CARD;
 
 /// Where the sidebar is in the sidebar layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SidebarState {
+enum SidebarState {
     /// Beside the card (the usual sidebar layout).
     Docked,
     /// Compact mode, sidebar out of sight.
@@ -442,6 +444,8 @@ impl WindowLayout {
         !self.sidebar.isHidden() && objc2_foundation::NSPointInRect(local, self.sidebar.bounds())
     }
 
+    /// Puts the sidebar left of the window at once, where a slide in
+    /// starts from.
     fn move_out_of_sight(&self) {
         self.sidebar_leading.setConstant(self.out_of_sight_offset());
     }
@@ -505,6 +509,8 @@ fn switch(first: &NSLayoutConstraint, second: &NSLayoutConstraint, use_first: bo
     on.setActive(true);
 }
 
+/// Hides or shows the close, minimize and zoom buttons: compact mode hides
+/// them with the sidebar, whose top they stand in.
 fn set_window_buttons_hidden(window: &NSWindow, hidden: bool) {
     for kind in [
         NSWindowButton::CloseButton,
@@ -553,8 +559,9 @@ fn plain_box(mtm: MainThreadMarker) -> Retained<NSBox> {
 pub struct Tint {
     /// Colours from the strong end (top left) to the faint end.
     pub colors: Vec<Retained<NSColor>>,
-    /// Opacity at the strong and the faint end.
+    /// Opacity at the strong end.
     pub strong: f64,
+    /// Opacity at the faint end.
     pub faint: f64,
     /// Identifies the tint, so an unchanged one is not redrawn.
     pub key: String,
@@ -644,11 +651,14 @@ fn gradient_of(tint: &Tint) -> Option<Retained<objc2_app_kit::NSGradient>> {
     )
 }
 
-/// Opacity of the tint at its strong and its faint end.
+/// Opacity of the tint at its strong end.
 const TINT_STRONG: f64 = 0.32;
+/// Opacity of the tint at its faint end.
 const TINT_FAINT: f64 = 0.06;
 
 impl WorkspaceTint {
+    /// An empty tint, sized by constraints; `WindowLayout::set_tint`
+    /// gives it its colours.
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TintIvars {
             tint: std::cell::RefCell::new(None),
@@ -719,6 +729,9 @@ define_class!(
 );
 
 impl HoverArea {
+    /// A hover area that sends `entered` and `exited` to `target`, which
+    /// it holds weakly: the controller owns the views, not the other way
+    /// round.
     fn new(target: &AnyObject, entered: Sel, exited: Sel, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(HoverIvars {
             target: Weak::from(target),
@@ -730,6 +743,7 @@ impl HoverArea {
         area
     }
 
+    /// Sends `action` to the target, if it still exists.
     fn send(&self, action: Sel) {
         if let Some(target) = self.ivars().target.load() {
             let _: *mut AnyObject =
@@ -787,6 +801,7 @@ define_class!(
 );
 
 impl SidebarResizeHandle {
+    /// A handle that drags the sidebar's `width` constraint.
     fn new(width: Retained<NSLayoutConstraint>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(HandleIvars {
             width,

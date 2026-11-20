@@ -15,19 +15,20 @@ impl BrowserWindowController {
             return;
         };
         let level = step(unsafe { web_view.pageZoom() });
-        unsafe { web_view.setPageZoom(level) };
-        if self.ivars().mode == BrowsingMode::Standard
-            && let Some(site) = site_of(&web_view)
-        {
-            settings::set_page_zoom(&site, level);
-        }
+        self.set_and_remember_zoom(&web_view, level);
     }
 
     /// `tabs.setZoom`: the level is kept in wong's range and, in a
     /// standard window, remembered for the site, as Chrome's default
     /// ("automatic", per origin) zoom is.
     pub fn set_zoom_for_extension(&self, web_view: &WKWebView, level: f64) {
-        let level = zoom::sanitize(level);
+        self.set_and_remember_zoom(web_view, zoom::sanitize(level));
+    }
+
+    /// Zooms `web_view` to `level` and, in a standard window, saves it
+    /// for the page's site; a private window leaves no trace of the
+    /// sites it zoomed.
+    fn set_and_remember_zoom(&self, web_view: &WKWebView, level: f64) {
         unsafe { web_view.setPageZoom(level) };
         if self.ivars().mode == BrowsingMode::Standard
             && let Some(site) = site_of(web_view)

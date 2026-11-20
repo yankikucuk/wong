@@ -15,7 +15,6 @@ use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{NSBox, NSBoxType, NSView};
 use objc2_foundation::{NSPoint, NSSize};
-use objc2_web_kit::WKWebView;
 
 use super::split_view::MAXIMUM_PANES;
 use super::{BrowserWindowController, page_key};
@@ -61,9 +60,8 @@ impl BrowserWindowController {
     /// Ends a selection of several tabs (a plain click, or after acting
     /// on it).
     pub(super) fn clear_multi_selection(&self) {
-        let had_selection = !self.ivars().multi_selection.borrow().is_empty();
-        self.ivars().multi_selection.borrow_mut().clear();
-        if had_selection {
+        let cleared = std::mem::take(&mut *self.ivars().multi_selection.borrow_mut());
+        if !cleared.is_empty() {
             self.schedule_refresh();
         }
     }
@@ -91,10 +89,7 @@ impl BrowserWindowController {
         if !(2..=MAXIMUM_PANES).contains(&indices.len()) {
             return;
         }
-        let tabs: Vec<Retained<WKWebView>> = indices
-            .iter()
-            .filter_map(|index| self.ivars().tabs.borrow().get(*index).cloned())
-            .collect();
+        let tabs = self.web_views_at(&indices);
         self.ivars().tabs.borrow_mut().select(indices[0]);
         *self.ivars().split_group.borrow_mut() = tabs;
         self.clear_multi_selection();
@@ -105,14 +100,7 @@ impl BrowserWindowController {
     pub(super) fn close_multi_selection(&self) {
         let indices = self.multi_selected_indices();
         self.clear_multi_selection();
-        let selected: Vec<Retained<WKWebView>> = {
-            let tabs = self.ivars().tabs.borrow();
-            indices
-                .iter()
-                .filter_map(|index| tabs.get(*index).cloned())
-                .collect()
-        };
-        self.close_tabs_together(&selected);
+        self.close_tabs_together(&self.web_views_at(&indices));
     }
 
     /// Move to Workspace with several tabs selected.
@@ -176,6 +164,7 @@ impl BrowserWindowController {
     }
 }
 
+/// The split hint's view: a box over the page's right half.
 fn split_hint_view(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSView> {
     let hint = NSBox::new(mtm);
     hint.setBoxType(NSBoxType::Custom);

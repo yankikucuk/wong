@@ -19,8 +19,8 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImageView, NSLayoutConstraint,
-    NSLineBreakMode, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImageView, NSLineBreakMode,
+    NSStackView, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 use objc2_web_kit::WKWebView;
@@ -33,15 +33,20 @@ use crate::ui::design::{space, type_size};
 
 /// Most tabs the list shows.
 const MAXIMUM_ROWS: usize = 7;
+/// How wide a row is: room for a long title without filling the window.
 const ROW_WIDTH: f64 = 380.0;
 /// As high as a row of the address palette, the same family of list.
 const ROW_HEIGHT: f64 = 38.0;
 /// A row's distance from the surface's edge, as in the address palette.
 const ROW_MARGIN: f64 = transient::ROW_MARGIN;
+/// The virtual key codes of Tab and Esc, which do not change with the
+/// keyboard layout.
 const TAB_KEY_CODE: u16 = 48;
 const ESCAPE_KEY_CODE: u16 = 53;
 
 thread_local! {
+    /// Whether the app-wide key watcher is in place; it is installed
+    /// once, for every window.
     static MONITOR_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -160,6 +165,7 @@ impl BrowserWindowController {
         }
     }
 
+    /// Whether the list is on screen, so Esc and releasing ⌃ act on it.
     fn is_tab_switcher_open(&self) -> bool {
         self.ivars().tab_switcher.borrow().is_some()
     }
@@ -199,15 +205,14 @@ impl BrowserWindowController {
             constraint.setActive(true);
         }
         root.addSubview(&surface);
-        let constraints: [Retained<NSLayoutConstraint>; 2] = [
+        for constraint in [
             surface
                 .centerXAnchor()
                 .constraintEqualToAnchor(&root.centerXAnchor()),
             surface
                 .centerYAnchor()
                 .constraintEqualToAnchor(&root.centerYAnchor()),
-        ];
-        for constraint in constraints {
+        ] {
             constraint.setActive(true);
         }
         (Retained::into_super(surface), rows)

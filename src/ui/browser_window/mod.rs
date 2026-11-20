@@ -43,7 +43,8 @@
 //!   `code_fill` (saving and filling logins and codes, ADR 0048, 0049),
 //!   `reader_view`, `reader_detection`, `find_bar`, `find_in_page`,
 //!   `json_viewer`, `local_files`, `printing`, `error_page`,
-//!   `waiting_view`, `glance`
+//!   `waiting_view`, `glance`, `modified_clicks` (⌘-clicks a page's
+//!   script follows)
 //! - address: `address_bar`, `address_field`, `address_palette`,
 //!   `address_suggestions`
 //! - workspaces and panels: `workspace_*`, `floating_panel` (how a panel
@@ -812,15 +813,13 @@ define_class!(
         /// A link or form became a download (decision 53b allowed it).
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
         fn web_view_action_became_download(&self, web_view: &WKWebView, _action: &WKNavigationAction, download: &WKDownload) {
-            downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
-            self.animate_download_start();
+            self.download_began(web_view, download);
         }
 
         /// A response became a download (`should_download`).
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn web_view_response_became_download(&self, web_view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) {
-            downloads::attach(download, web_view, unsafe { web_view.URL() }, self.download_list(), self.mtm());
-            self.animate_download_start();
+            self.download_began(web_view, download);
         }
 
         /// A site asks for a user name and password (HTTP authentication).
@@ -2596,11 +2595,9 @@ fn should_download(
     if !unsafe { response.canShowMIMEType() } {
         return true;
     }
-    let http = url_response
-        .retain()
-        .downcast::<objc2_foundation::NSHTTPURLResponse>()
-        .ok();
-    http.and_then(|http| http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
+    url_response
+        .downcast_ref::<objc2_foundation::NSHTTPURLResponse>()
+        .and_then(|http| http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
         .is_some_and(|value| {
             value
                 .to_string()
@@ -2622,6 +2619,20 @@ fn url_response_of(
 }
 
 impl BrowserWindowController {
+    /// A navigation of `web_view` turned into `download`: it is listed with
+    /// this window's downloads, from the page that started it, and the
+    /// download animation plays.
+    fn download_began(&self, web_view: &WKWebView, download: &WKDownload) {
+        downloads::attach(
+            download,
+            web_view,
+            unsafe { web_view.URL() },
+            self.download_list(),
+            self.mtm(),
+        );
+        self.animate_download_start();
+    }
+
     /// Stores the window's size for the next window to open at (see
     /// `window_setup::opening_window_size`). A full-screen window is the
     /// screen's size, not one the user chose, so it is not stored.

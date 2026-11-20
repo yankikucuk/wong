@@ -64,7 +64,10 @@ pub const IS_AUDIBLE_CALL: &str = "globalThis.wongIsAudible?.() === true";
 /// One message from the script: which frame, and whether it is audible.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub struct AudioReport {
+    /// The id the script made up for its document; unique per frame
+    /// document, so a stale answer never matches a newer page's frame.
     pub frame: String,
+    /// Whether any of the frame's media elements is audible now.
     pub audible: bool,
     /// The frame's last message: its document is going away.
     #[serde(default)]
@@ -273,6 +276,8 @@ define_class!(
 );
 
 thread_local! {
+    /// The one handler every tab's content controller shares, made on
+    /// first use. Kept for the whole run: it holds no state.
     static MESSAGES: std::cell::OnceCell<Retained<TabAudioMessages>> = const { std::cell::OnceCell::new() };
 }
 

@@ -178,6 +178,8 @@ impl BrowserWindowController {
         !unchanged
     }
 
+    /// Outlines the selected pane of a split view and rounds every
+    /// pane's corners; a tab shown alone gets neither.
     fn outline_focused_pane(&self, shown: &[Retained<WKWebView>]) {
         let selected = self.selected_web_view();
         let split = shown.len() > 1;

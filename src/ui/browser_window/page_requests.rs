@@ -28,45 +28,7 @@ impl BrowserWindowController {
                 Text::PermissionCameraAndMicrophone,
             )
         };
-        let saved: Vec<Option<Decision>> = capabilities
-            .iter()
-            .map(|capability| asking.saved_answer(*capability))
-            .collect();
-        match site_permissions::combined(&saved) {
-            Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
-            Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
-            None => {}
-        }
-        let Some(window) = self.ivars().window.get() else {
-            return decision_handler.call((WKPermissionDecision::Deny,));
-        };
-        let capabilities = capabilities.to_vec();
-        let question = text(question).replace("{site}", &asking.name);
-        let remember = self.remember_choice(&asking, page_dialogs::RememberChoice::Offered);
-        page_dialogs::show_permission_request(
-            window,
-            &question,
-            remember,
-            move |allowed, remember| {
-                let decision = if allowed {
-                    Decision::Allow
-                } else {
-                    Decision::Deny
-                };
-                if remember {
-                    for capability in &capabilities {
-                        asking.remember(*capability, decision);
-                    }
-                }
-                let answer = if allowed {
-                    WKPermissionDecision::Grant
-                } else {
-                    WKPermissionDecision::Deny
-                };
-                decision_handler.call((answer,));
-            },
-            self.mtm(),
-        );
+        self.answer_permission_request(asking, capabilities, question, decision_handler);
     }
 
     /// Location requests: refused at once by default; with "Ask" in
@@ -80,15 +42,38 @@ impl BrowserWindowController {
             return decision_handler.call((WKPermissionDecision::Deny,));
         }
         let asking = AskingPage::of(origin, self.ivars().mode);
-        match asking.saved_answer(Capability::Location) {
-            Some(Decision::Allow) => return decision_handler.call((WKPermissionDecision::Grant,)),
-            Some(Decision::Deny) => return decision_handler.call((WKPermissionDecision::Deny,)),
-            None => {}
+        self.answer_permission_request(
+            asking,
+            &[Capability::Location],
+            Text::PermissionLocation,
+            decision_handler,
+        );
+    }
+
+    /// Answers a request for `capabilities` from the remembered decisions
+    /// when they settle it (one refusal refuses all), and otherwise asks
+    /// the user with `question`, remembering the answer for each
+    /// capability when the user ticks "remember". Without a window there
+    /// is nobody to ask, so the request is refused.
+    fn answer_permission_request(
+        &self,
+        asking: AskingPage,
+        capabilities: &[Capability],
+        question: Text,
+        decision_handler: block2::RcBlock<dyn Fn(WKPermissionDecision)>,
+    ) {
+        let saved: Vec<Option<Decision>> = capabilities
+            .iter()
+            .map(|capability| asking.saved_answer(*capability))
+            .collect();
+        if let Some(decision) = site_permissions::combined(&saved) {
+            return decision_handler.call((permission_decision(decision == Decision::Allow),));
         }
         let Some(window) = self.ivars().window.get() else {
             return decision_handler.call((WKPermissionDecision::Deny,));
         };
-        let question = text(Text::PermissionLocation).replace("{site}", &asking.name);
+        let capabilities = capabilities.to_vec();
+        let question = text(question).replace("{site}", &asking.name);
         let remember = self.remember_choice(&asking, page_dialogs::RememberChoice::Offered);
         page_dialogs::show_permission_request(
             window,
@@ -96,19 +81,11 @@ impl BrowserWindowController {
             remember,
             move |allowed, remember| {
                 if remember {
-                    let decision = if allowed {
-                        Decision::Allow
-                    } else {
-                        Decision::Deny
-                    };
-                    asking.remember(Capability::Location, decision);
+                    for capability in &capabilities {
+                        asking.remember(*capability, remembered_decision(allowed));
+                    }
                 }
-                let answer = if allowed {
-                    WKPermissionDecision::Grant
-                } else {
-                    WKPermissionDecision::Deny
-                };
-                decision_handler.call((answer,));
+                decision_handler.call((permission_decision(allowed),));
             },
             self.mtm(),
         );
@@ -167,12 +144,7 @@ impl BrowserWindowController {
             move |allowed, remember| {
                 controller.ivars().download_question_open.set(false);
                 if remember {
-                    let decision = if allowed {
-                        Decision::Allow
-                    } else {
-                        Decision::Deny
-                    };
-                    asking.remember(Capability::Downloads, decision);
+                    asking.remember(Capability::Downloads, remembered_decision(allowed));
                 }
                 done(allowed);
             },
@@ -362,11 +334,33 @@ impl AskingPage {
     }
 }
 
+/// The decision to remember for an answer the user gave.
+fn remembered_decision(allowed: bool) -> Decision {
+    if allowed {
+        Decision::Allow
+    } else {
+        Decision::Deny
+    }
+}
+
+/// WebKit's answer for a permission the user allowed or refused.
+fn permission_decision(allowed: bool) -> WKPermissionDecision {
+    if allowed {
+        WKPermissionDecision::Grant
+    } else {
+        WKPermissionDecision::Deny
+    }
+}
+
 /// Whether two hosts belong to the same site: equal, or one inside the
 /// other (`login.example.com` and `example.com`).
 fn is_same_site(page_host: &str, asking_host: &str) -> bool {
-    let page = page_host.trim_start_matches("www.").to_ascii_lowercase();
-    let asking = asking_host.trim_start_matches("www.").to_ascii_lowercase();
+    // Lowercased first: host names are case-insensitive, and "WWW." must
+    // lose its prefix like "www." does.
+    let page = page_host.to_ascii_lowercase();
+    let asking = asking_host.to_ascii_lowercase();
+    let page = page.trim_start_matches("www.");
+    let asking = asking.trim_start_matches("www.");
     page == asking || page.ends_with(&format!(".{asking}")) || asking.ends_with(&format!(".{page}"))
 }
 
@@ -389,5 +383,6 @@ mod tests {
         assert!(is_same_site("intranet.example.com", "example.com"));
         assert!(!is_same_site("forum.example", "attacker.example"));
         assert!(!is_same_site("example.com", "badexample.com"));
+        assert!(is_same_site("WWW.Example.com", "login.example.com"));
     }
 }

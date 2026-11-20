@@ -146,7 +146,7 @@ impl BrowserWindowController {
     }
 
     /// Opens a window whose tabs load `initial_inputs`, with tab `selected`
-    /// in front.
+    /// in front (the first tab when there is no such tab).
     /// `workspace` is the workspace to show (a restored window's); `None`
     /// takes the front window's. It is set before any tab opens, because
     /// a workspace's container decides where its tabs keep their data.
@@ -170,9 +170,7 @@ impl BrowserWindowController {
         if mode == BrowsingMode::Standard {
             extensions::window_opened(&controller);
         }
-        if let Some(window) = controller.ivars().window.get() {
-            window.makeKeyAndOrderFront(None);
-        }
+        controller.bring_to_front();
         let initial_urls: Vec<String> = initial_inputs
             .iter()
             .filter_map(|input| address_input::resolve(input, &controller.search_engines()))
@@ -228,9 +226,7 @@ impl BrowserWindowController {
                         }
                     }
                 }
-                if let Some(window) = controller.ivars().window.get() {
-                    window.makeKeyAndOrderFront(None);
-                }
+                controller.bring_to_front();
             }
             None => Self::open(BrowsingMode::Standard, addresses, mtm),
         }

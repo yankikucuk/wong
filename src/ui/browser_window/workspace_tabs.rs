@@ -10,12 +10,12 @@
 //! Switching swaps the shown tab list with a waiting one. The workspace
 //! list itself (names, icons) is shared by all windows; see `workspaces`.
 
-use crate::model::search_shortcuts::WindowScope;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, BrowsingMode, OPEN_WINDOWS, page_key};
+use crate::model::search_shortcuts::WindowScope;
 use crate::model::session::{SavedTab, WorkspaceTabs};
 use crate::model::tab_list::{AfterClose, TabList};
 use crate::services::settings;
@@ -26,15 +26,28 @@ pub enum WaitingTabs {
     Open(TabList<Retained<WKWebView>>),
     /// From the saved session; opened on the first switch.
     Saved {
+        /// The saved tabs, in tab order.
         tabs: Vec<SavedTab>,
+        /// Index of the tab that was selected when the session was saved.
         selected: usize,
     },
+}
+
+impl WaitingTabs {
+    /// Whether the workspace waits with no tabs at all.
+    fn is_empty(&self) -> bool {
+        match self {
+            WaitingTabs::Open(tabs) => tabs.is_empty(),
+            WaitingTabs::Saved { tabs, .. } => tabs.is_empty(),
+        }
+    }
 }
 
 /// A workspace this window does not show right now, with its tabs.
 pub struct WaitingWorkspace {
     /// The workspace's id (`model::workspaces`).
     pub id: String,
+    /// The workspace's tabs, open or saved.
     pub tabs: WaitingTabs,
     /// The workspace's split view, for open tabs (decision 38); saved tabs
     /// carry it in their `split` flags.
@@ -126,27 +139,25 @@ impl BrowserWindowController {
                 .position(|workspace| workspace.id == id)
                 .map(|index| waiting.remove(index))
         };
-        match target.map(|workspace| (workspace.tabs, workspace.split)) {
+        let opened_first = match target.map(|workspace| (workspace.tabs, workspace.split)) {
             Some((WaitingTabs::Open(tabs), split)) => {
                 *ivars.tabs.borrow_mut() = tabs;
                 *ivars.split_group.borrow_mut() = split;
-                self.bring_essentials(essentials);
+                false
             }
             Some((WaitingTabs::Saved { tabs, selected }, _)) => {
                 self.open_saved_tabs(&tabs, selected);
-                self.bring_essentials(essentials);
+                false
             }
             None => {
                 self.open_new_tab(first);
-                self.bring_essentials(essentials);
-                self.show_selected_tab();
-                self.schedule_refresh();
-                return first.is_some();
+                first.is_some()
             }
-        }
+        };
+        self.bring_essentials(essentials);
         self.show_selected_tab();
         self.schedule_refresh();
-        false
+        opened_first
     }
 
     /// The container of workspace `id` (the shown one for `None`), or empty
@@ -259,11 +270,19 @@ impl BrowserWindowController {
         // another container the page moves by address and opens there.
         if self.workspace_container(None) != self.workspace_container(Some(id)) {
             self.move_page_to_container_workspace(&web_view, id);
-            self.show_selected_tab();
-            self.schedule_refresh();
-            return;
+        } else {
+            self.move_web_view_to_waiting_workspace(web_view, id);
         }
-        let mut waiting = ivars.waiting_workspaces.borrow_mut();
+        self.show_selected_tab();
+        self.schedule_refresh();
+    }
+
+    /// Second half of moving a tab into a workspace with the same
+    /// container: the web view itself joins that workspace's open tabs,
+    /// or, when the workspace was never opened, only its address is kept
+    /// and the web view is released.
+    fn move_web_view_to_waiting_workspace(&self, web_view: Retained<WKWebView>, id: &str) {
+        let mut waiting = self.ivars().waiting_workspaces.borrow_mut();
         match waiting.iter_mut().find(|workspace| workspace.id == id) {
             Some(WaitingWorkspace {
                 tabs: WaitingTabs::Open(tabs),
@@ -275,15 +294,11 @@ impl BrowserWindowController {
                 tabs: WaitingTabs::Saved { tabs, .. },
                 ..
             }) => {
-                // The workspace was never opened: keep the address only.
                 if let Some(address) = self.address_to_keep(&web_view) {
                     tabs.push(SavedTab::plain(address));
                 }
                 drop(waiting);
                 self.release_web_view(&web_view);
-                self.show_selected_tab();
-                self.schedule_refresh();
-                return;
             }
             None => {
                 let mut tabs = TabList::new();
@@ -295,9 +310,6 @@ impl BrowserWindowController {
                 });
             }
         }
-        drop(waiting);
-        self.show_selected_tab();
-        self.schedule_refresh();
     }
 
     /// Second half of moving a tab into a workspace with another container:
@@ -423,13 +435,9 @@ impl BrowserWindowController {
     pub(super) fn next_workspace_with_tabs(&self) -> Option<String> {
         let waiting = self.ivars().waiting_workspaces.borrow();
         let has_tabs = |id: &str| {
-            waiting.iter().any(|workspace| {
-                workspace.id == id
-                    && match &workspace.tabs {
-                        WaitingTabs::Open(tabs) => !tabs.is_empty(),
-                        WaitingTabs::Saved { tabs, .. } => !tabs.is_empty(),
-                    }
-            })
+            waiting
+                .iter()
+                .any(|workspace| workspace.id == id && !workspace.tabs.is_empty())
         };
         settings::workspaces()
             .next_with_tabs(&self.workspace_id(), has_tabs)
@@ -464,14 +472,12 @@ impl BrowserWindowController {
             if controller.workspace_id() == id {
                 controller.switch_workspace(replacement);
             }
-            let removed: Vec<WaitingWorkspace> = {
-                let mut waiting = controller.ivars().waiting_workspaces.borrow_mut();
-                let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *waiting)
-                    .into_iter()
-                    .partition(|w| w.id == id);
-                *waiting = kept;
-                gone
-            };
+            let removed: Vec<WaitingWorkspace> = controller
+                .ivars()
+                .waiting_workspaces
+                .borrow_mut()
+                .extract_if(.., |workspace| workspace.id == id)
+                .collect();
             for workspace in removed {
                 controller.release_waiting_workspace(workspace);
             }

@@ -21,14 +21,22 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSCopying, NSSet, NSString};
 use crate::localization::{Text, text};
 use crate::ui::design::{colors, controls};
 
-/// Identifiers of wong's own toolbar items. AppKit compares them by value,
-/// and `toolbar_state` uses them to find an item again.
+// Identifiers of wong's own toolbar items. AppKit compares them by value,
+// and `toolbar_state` uses them to find an item again.
+
+/// The back button.
 pub const BACK: &str = "wong.toolbar.back";
+/// The forward button.
 pub const FORWARD: &str = "wong.toolbar.forward";
+/// The reload button, which turns into Stop while a page loads.
 pub const RELOAD: &str = "wong.toolbar.reload";
+/// The address field, centred in the toolbar.
 pub const ADDRESS: &str = "wong.toolbar.address";
+/// The new tab button.
 pub const NEW_TAB: &str = "wong.toolbar.new-tab";
+/// The reader view button.
 pub const READER: &str = "wong.toolbar.reader";
+/// The downloads button, present only while downloads exist.
 pub const DOWNLOADS: &str = "wong.toolbar.downloads";
 /// The "Private" label of a private window (decision 55).
 pub const PRIVATE: &str = "wong.toolbar.private";
@@ -99,19 +107,24 @@ pub fn item_identifiers(
 
 /// What the protection item shows for the selected tab.
 pub struct ProtectionStatus {
+    /// Whether content blocking is off, starting, failed or ready.
     pub state: crate::services::content_blocking::ProtectionState,
     /// Some category that is on could not be used; the others work.
     pub partly_unavailable: bool,
     /// Settings key of the selected tab's site, if it shows a page.
     pub site: Option<String>,
+    /// The owner switched protection off for this site.
     pub disabled_for_site: bool,
 }
 
 /// The shield's symbol, its status line and its menu (status line and the
 /// per-site switch), for the shield badge in the address field.
 pub struct ProtectionLook {
+    /// SF Symbol name of the shield.
     pub symbol: &'static str,
+    /// The status line, also the shield's tooltip and spoken label.
     pub headline: Text,
+    /// What clicking the shield shows.
     pub menu: Retained<NSMenu>,
 }
 
@@ -303,15 +316,25 @@ pub fn set_navigation_available(toolbar: &NSToolbar, identifier: &str, available
         .and_then(|item| item.view())
         .and_then(|view| view.downcast::<NSButton>().ok());
     if let Some(button) = button {
-        button.setEnabled(available);
-        button.setAlphaValue(if available {
-            1.0
-        } else {
-            colors::UNAVAILABLE_OPACITY
-        });
+        show_availability(&button, available);
     }
 }
 
+/// Enables or disables `button` and shows which: an unavailable button
+/// stays in place at `colors::UNAVAILABLE_OPACITY` instead of being hidden
+/// or dimmed by AppKit (decision 55). Used by the toolbar's navigation
+/// items and the sidebar's buttons alike, so both look the same.
+pub fn show_availability(button: &NSButton, available: bool) {
+    button.setEnabled(available);
+    button.setAlphaValue(if available {
+        1.0
+    } else {
+        colors::UNAVAILABLE_OPACITY
+    });
+}
+
+/// A plain toolbar item: AppKit's own bordered button with `symbol`, and
+/// `label` as its name, tooltip and spoken description.
 fn configure_button(
     item: &NSToolbarItem,
     symbol: &str,

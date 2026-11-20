@@ -221,6 +221,8 @@ fn make_address_slot(mtm: MainThreadMarker) -> Retained<NSBox> {
     slot
 }
 
+/// A horizontal row of the sidebar's controls, centred vertically and
+/// without gaps: the buttons' own padding spaces them.
 fn row(mtm: MainThreadMarker) -> Retained<NSStackView> {
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);

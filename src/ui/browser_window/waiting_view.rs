@@ -20,6 +20,8 @@ use crate::localization::{Text, text};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{space, type_size};
 
+/// Widest the explanation runs before it wraps, so it reads as a short
+/// paragraph in a wide window.
 const MESSAGE_WIDTH: f64 = 340.0;
 
 /// The overlay and the parts whose text follows the language.

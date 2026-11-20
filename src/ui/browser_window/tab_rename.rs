@@ -27,11 +27,14 @@ use crate::ui::design::fields;
 
 /// An open rename field and the tab it renames.
 pub struct Renaming {
-    pub field: Retained<NSTextField>,
+    /// The editable field; its text becomes the name when kept.
+    field: Retained<NSTextField>,
     /// The field's surface: what is put over the title and taken away.
     surface: Retained<NSView>,
     /// The title the field stands over; unseen while the field is open.
     title: Retained<NSButton>,
+    /// The tab being renamed; the name goes to it even if the list
+    /// changed while the field was open.
     web_view: Retained<WKWebView>,
 }
 

@@ -65,14 +65,18 @@ fn tab_strip_height() -> f64 {
     crate::ui::design::density::pick(44.0, 36.0)
 }
 
+/// Height of a tab pill in the top strip, which leaves even room above
+/// and below it in the strip.
 fn tab_pill_height_top() -> f64 {
     crate::ui::design::density::pick(32.0, 28.0)
 }
 
+/// Height of a tab row in the sidebar list (`sidebar_metrics`).
 fn tab_pill_height_sidebar() -> f64 {
     super::sidebar_metrics::tab_row_height()
 }
 
+/// Corner radius of every tab's surface, row or tile.
 const TAB_CORNER_RADIUS: f64 = radius::ROW;
 
 /// Width of a tab pill in the top strip while the strip has room: wide
@@ -80,13 +84,14 @@ const TAB_CORNER_RADIUS: f64 = radius::ROW;
 /// than fit, the pills shrink together.
 const TOP_PILL_WIDTH: f64 = 200.0;
 
-/// Width of a pinned tab in the top strip, and how much wider it gets
-/// for a speaker and for a camera or microphone indicator (the pair of
-/// them, side by side, needs a little more).
+/// Width of a pinned tab in the top strip, without indicators.
 const PINNED_PILL_WIDTH: f64 = 40.0;
 
+/// How much wider a pinned tab in the top strip gets for a speaker, and
+/// for a camera or microphone indicator.
 const PINNED_PILL_INDICATOR_WIDTH: f64 = 20.0;
 
+/// What camera and microphone side by side need beyond one indicator.
 const PINNED_PILL_PAIR_EXTRA_WIDTH: f64 = 12.0;
 
 /// Pinned rows in the sidebar are a little shorter than ordinary ones.
@@ -98,6 +103,7 @@ fn pinned_pill_height_sidebar() -> f64 {
 /// (decision 36, like Zen's "Essentials").
 pub const PINNED_GRID_COLUMNS: usize = 4;
 
+/// Height of a tile in the sidebar's pinned grid and the icon rail.
 fn pinned_tile_height() -> f64 {
     super::sidebar_metrics::pinned_tile_height()
 }
@@ -118,8 +124,13 @@ const PLACEHOLDER_ICON_SYMBOL: &str = "globe";
 /// What one tab pill shows.
 #[derive(Clone)]
 pub struct TabSummary {
+    /// The name shown: the user's, the page's title, or a sleeping
+    /// tab's remembered one.
     pub title: String,
+    /// Whether this is the tab on screen (with tabs on top, or in the
+    /// sidebar, the one the page card shows).
     pub is_selected: bool,
+    /// Pinned tabs are compact and have no close button.
     pub is_pinned: bool,
     /// Shared by every workspace (decision 42); the grid outlines it
     /// with a hairline.
@@ -144,6 +155,7 @@ pub struct TabSummary {
     /// The site's initial, shown instead of the title on compact pinned
     /// tabs without a site icon (see `pinned_badge`).
     pub badge: String,
+    /// The speaker shown on the tab, if any.
     pub audio: AudioIndicator,
     /// What the tab's page holds of camera and microphone (decision 57).
     pub capture: crate::model::media_capture::TabCapture,
@@ -259,6 +271,8 @@ pub(in crate::ui::browser_window) fn clear_arranged(stack: &NSStackView) {
     }
 }
 
+/// Activates every constraint in `constraints`, for the long lists the
+/// sidebar builds at once.
 fn activate(constraints: &[Retained<objc2_app_kit::NSLayoutConstraint>]) {
     for constraint in constraints {
         constraint.setActive(true);

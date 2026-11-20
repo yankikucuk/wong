@@ -192,14 +192,13 @@ impl BrowserWindowController {
         target: &AnyObject,
         mtm: MainThreadMarker,
     ) -> Vec<Retained<NSView>> {
-        let origin = origin_of(web_view);
         // Nothing is kept for pages without a web origin.
-        if origin.is_none() {
+        let Some(origin) = origin_of(web_view) else {
             return Vec::new();
-        }
+        };
         let mut rows = Vec::new();
         for setting in [Setting::PopUps, Setting::Autoplay] {
-            let choice = self.site_choice(origin.as_deref(), setting);
+            let choice = self.site_choice(Some(&origin), setting);
             let (chip, button) = panel::chip_button(
                 &format!("{} {MENU_MARK}", text(choice_name(setting, choice))),
                 sel!(showSiteSettingMenu:),
@@ -222,7 +221,7 @@ impl BrowserWindowController {
             ));
         }
         let scripts_on =
-            site_settings::scripts_run(self.site_choice(origin.as_deref(), Setting::JavaScript));
+            site_settings::scripts_run(self.site_choice(Some(&origin), Setting::JavaScript));
         let switch = panel::switch(
             scripts_on,
             &palette::ACCENT.color(),
@@ -347,7 +346,7 @@ fn remove_data_for_site(web_view: &WKWebView, site: &str, mtm: MainThreadMarker)
 
 /// Whether a data record (named by its registrable domain, such as
 /// "example.co.uk") belongs to `site` (a host without "www.").
-pub fn record_matches(record_name: &str, site: &str) -> bool {
+fn record_matches(record_name: &str, site: &str) -> bool {
     let record = record_name.trim_end_matches('.').to_ascii_lowercase();
     site == record || site.ends_with(&format!(".{record}"))
 }

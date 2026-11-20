@@ -27,16 +27,20 @@ use crate::services::settings;
 
 /// What a sleeping tab needs to come back.
 pub struct SleepInfo {
+    /// WebKit's opaque back-forward state (`interactionState`); `None`
+    /// for a tab restored from the session, which only has an address.
     history: Option<Retained<AnyObject>>,
+    /// The address the tab slept on, shown and loaded when it wakes.
     url: Option<Retained<NSURL>>,
+    /// The name the tab list shows while the tab sleeps.
     title: String,
 }
 
 /// Sleeping tabs by page key, and when each tab was last left (or opened).
 #[derive(Default)]
 pub struct SleepBook {
-    pub sleeping: HashMap<usize, SleepInfo>,
-    pub last_left: HashMap<usize, Instant>,
+    sleeping: HashMap<usize, SleepInfo>,
+    last_left: HashMap<usize, Instant>,
 }
 
 impl BrowserWindowController {
@@ -205,6 +209,8 @@ impl BrowserWindowController {
         book.last_left.remove(&key);
     }
 
+    /// What the sleep rule needs to know about the tab at `index` of the
+    /// shown tab list. A missing tab counts as shown, so it never sleeps.
     fn sleep_state(&self, index: usize) -> TabState {
         let tabs = self.ivars().tabs.borrow();
         let Some(web_view) = tabs.get(index).cloned() else {
@@ -262,6 +268,8 @@ impl BrowserWindowController {
         self.show_selected_tab();
     }
 
+    /// Puts the tab at `index` of the shown tab list to sleep, whatever
+    /// the rule says; callers check it first.
     fn sleep_tab(&self, index: usize) {
         let Some(old) = self.ivars().tabs.borrow().get(index).cloned() else {
             return;
@@ -309,32 +317,27 @@ impl BrowserWindowController {
         }
         self.move_folder_membership(old, new);
         self.move_pinned_state(old, new);
-        if ivars.tab_audio.borrow().is_muted(page_key(old)) {
-            ivars.tab_audio.borrow_mut().set_muted(page_key(new), true);
+        let (old_key, new_key) = (page_key(old), page_key(new));
+        if ivars.tab_audio.borrow().is_muted(old_key) {
+            ivars.tab_audio.borrow_mut().set_muted(new_key, true);
         }
         for member in ivars.split_group.borrow_mut().iter_mut() {
             if ptr::eq(&**member, old) {
                 *member = new.clone();
             }
         }
-        for key in ivars.recent_tabs.borrow_mut().iter_mut() {
-            if *key == page_key(old) {
-                *key = page_key(new);
+        // The recent-use order, and a tab selected together with others
+        // stays selected.
+        for keys in [&ivars.recent_tabs, &ivars.multi_selection] {
+            for key in keys.borrow_mut().iter_mut() {
+                if *key == old_key {
+                    *key = new_key;
+                }
             }
         }
-        // A tab selected together with others stays selected.
-        for key in ivars.multi_selection.borrow_mut().iter_mut() {
-            if *key == page_key(old) {
-                *key = page_key(new);
-            }
-        }
-        let left = ivars.sleep.borrow().last_left.get(&page_key(old)).copied();
-        if let Some(left) = left {
-            ivars
-                .sleep
-                .borrow_mut()
-                .last_left
-                .insert(page_key(new), left);
+        let mut book = ivars.sleep.borrow_mut();
+        if let Some(left) = book.last_left.get(&old_key).copied() {
+            book.last_left.insert(new_key, left);
         }
     }
 }

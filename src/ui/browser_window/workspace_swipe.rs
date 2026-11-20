@@ -33,7 +33,7 @@ thread_local! {
 
 /// Where a gesture over the sidebar goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Direction {
+enum Direction {
     /// No gesture over the sidebar.
     #[default]
     None,
@@ -49,15 +49,18 @@ pub enum Direction {
 #[derive(Default)]
 pub struct Swipe {
     direction: Direction,
+    /// Sideways movement so far (points; negative is to the left).
     sideways: f64,
+    /// Up-down movement so far (points).
     upways: f64,
+    /// Whether this gesture already switched workspace.
     switched: bool,
     /// Events held while the direction is undecided.
     held: Vec<Retained<NSEvent>>,
 }
 
 /// Which way a gesture is going once it moved enough; `None` before.
-pub fn direction_of(sideways: f64, upways: f64) -> Option<Direction> {
+fn direction_of(sideways: f64, upways: f64) -> Option<Direction> {
     if sideways.abs() + upways.abs() < DECIDE_DISTANCE {
         return None;
     }
@@ -70,7 +73,7 @@ pub fn direction_of(sideways: f64, upways: f64) -> Option<Direction> {
 
 /// What a sideways gesture so far asks for: +1 next, -1 previous, 0
 /// nothing yet.
-pub fn swipe_step(sideways: f64) -> isize {
+fn swipe_step(sideways: f64) -> isize {
     if sideways.abs() < SWITCH_DISTANCE {
         0
     } else if sideways < 0.0 {
@@ -101,7 +104,7 @@ impl BrowserWindowController {
         }
         let direction = self.ivars().swipe.borrow().direction;
         match direction {
-            Direction::None => false,
+            Direction::None => return false,
             Direction::Undecided => {
                 self.add_movement(event);
                 self.ivars().swipe.borrow_mut().held.push(event.retain());
@@ -125,29 +128,20 @@ impl BrowserWindowController {
                     None if finished => self.give_held_to_tab_list(),
                     None => {}
                 }
-                if finished {
-                    *self.ivars().swipe.borrow_mut() = Swipe::default();
-                }
-                true
             }
             Direction::Sideways => {
                 self.add_movement(event);
                 self.switch_if_far_enough();
-                if finished {
-                    *self.ivars().swipe.borrow_mut() = Swipe::default();
-                }
-                true
             }
-            Direction::UpDown => {
-                self.scroll_tab_list(&[event.retain()]);
-                if finished {
-                    *self.ivars().swipe.borrow_mut() = Swipe::default();
-                }
-                true
-            }
+            Direction::UpDown => self.scroll_tab_list(&[event.retain()]),
         }
+        if finished {
+            *self.ivars().swipe.borrow_mut() = Swipe::default();
+        }
+        true
     }
 
+    /// Adds `event`'s movement to the gesture's totals.
     fn add_movement(&self, event: &NSEvent) {
         let mut swipe = self.ivars().swipe.borrow_mut();
         swipe.sideways += event.scrollingDeltaX();
@@ -171,6 +165,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Scrolls the tab list by the events held while the direction was
+    /// undecided, and lets go of them.
     fn give_held_to_tab_list(&self) {
         let held = std::mem::take(&mut self.ivars().swipe.borrow_mut().held);
         self.scroll_tab_list(&held);
@@ -201,6 +197,8 @@ impl BrowserWindowController {
         scroll.reflectScrolledClipView(&clip);
     }
 
+    /// Whether `event` happened over this window's shown sidebar (never
+    /// with tabs on top, where there is no sidebar to swipe over).
     fn point_is_over_sidebar(&self, event: &NSEvent) -> bool {
         let ivars = self.ivars();
         if ivars.layout.get() != TabLayout::Sidebar {
@@ -219,7 +217,10 @@ impl BrowserWindowController {
     }
 }
 
-/// Installs the gesture watcher once.
+/// Installs the gesture watcher once for the whole app: every window
+/// calls this when it is built, and the monitor finds the window's
+/// controller from the event. Momentum and mouse wheel events (without a
+/// phase) are never looked at.
 pub fn install_monitor() {
     if MONITOR_INSTALLED.get() {
         return;

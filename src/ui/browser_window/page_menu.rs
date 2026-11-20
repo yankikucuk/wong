@@ -51,6 +51,8 @@ thread_local! {
     /// Taken out when that web view's menu opens.
     static REPORTS: RefCell<HashMap<usize, (Instant, Click)>> = RefCell::new(HashMap::new());
 
+    /// The one message handler every tab's configuration shares; the
+    /// user content controllers hold it, this keeps it for the next tab.
     static MESSAGES: OnceCell<Retained<PageMenuMessages>> = const { OnceCell::new() };
 }
 

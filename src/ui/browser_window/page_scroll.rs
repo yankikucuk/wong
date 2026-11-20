@@ -82,6 +82,7 @@ define_class!(
 );
 
 thread_local! {
+    /// The one message handler every tab's configuration shares.
     static MESSAGES: std::cell::OnceCell<Retained<PageScrollMessages>> = const { std::cell::OnceCell::new() };
 }
 
@@ -123,6 +124,8 @@ define_class!(
     pub struct ScrollEdge;
 
     impl ScrollEdge {
+        /// Draws the shade in the colour of the view's appearance, so it
+        /// follows light and dark mode without being rebuilt.
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
             let shade = colors::SCROLL_EDGE.resolved(&self.effectiveAppearance());
@@ -138,6 +141,7 @@ define_class!(
             }
         }
 
+        /// Never the target of a click: the page under the shade gets it.
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, _point: objc2_foundation::NSPoint) -> *mut NSView {
             std::ptr::null_mut()

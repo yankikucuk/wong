@@ -81,6 +81,7 @@ define_class!(
 );
 
 impl TabRow {
+    /// A row for the tab at `index` (`tab_index`), drawn in `look`.
     fn new(
         is_selected: bool,
         tab_index: usize,
@@ -121,11 +122,15 @@ impl TabRow {
         }
     }
 
+    /// Gives the row its close button, which it shows only when selected
+    /// or under the pointer.
     fn set_close_button(&self, close: &NSButton) {
         let _ = self.ivars().close.set(close.retain());
         self.show_hover(false);
     }
 
+    /// Draws the row's fill, outline and close button for whether the
+    /// pointer is over it (`hovered`) and whether it is selected.
     fn show_hover(&self, hovered: bool) {
         let ivars = self.ivars();
         let selected = ivars.is_selected.get();
@@ -176,7 +181,7 @@ pub struct TabTitleButtonIvars {
 const DRAGGED_OPACITY: f64 = SLEEPING_ICON_OPACITY;
 
 /// How far (in points) the mouse must move before a press becomes a drag.
-pub(super) const DRAG_THRESHOLD: f64 = 4.0;
+const DRAG_THRESHOLD: f64 = 4.0;
 
 define_class!(
     /// A tab's title. A click selects the tab (through the normal button
@@ -235,6 +240,8 @@ impl TabTitleButton {
         }
     }
 
+    /// A title button showing `title` that selects its tab through
+    /// `target`'s `selectTabFromButton:`.
     fn new(title: &str, target: &AnyObject, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TabTitleButtonIvars {
             menu_source: std::cell::RefCell::new(None),
@@ -382,11 +389,7 @@ pub fn find_title_button(root: &NSView, index: usize) -> Option<Retained<NSButto
 
 /// How many tabs come before `point` in `stack`, not counting `dragged`.
 /// A folder block counts as all of its tabs (`folder_views::tab_weight`).
-pub(super) fn drop_index(
-    stack: &NSStackView,
-    dragged: &NSView,
-    point: objc2_foundation::NSPoint,
-) -> usize {
+fn drop_index(stack: &NSStackView, dragged: &NSView, point: objc2_foundation::NSPoint) -> usize {
     let horizontal = stack.orientation() == NSUserInterfaceLayoutOrientation::Horizontal;
     stack
         .arrangedSubviews()
@@ -429,7 +432,7 @@ pub fn tab_position_at(
 /// "Always Open This Site In": one item per workspace (the current route
 /// checked) and "Any Workspace" to remove the route. Tags are the tab
 /// index; identifiers the workspace id (none for any).
-pub(super) fn route_menu(
+fn route_menu(
     tab: &TabSummary,
     index: usize,
     target: &AnyObject,
@@ -462,7 +465,7 @@ pub(super) fn route_menu(
 
 /// The "Move to Workspace" submenu: one item per other workspace; the tag
 /// is the tab index and the identifier the workspace id.
-pub(super) fn move_to_workspace_menu(
+fn move_to_workspace_menu(
     targets: &[(String, String)],
     index: usize,
     target: &AnyObject,
@@ -713,7 +716,7 @@ pub(super) fn make_pill(
 
 /// The speaker on a tab playing sound or muted; clicking it toggles mute.
 /// The tag is the tab index.
-pub(super) fn speaker_button(
+fn speaker_button(
     tab: &TabSummary,
     index: usize,
     target: &AnyObject,
@@ -761,7 +764,7 @@ pub(super) fn speaker_button(
 /// (decision 57); clicking it stops the capture. Drawn in red, the one
 /// coloured mark a tab row has besides its site icon. The tag is the tab
 /// index.
-pub(super) fn capture_button(
+fn capture_button(
     tab: &TabSummary,
     index: usize,
     target: &AnyObject,
@@ -795,11 +798,16 @@ pub(super) fn capture_button(
     Some(button)
 }
 
-/// The tab's context menu: Pin/Unpin, Mute/Unmute, Close Tab, and Stop
-/// Camera / Stop Microphone while the tab's page holds one, with what
-/// else applies to the tab inserted after Pin and Mute. Every item's tag
-/// is the tab index, except the items for several selected tabs, which
-/// act on the selection.
+/// The tab's context menu, from top to bottom: the items for several
+/// selected tabs (Split N Tabs, Close N Tabs) under their own separator,
+/// Go to Pinned Home, Pin/Unpin, Mute/Unmute, what else applies to the
+/// tab, Rename Tab, and Close Tab under a separator. Every item's tag is
+/// the tab index, except the items for several selected tabs, which act
+/// on the selection.
+///
+/// Built from top to bottom: inserting each optional item at a fixed
+/// place put it between Pin and Mute when Go to Pinned Home was there,
+/// and above the selection's separator when several tabs were selected.
 pub(super) fn tab_menu(
     tab: &TabSummary,
     index: usize,
@@ -808,116 +816,103 @@ pub(super) fn tab_menu(
 ) -> Retained<objc2_app_kit::NSMenu> {
     let menu = objc2_app_kit::NSMenu::new(mtm);
     let tag = index as isize;
-    // An item for this tab; `menu_item` without a folder id.
-    let item = |title: Text, action| menu_item(text(title), action, "", tag, target, mtm);
+    let separator = || objc2_app_kit::NSMenuItem::separatorItem(mtm);
+    // `menu_item` without a folder id.
+    let add = |title: &str, action, tag| {
+        menu.addItem(&menu_item(title, action, "", tag, target, mtm));
+    };
+    let add_submenu = |title: Text, submenu: &objc2_app_kit::NSMenu| {
+        let item = objc2_app_kit::NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(text(title)));
+        item.setSubmenu(Some(submenu));
+        menu.addItem(&item);
+    };
+    let counted = |title: Text| text(title).replace("{count}", &tab.selection_count.to_string());
+
+    if tab.selection_count > 1 {
+        if tab.selection_count <= crate::ui::browser_window::split_view::MAXIMUM_PANES {
+            add(&counted(Text::MenuSplitTabs), sel!(splitSelectedTabs:), 0);
+        }
+        add(&counted(Text::MenuCloseTabs), sel!(closeSelectedTabs:), 0);
+        menu.addItem(&separator());
+    }
+    if tab.can_go_home {
+        add(text(Text::MenuGoToPinnedHome), sel!(goToPinnedHome:), tag);
+    }
     let pin = if tab.is_pinned {
         Text::MenuUnpinTab
     } else {
         Text::MenuPinTab
     };
+    add(text(pin), sel!(togglePinFromTab:), tag);
     let mute = if tab.audio == AudioIndicator::Muted {
         Text::MenuUnmuteTab
     } else {
         Text::MenuMuteTab
     };
-    let move_menu = (!tab.move_targets.is_empty())
-        .then(|| move_to_workspace_menu(&tab.move_targets, index, target, mtm));
-    menu.addItem(&item(pin, sel!(togglePinFromTab:)));
-    menu.addItem(&item(mute, sel!(toggleMuteFromTab:)));
-    menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item(Text::MenuCloseTab, sel!(closeTabFromMenu:)));
-    menu.insertItem_atIndex(&item(Text::MenuRenameTab, sel!(renameTabFromMenu:)), 2);
-    // Right after Pin and Mute: what the page holds can be taken away.
-    for device in tab.capture.held_devices().into_iter().rev() {
-        let action = match device {
-            Device::Camera => sel!(stopCameraFromTab:),
-            Device::Microphone => sel!(stopMicrophoneFromTab:),
-        };
-        menu.insertItem_atIndex(
-            &menu_item(text(device.stop_title()), action, "", tag, target, mtm),
-            2,
+    add(text(mute), sel!(toggleMuteFromTab:), tag);
+
+    if !tab.move_targets.is_empty() {
+        let workspaces = move_to_workspace_menu(&tab.move_targets, index, target, mtm);
+        add_submenu(Text::MenuMoveToWorkspace, &workspaces);
+    }
+    if tab.can_move_to_new_window {
+        // The tab keeps its page and gets a window of its own
+        // (decision 57).
+        add(
+            text(Text::TabMenuMoveToNewWindow),
+            sel!(moveTabToNewWindowFromMenu:),
+            tag,
         );
     }
-    if tab.selection_count > 1 {
-        let count = tab.selection_count.to_string();
-        let mut entries = vec![(Text::MenuCloseTabs, sel!(closeSelectedTabs:))];
-        if tab.selection_count <= 4 {
-            entries.insert(0, (Text::MenuSplitTabs, sel!(splitSelectedTabs:)));
-        }
-        for (position, (title, action)) in entries.into_iter().enumerate() {
-            let title = text(title).replace("{count}", &count);
-            menu.insertItem_atIndex(
-                &menu_item(&title, action, "", 0, target, mtm),
-                position as isize,
+    if let Some(choices) = &tab.folder_choices {
+        let own = tab.folder.as_ref().map(|folder| folder.id.as_str());
+        if tab.selection_count > 1 {
+            add(
+                &counted(Text::FolderNewWithTabs),
+                sel!(newFolderFromTab:),
+                tag,
             );
         }
-        menu.insertItem_atIndex(&objc2_app_kit::NSMenuItem::separatorItem(mtm), 2);
-    }
-    if !tab.is_selected && !tab.is_sleeping {
-        menu.insertItem_atIndex(&item(Text::MenuSleepTab, sel!(sleepTabFromMenu:)), 2);
-    }
-    if tab.can_split {
-        menu.insertItem_atIndex(
-            &item(Text::MenuOpenInSplitView, sel!(openTabInSplitView:)),
-            2,
+        let folders = crate::ui::browser_window::folder_views::add_to_folder_menu(
+            choices, own, index, target, mtm,
         );
-    }
-    if !tab.route_choices.is_empty() {
-        let route = objc2_app_kit::NSMenuItem::new(mtm);
-        route.setTitle(&NSString::from_str(text(Text::MenuRouteSite)));
-        route.setSubmenu(Some(&route_menu(tab, index, target, mtm)));
-        menu.insertItem_atIndex(&route, 2);
-    }
-    if tab.can_go_home {
-        menu.insertItem_atIndex(&item(Text::MenuGoToPinnedHome, sel!(goToPinnedHome:)), 0);
+        add_submenu(Text::FolderAddTo, &folders);
+        if own.is_some() {
+            add(text(Text::FolderRemoveTab), sel!(removeTabFromFolder:), tag);
+        }
     }
     if tab.offers_essentials {
-        let title = if tab.is_essential {
+        let essentials = if tab.is_essential {
             Text::MenuRemoveFromEssentials
         } else {
             Text::MenuAddToEssentials
         };
-        menu.insertItem_atIndex(&item(title, sel!(toggleEssentialFromTab:)), 2);
+        add(text(essentials), sel!(toggleEssentialFromTab:), tag);
     }
-    if let Some(choices) = &tab.folder_choices {
-        let own = tab.folder.as_ref().map(|folder| folder.id.as_str());
-        if own.is_some() {
-            menu.insertItem_atIndex(&item(Text::FolderRemoveTab, sel!(removeTabFromFolder:)), 2);
-        }
-        let add = objc2_app_kit::NSMenuItem::new(mtm);
-        add.setTitle(&NSString::from_str(text(Text::FolderAddTo)));
-        add.setSubmenu(Some(
-            &crate::ui::browser_window::folder_views::add_to_folder_menu(
-                choices, own, index, target, mtm,
-            ),
-        ));
-        menu.insertItem_atIndex(&add, 2);
-        if tab.selection_count > 1 {
-            let title =
-                text(Text::FolderNewWithTabs).replace("{count}", &tab.selection_count.to_string());
-            menu.insertItem_atIndex(
-                &menu_item(&title, sel!(newFolderFromTab:), "", tag, target, mtm),
-                2,
-            );
-        }
+    if !tab.route_choices.is_empty() {
+        add_submenu(Text::MenuRouteSite, &route_menu(tab, index, target, mtm));
     }
-    if tab.can_move_to_new_window {
-        // Above the separator, after Pin and Mute: the tab keeps its
-        // page and gets a window of its own (decision 57).
-        menu.insertItem_atIndex(
-            &item(
-                Text::TabMenuMoveToNewWindow,
-                sel!(moveTabToNewWindowFromMenu:),
-            ),
-            2,
+    if tab.can_split {
+        add(
+            text(Text::MenuOpenInSplitView),
+            sel!(openTabInSplitView:),
+            tag,
         );
     }
-    if let Some(move_menu) = move_menu {
-        // Above the separator, after Pin and Mute.
-        let move_item = objc2_app_kit::NSMenuItem::new(mtm);
-        move_item.setTitle(&NSString::from_str(text(Text::MenuMoveToWorkspace)));
-        move_item.setSubmenu(Some(&move_menu));
-        menu.insertItem_atIndex(&move_item, 2);
+    if !tab.is_selected && !tab.is_sleeping {
+        add(text(Text::MenuSleepTab), sel!(sleepTabFromMenu:), tag);
     }
+    // What the page holds of camera and microphone can be taken away.
+    for device in tab.capture.held_devices() {
+        let action = match device {
+            Device::Camera => sel!(stopCameraFromTab:),
+            Device::Microphone => sel!(stopMicrophoneFromTab:),
+        };
+        add(text(device.stop_title()), action, tag);
+    }
+    add(text(Text::MenuRenameTab), sel!(renameTabFromMenu:), tag);
+    menu.addItem(&separator());
+    add(text(Text::MenuCloseTab), sel!(closeTabFromMenu:), tag);
     menu
 }

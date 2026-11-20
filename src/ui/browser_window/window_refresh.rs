@@ -35,14 +35,12 @@ impl BrowserWindowController {
             selected.is_some_and(|web_view| unsafe { web_view.URL() }.is_some())
         } else if action == sel!(stopLoading:) {
             selected.is_some_and(|web_view| unsafe { web_view.isLoading() })
-        } else if action == sel!(toggleReader:) {
-            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
-        } else if action == sel!(addBookmark:)
+        } else if action == sel!(toggleReader:)
+            || action == sel!(addBookmark:)
             || action == sel!(copyPageAddress:)
             || action == sel!(copyPageAddressAsMarkdown:)
+            || action == sel!(fillPassword:)
         {
-            selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
-        } else if action == sel!(fillPassword:) {
             selected.is_some_and(|web_view| web_page_url(&web_view).is_some())
         } else if action == sel!(viewPageSource:) {
             selected.is_some_and(|web_view| self.can_view_source(&web_view))
@@ -60,37 +58,31 @@ impl BrowserWindowController {
             selected.is_some_and(|index| self.can_move_to_new_window(index))
         } else if action == sel!(clearWorkspaceTabs:) {
             self.clear_plan().is_some()
-        } else if action == sel!(exportWorkspace:) {
-            self.ivars().mode == BrowsingMode::Standard
         } else if action == sel!(exportSplitView:) {
             self.ivars().mode == BrowsingMode::Standard
                 && self.ivars().split_group.borrow().len() > 1
         } else if action == sel!(showSiteInformation:) {
             selected.is_some_and(|web_view| site_of(&web_view).is_some())
-        } else if action == sel!(toggleLibrary:) {
+        } else if action == sel!(toggleLibrary:) || action == sel!(toggleCompactSidebar:) {
             self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(showZappedElements:) {
             self.ivars().mode == BrowsingMode::Standard && self.has_zaps()
         } else if action == sel!(boostSite:) || action == sel!(zapElements:) {
             self.ivars().mode == BrowsingMode::Standard
-                && self
-                    .selected_web_view()
-                    .and_then(|web_view| site_of(&web_view))
-                    .is_some()
+                && selected.is_some_and(|web_view| site_of(&web_view).is_some())
         } else if action == sel!(newWorkspace:)
             || action == sel!(editWorkspaceTheme:)
             || action == sel!(newLiveFolder:)
             || action == sel!(editWorkspace:)
             || action == sel!(nextWorkspace:)
             || action == sel!(previousWorkspace:)
+            || action == sel!(selectWorkspaceByNumber:)
+            || action == sel!(exportWorkspace:)
         {
+            // Private windows have no workspaces.
             self.ivars().mode == BrowsingMode::Standard
         } else if action == sel!(deleteWorkspace:) {
             self.ivars().mode == BrowsingMode::Standard && settings::workspaces().list.len() > 1
-        } else if action == sel!(closeSplitView:) {
-            self.shown_web_views().len() > 1
-        } else if action == sel!(toggleCompactSidebar:) {
-            self.ivars().layout.get() == TabLayout::Sidebar
         } else if action == sel!(selectNextTab:)
             || action == sel!(selectPreviousTab:)
             || action == sel!(closeOtherTabs:)
@@ -99,10 +91,11 @@ impl BrowserWindowController {
             || action == sel!(splitWithPreviousTab:)
         {
             self.ivars().tabs.borrow().len() > 1
-        } else if action == sel!(focusNextPane:) || action == sel!(focusPreviousPane:) {
+        } else if action == sel!(closeSplitView:)
+            || action == sel!(focusNextPane:)
+            || action == sel!(focusPreviousPane:)
+        {
             self.shown_web_views().len() > 1
-        } else if action == sel!(selectWorkspaceByNumber:) {
-            self.ivars().mode == BrowsingMode::Standard
         } else {
             true
         }

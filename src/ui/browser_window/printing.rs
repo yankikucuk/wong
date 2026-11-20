@@ -9,6 +9,7 @@
 
 use block2::RcBlock;
 use objc2::Message;
+use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
     NSModalResponseOK, NSPrintInfo, NSPrintingPaginationMode, NSSavePanel, NSWindow,
@@ -43,13 +44,7 @@ pub fn print_page(web_view: &WKWebView, window: &NSWindow) {
 
 /// Asks where to save, then writes the page as a PDF named after its title.
 pub fn export_pdf(web_view: &WKWebView, window: &NSWindow, title: &str, mtm: MainThreadMarker) {
-    let panel = NSSavePanel::savePanel(mtm);
-    panel.setNameFieldStringValue(&NSString::from_str(&format!(
-        "{}.pdf",
-        file_name_for(title)
-    )));
-    panel.setCanCreateDirectories(true);
-
+    let panel = save_panel(&format!("{}.pdf", file_name_for(title)), mtm);
     let target = web_view.retain();
     let chosen_panel = panel.clone();
     let completion = RcBlock::new(move |response: isize| {
@@ -61,11 +56,10 @@ pub fn export_pdf(web_view: &WKWebView, window: &NSWindow, title: &str, mtm: Mai
         };
         let written = RcBlock::new(move |data: *mut NSData, _error: *mut NSError| {
             // SAFETY: WebKit passes valid PDF data or null.
-            let Some(data) = (unsafe { data.as_ref() }) else {
-                return;
-            };
-            if !data.writeToURL_atomically(&destination, true) {
-                eprintln!("wong: could not save the PDF");
+            match unsafe { data.as_ref() } {
+                Some(data) if data.writeToURL_atomically(&destination, true) => {}
+                // No data (WebKit could not make the PDF) is a failure too.
+                _ => eprintln!("wong: could not save the PDF"),
             }
         });
         unsafe { target.createPDFWithConfiguration_completionHandler(None, &written) };
@@ -83,12 +77,7 @@ pub fn save_screenshot(
     whole_page: bool,
     mtm: MainThreadMarker,
 ) {
-    let panel = NSSavePanel::savePanel(mtm);
-    panel.setNameFieldStringValue(&NSString::from_str(&format!(
-        "{}.png",
-        file_name_for(title)
-    )));
-    panel.setCanCreateDirectories(true);
+    let panel = save_panel(&format!("{}.png", file_name_for(title)), mtm);
     let target = web_view.retain();
     let chosen_panel = panel.clone();
     let completion = RcBlock::new(move |response: isize| {
@@ -119,6 +108,14 @@ pub fn save_screenshot(
     panel.beginSheetModalForWindow_completionHandler(window, &completion);
 }
 
+/// A save sheet's panel offering `file_name`, which may create folders.
+fn save_panel(file_name: &str, mtm: MainThreadMarker) -> Retained<NSSavePanel> {
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setNameFieldStringValue(&NSString::from_str(file_name));
+    panel.setCanCreateDirectories(true);
+    panel
+}
+
 /// Writes the screenshot to `destination`; a failure to make or to write
 /// it is reported on standard error only.
 fn write_png(png: Option<&NSData>, destination: &objc2_foundation::NSURL) {
@@ -129,7 +126,7 @@ fn write_png(png: Option<&NSData>, destination: &objc2_foundation::NSURL) {
 }
 
 /// PNG data of a snapshot image.
-fn png_from_image(image: &objc2_app_kit::NSImage) -> Option<objc2::rc::Retained<NSData>> {
+fn png_from_image(image: &objc2_app_kit::NSImage) -> Option<Retained<NSData>> {
     let tiff = image.TIFFRepresentation()?;
     let bitmap = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&tiff)?;
     unsafe {
@@ -146,7 +143,7 @@ const MAXIMUM_SCREENSHOT_PIXELS: f64 = 40_000_000.0;
 
 /// PNG data of the first page of `pdf` (WebKit makes the whole web page one
 /// PDF page), drawn at up to twice its size for Retina sharpness.
-fn png_from_pdf(pdf: &NSData) -> Option<objc2::rc::Retained<NSData>> {
+fn png_from_pdf(pdf: &NSData) -> Option<Retained<NSData>> {
     use objc2_app_kit::{NSBitmapImageRep, NSGraphicsContext, NSPDFImageRep};
     let page = NSPDFImageRep::imageRepWithData(pdf)?;
     let size = page.bounds().size;

@@ -84,6 +84,7 @@ const MENU_GAP: f64 = 4.0;
 const GENERATED_LIFETIME: Duration = Duration::from_secs(30 * 60);
 
 thread_local! {
+    /// The one message handler every tab's configuration registers.
     static MESSAGES: OnceCell<Retained<PasswordMessages>> = const { OnceCell::new() };
     /// Loads wong itself decided on (`load_on_wongs_behalf`: the address
     /// field, a bookmark, a restored tab, the home page), by tab,
@@ -98,8 +99,11 @@ thread_local! {
 
 /// A load wong noted as its own.
 struct OwnLoad {
+    /// The tab's page key.
     page: usize,
+    /// The destination's origin, compared with the allowed navigation's.
     origin: Option<Origin>,
+    /// When it was noted, for [`OWN_LOAD_LIFETIME`].
     at: Instant,
 }
 
@@ -222,23 +226,31 @@ fn script_source(private: bool) -> String {
 
 /// wong's own content world, where the form script runs and every call
 /// into it goes; the page's scripts cannot reach it.
-pub(super) fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
+fn content_world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(CONTENT_WORLD_NAME), mtm) }
 }
 
 /// A login form submitted in a tab, waiting for the bar's answer.
 pub struct PendingOffer {
+    /// The tab the form was sent in.
     page: usize,
+    /// What was sent, with the typed password.
     submission: Submission,
+    /// Where the tab browses: the container the login is saved for.
     place: Place,
+    /// Save or update, as the rules decided.
     offer: Offer,
+    /// When it was made, for [`OFFER_LIFETIME`].
     since: Instant,
 }
 
 /// The login field a tab reported focus in last: where ⌘\ fills.
 pub struct FocusedField {
+    /// The frame the field is in, as WebKit reported it.
     frame: Retained<WKFrameInfo>,
+    /// That frame's origin when it reported.
     origin: Origin,
+    /// Where the field is on the page.
     rect: Option<FieldRect>,
     /// The field's rules when it takes a new password.
     new_password: Option<SiteRules>,
@@ -250,6 +262,7 @@ pub struct FocusedField {
 
 /// The generator's part of a field menu.
 pub struct GeneratorOffer {
+    /// The field's rules, kept for Generate Another.
     site: SiteRules,
     /// The password the menu shows; `None` when the site's limits allow
     /// none.
@@ -263,9 +276,13 @@ pub struct GeneratorOffer {
 /// the capture with the same password shows the bar even on a "Never"
 /// site (a pending offer; it is never saved without the bar).
 pub struct GeneratedFill {
+    /// The tab it was filled in.
     page: usize,
+    /// The origin of the frame it was filled into.
     origin: Origin,
+    /// The password, wiped as it drops.
     password: Secret,
+    /// When it was filled, for [`GENERATED_LIFETIME`].
     since: Instant,
 }
 
@@ -275,10 +292,12 @@ pub struct TabNavigation {
     /// Who asked for the next main-frame navigation, from the navigation
     /// policy, until the navigation starts.
     initiator: Initiator,
+    /// The trail of the navigation under way, until it commits.
     provisional: Option<NavigationTrail>,
     /// The verdict of the page committed last: whether the tab is tainted
     /// (sticky until wong's own load, security review M1).
     tainted: bool,
+    /// Whether the committed page was already tried for auto-fill.
     auto_fill_tried: bool,
 }
 
@@ -299,39 +318,51 @@ pub struct MenuRequest {
     /// Set by `request_password_menu`; each item carries it, and only
     /// the current one fills (security review M2).
     pub(super) generation: u64,
+    /// The tab the field is in.
     pub(super) web_view: Retained<WKWebView>,
     /// `None` fills the main frame (⌘\ before any field had focus).
     pub(super) frame: Option<Retained<WKFrameInfo>>,
+    /// The origin the logins matched, checked again before a fill.
     pub(super) origin: Origin,
-    pub(super) rect: Option<FieldRect>,
+    /// Where the field is on the page, to open the menu under it.
+    rect: Option<FieldRect>,
+    /// The matching logins, one menu item each.
     pub(super) logins: Vec<LoginMetadata>,
     /// Set for a field that takes a new password.
     generator: Option<GeneratorOffer>,
     /// Set for a one-time-code field: the codes to offer instead of
     /// logins (phase 3).
-    pub(super) codes: Option<CodeMenu>,
+    codes: Option<CodeMenu>,
     /// The field asks for a passkey: the menu says wong cannot answer.
-    pub(super) passkey: bool,
+    passkey: bool,
 }
 
 /// What the password state of a window keeps per tab.
 #[derive(Default)]
 pub struct PasswordState {
+    /// The login the bar offers to save or update, if any.
     pub offer: Option<PendingOffer>,
+    /// The login field each tab reported focus in last, by page key.
     pub focused: HashMap<usize, FocusedField>,
+    /// The field menu on its way to the screen or open now.
     pub menu: Option<MenuRequest>,
     /// Generations, the menu's grace and the pause after a dismissal
     /// (`model::passwords::field_menu`).
     pub menu_state: FieldMenuState,
+    /// The generated password waiting for its form to be sent.
     pub generated: Option<GeneratedFill>,
+    /// How each tab's page was reached, by page key, for auto-fill.
     pub navigation: HashMap<usize, TabNavigation>,
 }
 
 /// The answer the bar was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarAnswer {
+    /// Save (or Update): the login is stored.
     Save,
+    /// Never for this site: no offer again on its origin.
     Never,
+    /// The close button: the offer is dropped, nothing is stored.
     NotNow,
 }
 
@@ -601,7 +632,9 @@ impl BrowserWindowController {
         }
     }
 
-    /// Forgets what a closing tab left: its offer and its focused field.
+    /// Forgets what a closing tab left: its offer (hiding the bar), its
+    /// focused field, its navigation trail, its pending generated password
+    /// and its field menu request.
     pub(super) fn forget_password_state(&self, web_view: &WKWebView) {
         let key = page_key(web_view);
         let mut state = self.ivars().passwords.borrow_mut();
@@ -693,7 +726,7 @@ impl BrowserWindowController {
     /// Keeps `request` and shows its menu on the next pass of the run
     /// loop: a menu tracks the mouse in a loop of its own, which must not
     /// run inside WebKit's message delivery.
-    pub(super) fn request_password_menu(&self, mut request: MenuRequest) {
+    fn request_password_menu(&self, mut request: MenuRequest) {
         {
             let mut state = self.ivars().passwords.borrow_mut();
             request.generation = state.menu_state.request(page_key(&request.web_view));
@@ -1540,6 +1573,8 @@ pub(super) fn disabled_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMe
     item
 }
 
+/// Manage Passwords…, at the end of every field menu: opens Settings'
+/// passwords pane.
 fn manage_item(target: &BrowserWindowController, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(

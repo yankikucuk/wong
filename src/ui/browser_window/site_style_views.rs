@@ -80,7 +80,7 @@ fn user_script(styles: &SiteStyles, mtm: MainThreadMarker) -> Retained<WKUserScr
 }
 
 /// Whether windows of `mode` show Boosts and Zaps: standard ones only.
-pub fn applies_in(mode: BrowsingMode) -> bool {
+fn applies_in(mode: BrowsingMode) -> bool {
     mode == BrowsingMode::Standard
 }
 
@@ -126,7 +126,7 @@ fn restyle_pages(only_site: Option<&str>, mtm: MainThreadMarker) {
 }
 
 /// Applies the current sheet of `web_view`'s site to its page.
-pub fn restyle(web_view: &WKWebView, styles: &SiteStyles, mtm: MainThreadMarker) {
+fn restyle(web_view: &WKWebView, styles: &SiteStyles, mtm: MainThreadMarker) {
     let css = site_of(web_view)
         .map(|site| styles.get(&site).css())
         .unwrap_or_default();

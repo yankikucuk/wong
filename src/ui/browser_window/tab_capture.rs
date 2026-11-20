@@ -16,8 +16,9 @@ use objc2_web_kit::WKMediaCaptureState;
 use super::*;
 use crate::model::media_capture::{CaptureIndicator, Device, TabCapture};
 
-/// The symbols of the two devices.
+/// The symbol of the camera.
 const CAMERA_SYMBOL: &str = "video.fill";
+/// The symbol of the microphone.
 const MICROPHONE_SYMBOL: &str = "mic.fill";
 
 /// What the page in `web_view` holds of camera and microphone.

@@ -333,7 +333,8 @@ impl BrowserWindowController {
     }
 }
 
-/// A name usable as a file name.
+/// `name` made usable as a file name: `/`, `:` and `\` become `-`, the
+/// ends are trimmed, and an empty name becomes "wong".
 fn file_safe(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -345,9 +346,10 @@ fn file_safe(name: &str) -> String {
             }
         })
         .collect();
-    if cleaned.trim().is_empty() {
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
         "wong".to_string()
     } else {
-        cleaned.trim().to_string()
+        cleaned.to_string()
     }
 }

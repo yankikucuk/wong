@@ -293,11 +293,7 @@ impl BrowserWindowController {
                 (web_view, None)
             }
             Carried::Address(address) => {
-                let start = match self.ivars().mode {
-                    BrowsingMode::Standard => internal_pages::START_URL,
-                    BrowsingMode::Private => internal_pages::PRIVATE_START_URL,
-                };
-                let address = address.unwrap_or_else(|| start.to_string());
+                let address = address.unwrap_or_else(|| self.start_page_address().to_string());
                 (self.make_tab(None), Some(address))
             }
         };

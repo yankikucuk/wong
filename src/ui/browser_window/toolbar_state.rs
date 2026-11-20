@@ -43,24 +43,22 @@ impl BrowserWindowController {
         &self,
         identifier: &NSString,
     ) -> Option<Retained<NSToolbarItem>> {
-        if let Some(id) = identifier
-            .to_string()
-            .strip_prefix(extensions::TOOLBAR_IDENTIFIER_PREFIX)
-        {
+        let name = identifier.to_string();
+        if let Some(id) = name.strip_prefix(extensions::TOOLBAR_IDENTIFIER_PREFIX) {
             return self.make_extension_item(identifier, id);
         }
-        if identifier.to_string() == toolbar::RELOAD {
+        if name == toolbar::RELOAD {
             let item = toolbar::make_item(identifier, self, None, self.mtm())?;
             *self.ivars().reload_item.borrow_mut() = Some(item.clone());
             return Some(item);
         }
-        if identifier.to_string() == toolbar::READER {
+        if name == toolbar::READER {
             let item = toolbar::make_item(identifier, self, None, self.mtm())?;
             *self.ivars().reader_item.borrow_mut() = Some(item.clone());
             self.refresh_reader_item();
             return Some(item);
         }
-        if identifier.to_string() == toolbar::DOWNLOADS {
+        if name == toolbar::DOWNLOADS {
             let item = toolbar::make_downloads_item(identifier, self, self.mtm());
             *self.ivars().downloads_item.borrow_mut() = Some(item.clone());
             return Some(item);
@@ -197,13 +195,7 @@ impl BrowserWindowController {
         ] {
             // Back and forward without history stay where they are, at
             // rest: neither hidden nor at full strength (decision 55).
-            let available = self.can_perform(button.action());
-            button.setEnabled(available);
-            button.setAlphaValue(if available {
-                1.0
-            } else {
-                design::colors::UNAVAILABLE_OPACITY
-            });
+            toolbar::show_availability(button, self.can_perform(button.action()));
         }
 
         // Only pages that read like articles offer the reader (decision 43).
