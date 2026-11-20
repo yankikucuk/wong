@@ -250,6 +250,8 @@ impl BrowserWindowController {
         rows
     }
 
+    /// Adds a row for each bookmark of `nodes` to `rows`, and each
+    /// folder as a heading followed by its contents, `depth` levels in.
     fn add_bookmark_rows(
         &self,
         nodes: &[BookmarkNode],
@@ -409,6 +411,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
     }
 }
 
+/// The picker's word for `section`.
 fn section_title(section: Section) -> Text {
     match section {
         Section::Downloads => Text::LibraryDownloads,
@@ -457,11 +460,7 @@ fn download_row(
 ) -> Retained<NSView> {
     let finished = download.state == DownloadState::Finished;
     let status = super::downloads_panel::short_status_text(download);
-    let name = if download.file_name.is_empty() {
-        text(Text::DownloadPreparing)
-    } else {
-        &download.file_name
-    };
+    let name = super::downloads_panel::shown_name(download);
     let preview = super::downloads_panel::download_preview(download);
     let image = match &preview {
         Some(picture) => tab_views::list_picture(picture),

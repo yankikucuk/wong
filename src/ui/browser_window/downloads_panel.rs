@@ -56,6 +56,8 @@ impl BrowserWindowController {
         });
     }
 
+    /// Puts the header, the newest downloads and the folder and clear
+    /// actions into `panel`.
     fn fill_downloads_panel(&self, panel: &Panel) {
         let mtm = self.mtm();
         let target: &AnyObject = self;
@@ -120,11 +122,7 @@ fn download_row(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSView> {
-    let name = if download.file_name.is_empty() {
-        text(Text::DownloadPreparing)
-    } else {
-        &download.file_name
-    };
+    let name = shown_name(download);
     let icon = file_icon(download);
     let status = status_text(download);
     let controls = row_controls(download, target, mtm);
@@ -146,6 +144,17 @@ fn download_row(
         row.setToolTip(Some(&NSString::from_str(explanation)));
     }
     row
+}
+
+/// The name a download's row shows: its file's, or the "preparing"
+/// note while the file has no name yet. The library's Downloads section
+/// says it the same way.
+pub(super) fn shown_name(download: &DownloadSummary) -> &str {
+    if download.file_name.is_empty() {
+        text(Text::DownloadPreparing)
+    } else {
+        &download.file_name
+    }
 }
 
 /// What a download's row says at its far end: how far it is, that it is

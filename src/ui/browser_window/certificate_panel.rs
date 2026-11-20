@@ -109,27 +109,21 @@ impl ShownConnection {
         let site = self.chain.first().map(|certificate| &certificate.fields);
         self.problems
             .iter()
-            .map(|problem| {
-                let date = |moment: Option<i64>| {
-                    moment.map_or_else(
-                        || text(Text::CertificateNotStated).to_string(),
-                        certificate_info::date_text,
-                    )
-                };
-                match problem {
-                    Problem::Expired => text(Text::CertificateProblemExpired)
-                        .replace("{date}", &date(site.and_then(|site| site.not_after))),
-                    Problem::NotYetValid => text(Text::CertificateProblemNotYetValid)
-                        .replace("{date}", &date(site.and_then(|site| site.not_before))),
-                    Problem::WrongHost => {
-                        text(Text::CertificateProblemWrongHost).replace("{site}", &self.host)
-                    }
-                    Problem::SelfSigned => text(Text::CertificateProblemSelfSigned).to_string(),
-                    Problem::UntrustedIssuer => {
-                        text(Text::CertificateProblemUntrustedIssuer).to_string()
-                    }
-                    Problem::Unverified => text(Text::CertificateProblemUnverified).to_string(),
+            .map(|problem| match problem {
+                Problem::Expired => text(Text::CertificateProblemExpired)
+                    .replace("{date}", &stated_date(site.and_then(|site| site.not_after))),
+                Problem::NotYetValid => text(Text::CertificateProblemNotYetValid).replace(
+                    "{date}",
+                    &stated_date(site.and_then(|site| site.not_before)),
+                ),
+                Problem::WrongHost => {
+                    text(Text::CertificateProblemWrongHost).replace("{site}", &self.host)
                 }
+                Problem::SelfSigned => text(Text::CertificateProblemSelfSigned).to_string(),
+                Problem::UntrustedIssuer => {
+                    text(Text::CertificateProblemUntrustedIssuer).to_string()
+                }
+                Problem::Unverified => text(Text::CertificateProblemUnverified).to_string(),
             })
             .collect()
     }
@@ -189,6 +183,15 @@ fn missing_certificate_text(reason: MissingCertificate) -> Text {
         MissingCertificate::NotASecureAnswer => Text::CertificateMissingNotSecureAnswer,
         MissingCertificate::EndedEarly => Text::CertificateMissingEndedEarly,
     }
+}
+
+/// A certificate's date as the panel and the error page write it, or
+/// "Not stated" when the certificate leaves it out.
+fn stated_date(moment: Option<i64>) -> String {
+    moment.map_or_else(
+        || text(Text::CertificateNotStated).to_string(),
+        certificate_info::date_text,
+    )
 }
 
 /// Puts the blocks for `connection` into `panel`.
@@ -258,9 +261,6 @@ fn fill_certificate_panel(
     };
     let fields = &certificate.fields;
     let not_stated = text(Text::CertificateNotStated);
-    let date = |moment: Option<i64>| {
-        moment.map_or_else(|| not_stated.to_string(), certificate_info::date_text)
-    };
     let mut details = vec![panel::value_row(
         text(Text::CertificateName),
         fields.common_name.as_deref().unwrap_or(not_stated),
@@ -281,12 +281,12 @@ fn fill_certificate_panel(
         ),
         panel::value_row(
             text(Text::CertificateValidFrom),
-            &date(fields.not_before),
+            &stated_date(fields.not_before),
             mtm,
         ),
         panel::value_row(
             text(Text::CertificateValidUntil),
-            &date(fields.not_after),
+            &stated_date(fields.not_after),
             mtm,
         ),
     ]);

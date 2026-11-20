@@ -332,23 +332,6 @@ fn spacer(height: f64, mtm: MainThreadMarker) -> Retained<NSView> {
     space
 }
 
-/// A horizontal line of views of `height`, inset `TEXT_INSET` at both ends.
-fn line(height: f64, mtm: MainThreadMarker) -> Retained<NSStackView> {
-    let line = NSStackView::new(mtm);
-    line.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    line.setEdgeInsets(NSEdgeInsets {
-        top: 0.0,
-        left: TEXT_INSET,
-        bottom: 0.0,
-        right: TEXT_INSET,
-    });
-    line.setTranslatesAutoresizingMaskIntoConstraints(false);
-    line.heightAnchor()
-        .constraintEqualToConstant(height)
-        .setActive(true);
-    line
-}
-
 /// A group's small label ("Open tabs", "Bookmarks and
 /// history", "Commands"), at the bottom of its space so it sits close to
 /// its rows.
@@ -365,7 +348,13 @@ fn heading(kind: SuggestionKind, mtm: MainThreadMarker) -> Retained<NSView> {
         Tone::Secondary,
         mtm,
     );
-    let holder = line(HEADING_HEIGHT, mtm);
+    let holder = NSStackView::new(mtm);
+    holder.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    holder.setTranslatesAutoresizingMaskIntoConstraints(false);
+    holder
+        .heightAnchor()
+        .constraintEqualToConstant(HEADING_HEIGHT)
+        .setActive(true);
     holder.setAlignment(NSLayoutAttribute::Bottom);
     holder.setEdgeInsets(NSEdgeInsets {
         top: 0.0,

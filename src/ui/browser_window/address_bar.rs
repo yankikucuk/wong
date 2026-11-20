@@ -22,11 +22,7 @@ impl BrowserWindowController {
             return;
         }
         self.load_in_selected_tab(url);
-        if let (Some(window), Some(web_view)) =
-            (self.ivars().window.get(), self.selected_web_view())
-        {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
     }
 
     /// Lists what the typed text suggests, in the address palette when
@@ -240,11 +236,7 @@ impl BrowserWindowController {
         self.hide_suggestions();
         self.close_address_palette();
         self.refresh_address_field();
-        if let (Some(window), Some(web_view)) =
-            (self.ivars().window.get(), self.selected_web_view())
-        {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
         crate::app::menu_shortcuts::perform(command, self.mtm());
     }
 
@@ -278,11 +270,7 @@ impl BrowserWindowController {
         self.open_new_tab(Some(url));
         // Leave the field as ↩ does; with the field still first responder
         // the floating bar stayed open over the new tab until Esc.
-        if let (Some(window), Some(web_view)) =
-            (self.ivars().window.get(), self.selected_web_view())
-        {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
     }
 
     /// How the crash journal names what the address field is about to
@@ -533,9 +521,7 @@ impl BrowserWindowController {
         if command != sel!(cancelOperation:) || !floating {
             return false;
         }
-        if let (Some(window), Some(web_view)) = (ivars.window.get(), self.selected_web_view()) {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
         true
     }
 

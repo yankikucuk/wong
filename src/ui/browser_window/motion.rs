@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 
 use objc2::DefinedClass;
+use objc2::rc::Retained;
 use objc2_app_kit::{NSAnimatablePropertyContainer, NSAnimationContext, NSView, NSWorkspace};
 
 use super::tab_views::TabRow;
@@ -35,27 +36,28 @@ impl BrowserWindowController {
     /// After the tab list in `root` was rebuilt: rows of tabs that were not
     /// listed last time fade in. Remembers what is listed now.
     pub(super) fn reveal_new_rows(&self, root: &NSView) {
-        let rows = tab_rows(root);
-        let tabs = self.ivars().tabs.borrow();
-        let listed: HashSet<usize> = rows
-            .iter()
-            .filter_map(|row| tabs.get(row.ivars().tab_index).map(|tab| page_key(tab)))
-            .collect();
-        drop(tabs);
+        // Each row with the page key of the tab it shows.
+        let keyed_rows: Vec<(Retained<TabRow>, usize)> = {
+            let tabs = self.ivars().tabs.borrow();
+            tab_rows(root)
+                .into_iter()
+                .filter_map(|row| {
+                    let key = page_key(tabs.get(row.ivars().tab_index)?);
+                    Some((row, key))
+                })
+                .collect()
+        };
+        let listed: HashSet<usize> = keyed_rows.iter().map(|(_, key)| *key).collect();
         let before = self.ivars().listed_rows.replace(listed);
         // The first build of a window shows everything at once.
         if before.is_empty() || !allowed() {
             return;
         }
-        let tabs = self.ivars().tabs.borrow();
-        let fresh: Vec<_> = rows
+        let fresh: Vec<Retained<TabRow>> = keyed_rows
             .into_iter()
-            .filter(|row| {
-                tabs.get(row.ivars().tab_index)
-                    .is_some_and(|tab| !before.contains(&page_key(tab)))
-            })
+            .filter(|(_, key)| !before.contains(key))
+            .map(|(row, _)| row)
             .collect();
-        drop(tabs);
         if fresh.is_empty() {
             return;
         }
@@ -70,8 +72,8 @@ impl BrowserWindowController {
                     // SAFETY: a view's animator proxy answers the view's own
                     // methods (AppKit's documented pattern), so it may be used
                     // as an NSView for setting animatable properties.
-                    let proxy: objc2::rc::Retained<NSView> =
-                        unsafe { objc2::rc::Retained::cast_unchecked(row.animator()) };
+                    let proxy: Retained<NSView> =
+                        unsafe { Retained::cast_unchecked(row.animator()) };
                     proxy.setAlphaValue(1.0);
                 }
             });
@@ -80,7 +82,7 @@ impl BrowserWindowController {
 }
 
 /// Every tab row below `root`.
-pub(super) fn tab_rows(root: &NSView) -> Vec<objc2::rc::Retained<TabRow>> {
+pub(super) fn tab_rows(root: &NSView) -> Vec<Retained<TabRow>> {
     let mut rows = Vec::new();
     for child in root.subviews().iter() {
         match child.downcast::<TabRow>() {

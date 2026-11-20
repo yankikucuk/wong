@@ -47,7 +47,8 @@ impl BrowserWindowController {
         folders.retain_alive(&alive, &referenced);
     }
 
-    /// The folder of each folder in use, once, for the tab list's summaries.
+    /// A summary of every folder by id, shared by the tab list's rows of
+    /// that folder.
     pub(super) fn folder_summaries(&self) -> HashMap<String, Rc<FolderSummary>> {
         self.ivars()
             .folders
@@ -170,12 +171,7 @@ impl BrowserWindowController {
     /// Makes a folder named `name` holding the tabs `keys` (page keys, in
     /// order), gathered where the first of them is. Returns its id.
     pub(super) fn create_folder_with(&self, name: &str, keys: &[usize]) -> String {
-        let id = crate::ui::dialogs::container_ui::new_container_id();
-        self.ivars().folders.borrow_mut().insert(Folder {
-            id: id.clone(),
-            name: name.to_string(),
-            collapsed: false,
-        });
+        let id = self.register_folder(name);
         if let Some((first, rest)) = keys.split_first() {
             self.gather_after(rest, *first);
         }
@@ -204,8 +200,9 @@ impl BrowserWindowController {
         self.ivars().folders.borrow().members_in(id, &order)
     }
 
-    /// Adds a folder for saved tabs of a workspace not opened yet; their
-    /// `folder` field names its id. Returns the id.
+    /// Adds an empty, open folder named `name` and returns its new id.
+    /// Also used for saved tabs of a workspace not opened yet, whose
+    /// `folder` field then names that id.
     pub(super) fn register_folder(&self, name: &str) -> String {
         let id = crate::ui::dialogs::container_ui::new_container_id();
         self.ivars().folders.borrow_mut().insert(Folder {
@@ -242,7 +239,8 @@ impl BrowserWindowController {
     /// Tab menu > Remove from Folder: the tab moves just below the folder,
     /// so the folder's tabs stay together.
     pub(super) fn remove_tab_from_folder(&self, index: usize) {
-        let Some(key) = self.tab_keys().get(index).copied() else {
+        let order = self.tab_keys();
+        let Some(key) = order.get(index).copied() else {
             return;
         };
         let id = self
@@ -252,7 +250,6 @@ impl BrowserWindowController {
             .folder_of(key)
             .map(|folder| folder.id.clone());
         let Some(id) = id else { return };
-        let order = self.tab_keys();
         let last = self
             .ivars()
             .folders
@@ -317,6 +314,7 @@ impl BrowserWindowController {
         self.close_tabs_together(&tabs_in_folder);
     }
 
+    /// Page keys of the shown tab list, in order.
     fn tab_keys(&self) -> Vec<usize> {
         self.ivars()
             .tabs

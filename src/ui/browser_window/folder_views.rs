@@ -76,7 +76,7 @@ impl FolderStack {
 
 /// The header row: chevron, folder symbol and name. Clicking it opens or
 /// closes the folder; right-click shows the folder's menu.
-pub fn folder_header(
+fn folder_header(
     folder: &FolderSummary,
     target: &AnyObject,
     mtm: MainThreadMarker,
@@ -184,7 +184,8 @@ pub fn add_to_folder_menu(
     menu
 }
 
-/// A menu item for `target` carrying a folder id and a tab index.
+/// A menu item for `target` carrying a folder id (its identifier; none
+/// when `folder_id` is empty) and a tab index (its tag).
 pub fn menu_item(
     title: &str,
     action: objc2::runtime::Sel,

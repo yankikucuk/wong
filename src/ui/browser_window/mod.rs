@@ -30,11 +30,12 @@
 //!   `window_refresh`, `window_layout`, `toolbar`, `toolbar_state`,
 //!   `sidebar_controls`
 //! - tabs: `tab_lifecycle`, `tab_views/`, `tab_icons`, `tab_audio`,
-//!   `tab_capture` (camera and microphone in use), `tab_sleeping`, `tab_selection`, `tab_rename`, `tab_switcher`,
-//!   `essentials`, `folder_*`, `live_folder_views`, `split_view`,
-//!   `tab_moving` (a tab into another window), `tab_preview` (the hover
-//!   card)
-//! - pages: `navigation`, `page_requests`, `page_security`, `page_zoom`,
+//!   `tab_capture` (camera and microphone in use), `tab_sleeping`,
+//!   `tab_selection`, `tab_rename`, `tab_switcher`, `essentials`,
+//!   `folder_*`, `live_folder_views`, `split_view`, `tab_moving` (a tab
+//!   into another window), `tab_preview` (the hover card)
+//! - pages: `navigation`, `modified_clicks` (a ⌘-click the page's script
+//!   follows), `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
 //!   `page_sharing` (the share picker), `developer_tools` (inspectable
@@ -184,8 +185,14 @@ use self::tab_views::{TabSidebar, TabStrip, TabSummary};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{self, space, symbol_size, type_size};
 
+/// The size of the first window, before the user ever resized one
+/// (`window_setup::opening_window_size`).
 const INITIAL_WINDOW_SIZE: NSSize = NSSize::new(1280.0, 820.0);
+/// The smallest a window can be made; below it the sidebar and the page
+/// no longer both fit.
 const MINIMUM_WINDOW_SIZE: NSSize = NSSize::new(640.0, 420.0);
+/// The address field's width in the toolbar (tabs on top): never
+/// narrower than the minimum, the preferred width when there is room.
 const ADDRESS_FIELD_MINIMUM_WIDTH: f64 = 240.0;
 const ADDRESS_FIELD_PREFERRED_WIDTH: f64 = 560.0;
 
@@ -245,6 +252,7 @@ type GeneratedPages = page_overrides::PageOverrides<Retained<NSURL>, Retained<WK
 /// the controller because they need it as target and delegate, hence
 /// `OnceCell`.
 pub struct BrowserWindowState {
+    /// Standard or private; fixed for the window's lifetime.
     mode: BrowsingMode,
     /// The downloads this window lists (`services::downloads`): the list
     /// all standard windows share, or this private window's own.
@@ -254,7 +262,9 @@ pub struct BrowserWindowState {
     window_is_closing: Cell<bool>,
     /// Shared by every tab of this window (one private session per window).
     data_store: Retained<WKWebsiteDataStore>,
+    /// The shown workspace's tabs, their order, pins and selection.
     tabs: RefCell<TabList<Retained<WKWebView>>>,
+    /// Tabs on top or in the sidebar (Settings), as last applied.
     layout: Cell<TabLayout>,
     /// Set while a deferred refresh is queued, so bursts of changes cause
     /// one rebuild.
@@ -274,6 +284,7 @@ pub struct BrowserWindowState {
     /// open one. Kept per tab and address, so a page in another tab cannot
     /// use it (decision 53d).
     trusted_internal_loads: RefCell<TrustedInternalLoads>,
+    /// The window this controller is the delegate of.
     window: OnceCell<Retained<NSWindow>>,
     /// Site icons by host, as this window loaded them (`site_icons`);
     /// `None` marks a host that was tried without success. Icons of
@@ -344,6 +355,7 @@ pub struct BrowserWindowState {
     /// Whether the sidebar is shown in the sidebar layout (View > Show or
     /// Hide Sidebar).
     sidebar_shown: Cell<bool>,
+    /// The tab list of each layout; both are built, the layout shows one.
     sidebar: OnceCell<TabSidebar>,
     tab_strip: OnceCell<TabStrip>,
     /// Inside of the page card: web views, waiting note, loading line,
@@ -357,6 +369,8 @@ pub struct BrowserWindowState {
     sidebar_downloads_button: RefCell<Option<Retained<NSButton>>>,
     /// Covers the page while it waits for the blocking rules.
     waiting_view: OnceCell<waiting_view::WaitingView>,
+    /// The one address field (an `address_field::AddressField`), moved
+    /// between toolbar, sidebar and the address palette.
     address_field: OnceCell<Retained<NSTextField>>,
     /// Recreated with the toolbar; shows whether the tab is in reader view.
     reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
@@ -2354,16 +2368,11 @@ define_class!(
             self.show_requested_password_menu();
         }
 
-        /// A login in the field menu; its tag is its place in the menu.
+        /// A login in the field menu. The item carries its request's
+        /// generation and the login's id (`field_menu::Choice`).
         #[unsafe(method(fillChosenLogin:))]
         fn fill_chosen_login_action(&self, sender: &NSMenuItem) {
-            // The item carries its request's generation and the login's
-            // id (`field_menu::Choice`).
-            let choice = sender
-                .representedObject()
-                .and_then(|object| object.downcast::<NSString>().ok())
-                .map(|text| text.to_string());
-            if let Some(choice) = choice {
+            if let Some(choice) = represented_text(sender) {
                 self.fill_chosen_login(&choice);
             }
         }
@@ -2372,11 +2381,7 @@ define_class!(
         /// Generate Another (`field_menu::GeneratorChoice`).
         #[unsafe(method(generatorItemChosen:))]
         fn generator_item_chosen(&self, sender: &NSMenuItem) {
-            let choice = sender
-                .representedObject()
-                .and_then(|object| object.downcast::<NSString>().ok())
-                .map(|text| text.to_string());
-            if let Some(choice) = choice {
+            if let Some(choice) = represented_text(sender) {
                 self.choose_generator_item(&choice);
             }
         }
@@ -2385,11 +2390,7 @@ define_class!(
         /// one (`field_menu::CodeChoice`, ADR 0049).
         #[unsafe(method(codeItemChosen:))]
         fn code_item_chosen(&self, sender: &NSMenuItem) {
-            let choice = sender
-                .representedObject()
-                .and_then(|object| object.downcast::<NSString>().ok())
-                .map(|text| text.to_string());
-            if let Some(choice) = choice {
+            if let Some(choice) = represented_text(sender) {
                 self.choose_code_item(&choice);
             }
         }
@@ -2406,19 +2407,11 @@ define_class!(
             self.update_reader_menu_title(item);
             self.update_tab_menu_titles(item);
             if item.action() == Some(sel!(toggleFocusMode:)) {
-                item.setState(if self.is_focus_mode() {
-                    objc2_app_kit::NSControlStateValueOn
-                } else {
-                    objc2_app_kit::NSControlStateValueOff
-                });
+                set_checked(item, self.is_focus_mode());
             }
             if item.action() == Some(sel!(toggleLibrary:)) {
                 // A check mark while the sidebar shows the library.
-                item.setState(if self.is_library_open() {
-                    objc2_app_kit::NSControlStateValueOn
-                } else {
-                    objc2_app_kit::NSControlStateValueOff
-                });
+                set_checked(item, self.is_library_open());
             }
             if item.action() == Some(sel!(pageMenuCommand:)) {
                 // An item of a page's context menu (`page_menu`).
@@ -2435,6 +2428,24 @@ define_class!(
         }
     }
 );
+
+/// The string a field menu item carries as its represented object
+/// (`field_menu` encodes each choice as text), or `None` for an item
+/// without one.
+fn represented_text(item: &NSMenuItem) -> Option<String> {
+    item.representedObject()
+        .and_then(|object| object.downcast::<NSString>().ok())
+        .map(|text| text.to_string())
+}
+
+/// Shows or clears the check mark in front of a menu item.
+fn set_checked(item: &NSMenuItem, checked: bool) {
+    item.setState(if checked {
+        objc2_app_kit::NSControlStateValueOn
+    } else {
+        objc2_app_kit::NSControlStateValueOff
+    });
+}
 
 /// Replaces the clipboard's contents with `text`.
 fn copy_to_clipboard(text: &str) {
@@ -2496,11 +2507,7 @@ impl BrowserWindowController {
         if !self.switch_workspace_opening(&target, Some(url)) {
             self.open_new_tab(Some(url));
         }
-        if let (Some(window), Some(web_view)) =
-            (self.ivars().window.get(), self.selected_web_view())
-        {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
         true
     }
 }
@@ -2672,8 +2679,10 @@ fn unwrap_forwarding_proxy(
 fn web_page_url(web_view: &WKWebView) -> Option<String> {
     let url = unsafe { web_view.URL() }?;
     let scheme = url.scheme()?.to_string().to_ascii_lowercase();
-    matches!(scheme.as_str(), "http" | "https")
-        .then(|| url.absoluteString().map(|url| url.to_string()))?
+    if !matches!(scheme.as_str(), "http" | "https") {
+        return None;
+    }
+    url.absoluteString().map(|url| url.to_string())
 }
 
 /// The protection settings key of the page a tab shows.

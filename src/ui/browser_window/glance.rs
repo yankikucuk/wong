@@ -10,19 +10,18 @@
 //! tab next to the current one, page and history kept) and Open in Split
 //! View. A click on the dimmed area, Esc, or selecting another tab closes
 //! it. The preview is made like a new tab of the window (the shown
-//! workspace's data store), so a private window's previews stay private. (Safari uses ⌥-click to
-//! download a link; Zen's choice was followed here, see ADR 0014.)
+//! workspace's data store), so a private window's previews stay
+//! private. (Safari uses ⌥-click to download a link; Zen's choice was
+//! followed here, see ADR 0014.)
 
-use std::cell::Cell;
 use std::ptr;
 
-use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSBoxType, NSButton, NSEvent, NSEventMask, NSLayoutConstraint,
-    NSStackView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSBoxType, NSButton, NSLayoutConstraint, NSStackView, NSTitlePosition,
+    NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
@@ -38,9 +37,9 @@ use crate::ui::design::{control_size, radius, space, symbol_size};
 
 /// Space around the preview card inside the page.
 const INSET: f64 = space::EXTRA_LARGE;
-/// Between the column of buttons and the card, and around the buttons
-/// inside their column.
+/// Between the column of buttons and the card.
 const BUTTONS_GAP: f64 = space::SMALL;
+/// Around the buttons inside their column.
 const BUTTONS_PADDING: f64 = space::EXTRA_SMALL;
 /// The card is a floating surface, as round as the others.
 const CORNER_RADIUS: f64 = radius::OVERLAY;
@@ -48,12 +47,6 @@ const CORNER_RADIUS: f64 = radius::OVERLAY;
 /// The card's leading inset: room for the column of buttons beside it.
 fn leading_inset() -> f64 {
     INSET + control_size::icon_button() + 2.0 * BUTTONS_PADDING + BUTTONS_GAP
-}
-/// Esc.
-const ESCAPE_KEY_CODE: u16 = 53;
-
-thread_local! {
-    static ESCAPE_MONITOR_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// An open preview.
@@ -90,7 +83,8 @@ impl BrowserWindowController {
             web_view,
             opener,
         });
-        install_escape_monitor();
+        // Esc closes the preview (`floating_panel::install_escape_monitor`).
+        super::floating_panel::install_escape_monitor();
     }
 
     /// Whether a link preview is open.
@@ -278,6 +272,8 @@ fn build_overlay(
     overlay
 }
 
+/// One of the round buttons beside the card: `symbol`, with `label` as
+/// its tooltip and spoken name.
 fn glance_button(
     symbol: &str,
     label: Text,
@@ -299,37 +295,4 @@ fn glance_button(
         constraint.setActive(true);
     }
     button
-}
-
-/// Esc closes an open preview in the key window. Other keys, and Esc
-/// without a preview, pass through unchanged.
-fn install_escape_monitor() {
-    if ESCAPE_MONITOR_INSTALLED.get() {
-        return;
-    }
-    ESCAPE_MONITOR_INSTALLED.set(true);
-    let handler = RcBlock::new(|event: std::ptr::NonNull<NSEvent>| -> *mut NSEvent {
-        // SAFETY: AppKit passes a valid event for the duration of the call.
-        let event_ref = unsafe { event.as_ref() };
-        let Some(mtm) = MainThreadMarker::new() else {
-            return event.as_ptr();
-        };
-        if event_ref.keyCode() != ESCAPE_KEY_CODE {
-            return event.as_ptr();
-        }
-        let Some(window) = event_ref.window(mtm) else {
-            return event.as_ptr();
-        };
-        let controller = BrowserWindowController::for_window(&window);
-        match controller {
-            Some(controller) if controller.is_glance_open() => {
-                controller.close_glance();
-                std::ptr::null_mut()
-            }
-            _ => event.as_ptr(),
-        }
-    });
-    let _token = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
-    };
 }

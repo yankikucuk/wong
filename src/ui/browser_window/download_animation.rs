@@ -20,6 +20,7 @@ use super::BrowserWindowController;
 /// How long the flight takes (seconds) and in how many steps.
 const DURATION: f64 = 0.6;
 const STEPS: u32 = 36;
+/// The symbol's size where it takes off and where it lands, in points.
 const START_SIZE: f64 = 44.0;
 const END_SIZE: f64 = 16.0;
 /// How high above the straight line the arc rises, as a share of the
@@ -29,7 +30,7 @@ const ARC_LIFT: f64 = 0.35;
 /// The point at `progress` (0–1) on a quadratic curve from `start` to
 /// `end` whose middle is lifted above the straight line (upwards on
 /// screen, where y grows upwards).
-pub fn arc_point(start: (f64, f64), end: (f64, f64), progress: f64) -> (f64, f64) {
+fn arc_point(start: (f64, f64), end: (f64, f64), progress: f64) -> (f64, f64) {
     let progress = progress.clamp(0.0, 1.0);
     let distance = ((end.0 - start.0).powi(2) + (end.1 - start.1).powi(2)).sqrt();
     let control = (
@@ -120,6 +121,7 @@ impl BrowserWindowController {
     }
 }
 
+/// The download symbol that flies, at its starting size.
 fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSImageView> {
     let configuration =
         NSImageSymbolConfiguration::configurationWithPointSize_weight(START_SIZE, unsafe {

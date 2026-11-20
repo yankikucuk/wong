@@ -50,11 +50,7 @@ impl BrowserWindowController {
             return;
         };
         bar.hide();
-        if let (Some(window), Some(web_view)) =
-            (self.ivars().window.get(), self.selected_web_view())
-        {
-            window.makeFirstResponder(Some(&web_view));
-        }
+        self.give_page_focus();
     }
 
     /// Enter: next match; ⇧Enter: previous; Esc: close the bar.

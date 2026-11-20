@@ -108,12 +108,14 @@ impl BrowserWindowController {
 
     /// After a switch changed: every tab gets the lists now in use, and
     /// held pages load at once unless a category is still being prepared
-    /// (`protection_ready` follows when it is).
+    /// (`protection_ready` follows when it is). When nothing is being
+    /// prepared, that is all `protection_ready` does.
     fn blocking_changed() {
-        Self::apply_blocking_to_every_tab();
         if content_blocking::state() != content_blocking::ProtectionState::Starting {
             Self::protection_ready();
+            return;
         }
+        Self::apply_blocking_to_every_tab();
         Self::library_did_change();
     }
 
@@ -775,11 +777,8 @@ impl BrowserWindowController {
             self.apply_window_rule(web_view, destination.as_deref());
             // A page that answers a submitted form is not loaded again
             // by wong itself (`match_sound_rule`).
-            let is_plain_get = request
-                .HTTPMethod()
-                .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
             let mut posted_pages = self.ivars().posted_pages.borrow_mut();
-            if is_plain_get {
+            if is_plain_get(&request) {
                 posted_pages.remove(&page_key(web_view));
             } else {
                 posted_pages.insert(page_key(web_view));
@@ -806,10 +805,8 @@ impl BrowserWindowController {
         }
         let clicked = modified_clicks::take_recent(web_view);
         let is_script = unsafe { action.navigationType() } == WKNavigationType::Other;
-        let is_plain_get = unsafe { action.request() }
-            .HTTPMethod()
-            .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"));
-        clicked && is_script && is_plain_get
+        let request = unsafe { action.request() };
+        clicked && is_script && is_plain_get(&request)
     }
 
     /// Internal pages open when wong asked for them, when moving through
@@ -904,6 +901,14 @@ impl BrowserWindowController {
         waiting.update_texts();
         waiting.set_visible(waiting_for_protection);
     }
+}
+
+/// Whether `request` is a plain GET (or names no method), as opposed to
+/// a submitted form, which must not be sent again behind the user's back.
+fn is_plain_get(request: &NSURLRequest) -> bool {
+    request
+        .HTTPMethod()
+        .is_none_or(|method| method.to_string().eq_ignore_ascii_case("GET"))
 }
 
 /// The proxy of the data store `web_view` uses (decision 60a), if it has

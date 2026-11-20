@@ -30,9 +30,12 @@ use crate::ui::design::space;
 
 /// Space between a panel and the edges of the page card.
 const CARD_INSET: f64 = space::MEDIUM;
+/// The virtual key code of Esc.
 const ESCAPE_KEY_CODE: u16 = 53;
 
 thread_local! {
+    /// Set once the app-wide Esc watcher is installed; one serves every
+    /// window.
     static ESCAPE_MONITOR_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -214,8 +217,9 @@ fn make_click_catcher(
 }
 
 /// Installs, once, the key watcher that lets Esc close what is open in a
-/// window: first its panel, then the library in the sidebar. Other keys,
-/// and Esc with neither open, pass through unchanged.
+/// window: first its panel, then a link preview (`glance`), then the
+/// library in the sidebar. Other keys, and Esc with none of them open,
+/// pass through unchanged.
 pub(super) fn install_escape_monitor() {
     if ESCAPE_MONITOR_INSTALLED.get() {
         return;
@@ -237,6 +241,10 @@ pub(super) fn install_escape_monitor() {
         match controller {
             Some(controller) if controller.open_panel_kind().is_some() => {
                 controller.dismiss_panel();
+                ptr::null_mut()
+            }
+            Some(controller) if controller.is_glance_open() => {
+                controller.close_glance();
                 ptr::null_mut()
             }
             Some(controller) if controller.escape_closes_library() => {
