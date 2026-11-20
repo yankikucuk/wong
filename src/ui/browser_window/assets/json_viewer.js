@@ -225,13 +225,20 @@
   // assistive technology reads.
   filter.placeholder = settings.filterHint;
   filter.setAttribute("aria-label", settings.filter);
+  // The parts of a line the filter looks at: its key and its value. The
+  // punctuation and a closed block's count (" 3 }") are drawing, not data,
+  // so typing "3" or "}" must not keep every closed block.
+  const SEARCHED_PARTS = ":scope > .json-key, :scope > .json-string, :scope > .json-number, :scope > .json-boolean, :scope > .json-null";
+  /** The key and value text of one line (a leaf line or a block's summary), lowercased. */
+  const searchableText = (line) =>
+    Array.from(line.querySelectorAll(SEARCHED_PARTS), (part) => part.textContent).join(" ").toLowerCase();
   /** Shows only the lines that match the filter's text. */
   const applyFilter = () => {
     const needle = filter.value.trim().toLowerCase();
     const visit = (node) => {
       if (node.classList.contains("json-block")) {
         const summary = node.querySelector(":scope > summary");
-        let any = needle === "" || summary.textContent.toLowerCase().includes(needle);
+        let any = needle === "" || searchableText(summary).includes(needle);
         for (const child of node.querySelector(":scope > .json-children").children) {
           any = visit(child) || any;
         }
@@ -239,7 +246,7 @@
         if (needle !== "") node.open = any;
         return any;
       }
-      const matches = needle === "" || node.textContent.toLowerCase().includes(needle);
+      const matches = needle === "" || searchableText(node).includes(needle);
       node.hidden = !matches;
       return matches;
     };
