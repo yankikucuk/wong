@@ -187,9 +187,23 @@ pub fn wrote_since_prune() -> bool {
 pub fn prune_to(cacheable: &BTreeSet<String>) {
     WROTE_SINCE_PRUNE.set(false);
     match prune(&default_folder(), cacheable) {
-        Ok(0) => {}
-        Ok(_) => forget_read_icons(),
+        Ok(outcome) => {
+            report_failed_removals(&outcome);
+            // File names are hashes, so the removed files cannot be told
+            // apart by host: everything read this run is read again.
+            if outcome.removed > 0 {
+                forget_read_icons();
+            }
+        }
         Err(error) => eprintln!("wong: could not tidy the site icons: {error}"),
+    }
+}
+
+/// Writes each file [`prune`] could not remove to standard error; the
+/// next prune tries it again.
+fn report_failed_removals(outcome: &PruneOutcome) {
+    for (name, error) in &outcome.failed {
+        eprintln!("wong: could not remove the site icon file {name}: {error}");
     }
 }
 
@@ -206,8 +220,9 @@ pub fn forget_hosts<'a>(hosts: impl IntoIterator<Item = &'a str>) {
 
 /// Removes every cached icon (all website data was cleared).
 pub fn forget_all() {
-    if let Err(error) = prune(&default_folder(), &BTreeSet::new()) {
-        eprintln!("wong: could not remove the site icons: {error}");
+    match prune(&default_folder(), &BTreeSet::new()) {
+        Ok(outcome) => report_failed_removals(&outcome),
+        Err(error) => eprintln!("wong: could not remove the site icons: {error}"),
     }
     forget_read_icons();
     super::change_notices::post(super::change_notices::Change::SiteIconsRemoved);
@@ -242,13 +257,28 @@ pub fn read_icon(folder: &Path, host: &str) -> Option<Vec<u8>> {
         .filter(|bytes| rules::is_storable(bytes))
 }
 
+/// What one [`prune`] did.
+#[derive(Debug, Default)]
+pub struct PruneOutcome {
+    /// How many files were removed.
+    pub removed: usize,
+    /// The files that should have gone but could not be removed, with
+    /// why. They stay for the next prune.
+    pub failed: Vec<(String, std::io::Error)>,
+}
+
 /// Removes from `folder` every file that is not the icon of one of the
-/// `cacheable` hosts. Returns how many were removed. A missing folder
-/// has nothing to remove.
-pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<usize> {
+/// `cacheable` hosts. A file that cannot be removed does not stop the
+/// others: it is listed in [`PruneOutcome::failed`] and the rest still
+/// go, so the caller always learns how many were removed and can drop
+/// what it read from them. A missing folder has nothing to remove; only
+/// a folder that cannot be listed is an error.
+pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<PruneOutcome> {
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PruneOutcome::default());
+        }
         Err(error) => return Err(error),
     };
     let present: Vec<String> = entries
@@ -259,11 +289,14 @@ pub fn prune(folder: &Path, cacheable: &BTreeSet<String>) -> std::io::Result<usi
         .iter()
         .filter_map(|host| file_name(host))
         .collect();
-    let stale = rules::stale_files(&present, &wanted);
-    for name in &stale {
-        std::fs::remove_file(folder.join(name))?;
+    let mut outcome = PruneOutcome::default();
+    for name in rules::stale_files(&present, &wanted) {
+        match std::fs::remove_file(folder.join(&name)) {
+            Ok(()) => outcome.removed += 1,
+            Err(error) => outcome.failed.push((name, error)),
+        }
     }
-    Ok(stale.len())
+    Ok(outcome)
 }
 
 /// A copy of a site's icon that is safe to keep and to draw: at most
@@ -454,20 +487,44 @@ mod tests {
         write_icon(&folder.0, "closed-tab.example", PNG).unwrap();
         std::fs::write(folder.0.join("stray.partial"), b"x").unwrap();
 
-        let removed = prune(&folder.0, &hosts(&["bookmarked.example"])).unwrap();
-        assert_eq!(removed, 2);
+        let outcome = prune(&folder.0, &hosts(&["bookmarked.example"])).unwrap();
+        assert_eq!(outcome.removed, 2);
+        assert!(outcome.failed.is_empty());
         assert!(read_icon(&folder.0, "bookmarked.example").is_some());
         assert_eq!(read_icon(&folder.0, "closed-tab.example"), None);
 
         // Clearing website data: nothing is cacheable, everything goes.
-        assert_eq!(prune(&folder.0, &BTreeSet::new()).unwrap(), 1);
+        assert_eq!(prune(&folder.0, &BTreeSet::new()).unwrap().removed, 1);
         assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 0);
     }
 
     #[test]
     fn pruning_a_folder_that_does_not_exist_removes_nothing() {
         let folder = TemporaryFolder::new("missing");
-        assert_eq!(prune(&folder.0, &BTreeSet::new()).unwrap(), 0);
+        let outcome = prune(&folder.0, &BTreeSet::new()).unwrap();
+        assert_eq!(outcome.removed, 0);
+        assert!(outcome.failed.is_empty());
+    }
+
+    /// A file that cannot be removed (here a folder, which `remove_file`
+    /// refuses) is reported, and every other stale file still goes.
+    #[test]
+    fn pruning_goes_on_past_a_file_it_cannot_remove() {
+        let folder = TemporaryFolder::new("stubborn");
+        write_icon(&folder.0, "first.example", PNG).unwrap();
+        write_icon(&folder.0, "second.example", PNG).unwrap();
+        std::fs::create_dir_all(folder.0.join("stubborn")).unwrap();
+
+        let outcome = prune(&folder.0, &BTreeSet::new()).unwrap();
+        assert_eq!(outcome.removed, 2);
+        let failed: Vec<&str> = outcome
+            .failed
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(failed, ["stubborn"]);
+        assert_eq!(read_icon(&folder.0, "first.example"), None);
+        assert_eq!(read_icon(&folder.0, "second.example"), None);
     }
 
     #[test]
