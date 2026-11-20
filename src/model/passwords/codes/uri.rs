@@ -26,7 +26,7 @@ use super::{
     Algorithm, CodeEntry, CodeKey, CodeKind, CodeParameters, KeyProblem, ParameterProblem,
     clean_name,
 };
-use crate::model::passwords::secret::{Secret, wipe, wipe_string};
+use crate::model::passwords::secret::{Secret, wipe_string, wipe_vec};
 
 /// The longest text read as a code.
 pub const TEXT_LIMIT: usize = 4096;
@@ -198,27 +198,54 @@ fn number<T: std::str::FromStr>(text: &str) -> Option<T> {
 /// given twice, too many parameters, or broken percent escapes are
 /// refused.
 fn query_parameters(query: &str) -> Result<Vec<(String, String)>, CodeProblem> {
-    let mut parameters: Vec<(String, String)> = Vec::new();
+    let mut parameters = Vec::new();
+    read_query_parameters(query, &mut parameters)?;
+    Ok(parameters)
+}
+
+/// Decodes the query's parameters into `parameters`. When it refuses
+/// the query, every name and value decoded so far is wiped and emptied
+/// first, whatever the reason: one of them may be the secret.
+fn read_query_parameters(
+    query: &str,
+    parameters: &mut Vec<(String, String)>,
+) -> Result<(), CodeProblem> {
+    let result = decode_query_parameters(query, parameters);
+    if result.is_err() {
+        for (name, value) in parameters.iter_mut() {
+            wipe_string(name);
+            wipe_string(value);
+        }
+    }
+    result
+}
+
+/// Appends the query's parameters to `parameters` until the first
+/// problem; [`read_query_parameters`] wipes what it appended on a
+/// problem.
+fn decode_query_parameters(
+    query: &str,
+    parameters: &mut Vec<(String, String)>,
+) -> Result<(), CodeProblem> {
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         if parameters.len() >= PARAMETER_LIMIT {
             return Err(CodeProblem::Malformed);
         }
         let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let name = percent_decode(name, true)
-            .ok_or(CodeProblem::Malformed)?
-            .to_ascii_lowercase();
-        let value = percent_decode(value, true).ok_or(CodeProblem::Malformed)?;
+        let mut name = percent_decode(name, true).ok_or(CodeProblem::Malformed)?;
+        name.make_ascii_lowercase();
+        let Some(mut value) = percent_decode(value, true) else {
+            wipe_string(&mut name);
+            return Err(CodeProblem::Malformed);
+        };
         if parameters.iter().any(|(seen, _)| *seen == name) {
-            let mut value = value;
+            wipe_string(&mut name);
             wipe_string(&mut value);
-            for (_, other) in &mut parameters {
-                wipe_string(other);
-            }
             return Err(CodeProblem::RepeatedParameter);
         }
         parameters.push((name, value));
     }
-    Ok(parameters)
+    Ok(())
 }
 
 /// Takes the value of `name` out of `parameters`.
@@ -229,17 +256,35 @@ fn take_parameter(parameters: &mut Vec<(String, String)>, name: &str) -> Option<
 
 /// `text` with its `%XX` escapes decoded, and in a query (`plus_is_space`)
 /// `+` read as a space, as form encoding writes it. `None` for a broken
-/// escape or bytes that are not UTF-8.
+/// escape or bytes that are not UTF-8; what was decoded before the
+/// problem is wiped either way, since the text may be a secret.
 pub fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
+    // Decoding never makes the text longer, so the buffer never grows
+    // and leaves no copy behind in freed memory.
+    let mut decoded = Vec::with_capacity(text.len());
+    decode_escapes(text.as_bytes(), plus_is_space, &mut decoded)?;
+    match String::from_utf8(decoded) {
+        Ok(text) => Some(text),
+        Err(error) => {
+            wipe_vec(&mut error.into_bytes());
+            None
+        }
+    }
+}
+
+/// Appends `bytes` with their escapes decoded to `decoded`, as
+/// [`percent_decode`] reads them. On a broken escape, `decoded` is wiped
+/// and emptied and the answer is `None`.
+fn decode_escapes(bytes: &[u8], plus_is_space: bool, decoded: &mut Vec<u8>) -> Option<()> {
     let mut index = 0;
     while index < bytes.len() {
         match bytes[index] {
             b'%' => {
-                let high = hex_value(*bytes.get(index + 1)?)?;
-                let low = hex_value(*bytes.get(index + 2)?)?;
-                decoded.push(high * 16 + low);
+                let Some(value) = escape_value(bytes, index) else {
+                    wipe_vec(decoded);
+                    return None;
+                };
+                decoded.push(value);
                 index += 3;
             }
             b'+' if plus_is_space => {
@@ -252,13 +297,15 @@ pub fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
             }
         }
     }
-    match String::from_utf8(decoded) {
-        Ok(text) => Some(text),
-        Err(error) => {
-            wipe(&mut error.into_bytes());
-            None
-        }
-    }
+    Some(())
+}
+
+/// The byte the `%XX` escape starting at `bytes[percent]` stands for, or
+/// `None` when the two hexadecimal digits are not both there.
+fn escape_value(bytes: &[u8], percent: usize) -> Option<u8> {
+    let high = hex_value(*bytes.get(percent + 1)?)?;
+    let low = hex_value(*bytes.get(percent + 2)?)?;
+    Some(high * 16 + low)
 }
 
 /// The value of one hexadecimal digit, in either case.
@@ -317,6 +364,7 @@ pub fn to_uri(issuer: &str, account: &str, parameters: &CodeParameters, key: &Co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::passwords::secret::spare_capacity_is_zero;
 
     /// The RFC 6238 SHA-1 seed in Base32: a test key, not anyone's secret.
     const SEED: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
@@ -498,6 +546,54 @@ mod tests {
         for (text, problem) in cases {
             assert_eq!(parse(&text).err(), Some(problem), "{text}");
         }
+    }
+
+    #[test]
+    fn a_refused_query_leaves_nothing_it_decoded() {
+        let too_many = format!(
+            "secret={SEED}{}",
+            (0..40)
+                .map(|index| format!("&a{index}=b"))
+                .collect::<String>()
+        );
+        for (query, problem) in [
+            (format!("secret={SEED}&issuer=%4"), CodeProblem::Malformed),
+            (format!("secret={SEED}&%ZZ=x"), CodeProblem::Malformed),
+            (too_many, CodeProblem::Malformed),
+            (
+                format!("secret={SEED}&Secret=x"),
+                CodeProblem::RepeatedParameter,
+            ),
+        ] {
+            let mut parameters = Vec::new();
+            assert_eq!(
+                read_query_parameters(&query, &mut parameters),
+                Err(problem),
+                "{query}"
+            );
+            assert!(!parameters.is_empty(), "{query}");
+            assert!(
+                parameters
+                    .iter()
+                    .all(|(name, value)| name.is_empty() && value.is_empty()),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_broken_escape_wipes_what_was_decoded() {
+        for text in ["fake-secret%4", "fake-secret%G0", "fake%2Dsecret%"] {
+            let mut decoded = Vec::with_capacity(text.len());
+            assert_eq!(decode_escapes(text.as_bytes(), true, &mut decoded), None);
+            assert!(decoded.is_empty(), "{text}");
+            assert!(spare_capacity_is_zero(&mut decoded), "{text}");
+            assert_eq!(percent_decode(text, true), None, "{text}");
+        }
+        assert_eq!(
+            percent_decode("fake%2Dsecret+x", true).as_deref(),
+            Some("fake-secret x")
+        );
     }
 
     #[test]
