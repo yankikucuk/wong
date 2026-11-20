@@ -119,7 +119,7 @@ pub fn stale_files(present: &[String], wanted: &BTreeSet<String>) -> Vec<String>
 
 /// Whether `bytes` begin like a PNG file: the only format the cache
 /// stores, checked again whenever a file is read back.
-pub fn is_png(bytes: &[u8]) -> bool {
+fn is_png(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x89PNG\r\n\x1a\n")
 }
 

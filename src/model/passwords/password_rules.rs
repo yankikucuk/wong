@@ -26,6 +26,12 @@ pub const RULES_LIMIT: usize = 1024;
 /// hostile `minlength: 999999999999` can neither overflow an allocation
 /// nor make the generator draw for minutes.
 pub const LENGTH_LIMIT: usize = 128;
+/// The most `required` lines kept.
+const REQUIRED_LIMIT: usize = 8;
+
+/// Apple's `special` class: printable ASCII punctuation (the space is
+/// left out, a generated password never holds one).
+pub const SPECIAL: &str = "-~!@#$%^&*_+=`|(){}[:;\"'<>,.?]/\\";
 
 /// A whole number of digits, cut to [`LENGTH_LIMIT`]; `None` when it is
 /// not one. Digits too many for any integer type are the limit too.
@@ -41,16 +47,25 @@ fn bounded_length(text: &str) -> Option<usize> {
             .min(LENGTH_LIMIT),
     )
 }
-/// The most `required` lines kept.
-const REQUIRED_LIMIT: usize = 8;
-
-/// Apple's `special` class: printable ASCII punctuation (the space is
-/// left out, a generated password never holds one).
-pub const SPECIAL: &str = "-~!@#$%^&*_+=`|(){}[:;\"'<>,.?]/\\";
 
 /// Every printable ASCII character but the space.
 fn ascii_printable() -> CharacterSet {
     CharacterSet::of(&(0x21u8..=0x7e).map(char::from).collect::<String>())
+}
+
+/// The printable ASCII characters (the space excluded) of `text`: what
+/// the generator can use from a set the page wrote out itself.
+fn printable_set(text: &str) -> CharacterSet {
+    let kept: String = text
+        .chars()
+        .filter(|character| ('\u{21}'..='\u{7e}').contains(character))
+        .collect();
+    CharacterSet::of(&kept)
+}
+
+/// The characters of a pattern's `\w`: ASCII letters, digits and `_`.
+fn word_characters() -> String {
+    format!("{LOWERCASE}{UPPERCASE}{DIGITS}_")
 }
 
 /// What a `passwordrules` attribute says.
@@ -60,8 +75,11 @@ pub struct PasswordRules {
     pub required: Vec<CharacterSet>,
     /// The union of the `allowed` lines.
     pub allowed: CharacterSet,
+    /// `max-consecutive`: the longest run of one character allowed.
     pub max_consecutive: Option<usize>,
+    /// `minlength`, cut to [`LENGTH_LIMIT`].
     pub min_length: Option<usize>,
+    /// `maxlength`, cut to [`LENGTH_LIMIT`].
     pub max_length: Option<usize>,
 }
 
@@ -197,11 +215,7 @@ fn read_custom_class(reader: &mut Reader) -> CharacterSet {
         }
         characters.push(character);
     }
-    let kept: String = characters
-        .chars()
-        .filter(|character| ('\u{21}'..='\u{7e}').contains(character))
-        .collect();
-    CharacterSet::of(&kept)
+    printable_set(&characters)
 }
 
 /// A named class; unknown names are empty.
@@ -223,7 +237,9 @@ fn named_class(name: &str) -> CharacterSet {
 pub struct PatternRule {
     /// The characters it allows; `None` for `.` (any).
     pub alphabet: Option<CharacterSet>,
+    /// The count's lower bound, cut to [`LENGTH_LIMIT`].
     pub min_length: usize,
+    /// The count's upper bound, cut likewise; `None` for `+`, `*` or `{n,}`.
     pub max_length: Option<usize>,
 }
 
@@ -254,8 +270,7 @@ fn pattern_class(body: &str) -> Option<(Option<CharacterSet>, &str)> {
         return Some((Some(CharacterSet::of(DIGITS)), rest));
     }
     if let Some(rest) = body.strip_prefix(r"\w") {
-        let word = format!("{LOWERCASE}{UPPERCASE}{DIGITS}_");
-        return Some((Some(CharacterSet::of(&word)), rest));
+        return Some((Some(CharacterSet::of(&word_characters())), rest));
     }
     if let Some(rest) = body.strip_prefix('.') {
         return Some((None, rest));
@@ -282,12 +297,7 @@ fn bracket_members(members: &str) -> Option<CharacterSet> {
             let escaped = *characters.get(index + 1)?;
             match escaped {
                 'd' => set.push_str(DIGITS),
-                'w' => {
-                    set.push_str(LOWERCASE);
-                    set.push_str(UPPERCASE);
-                    set.push_str(DIGITS);
-                    set.push('_');
-                }
+                'w' => set.push_str(&word_characters()),
                 '-' | '\\' | '.' | '_' | '@' | '!' | '#' | '$' | '%' | '&' | '*' => {
                     set.push(escaped)
                 }
@@ -309,11 +319,7 @@ fn bracket_members(members: &str) -> Option<CharacterSet> {
         set.push(character);
         index += 1;
     }
-    let printable: String = set
-        .chars()
-        .filter(|character| ('\u{21}'..='\u{7e}').contains(character))
-        .collect();
-    let set = CharacterSet::of(&printable);
+    let set = printable_set(&set);
     (!set.is_empty()).then_some(set)
 }
 

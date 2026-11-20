@@ -23,12 +23,16 @@ pub struct Shortcut {
     /// The key's character without Shift (lowercase letters; AppKit's
     /// private-use characters for arrows and function keys).
     pub key: String,
+    /// ⌘ is held. Each modifier is left out of the stored JSON when off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command: bool,
+    /// ⇧ is held.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shift: bool,
+    /// ⌥ is held.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub option: bool,
+    /// ⌃ is held.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub control: bool,
 }
@@ -52,6 +56,7 @@ const SPECIAL_KEYS: [(char, &str); 15] = [
     ('\t', "⇥"),
     (' ', "Space"),
 ];
+/// `NSF1FunctionKey` and `NSF20FunctionKey`: the range of F-keys.
 const FUNCTION_KEY_F1: u32 = 0xF704;
 const FUNCTION_KEY_F20: u32 = 0xF717;
 
@@ -88,13 +93,14 @@ impl Shortcut {
     }
 }
 
+/// Whether `key` is one of AppKit's F1…F20 characters.
 fn is_function_key(key: char) -> bool {
     (FUNCTION_KEY_F1..=FUNCTION_KEY_F20).contains(&(key as u32))
 }
 
 /// How `key` reads in a menu: special keys as symbols, F-keys as "F5",
 /// letters in upper case.
-pub fn key_symbol(key: &str) -> String {
+fn key_symbol(key: &str) -> String {
     let mut characters = key.chars();
     let (Some(character), None) = (characters.next(), characters.next()) else {
         return key.to_uppercase();
@@ -130,7 +136,10 @@ pub fn command_key(action: &str, tag: isize) -> String {
 /// extra shortcuts per command.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Overrides {
+    /// By [`command_key`]: the shortcut that replaces the built-in one,
+    /// or `None` when the user removed it.
     pub commands: BTreeMap<String, Option<Shortcut>>,
+    /// By [`command_key`]: shortcuts that work beside the main one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, Vec<Shortcut>>,
 }
@@ -162,9 +171,7 @@ impl Overrides {
             self.commands.insert(command.to_string(), shortcut);
         }
     }
-}
 
-impl Overrides {
     /// The extra shortcuts of `command`.
     pub fn extras(&self, command: &str) -> &[Shortcut] {
         self.extra.get(command).map_or(&[], Vec::as_slice)
@@ -268,7 +275,9 @@ struct ShortcutsFile {
     overrides: Overrides,
 }
 
+/// The `kind` every shortcuts file carries, so another JSON file is refused.
 const FILE_KIND: &str = "wong-shortcuts";
+/// The format this build writes and the newest it reads.
 const FILE_VERSION: u32 = 1;
 
 /// The user's set as file text (Settings > Shortcuts > Export…).

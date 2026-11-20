@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use super::login::{LoginId, LoginMetadata};
 use super::origin::Origin;
+use super::page_messages::USERNAME_LIMIT;
 use super::secret::{Secret, wipe, wipe_string};
 
 /// The format this build writes.
@@ -48,9 +49,6 @@ pub const SECRET_LIMIT: usize = 8 * 1024;
 /// The largest generic attribute wong reads; its own are a few hundred
 /// bytes.
 pub const METADATA_LIMIT: usize = 4 * 1024;
-
-/// The longest user name kept.
-pub const USERNAME_LIMIT: usize = 512;
 
 /// The item's description, shown in Keychain Access as its kind.
 pub const ITEM_DESCRIPTION: &str = "wong web login";

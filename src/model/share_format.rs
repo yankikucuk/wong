@@ -14,7 +14,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::site_styles::{Boost, SiteStyle, is_safe_selector};
+use crate::model::site_styles::{
+    ADJUSTMENT_RANGE, Boost, MAXIMUM_ZAPS, SiteStyle, is_safe_selector,
+};
 use crate::model::workspace_themes::Theme;
 
 /// What a site's Boost looks like in a shared file: everything but the
@@ -34,10 +36,12 @@ pub const EXTENSION: &str = "wong";
 /// One shared tab.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SharedTab {
+    /// An http or https address; anything else is dropped on import.
     pub address: String,
     /// The user's own name for it, if any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
+    /// Pinned in the window it was shared from.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
     /// The folder it is in, by name, inside a shared workspace.
@@ -49,6 +53,7 @@ pub struct SharedTab {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Shared {
+    /// A workspace with its look and its tabs.
     Workspace {
         name: String,
         #[serde(default)]
@@ -59,31 +64,30 @@ pub enum Shared {
         theme: Option<Theme>,
         tabs: Vec<SharedTab>,
     },
-    Folder {
-        name: String,
-        tabs: Vec<SharedTab>,
-    },
-    SplitView {
-        tabs: Vec<SharedTab>,
-    },
-    Boost {
-        site: String,
-        style: SiteStyle,
-    },
+    /// A tab folder and its tabs.
+    Folder { name: String, tabs: Vec<SharedTab> },
+    /// The tabs of a split view, two to four.
+    SplitView { tabs: Vec<SharedTab> },
+    /// One site's Boost and Zaps, without its own CSS.
+    Boost { site: String, style: SiteStyle },
 }
 
-/// The whole file.
+/// The whole file: the format [`VERSION`] it was written in, and what
+/// it shares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShareFile {
-    pub version: u32,
-    pub shared: Shared,
+struct ShareFile {
+    version: u32,
+    shared: Shared,
 }
 
 /// Why a file cannot be imported.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ImportError {
+    /// Not JSON, or not the shape of a shared file.
     NotAShareFile,
+    /// Written by a newer wong, in a format this one does not know.
     TooNew,
+    /// Nothing usable was left once the file was cleaned.
     Empty,
 }
 
@@ -127,9 +131,18 @@ pub fn read(text: &str) -> Result<Shared, ImportError> {
             site: site.trim().to_ascii_lowercase(),
             style: SiteStyle {
                 boost: Boost {
-                    brightness: style.boost.brightness.clamp(-50, 50),
-                    contrast: style.boost.contrast.clamp(-50, 50),
-                    saturation: style.boost.saturation.clamp(-50, 50),
+                    brightness: style
+                        .boost
+                        .brightness
+                        .clamp(-ADJUSTMENT_RANGE, ADJUSTMENT_RANGE),
+                    contrast: style
+                        .boost
+                        .contrast
+                        .clamp(-ADJUSTMENT_RANGE, ADJUSTMENT_RANGE),
+                    saturation: style
+                        .boost
+                        .saturation
+                        .clamp(-ADJUSTMENT_RANGE, ADJUSTMENT_RANGE),
                     css: String::new(),
                     ..style.boost
                 },
@@ -137,7 +150,7 @@ pub fn read(text: &str) -> Result<Shared, ImportError> {
                     .zaps
                     .into_iter()
                     .filter(|selector| is_safe_selector(selector))
-                    .take(crate::model::site_styles::MAXIMUM_ZAPS)
+                    .take(MAXIMUM_ZAPS)
                     .collect(),
             },
         },
@@ -148,6 +161,9 @@ pub fn read(text: &str) -> Result<Shared, ImportError> {
     Ok(shared)
 }
 
+/// Whether nothing worth importing is left: a workspace needs a name
+/// (it may start without tabs), a folder a tab, a split view two tabs and
+/// a Boost a site and a look.
 fn is_empty(shared: &Shared) -> bool {
     match shared {
         Shared::Workspace { name, .. } => name.is_empty(),

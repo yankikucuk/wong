@@ -107,7 +107,14 @@ pub fn relative_resource_path(path: &str) -> Option<String> {
     if path.is_empty() || path.contains(['\\', '\0', '?', '#']) || path.contains("://") {
         return None;
     }
-    let mut parts: Vec<&str> = Vec::new();
+    walk_path(Vec::new(), path)
+}
+
+/// Walks the `/`-separated parts of `path` down from the folder `parts`
+/// (relative to the extension's root): `.` and empty parts stay, `..`
+/// goes up one. `None` when that would leave the root, or when nothing
+/// is left to name a file.
+fn walk_path<'a>(mut parts: Vec<&'a str>, path: &'a str) -> Option<String> {
     for part in path.split('/') {
         match part {
             "" | "." => {}
@@ -506,17 +513,8 @@ pub fn resolve_import(importer: &str, specifier: &str) -> Option<String> {
         return relative_resource_path(from_root);
     }
     let folder = importer.rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
-    for part in specifier.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            name => parts.push(name),
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    walk_path(parts, specifier)
 }
 
 // MARK: The cache
@@ -526,6 +524,7 @@ pub fn resolve_import(importer: &str, specifier: &str) -> Option<String> {
 pub struct FileStamp {
     /// Relative to the extension's resource (empty for a `.zip` itself).
     pub path: String,
+    /// Size in bytes.
     pub size: u64,
     /// Modification time in nanoseconds since 1970.
     pub modified_nanoseconds: u128,

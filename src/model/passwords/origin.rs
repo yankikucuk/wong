@@ -167,7 +167,7 @@ fn parse_port(port: &str) -> Option<Option<u16>> {
 /// A host in the form origins are compared in, or `None` when it is not a
 /// host name or IP address. IPv6 addresses come back in brackets, with or
 /// without them on the way in (`WKSecurityOrigin` leaves them out).
-pub fn normalize_host(host: &str) -> Option<String> {
+fn normalize_host(host: &str) -> Option<String> {
     let host = host.trim();
     if host.starts_with('[') || host.contains(':') {
         return normalize_ipv6(host);

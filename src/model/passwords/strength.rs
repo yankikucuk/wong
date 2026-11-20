@@ -110,7 +110,7 @@ fn unleet(character: char) -> char {
 /// upper case 26, digits 10, ASCII symbols 33, anything else 100), except
 /// one that repeats the one before or continues a run (`abc`, `321`),
 /// which adds one bit. Reads the password in place, copying nothing.
-pub fn estimated_bits(password: &str) -> f64 {
+fn estimated_bits(password: &str) -> f64 {
     let pool = pool_size(password) as f64;
     let mut bits = 0.0;
     let mut previous: Option<char> = None;

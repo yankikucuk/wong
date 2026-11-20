@@ -16,9 +16,12 @@ use super::secret::{Secret, wipe_string};
 
 /// The largest message read; a login form's report is far smaller.
 pub const MESSAGE_LIMIT: usize = 16 * 1024;
-/// The longest user name, password and form action accepted.
+/// The longest user name accepted, in bytes. Imports and the Keychain
+/// items wong reads back hold user names to the same limit.
 pub const USERNAME_LIMIT: usize = 512;
+/// The longest password accepted, in bytes.
 pub const PASSWORD_LIMIT: usize = 4096;
+/// The longest form action accepted, in bytes.
 pub const ACTION_LIMIT: usize = 2048;
 /// The largest coordinate a field's rectangle may have, in points.
 const COORDINATE_LIMIT: f64 = 100_000.0;
@@ -26,9 +29,13 @@ const COORDINATE_LIMIT: f64 = 100_000.0;
 /// Where a field is, in the top-level page's viewport, in CSS points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldRect {
+    /// The left edge.
     pub x: f64,
+    /// The top edge (CSS coordinates grow downwards).
     pub y: f64,
+    /// Never negative.
     pub width: f64,
+    /// Never negative.
     pub height: f64,
 }
 
@@ -67,8 +74,9 @@ pub enum PageMessage {
 /// What a new-password field says about the password it takes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldRules {
-    /// `maxlength` and `minlength`, when set and sensible.
+    /// `maxlength`, when set and from 1 to [`PASSWORD_LIMIT`].
     pub max_length: Option<usize>,
+    /// `minlength`, under the same rule.
     pub min_length: Option<usize>,
     /// The `pattern` attribute, when it has one (cut at [`RULES_LIMIT`]
     /// characters; a longer one is kept as "unreadable").
@@ -100,6 +108,8 @@ impl FieldRules {
     }
 }
 
+/// A message as the script posts it, before any check: every field a
+/// message of any kind may have, and nothing else.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawMessage {
@@ -124,6 +134,7 @@ struct RawMessage {
     passkey: bool,
 }
 
+/// A new-password field's attributes, as posted.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRules {
@@ -137,6 +148,7 @@ struct RawRules {
     passwordrules: Option<String>,
 }
 
+/// A field's rectangle, as posted.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRect {
@@ -168,6 +180,9 @@ pub fn parse(mut body: String) -> Option<PageMessage> {
     message
 }
 
+/// A submitted login form. The password is required; a message over any
+/// limit, or with control characters in the user name, is refused and
+/// the password it carried is wiped.
 fn capture(raw: &mut RawMessage) -> Option<PageMessage> {
     let username = raw.username.take().unwrap_or_default();
     let password = raw.password.take()?;
@@ -190,6 +205,8 @@ fn capture(raw: &mut RawMessage) -> Option<PageMessage> {
     })
 }
 
+/// A focused field. It never carries a user name or a password, and only
+/// a password field may come with new-password rules.
 fn focus(raw: &RawMessage) -> Option<PageMessage> {
     // The script says which kind of field it was; anything else is not
     // a message of wong's script.
@@ -251,6 +268,8 @@ fn field_rules(raw: &RawRules) -> FieldRules {
     }
 }
 
+/// The notice that the page has a login form: it may carry the form
+/// action and nothing else.
 fn login_form(raw: &RawMessage) -> Option<PageMessage> {
     let carries_more = raw.username.is_some()
         || raw.password.is_some()

@@ -79,12 +79,15 @@ impl LockTimeout {
 
 /// A source of monotonic time.
 pub trait Clock {
+    /// The current time. Monotonic, so changing the Mac's clock can
+    /// neither stretch nor end an unlock.
     fn now(&self) -> Instant;
 }
 
-/// Asks the person at the Mac to prove they are its owner. `done` is
-/// called once, on the main thread, with whether they passed.
+/// Asks the person at the Mac to prove they are its owner.
 pub trait Authenticator {
+    /// Shows the system prompt with `reason`; `done` is called once, on
+    /// the main thread, with whether they passed.
     fn authenticate(&self, reason: &str, done: Box<dyn FnOnce(bool)>);
 }
 
@@ -127,16 +130,10 @@ impl LockState {
 
     /// A request for a password at `now`.
     pub fn request(&mut self, now: Instant, timeout: LockTimeout) -> Access {
-        if self.asking {
-            return Access::Busy;
-        }
-        if self.is_unlocked(now, timeout) {
+        if !self.asking && self.is_unlocked(now, timeout) {
             return Access::Granted;
         }
-        self.asking = true;
-        Access::Ask(Ticket {
-            generation: self.generation,
-        })
+        self.request_fresh()
     }
 
     /// A request that must authenticate now, unlocked or not ("every
@@ -203,9 +200,7 @@ impl<C: Clock + 'static, A: Authenticator> LockGate<C, A> {
     /// the gate was locked meanwhile, or another prompt is on screen.
     /// `reason` is the sentence the system prompt shows.
     pub fn with_access(&self, reason: &str, then: impl FnOnce(bool) + 'static) {
-        let now = self.clock.now();
-        let access = self.state.borrow_mut().request(now, self.timeout.get());
-        self.answer(access, reason, move |granted| then(granted.is_some()));
+        self.with_access_noting_prompt(reason, move |granted| then(granted.is_some()));
     }
 
     /// Like [`Self::with_access`], and says how the request went through:

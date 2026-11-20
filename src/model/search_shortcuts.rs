@@ -382,7 +382,7 @@ impl ShortcutDraft {
 /// `_` or `.` (letters of any script). The check runs before lower
 /// casing, so a letter that lower-cases into two characters (Turkish
 /// `İ`) is still judged as typed.
-pub fn normalized_trigger(typed: &str) -> Option<String> {
+fn normalized_trigger(typed: &str) -> Option<String> {
     let typed = typed.trim();
     let bare = typed.strip_prefix(BANG).unwrap_or(typed);
     let usable = !bare.is_empty()
@@ -468,7 +468,7 @@ fn is_user_id(id: &str) -> bool {
 }
 
 /// A new id for a shortcut the user makes, from a fresh UUID.
-pub fn user_id(uuid: &str) -> String {
+fn user_id(uuid: &str) -> String {
     format!("{USER_PREFIX}{}", uuid.to_ascii_lowercase())
 }
 

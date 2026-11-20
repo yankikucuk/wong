@@ -22,7 +22,7 @@ pub struct ZipEntry {
 }
 
 /// Why an archive's listing was refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZipListingError {
     /// No end-of-central-directory record: not a zip archive.
     NotAZip,
@@ -52,11 +52,11 @@ fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
 pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipListingError> {
     let end = find_end_record(bytes).ok_or(ZipListingError::NotAZip)?;
     let unsupported = ZipListingError::Unsupported;
-    let disk = read_u16(bytes, end + 4).ok_or(unsupported.clone())?;
-    let directory_disk = read_u16(bytes, end + 6).ok_or(unsupported.clone())?;
-    let count = read_u16(bytes, end + 10).ok_or(unsupported.clone())?;
-    let directory_size = read_u32(bytes, end + 12).ok_or(unsupported.clone())?;
-    let directory_offset = read_u32(bytes, end + 16).ok_or(unsupported.clone())?;
+    let disk = read_u16(bytes, end + 4).ok_or(unsupported)?;
+    let directory_disk = read_u16(bytes, end + 6).ok_or(unsupported)?;
+    let count = read_u16(bytes, end + 10).ok_or(unsupported)?;
+    let directory_size = read_u32(bytes, end + 12).ok_or(unsupported)?;
+    let directory_offset = read_u32(bytes, end + 16).ok_or(unsupported)?;
     if disk != 0
         || directory_disk != 0
         || count == u16::MAX
@@ -71,15 +71,15 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipListingError> {
         if read_u32(bytes, position) != Some(CENTRAL_DIRECTORY_HEADER) {
             return Err(unsupported);
         }
-        let made_by_host = *bytes.get(position + 5).ok_or(unsupported.clone())?;
-        let name_length = read_u16(bytes, position + 28).ok_or(unsupported.clone())? as usize;
-        let extra_length = read_u16(bytes, position + 30).ok_or(unsupported.clone())? as usize;
-        let comment_length = read_u16(bytes, position + 32).ok_or(unsupported.clone())? as usize;
-        let external = read_u32(bytes, position + 38).ok_or(unsupported.clone())?;
+        let made_by_host = *bytes.get(position + 5).ok_or(unsupported)?;
+        let name_length = read_u16(bytes, position + 28).ok_or(unsupported)? as usize;
+        let extra_length = read_u16(bytes, position + 30).ok_or(unsupported)? as usize;
+        let comment_length = read_u16(bytes, position + 32).ok_or(unsupported)? as usize;
+        let external = read_u32(bytes, position + 38).ok_or(unsupported)?;
         let name_start = position + HEADER_SIZE;
         let name = bytes
             .get(name_start..name_start + name_length)
-            .ok_or(unsupported.clone())?;
+            .ok_or(unsupported)?;
         let mode = external >> 16;
         listed.push(ZipEntry {
             name: String::from_utf8_lossy(name).into_owned(),

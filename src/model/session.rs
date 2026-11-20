@@ -12,8 +12,9 @@
 //! `services::session_store` reads and writes the file.
 //!
 //! A plain tab is still written as a bare address string, the format used
-//! before pinning existed, so older files load unchanged; only pinned or
-//! muted tabs are written as small objects.
+//! before pinning existed, so older files load unchanged; only a tab that
+//! carries more (pinned, muted, in a split view, named, in a folder, an
+//! Essential, or with a home address) is written as a small object.
 //!
 //! With workspaces (decision 37) a window also records which workspace its
 //! tabs belong to and keeps the tabs of its other workspaces; both fields
@@ -38,6 +39,7 @@ pub const MAXIMUM_TABS_PER_WORKSPACE: usize = 2000;
 /// All saved windows, front to back.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
+    /// Front to back.
     pub windows: Vec<WindowSession>,
 }
 
@@ -45,12 +47,15 @@ pub struct Session {
 /// tab, and the tabs of its other workspaces.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSession {
+    /// The shown workspace's tabs, in order.
     pub tabs: Vec<SavedTab>,
+    /// The index in `tabs` of the selected tab.
     pub selected: usize,
     /// The workspace `tabs` belong to; empty in files from before
     /// workspaces (the first workspace then).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub workspace: String,
+    /// The tabs of the window's other workspaces, one entry each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_workspaces: Vec<WorkspaceTabs>,
     /// The window's tab folders (decision 39), for all of its workspaces;
@@ -62,8 +67,11 @@ pub struct WindowSession {
 /// One tab folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedFolder {
+    /// What `SavedTab::folder` names.
     pub id: String,
+    /// As the user named it.
     pub name: String,
+    /// Closed in the sidebar; left out of the file when open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
 }
@@ -71,8 +79,11 @@ pub struct SavedFolder {
 /// The tabs a window keeps for a workspace it does not show.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceTabs {
+    /// The workspace's id.
     pub workspace: String,
+    /// Its tabs, in order.
     pub tabs: Vec<SavedTab>,
+    /// The index in `tabs` of the tab it shows when switched to.
     pub selected: usize,
 }
 
@@ -80,8 +91,11 @@ pub struct WorkspaceTabs {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "SavedTabFormat", into = "SavedTabFormat")]
 pub struct SavedTab {
+    /// The address the tab shows, opened again on restore.
     pub address: String,
+    /// In the pinned group at the front of the list.
     pub pinned: bool,
+    /// Its sound was switched off.
     pub muted: bool,
     /// Part of its workspace's split view (decision 38); the group is the
     /// marked tabs in tab order.
@@ -99,7 +113,7 @@ pub struct SavedTab {
 }
 
 impl SavedTab {
-    /// An ordinary tab: not pinned, not muted.
+    /// An ordinary tab: its address and nothing else.
     pub fn plain(address: impl Into<String>) -> SavedTab {
         SavedTab {
             address: address.into(),
@@ -113,7 +127,10 @@ impl SavedTab {
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum SavedTabFormat {
+    /// An ordinary tab: only its address.
     Address(String),
+    /// A tab with more to keep; every field but the address is left out
+    /// when it holds its default.
     Detailed {
         address: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
