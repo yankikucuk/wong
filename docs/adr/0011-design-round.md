@@ -82,3 +82,15 @@ work; their order is decided with the owner.
 
 - The downloads button opens the downloads panel since ADR 0034
   (step S6); `toolbar::downloads_menu` is gone.
+- **2026-11-20.** The sidebar can be dragged between 180 and 420 points
+  wide (`window_layout::SIDEBAR_MINIMUM_WIDTH` / `SIDEBAR_MAXIMUM_WIDTH`,
+  248 by default). The shield is inside the address field (ADR 0029),
+  not in the sidebar's top row. The sidebar's footer has the library and
+  extension buttons at its leading end, the workspace switcher in the
+  middle and downloads at the trailing end (`sidebar_controls.rs`); New
+  Tab is the last row of the tab list (`tab_views/sidebar.rs`).
+- **Site icons are kept on disk** since ADR 0034 (step S5): icons of
+  bookmarked sites and saved tabs are cached in
+  `~/Library/Application Support/wong/site-icons/`
+  (`services/site_icon_store.rs`, `model::site_icon_cache`), pruned when
+  no bookmark or tab uses the site, and removed with the site's data.

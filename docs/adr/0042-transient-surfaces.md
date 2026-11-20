@@ -177,3 +177,11 @@ of white space are one space.
   fields and scrolling.
 - **A counter outside the well** (Chrome's layout). It would make the
   bar longer and read as a separate control; inside the well it reads as part of the search.
+
+## Later changes (2026-11-20)
+
+- The colour values this record names (the surface, inner card, rim,
+  keycap and capsule shades) are written in
+  `src/ui/design/theme/dark.rs` and `light.rs` since
+  [ADR 0045](0045-one-file-per-colour-mode.md); `design::palette` pairs
+  them by name. Every value stayed as it was.

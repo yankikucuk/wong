@@ -49,3 +49,19 @@ decisions 29 and 30). Notes on how each is built and why:
   ADR 0011, the new tab page still does not), no history in private
   windows; it counts as an empty tab for the address field, focus,
   sessions and closed tabs.
+
+## Later changes (2026-11-20)
+
+- **Find in page** counts its matches since ADR 0042 ("Find bar"): a
+  script in wong's own content world counts them
+  (`ui/browser_window/assets/find_matches.js`, `model::find_matches`)
+  and the bar shows "3 / 12".
+- **Sessions** restore `file://` addresses too (ADR 0031), and the limit
+  is now 2,000 tabs per workspace (`model::session::MAXIMUM_TABS_PER_WORKSPACE`;
+  ADR 0035, F04), since restored tabs sleep until shown.
+- **Location** is set in Settings > Websites since the Settings redesign
+  (ADR 0040), not in Privacy.
+- **New tab page.** Redesigned in ADR 0041: a clock, a search field and
+  six favourites (the first top-level bookmarks), recently visited sites
+  off until switched on, and the site's own icon from wong's icon cache
+  (`wong://start/api/icon`), still without a request of its own.

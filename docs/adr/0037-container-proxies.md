@@ -276,3 +276,9 @@ setting and are therefore not exempt. Settings shows such a proxy as
 `HTTP 127.0.0.1:4444 · .i2p .ygg`. Checked with a uniquely named debug
 build against i2pd: youtube.com loaded directly and excodes.i2p through
 the proxy, without the http warning, in the same container.
+
+## Later changes (2026-11-20)
+
+- **Proxy…** opens wong's own dialog window since ADR 0043
+  (`dialogs/proxy_dialog.rs`, `design::dialog_window::Dialog`), not a
+  system alert.

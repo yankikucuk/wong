@@ -36,3 +36,13 @@ Separate cookies per workspace (Zen's containers) were added the same day
 as their own feature: see ADR 0015.
 
 Known limit: web extensions only see the tabs of the shown workspace.
+
+## Later changes (2026-11-20)
+
+- Workspaces pick from about sixty icons shared with containers
+  (`model::icons::SYMBOLS`, ADR 0038), not twelve.
+- The switcher is a row of marks (a bar for the shown workspace, dots
+  for the others) since ADR 0034, with the shown workspace's name in the
+  label row above the tabs (`tab_views/sidebar.rs`, `rebuild_workspaces`).
+- Pinned tabs still belong to their workspace; Essentials, shared by
+  every workspace, were added in ADR 0021.

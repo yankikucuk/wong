@@ -199,3 +199,13 @@ third-party macOS apps (see KNOWN-ISSUES).
   GitHub and Gmail use it for their own (Help > Keyboard Shortcuts opens
   the list instead); a Vim-style single-key mode, which the owner did not
   choose (option 9 on the decision page).
+
+## Later changes (2026-11-20)
+
+- Sizes changed since: the pinned tile is 40 points (34 in Compact,
+  decision 55, `sidebar_metrics.rs`); suggestion rows are 38 points
+  (`address_suggestions.rs`); the ⌘L palette's input row is 50 points
+  and the palette is a transient surface, not glass (ADR 0034, ADR 0042,
+  `address_palette.rs`); `control_size::FIELD` became the function
+  `control_size::field()`, which follows the density; the new tab page
+  shows six favourites (ADR 0041).

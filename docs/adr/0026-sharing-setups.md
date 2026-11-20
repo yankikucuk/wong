@@ -31,3 +31,10 @@ kinds; wong writes its own small format.
 - Verified: an exported workspace imported back as a new workspace with
   its three tabs; a split view file with a `file://` entry imported as a
   two-tab split view.
+
+## Later changes (2026-11-20)
+
+- A Boost's own CSS is never shared (decision 46 audit): exports leave
+  it out and imports drop it, because on someone else's site it could
+  read form values or draw a fake overlay. Colours, sliders and hidden
+  elements still travel (`model::share_format::shareable_style`).

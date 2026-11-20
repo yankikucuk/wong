@@ -109,3 +109,9 @@ listed in `KNOWN-ISSUES.md`.
 - **Tested logic, untried click.** The state rules are unit tested. The
   real button has not been pressed during development, because it would
   change the owner's default browser; that first press is the owner's.
+
+## Later changes (2026-11-20)
+
+- Extensions can pin, mute and read the pinned and muted state of tabs
+  since [ADR 0044](0044-extension-glue.md). Picture-in-picture is still
+  not available (`docs/KNOWN-ISSUES.md`).

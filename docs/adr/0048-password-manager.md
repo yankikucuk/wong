@@ -842,3 +842,9 @@ a copy of the bundled release binary started with `-AppleLanguages
 '(en)'`: one empty New Tab, no search. A subdomain refused could be shown
 by the model's tests only: the test certificate is accepted for
 `127.0.0.1` and `localhost`, which have no subdomains.
+
+## Later changes (2026-11-20)
+
+- The Edit… dialog's rows now read "Containers: Offer in every
+  container and private windows" and "Subdomains: Also offer on sites
+  under {host}"; "All containers" remains the tag in the list.

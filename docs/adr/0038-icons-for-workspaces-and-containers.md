@@ -119,3 +119,6 @@ an icon from the same grid, drawn in the container's colour.
   wong's own dialog window, whose cancelling button carries Escape as
   its own key equivalent in every language, so no dialog keeps the old
   behaviour.
+- The note that a dialog built from a system alert has no object of its
+  own no longer applies: since ADR 0043 every dialog is wong's own window
+  (`design::dialog_window`).

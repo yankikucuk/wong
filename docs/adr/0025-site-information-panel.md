@@ -23,3 +23,10 @@ keeps about the shown site.
   a container workspace clears its own jar and leaves the shared one
   alone; then the page reloads. Checked with an httpbin.org test cookie:
   present before, gone after.
+
+## Later changes (2026-11-20)
+
+- The panel is no longer a popover: since ADR 0034 (step S6) it is a
+  `design::panel` inside the window over a corner of the page card
+  (`browser_window/site_panel.rs`, `floating_panel.rs`). Its items read
+  "Boost this site…" and "Remove cookies and data…".

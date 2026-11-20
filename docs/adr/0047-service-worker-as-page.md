@@ -142,7 +142,7 @@ row with the redesign's switch. Off, the row explains that the
 background runs as a service worker, where a WebSocket stops the
 extension. A refused extension says "Background stays a service worker:
 it uses …". The switch is `ExtensionEntry::background_as_page` in
-`extensions.json`, `#[serde(default = true)]`, so entries saved before it
+`extensions.json`, `#[serde(default = "background_as_page_by_default")]` (true), so entries saved before it
 existed get the workaround. Changing it unloads the extension and loads
 it again from the folder that now applies. Only design components are
 used; no colour is written outside the theme files.

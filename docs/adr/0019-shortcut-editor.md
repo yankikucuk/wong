@@ -39,3 +39,10 @@ owner.
   (fixed while building the command palette, ADR 0022). Recorded shortcuts
   are exact keys of the user's keyboard, so adaptation is turned off for
   those items, and turned back on when they are reset.
+
+## Later changes (2026-11-20)
+
+- The example "Tab 1…8" is out of date: ⌘1 to ⌘9 are hidden menu items
+  now (`app/main_menu.rs`), and hidden items are not editable
+  (`menu_shortcuts.rs`, `is_editable`). Commands that share an action
+  are still told apart by their tag.

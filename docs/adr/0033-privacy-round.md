@@ -103,3 +103,12 @@ local test pages:
 - Local addresses over plain http were not tried in the packaged app
   (`KNOWN-ISSUES.md`). Since ADR 0036 they are allowed by wong's own
   rule, which does not depend on the build.
+
+## Later changes (2026-11-20)
+
+- **"No passwords are kept" was reversed** by decision 80: wong has a
+  built-in password manager since 2026-11-19 (ADR 0048), with two-step
+  verification codes (ADR 0049). Logins are kept in the macOS Keychain on
+  this Mac only, behind wong's own lock, and are never sent anywhere.
+  Passkeys are still not supported. The other decisions of this record
+  stand.

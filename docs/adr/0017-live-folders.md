@@ -40,3 +40,10 @@ feature where wong makes network requests of its own.
   with the workspace they belong to; deleting the workspace deletes them.
 - **Settings.** Settings > Privacy > Live folders lists each folder with
   the exact address wong requests and a Remove button.
+
+## Later changes (2026-11-20)
+
+- The ephemeral, cookie-less session is shared by all of wong's own
+  requests since ADR 0033 (`services/own_requests.rs`);
+  `live_folder_fetch.rs` goes through it. Redirects are followed only to
+  https on the same host and port.

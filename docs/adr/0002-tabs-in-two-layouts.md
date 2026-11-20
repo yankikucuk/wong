@@ -45,3 +45,13 @@ and can switch at any time (project decision 6).
   scripts (`make_tab`): blocking rules are switched per site on that
   controller, and a shared one let the pop-up's site turn blocking off in
   its opener (decision 46).
+- **2026-11-20: links a page's script opens after a ⌘-click or
+  middle-click.** A plain link clicked with ⌘ or the middle button opens
+  in a background tab, but many sites answer the click in script
+  (`location.href = …`, `window.open(…)`), and WebKit reports that
+  navigation without the modifier. The window now remembers the last
+  ⌘-click or middle-click on a page (`browser_window/modified_clicks.rs`,
+  an AppKit event monitor), and a top-level `GET` navigation or
+  `window.open` from that page within one second opens in a background
+  tab (`model::modified_click`, tested; used by `navigation.rs` and
+  `site_settings_views.rs`).

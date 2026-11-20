@@ -24,3 +24,10 @@ gradient of its own colours over the window background.
   colour wheel with dots; wong keeps to the system colour wells for now.
 - The panel's width is fixed: the stack view's fitting size left out the
   slider row and clipped it (seen while testing).
+
+## Later changes (2026-11-20)
+
+- The theme panel is no longer a floating utility window: since ADR 0034
+  (step S6) it is a `design::panel` shown inside the browser window over
+  a corner of the page card (`browser_window/theme_panel.rs`,
+  `floating_panel.rs`), drawn as a transient surface since ADR 0042.

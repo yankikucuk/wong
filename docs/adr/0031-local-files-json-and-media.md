@@ -66,3 +66,11 @@ copied into Downloads.
 Playing AVI and MKV would mean bundling a decoder library such as FFmpeg
 (tens of megabytes, LGPL obligations, a player of wong's own). That is
 left to the owner as a separate decision.
+
+## Later changes (2026-11-20)
+
+- Only the top level of a JSON document starts open now
+  (`assets/json_viewer.js`, `openDepth`), whatever its size; documents
+  over 5 MB stay as raw text. A document that does not parse shows the
+  parser's error above the raw text (ADR 0032, section 7). The viewer
+  was restyled with the shared page sheet in ADR 0041.

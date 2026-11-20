@@ -48,3 +48,13 @@ Later additions (2026-11-13): General also holds the search engine and
 autoplay; Privacy gained the protection switch, location requests and
 remembered site permissions; an Extensions section lists installed web
 extensions (ADR 0008, ADR 0009).
+
+## Later changes (2026-11-20)
+
+- **Settings window (2026-11-20).** The preference-style toolbar and the
+  section list above are history. Since ADR 0040 the panes are listed in
+  a floating sidebar in groups (`ui/settings_window/panes.rs`): General;
+  Search, Tabs (with its New Tab Page sub-page) and Websites; Privacy,
+  Passwords and Containers; Extensions and Shortcuts. Autoplay, location
+  and remembered site permissions are in Websites; Extensions is a pane
+  of its own.

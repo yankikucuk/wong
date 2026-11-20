@@ -183,3 +183,10 @@ redesign's borderless pop-up, the control Settings uses.
   shortcut's container switches undimmed) and Return confirming the
   chosen values. The dialogs were opened and driven by a temporary launch
   hook inside wong (never committed); no system-wide events were sent.
+
+## Later changes (2026-11-20)
+
+- The dialog card, icon tile and keycap colours this record names are
+  written in `src/ui/design/theme/dark.rs` and `light.rs` since
+  [ADR 0045](0045-one-file-per-colour-mode.md); the values did not
+  change. The dialog window itself is still `design/dialog_window.rs`.

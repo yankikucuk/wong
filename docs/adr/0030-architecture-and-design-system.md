@@ -106,3 +106,14 @@ Toolbar and menu symbols stay unsized; AppKit scales those itself.
 - The internal pages' `style.css` was replaced by the one shared sheet
   `wong-pages.css` (ADR 0041); the test in `design::tokens` compares the
   Rust sizes with that sheet.
+- **2026-11-20, the layer rule in practice.** Two services reach into
+  `ui::design`: `services::internal_pages` builds its colour tokens with
+  `ui::design::theme::page_tokens` (ADR 0045), and
+  `services::crash_journal` shows its after-crash notice with
+  `ui::design::dialog_window` (ADR 0046, temporary). `model` code uses
+  `services` only in one test (`model::passwords::codes::totp`, the
+  system HMAC). The longest file is `browser_window/mod.rs` at about
+  2,800 lines, not 2,000.
+- The design system this record started has grown: Quiet Graphite
+  (ADR 0034), the LookAway-derived tokens and controls (ADR 0040), and
+  every colour value in two theme files (ADR 0045).

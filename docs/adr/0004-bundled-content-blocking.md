@@ -86,3 +86,10 @@ next page load.
   checked and kept in Application Support. Nothing is ever downloaded
   automatically; "List freshness follows the release cadence" holds
   unless the user presses the button.
+- **2026-11-20, where the switches are now.** The shield is no longer a
+  toolbar item: it moved into the address field in ADR 0029 (decision
+  43), with the same menu. The Settings switch quoted above as "Block
+  trackers and ads" is now "Block unwanted content", the first row of
+  the Content blocking card in Settings > Privacy
+  (`ui/settings_window/blocking_rows.rs`); it still stores
+  `ProtectionEnabled`. `HELD_LOADS` is in `src/ui/browser_window/mod.rs`.

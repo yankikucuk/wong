@@ -304,11 +304,6 @@ Both are `#[cfg(debug_assertions)]`, absent from release builds.
   at once, but its element hiding only when the page loads again.
 - `CONVERTER_VERSION` is 3: everyone compiles Ads and Trackers once more.
 
-## Measurements
-
-See "Measurements (2026-11-19)" at the end, filled in from the release
-build.
-
 ## Measurements (2026-11-19)
 
 Release build, this Mac.

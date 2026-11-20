@@ -271,3 +271,11 @@ System Events, the defaults domain backed up before and restored after.
 
 VoiceOver on the list and the dialog's switches; Full Keyboard Access
 through the dialog; the packaged app.
+
+## Later changes (2026-11-20)
+
+- The Settings window is 860 points wide for every pane since ADR 0040
+  (`settings_window::layout::WINDOW_WIDTH`), not 720. The Search pane is
+  one section card: each row ends with Edit…, Delete and the switch, and
+  Export…, Import… and Restore Defaults… sit in the section header
+  (`settings_window/search_pane.rs`).

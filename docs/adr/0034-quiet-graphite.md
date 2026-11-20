@@ -2,6 +2,12 @@
 
 Date: 2026-11-15
 Status: built, steps S2 to S8 (project decision 55) and the sweep (decision 56c); nothing was used by hand yet, see `docs/KNOWN-ISSUES.md`
+Superseded in part: where they conflict,
+[ADR 0040](0040-lookaway-design-system.md) (the LookAway-derived design
+system), [ADR 0042](0042-transient-surfaces.md) (transient surfaces) and
+[ADR 0043](0043-own-dialogs.md) (wong's own dialogs) replace this record;
+[ADR 0045](0045-one-file-per-colour-mode.md) moved every colour value
+into the theme files.
 
 An audit of every surface in both appearances (37 captures) and a look at
 concept and shipping browser designs showed the same faults in many

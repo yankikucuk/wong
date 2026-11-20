@@ -183,7 +183,7 @@ exactly once, and log each script (source length and frames) and what
 survived the removal. The GUI check with the test extension saw its
 marker on a local page after a YouTube page with the category on, on a
 YouTube page after the category was turned off (the tab reloaded, see
-below), and on a YouTube video after it was turned on again, with no
+above), and on a YouTube video after it was turned on again, with no
 ad. This relies on WebKit's present behaviour; if a later WebKit does
 remove extension scripts, the code adds them back like wong's own, and
 the debug assertion still holds.

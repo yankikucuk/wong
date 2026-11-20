@@ -53,3 +53,13 @@ import and export, and web extensions. Notes on how each is built and why:
     built from it (added 2026-11-13, project decision 35).
   - Not supported yet (see `KNOWN-ISSUES.md`): native messaging and
     Safari's `.appex` extensions.
+
+## Later changes (2026-11-20)
+
+- Web extensions were extended in [ADR 0044](0044-extension-glue.md)
+  (tab events, pinning, muting, zoom and window calls for MV2 and MV3
+  extensions, extension pages with a data store of their own) and
+  [ADR 0047](0047-service-worker-as-page.md) (MV3 service workers run as
+  background pages where they can). Native messaging is still refused,
+  after a one-second delay (`ui::extensions`,
+  `NATIVE_MESSAGE_REFUSAL_DELAY`).

@@ -323,3 +323,14 @@ before the channel is made), which is a product decision, not glue.
   Chrome build is unusable while signed in. Its Firefox (MV2) build runs
   its background as a page, where WebSocket works.
 - Listed in `docs/KNOWN-ISSUES.md`; worth reporting to WebKit.
+
+## Later changes (2026-11-20)
+
+- The WebSocket hang above is worked around since decision 78
+  ([ADR 0047](0047-service-worker-as-page.md)): a Manifest V3 extension
+  whose background is only a service worker, and that passes a scan of
+  its worker script, runs that script as a background page instead
+  (`model::service_worker_as_page`, `ui/extensions/page_background.rs`;
+  Settings > Extensions can turn it off per extension). Bitwarden's
+  Chrome build does not pass the scan and still hangs when signed in
+  (`docs/KNOWN-ISSUES.md`).

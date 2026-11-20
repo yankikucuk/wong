@@ -51,3 +51,7 @@ Status: accepted
 - The reader page's policy is `default-src 'none'` (scripts, forms and
   everything else but its style, https images, media and fonts) and every
   `<meta>` of the article is removed (decision 53h).
+- **2026-11-20.** The downloads button no longer opens a menu: it opens
+  the downloads panel (ADR 0034, step S6), whose rows pause, resume and
+  stop downloads (`ui/browser_window/downloads_panel.rs`); the library
+  panel lists them too (ADR 0024).

@@ -26,3 +26,9 @@ tabs shared by all workspaces. Pinned tab "reset" came with it.
   Pinned Page, which loads the home again. Zen also offers resetting on
   close; wong keeps ⌘W's existing rule for pinned tabs (show another tab).
 - Private windows have one workspace and do not offer Essentials.
+
+## Later changes (2026-11-20)
+
+- Since ADR 0029 and ADR 0034 an Essential that is not selected has a
+  hairline outline; only the selected tile is outlined in the accent
+  colour (`tab_views/pill.rs`).

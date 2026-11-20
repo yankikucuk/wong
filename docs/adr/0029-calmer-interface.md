@@ -186,3 +186,16 @@ freed space. Closing back to one tab hides it again
 - Nothing is glass since ADR 0034 (Quiet Graphite):
   `sidebar_controls::glass_group` is gone, and back, forward and reload
   sit in the sidebar's header row (`sidebar_controls`).
+- **Sizes and colours (2026-11-20).** The row heights, the page card's
+  shadow and the use of the workspace colour above were changed again by
+  ADR 0032, ADR 0034 and ADR 0040. Current values: tab rows 34 points
+  (28 in Compact), pinned tab rows 32 (26), live folder rows 28, folder
+  headers as tall as a tab row (`browser_window/sidebar_metrics.rs`);
+  the page card's shadow is 0.08 and drawn in light appearance only,
+  dark relies on its hairline (`page_card.rs`); the selected tab row is
+  the neutral selected-row colour with a hairline, not the workspace
+  colour (`tab_views/pill.rs`); a workspace without a colour or theme
+  uses the window's accent token (`window_refresh.rs`). The footer has
+  the library and extension buttons at its leading end and downloads at
+  its trailing end (`sidebar_controls.rs`). The new tab page shows six
+  favourites in one row since ADR 0041.

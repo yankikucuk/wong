@@ -1092,3 +1092,16 @@ because the person at the Mac had another app in front.
 **Not tried.** badssl.com's own certificates from a network without the
 filter; a server that really speaks only an outdated protocol (it gives
 the same status, so the same sentence).
+
+## Later changes (2026-11-20)
+
+- **Pop-ups after a ⌘-click (2026-11-20).** A `window.open` from a page's
+  ⌘-click or middle-click handler now opens behind the shown tab, and a
+  script navigation (`location.href = …`) within one second of such a
+  click goes to a background tab too (`model::modified_click`,
+  `browser_window/modified_clicks.rs`; ADR 0002, "Later changes").
+- **No alerts any more.** The forms and switch rows this record puts
+  into alerts (`library_dialogs::form`, `design::dialog::switch_row` in
+  an alert's accessory view) are shown in wong's own dialog window since
+  ADR 0043 (`design::dialog_window`); the permission questions use
+  `Dialog::new` (`page_dialogs.rs`).

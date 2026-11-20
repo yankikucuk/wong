@@ -19,3 +19,9 @@ shown flying to where downloads are listed.
 - **Reduce Motion.** With the system setting on, nothing flies.
 - Verified by catching frames right after a download started: the symbol
   rises from the page centre towards the button at the sidebar's foot.
+
+## Later changes (2026-11-20)
+
+- The flying symbol is drawn in the primary text colour, not the
+  accent, since ADR 0034 ("the accent is not used for decoration";
+  `browser_window/download_animation.rs`).

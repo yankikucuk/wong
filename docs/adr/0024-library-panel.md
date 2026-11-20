@@ -21,3 +21,10 @@ panel over the sidebar instead of a page or a window.
   change handler now also refreshes the panel).
 - View > Show Library has ⌥⌘L, Safari's shortcut for its downloads list,
   and shows a check mark while open.
+
+## Later changes (2026-11-20)
+
+- The library is no longer a glass view over the sidebar. Since ADR 0034
+  it is a mode of the sidebar: the header and footer stay, and the
+  library takes the place of the address field and the tab list, on a
+  transient surface since ADR 0042 (`browser_window/library_panel.rs`).
