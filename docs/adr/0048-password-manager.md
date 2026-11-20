@@ -848,3 +848,16 @@ by the model's tests only: the test certificate is accepted for
 - The Edit… dialog's rows now read "Containers: Offer in every
   container and private windows" and "Subdomains: Also offer on sites
   under {host}"; "All containers" remains the tag in the list.
+- Hardening after the 2026-11-20 audit, no change in what the user sees:
+  - `passwords.js` reads ancestors through prototype getters captured at
+    load, so a form control named `hidden`, `inert` or `getAttribute`
+    cannot change the visibility walk; the scale check has its own
+    `MINIMUM_SCALE`.
+  - Wiping covers spare capacity (`secret::wipe_vec`, used by
+    `wipe_string` and `Secret`'s drop), the lowercase copy of the
+    strength check, every refused CSV import (fields grow through
+    `push_wiping`, which wipes the buffer it leaves) and refused otpauth
+    links.
+  - A form action's scheme is read as browsers read it (C0 controls,
+    tab and newline removed), origins accept only valid IPv6 literals,
+    and stored numbers are read from ASCII digits only.

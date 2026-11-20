@@ -406,3 +406,11 @@ prompt ("fill your password"), the code copied, concealed; unlocked, then
 a fill: one prompt ("copy a verification code"), the code copied;
 the same with the prompt refused: the password filled, the clipboard
 unchanged, "Code not copied" in the page bar.
+
+## Later changes (2026-11-20)
+
+- A refused otpauth link wipes everything it decoded on every error path
+  (`codes/uri.rs`), not only for a repeated parameter.
+- The Google Authenticator import's mapping pop-ups keep logins whose
+  "host · user name" titles repeat (`design::popup::add_item`), so a code
+  is attached to the login chosen.

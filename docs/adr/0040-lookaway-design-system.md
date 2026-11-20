@@ -90,7 +90,7 @@ with the chosen segment #3C4894.
 - Radii add `ICON_TILE` 6, `BUTTON` 7, `THUMBNAIL` 8, `SELECTION` 10,
   `GROUPED_CARD` 12, `FLOATING_SIDEBAR` 18, `POPOVER` 24 (R2).
 - Type adds `TITLE` 15 bold (pane titles), `FOOTNOTE` 12 (help text),
-  `NUMERAL` 34 and `DISPLAY` 44 bold in SF Pro Rounded
+  `NUMERAL` 34 (removed 2026-11-20) and `DISPLAY` 44 bold in SF Pro Rounded
   (`controls::rounded_font`). Rows and section headers are 13 pt
   (`BODY`), headers bold, sidebar group headers semibold and secondary.
 
@@ -245,3 +245,5 @@ decided, the theme files are what is drawn.
 - `start-options.js` and `start-options.css` are gone (ADR 0041, "The
   new tab page"): the clock and the sections are drawn by `start.js`,
   styled by section 5 of `wong-pages.css`.
+- (2026-11-20) The `NUMERAL` token is gone: nothing used it.
+  `DISPLAY` stays because the pages' style sheet draws at that size.

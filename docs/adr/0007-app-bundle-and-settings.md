@@ -58,3 +58,7 @@ extensions (ADR 0008, ADR 0009).
   Passwords and Containers; Extensions and Shortcuts. Autoplay, location
   and remembered site permissions are in Websites; Extensions is a pane
   of its own.
+- **Document types (2026-11-20).** Besides http/https links and HTML,
+  `packaging/Info.plist` now declares XHTML, JSON, plain text, PDF, every
+  image type and audio and video (decision 48, ADR 0031), so wong can be
+  chosen to open those files from the Finder.
