@@ -164,7 +164,13 @@ impl GeneratorSettings {
     /// inside the allowed range.
     pub fn from_code(code: &str) -> Option<GeneratorSettings> {
         let mut parts = code.split(':');
-        let length = parts.next()?.parse().ok()?;
+        // Digits only, as [`Self::code`] writes it: Rust's integer parser
+        // would also take a leading `+`.
+        let length_text = parts.next()?;
+        if length_text.is_empty() || !length_text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let length = length_text.parse().ok()?;
         let switch = |part: Option<&str>| match part {
             Some("1") => Some(true),
             Some("0") => Some(false),
@@ -963,7 +969,10 @@ pub mod tests {
             GeneratorSettings::from_code("400:1:0").map(|read| read.length),
             Some(64)
         );
-        for broken in ["", "24", "24:1", "24:1:2", "x:1:0", "24:1:0:1"] {
+        for broken in [
+            "", "24", "24:1", "24:1:2", "x:1:0", "24:1:0:1", "+24:1:0", "-24:1:0", " 24:1:0",
+            ":1:0",
+        ] {
             assert_eq!(GeneratorSettings::from_code(broken), None, "{broken}");
         }
     }

@@ -27,6 +27,18 @@ pub const SELECTION_GRACE: Duration = Duration::from_millis(400);
 /// How long the menu stays closed for a tab after it was dismissed.
 pub const REOPEN_PAUSE: Duration = Duration::from_millis(1500);
 
+/// A request generation as [`Choice::encode`] and its siblings write it:
+/// ASCII digits only. Rust's integer parser also takes a leading `+`,
+/// which no item text wong writes has, so it is refused here rather than
+/// read as the same generation.
+fn parse_generation(text: &str) -> Option<u64> {
+    let digits_only = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits_only {
+        return None;
+    }
+    text.parse().ok()
+}
+
 /// What a menu item stands for: its request's generation and the login.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
@@ -44,7 +56,7 @@ impl Choice {
     pub fn decode(text: &str) -> Option<Choice> {
         let (generation, login) = text.split_once(':')?;
         Some(Choice {
-            generation: generation.parse().ok()?,
+            generation: parse_generation(generation)?,
             login: LoginId::parse(login)?,
         })
     }
@@ -87,7 +99,7 @@ impl GeneratorChoice {
             _ => return None,
         };
         Some(GeneratorChoice {
-            generation: generation.parse().ok()?,
+            generation: parse_generation(generation)?,
             action,
         })
     }
@@ -127,7 +139,7 @@ impl CodeChoice {
     /// (a part more or less, an unknown action, a malformed id).
     pub fn decode(text: &str) -> Option<CodeChoice> {
         let mut parts = text.split(':');
-        let generation = parts.next()?.parse().ok()?;
+        let generation = parse_generation(parts.next()?)?;
         let action = match parts.next()? {
             "fill" => CodeAction::Fill,
             "add" => CodeAction::Add,
@@ -249,6 +261,38 @@ mod tests {
         assert_eq!(Choice::decode("42"), None);
         assert_eq!(Choice::decode("x:0404"), None);
         assert_eq!(Choice::decode("1:not-an-id"), None);
+    }
+
+    #[test]
+    fn a_generation_is_digits_only() {
+        let id = login();
+        for generation in [
+            "+42",
+            "-42",
+            " 42",
+            "42 ",
+            "",
+            "4_2",
+            "18446744073709551616",
+        ] {
+            assert_eq!(
+                Choice::decode(&format!("{generation}:{}", id.as_str())),
+                None,
+                "{generation:?}"
+            );
+            assert_eq!(
+                GeneratorChoice::decode(&format!("{generation}:use")),
+                None,
+                "{generation:?}"
+            );
+            assert_eq!(
+                CodeChoice::decode(&format!("{generation}:fill:{}", id.as_str())),
+                None,
+                "{generation:?}"
+            );
+        }
+        assert_eq!(parse_generation("0"), Some(0));
+        assert_eq!(parse_generation("18446744073709551615"), Some(u64::MAX));
     }
 
     #[test]

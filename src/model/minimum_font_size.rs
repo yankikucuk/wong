@@ -40,9 +40,14 @@ impl MinimumFontSize {
 
     /// Reads a stored choice. Anything that is not a size in the range
     /// counts as off: a damaged setting must not make pages unreadable.
+    /// The size is read from ASCII digits only, as [`Self::code`] writes
+    /// it; Rust's integer parser would also take a leading `+`.
     pub fn from_code(code: &str) -> MinimumFontSize {
-        code.trim()
-            .parse::<u8>()
+        let code = code.trim();
+        if code.is_empty() || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+            return MinimumFontSize::Off;
+        }
+        code.parse::<u8>()
             .ok()
             .filter(|points| (SMALLEST..=LARGEST).contains(points))
             .map_or(MinimumFontSize::Off, MinimumFontSize::Points)
@@ -81,7 +86,9 @@ mod tests {
 
     #[test]
     fn anything_outside_the_range_counts_as_off() {
-        for odd in ["", "off", "8", "25", "200", "-12", "12.5", "twelve", "0"] {
+        for odd in [
+            "", "off", "8", "25", "200", "-12", "12.5", "twelve", "0", "+12", " +12", "1 2",
+        ] {
             assert_eq!(
                 MinimumFontSize::from_code(odd),
                 MinimumFontSize::Off,
