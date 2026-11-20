@@ -153,9 +153,15 @@ fn is_local_host(host_with_port: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || is_ipv4(host)
 }
 
+/// Whether `host` is a dotted IPv4 address: four numbers up to 255,
+/// written in digits only. The digit check matters because Rust's
+/// integer parser also takes a leading `+`, which no address has.
 fn is_ipv4(host: &str) -> bool {
     let octets: Vec<&str> = host.split('.').collect();
-    octets.len() == 4 && octets.iter().all(|octet| octet.parse::<u8>().is_ok())
+    octets.len() == 4
+        && octets.iter().all(|octet| {
+            octet.bytes().all(|byte| byte.is_ascii_digit()) && octet.parse::<u8>().is_ok()
+        })
 }
 
 /// Whether `host_with_port` is a name on I2P or Yggdrasil (`*.i2p`,
@@ -164,10 +170,9 @@ fn is_ipv4(host: &str) -> bool {
 /// alone (`i2p`) is a search, not a site.
 fn is_overlay_network_name(host_with_port: &str) -> bool {
     let host = strip_port(host_with_port).to_lowercase();
-    let Some((name, _network)) = host
+    let Some(name) = host
         .strip_suffix(".i2p")
-        .map(|name| (name, "i2p"))
-        .or_else(|| host.strip_suffix(".ygg").map(|name| (name, "ygg")))
+        .or_else(|| host.strip_suffix(".ygg"))
     else {
         return false;
     };
@@ -231,7 +236,9 @@ pub fn display_form(address: &str) -> String {
 }
 
 /// The last part of a `file://` address's path, percent-decoded: what the
-/// address field shows for a local file.
+/// address field shows for a local file. A `%` without two hexadecimal
+/// digits after it is kept as it is, and bytes that are not UTF-8 are
+/// shown as replacement characters: the name is for reading only.
 fn file_name(path: &str) -> String {
     let last = path
         .trim_end_matches('/')
@@ -242,11 +249,12 @@ fn file_name(path: &str) -> String {
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        let hex = bytes.get(index + 1..index + 3).and_then(|pair| {
-            std::str::from_utf8(pair)
-                .ok()
-                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-        });
+        // The digit check matters: `from_str_radix` also takes a sign.
+        let hex = bytes
+            .get(index + 1..index + 3)
+            .filter(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|pair| std::str::from_utf8(pair).ok())
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
         match (bytes[index], hex) {
             (b'%', Some(byte)) => {
                 decoded.push(byte);
@@ -339,6 +347,15 @@ mod tests {
             resolve("192.168.1.10:8080"),
             Some("http://192.168.1.10:8080".into())
         );
+    }
+
+    #[test]
+    fn a_signed_number_is_no_ipv4_address() {
+        // Rust's integer parser takes a leading `+`; an address does not.
+        let resolved = resolve("+1.2.3.4").unwrap();
+        assert!(resolved.starts_with(SEARCH_URL_PREFIX), "{resolved}");
+        assert!(!looks_like_address("+1.2.3.4"));
+        assert!(!looks_like_address("1.+2.3.4:80"));
     }
 
     #[test]
@@ -459,6 +476,11 @@ mod tests {
             "ü.json"
         );
         assert_eq!(display_form("file:///"), "/");
+        // A `%` not followed by two hexadecimal digits is shown as typed:
+        // `+5` is no hexadecimal number, though Rust's integer parser
+        // takes the sign.
+        assert_eq!(display_form("file:///tmp/a%+5b"), "a%+5b");
+        assert_eq!(display_form("file:///tmp/a%-1b"), "a%-1b");
     }
 
     #[test]
