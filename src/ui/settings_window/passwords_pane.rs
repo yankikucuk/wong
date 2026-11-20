@@ -41,6 +41,7 @@ use crate::model::passwords::import::{self, ImportError, ImportTarget, ParsedImp
 use crate::model::passwords::lock::LockTimeout;
 use crate::model::passwords::login::{LoginId, LoginMetadata};
 use crate::model::passwords::never_list::NeverEntry;
+use crate::model::passwords::page_messages::USERNAME_LIMIT;
 use crate::model::passwords::secret::Secret;
 use crate::model::passwords::strength::SecurityReport;
 use crate::services::passwords::{self, clipboard, export_file};
@@ -52,9 +53,6 @@ pub const REVEAL_SECONDS: f64 = 30.0;
 
 /// The largest export file read; a person's logins are far smaller.
 const IMPORT_SIZE_LIMIT: u64 = 20 * 1024 * 1024;
-
-/// The longest user name the edit dialog accepts.
-const USERNAME_LIMIT: usize = 512;
 
 /// The lengths the generator's pop-up offers: every fourth from the
 /// shortest to the longest (decision 80, 7A: 12 to 64).

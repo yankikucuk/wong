@@ -16,8 +16,9 @@ use super::secret::{Secret, wipe_string};
 
 /// The largest message read; a login form's report is far smaller.
 pub const MESSAGE_LIMIT: usize = 16 * 1024;
-/// The longest user name accepted, in bytes. Imports and the Keychain
-/// items wong reads back hold user names to the same limit.
+/// The longest user name accepted, in bytes. Imports, the Keychain items
+/// wong reads back and the edit dialog in Settings hold user names to the
+/// same limit.
 pub const USERNAME_LIMIT: usize = 512;
 /// The longest password accepted, in bytes.
 pub const PASSWORD_LIMIT: usize = 4096;
