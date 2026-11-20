@@ -207,6 +207,23 @@ fn built_in(id: &str) -> Option<&'static BuiltIn> {
     BUILT_INS.iter().find(|built_in| built_in.id == id)
 }
 
+/// Removes the last `count` shortcuts of the user's own from `list`,
+/// keeping every built-in and the order of the rest. Used to bring a set
+/// back to [`SHORTCUT_LIMIT`] after built-ins were added back to it; the
+/// limit is far above the number of built-ins, so there are always
+/// enough of the user's own to remove.
+fn drop_last_user_shortcuts(list: &mut Vec<SearchShortcut>, count: usize) {
+    let mut left_to_drop = count;
+    let mut index = list.len();
+    while left_to_drop > 0 && index > 0 {
+        index -= 1;
+        if !list[index].is_built_in() {
+            list.remove(index);
+            left_to_drop -= 1;
+        }
+    }
+}
+
 /// One search shortcut.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchShortcut {
@@ -541,10 +558,15 @@ impl SearchShortcuts {
     }
 
     /// The set made consistent: entries that fail the checks or repeat an
-    /// id are dropped (at most [`SHORTCUT_LIMIT`] kept), container ids are
-    /// lower-cased, built-ins neither listed nor deleted are added, unedited
-    /// built-in addresses follow `language`, and clashing triggers are
-    /// switched off ([`SearchShortcuts::switch_off_clashes`]).
+    /// id are dropped, container ids are lower-cased, built-ins neither
+    /// listed nor deleted are added, unedited built-in addresses follow
+    /// `language`, and clashing triggers are switched off
+    /// ([`SearchShortcuts::switch_off_clashes`]).
+    ///
+    /// The result holds at most [`SHORTCUT_LIMIT`] shortcuts. Built-ins
+    /// come first when room runs out: they are few and always restorable,
+    /// so the user's own shortcuts at the end of the list make room for
+    /// the built-ins added back ([`drop_last_user_shortcuts`]).
     fn settled(self, language: Language) -> SearchShortcuts {
         let mut seen = HashSet::new();
         let mut list: Vec<SearchShortcut> = Vec::new();
@@ -575,6 +597,8 @@ impl SearchShortcuts {
                 list.push(stock.shortcut(language));
             }
         }
+        let excess = list.len().saturating_sub(SHORTCUT_LIMIT);
+        drop_last_user_shortcuts(&mut list, excess);
         let mut set = SearchShortcuts {
             list,
             deleted_built_ins,
@@ -1479,6 +1503,57 @@ mod tests {
             SearchShortcuts::from_json("nonsense", Language::English),
             None
         );
+    }
+
+    /// A stored set full of the user's own shortcuts and missing the
+    /// built-ins: the built-ins come back and the user's last ones make
+    /// room for them, so the set still holds no more than the limit.
+    #[test]
+    fn a_stored_set_with_built_ins_added_back_stays_within_the_limit() {
+        let mut next_uuid = counter();
+        let entries: Vec<String> = (0..SHORTCUT_LIMIT)
+            .map(|index| {
+                format!(
+                    r#"{{"id":"user.{}","name":"S{index}","trigger":"s{index}","url":"https://s.example/?q=%s"}}"#,
+                    next_uuid()
+                )
+            })
+            .collect();
+        let json = format!(r#"{{"list":[{}]}}"#, entries.join(","));
+        let set = SearchShortcuts::from_json(&json, Language::English).unwrap();
+        assert_eq!(set.list.len(), SHORTCUT_LIMIT);
+        for stock in &BUILT_INS {
+            assert!(set.get(stock.id).is_some(), "{} is back", stock.id);
+        }
+        let users: Vec<&str> = set
+            .list
+            .iter()
+            .filter(|shortcut| !shortcut.is_built_in())
+            .map(|shortcut| shortcut.name.as_str())
+            .collect();
+        let kept = SHORTCUT_LIMIT - BUILT_INS.len();
+        assert_eq!(users.len(), kept);
+        assert_eq!(users[0], "S0");
+        assert_eq!(users[kept - 1], format!("S{}", kept - 1));
+    }
+
+    #[test]
+    fn dropping_user_shortcuts_starts_at_the_end_and_spares_built_ins() {
+        let user = |name: &str| SearchShortcut {
+            id: format!("user.{name}"),
+            name: name.into(),
+            trigger: name.into(),
+            url: "https://s.example/?q=%s".into(),
+            enabled: true,
+            containers: None,
+        };
+        let stock = BUILT_INS[0].shortcut(Language::English);
+        let mut list = vec![user("a"), stock.clone(), user("b"), user("c")];
+        drop_last_user_shortcuts(&mut list, 2);
+        assert_eq!(list, [user("a"), stock.clone()]);
+        // More than there are: only the user's go.
+        drop_last_user_shortcuts(&mut list, 5);
+        assert_eq!(list, [stock]);
     }
 
     #[test]
