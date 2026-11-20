@@ -83,6 +83,7 @@ fn help_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
+/// wong: About, Welcome, Settings, Language, Hide and Quit.
 fn application_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu("wong", mtm);
     menu.addItem(&item(
@@ -133,6 +134,7 @@ fn language_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
+/// File: windows and tabs, Open File, export, print, share and close.
 fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuFile), mtm);
     menu.addItem(&item(Text::MenuNewTab, sel!(newTab:), "t", mtm));
@@ -198,6 +200,8 @@ fn file_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
+/// Edit: the standard editing items, copying the page address, find and
+/// Fill Password.
 fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuEdit), mtm);
     menu.addItem(&item(Text::MenuUndo, sel!(undo:), "z", mtm));
@@ -256,6 +260,8 @@ fn edit_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
+/// View: tab layout, reload, zoom, reader, page tools, split view, focus
+/// mode and full screen.
 fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuView), mtm);
     menu.addItem(&item(Text::MenuTabsOnTop, sel!(showTabsOnTop:), "", mtm));
@@ -306,8 +312,7 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu.addItem(&item(Text::MenuZoomIn, sel!(zoomIn:), "+", mtm));
     // ⌘= zooms in too, as in Safari (no Shift needed on most layouts).
     let zoom_in_equals = item(Text::MenuZoomIn, sel!(zoomIn:), "=", mtm);
-    zoom_in_equals.setHidden(true);
-    zoom_in_equals.setAllowsKeyEquivalentWhenHidden(true);
+    hide_keeping_shortcut(&zoom_in_equals);
     menu.addItem(&zoom_in_equals);
     menu.addItem(&item(Text::MenuZoomOut, sel!(zoomOut:), "-", mtm));
     // Same shortcut as Safari's Reader.
@@ -403,6 +408,8 @@ fn view_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     menu
 }
 
+/// History: back, forward and the history page; `library_delegate` adds
+/// the recently visited pages when it opens.
 fn history_menu(
     library_delegate: &ProtocolObject<dyn NSMenuDelegate>,
     mtm: MainThreadMarker,
@@ -422,6 +429,8 @@ fn history_menu(
     menu
 }
 
+/// Bookmarks: add, show, import and export; `library_delegate` adds the
+/// bookmark tree below the last separator when it opens.
 fn bookmarks_menu(
     library_delegate: &ProtocolObject<dyn NSMenuDelegate>,
     mtm: MainThreadMarker,
@@ -453,6 +462,8 @@ fn bookmarks_menu(
     menu
 }
 
+/// Window: tab and workspace navigation and management, plus the hidden
+/// number shortcuts. AppKit appends the list of open windows.
 fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = titled_menu(text(Text::MenuWindow), mtm);
     menu.addItem(&item(
@@ -487,8 +498,7 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     ] {
         let alias = plain_item("", action, arrow, mtm);
         alias.setKeyEquivalentModifierMask(option_command);
-        alias.setHidden(true);
-        alias.setAllowsKeyEquivalentWhenHidden(true);
+        hide_keeping_shortcut(&alias);
         menu.addItem(&alias);
     }
     // F6 / ⇧F6 move between the address field, the sidebar and the page.
@@ -615,8 +625,7 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
     for number in 1..=9 {
         let shortcut = plain_item("", sel!(selectTabByNumber:), &number.to_string(), mtm);
         shortcut.setTag(number);
-        shortcut.setHidden(true);
-        shortcut.setAllowsKeyEquivalentWhenHidden(true);
+        hide_keeping_shortcut(&shortcut);
         menu.addItem(&shortcut);
     }
     // ⌃1…⌃9 show a workspace by its place (as in Arc). Hidden too.
@@ -624,13 +633,13 @@ fn window_menu(mtm: MainThreadMarker) -> Retained<NSMenu> {
         let shortcut = plain_item("", sel!(selectWorkspaceByNumber:), &number.to_string(), mtm);
         shortcut.setKeyEquivalentModifierMask(NSEventModifierFlags::Control);
         shortcut.setTag(number);
-        shortcut.setHidden(true);
-        shortcut.setAllowsKeyEquivalentWhenHidden(true);
+        hide_keeping_shortcut(&shortcut);
         menu.addItem(&shortcut);
     }
     menu
 }
 
+/// An empty menu called `title`.
 fn titled_menu(title: &str, mtm: MainThreadMarker) -> Retained<NSMenu> {
     NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title))
 }
@@ -641,6 +650,8 @@ fn item(title: Text, action: Sel, key: &str, mtm: MainThreadMarker) -> Retained<
     plain_item(text(title), action, key, mtm)
 }
 
+/// A localized menu item whose shortcut is `key` with exactly `modifiers`
+/// (which replace the default ⌘).
 fn item_with_modifiers(
     title: Text,
     action: Sel,
@@ -653,6 +664,8 @@ fn item_with_modifiers(
     menu_item
 }
 
+/// A menu item with a title that is not localized (a language's own name,
+/// or none for hidden shortcuts) and ⌘ plus `key` as its shortcut.
 fn plain_item(title: &str, action: Sel, key: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -662,4 +675,11 @@ fn plain_item(title: &str, action: Sel, key: &str, mtm: MainThreadMarker) -> Ret
             &NSString::from_str(key),
         )
     }
+}
+
+/// Hides `item` from the menu while its shortcut keeps working: extra keys
+/// for a command that is listed elsewhere, kept out so the menu stays short.
+fn hide_keeping_shortcut(item: &NSMenuItem) {
+    item.setHidden(true);
+    item.setAllowsKeyEquivalentWhenHidden(true);
 }

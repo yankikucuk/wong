@@ -7,8 +7,8 @@
 //! calls [`update`], which replaces the generated items. Generated items
 //! carry [`GENERATED_ITEM_TAG`] so they can be found again.
 //!
-//! Every generated item sends `openURLFromMenu:` with the URL as its
-//! represented object, handled by the focused window (or by the application
+//! Every generated page and bookmark item sends `openURLFromMenu:` with the
+//! URL as its represented object, handled by the focused window (or by the application
 //! delegate when no window is open).
 
 use objc2::rc::Retained;
@@ -63,11 +63,6 @@ pub fn update(menu: &NSMenu, mtm: MainThreadMarker) {
         append_recent_pages(menu, mtm);
     } else {
         let tree = with_library(Library::bookmark_tree).unwrap_or_default();
-        if tree.is_empty() {
-            let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);
-            empty.setEnabled(false);
-            menu.addItem(&empty);
-        }
         append_bookmarks(menu, &tree, mtm);
     }
 }
@@ -80,11 +75,6 @@ pub fn menu_for_nodes(
     mtm: MainThreadMarker,
 ) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
-    if nodes.is_empty() {
-        let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);
-        empty.setEnabled(false);
-        menu.addItem(&empty);
-    }
     append_bookmarks(&menu, nodes, mtm);
     menu
 }
@@ -103,6 +93,7 @@ fn is_current(menu: &NSMenu, change_count: u64) -> bool {
             .any(|item| item.tag() == GENERATED_ITEM_TAG)
 }
 
+/// Records that `menu` now shows the library at `change_count`.
 fn remember_as_built(menu: &NSMenu, change_count: u64) {
     let key = menu_key(menu);
     BUILT_MENUS.with_borrow_mut(|built| {
@@ -120,6 +111,7 @@ fn menu_key(menu: &NSMenu) -> usize {
     menu as *const NSMenu as usize
 }
 
+/// Removes every item [`update`] added earlier, keeping the fixed ones.
 fn remove_generated_items(menu: &NSMenu) {
     for item in menu.itemArray().iter() {
         if item.tag() == GENERATED_ITEM_TAG {
@@ -128,6 +120,8 @@ fn remove_generated_items(menu: &NSMenu) {
     }
 }
 
+/// Appends the most recent visits under a "Recently Visited" heading;
+/// nothing at all when there are none.
 fn append_recent_pages(menu: &NSMenu, mtm: MainThreadMarker) {
     let recent =
         with_library(|library| library.recent_visits(RECENT_PAGES_IN_MENU)).unwrap_or_default();
@@ -150,7 +144,15 @@ fn append_recent_pages(menu: &NSMenu, mtm: MainThreadMarker) {
     }
 }
 
+/// Appends `nodes` with folders as submenus. An empty list, at the top or
+/// in a folder, shows a disabled "no bookmarks" item so the menu is never
+/// blank.
 fn append_bookmarks(menu: &NSMenu, nodes: &[BookmarkNode], mtm: MainThreadMarker) {
+    if nodes.is_empty() {
+        let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);
+        empty.setEnabled(false);
+        menu.addItem(&empty);
+    }
     for node in nodes {
         match (node.kind, &node.url) {
             (NodeKind::Bookmark, Some(url)) => menu.addItem(&url_item(&node.title, url, mtm)),
@@ -158,11 +160,6 @@ fn append_bookmarks(menu: &NSMenu, nodes: &[BookmarkNode], mtm: MainThreadMarker
                 let folder = generated_item(&node.title, mtm);
                 let submenu =
                     NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(&node.title));
-                if node.children.is_empty() {
-                    let empty = generated_item(text(Text::MenuBookmarksEmpty), mtm);
-                    empty.setEnabled(false);
-                    submenu.addItem(&empty);
-                }
                 append_bookmarks(&submenu, &node.children, mtm);
                 folder.setSubmenu(Some(&submenu));
                 menu.addItem(&folder);
@@ -182,6 +179,7 @@ fn url_item(title: &str, url: &str, mtm: MainThreadMarker) -> Retained<NSMenuIte
     item
 }
 
+/// An item tagged [`GENERATED_ITEM_TAG`], so the next update removes it.
 fn generated_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     let item = NSMenuItem::new(mtm);
     item.setTitle(&NSString::from_str(title));
@@ -189,6 +187,8 @@ fn generated_item(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     item
 }
 
+/// `title` cut to [`MAXIMUM_TITLE_CHARACTERS`] characters (not bytes, so a
+/// Turkish letter is never split), ending in an ellipsis when cut.
 fn shorten(title: &str) -> String {
     if title.chars().count() <= MAXIMUM_TITLE_CHARACTERS {
         title.to_string()

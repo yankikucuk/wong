@@ -270,6 +270,7 @@ pub fn owner(shortcut: &Shortcut, except: &str, mtm: MainThreadMarker) -> Option
     })
 }
 
+/// Applies the saved set to the installed menu bar after a change.
 fn reapply(mtm: MainThreadMarker) {
     if let Some(menu_bar) = NSApplication::sharedApplication(mtm).mainMenu() {
         apply(&menu_bar);
@@ -305,6 +306,8 @@ fn visit_bar(menu_bar: &NSMenu, action: &mut dyn FnMut(&NSMenuItem, &str)) {
     }
 }
 
+/// Whether the user may give `item` a shortcut of its own; see the module
+/// documentation for what is left out and why.
 fn is_editable(item: &NSMenuItem) -> bool {
     let Some(action) = item.action() else {
         return false;
@@ -317,6 +320,7 @@ fn is_editable(item: &NSMenuItem) -> bool {
         && action != sel!(openURLFromMenu:)
 }
 
+/// The key the user's choice for `item` is stored under.
 fn command_of(item: &NSMenuItem) -> String {
     let action = item
         .action()
@@ -330,18 +334,14 @@ fn shortcut_of(item: &NSMenuItem) -> Option<Shortcut> {
     if key.is_empty() {
         return None;
     }
-    let mask = item.keyEquivalentModifierMask();
     let lower = key.to_lowercase();
     let implied_shift = lower != key;
-    Some(Shortcut {
-        key: lower,
-        command: mask.contains(NSEventModifierFlags::Command),
-        shift: implied_shift || mask.contains(NSEventModifierFlags::Shift),
-        option: mask.contains(NSEventModifierFlags::Option),
-        control: mask.contains(NSEventModifierFlags::Control),
-    })
+    let mut shortcut = shortcut_with_modifiers(lower, item.keyEquivalentModifierMask());
+    shortcut.shift |= implied_shift;
+    Some(shortcut)
 }
 
+/// Gives `item` `shortcut`, or no shortcut at all for `None`.
 fn set_item_shortcut(item: &NSMenuItem, shortcut: Option<&Shortcut>) {
     let Some(shortcut) = shortcut else {
         item.setKeyEquivalent(&NSString::new());
@@ -372,11 +372,17 @@ pub fn shortcut_from_event(event: &objc2_app_kit::NSEvent) -> Option<Shortcut> {
         .or_else(|| event.charactersIgnoringModifiers())?
         .to_string()
         .to_lowercase();
-    Some(Shortcut {
+    Some(shortcut_with_modifiers(key, flags))
+}
+
+/// `key` with the modifier keys held in `flags`; other flags (Caps Lock,
+/// Fn) are not part of a shortcut.
+fn shortcut_with_modifiers(key: String, flags: NSEventModifierFlags) -> Shortcut {
+    Shortcut {
         key,
         command: flags.contains(NSEventModifierFlags::Command),
         shift: flags.contains(NSEventModifierFlags::Shift),
         option: flags.contains(NSEventModifierFlags::Option),
         control: flags.contains(NSEventModifierFlags::Control),
-    })
+    }
 }

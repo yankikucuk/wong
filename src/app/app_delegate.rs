@@ -16,10 +16,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn, NSMenu,
-    NSMenuDelegate, NSMenuItem,
+    NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSControlStateValueOff,
+    NSControlStateValueOn, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponseOK, NSOpenPanel,
 };
-use objc2_foundation::{MainThreadMarker, NSArray, NSNotification, NSURL};
+use objc2_foundation::{MainThreadMarker, NSArray, NSNotification, NSString, NSTimer, NSURL};
 
 use crate::app::library_menus;
 use crate::app::main_menu;
@@ -39,8 +39,8 @@ use crate::ui::dialogs::{download_dialogs, library_dialogs};
 define_class!(
     // SAFETY: NSObject has no subclassing requirements and AppDelegate does
     // not implement Drop.
- /// The application delegate: launch, quit, links from other apps and
- /// the menu actions that need no window.
+    /// The application delegate: launch, quit, links from other apps and
+    /// the menu actions that need no window.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WongAppDelegate"]
@@ -65,20 +65,18 @@ define_class!(
             change_notices::set_handler(forward_change);
             // Custom engines' keywords become search shortcuts once,
             // before anything can write the engines (decision 60d).
-            crate::services::settings::migrate_search_shortcuts();
+            settings::migrate_search_shortcuts();
             // A private-window proxy choice whose source went away in an
             // earlier version is cleared (decision 63/2).
-            crate::services::settings::forget_lost_private_window_proxy(
-                &crate::services::settings::containers(),
-            );
+            settings::forget_lost_private_window_proxy(&settings::containers());
+            // Deleted containers' data goes now, before any tab could be
+            // using their stores (decision 38).
+            crate::services::web_view_configuration::remove_deleted_container_stores(mtm);
             // Windows open at once. Until the blocking rules are ready,
             // page loads are held back (see `decide_navigation`), so no page
             // loads unprotected. Cached rules are ready within milliseconds;
             // the first launch after the lists change compiles for up to a
             // minute while the shield says "starting".
-            // Deleted containers' data goes now, before any tab could be
-            // using their stores (decision 38).
-            crate::services::web_view_configuration::remove_deleted_container_stores(mtm);
             content_blocking::start(BrowserWindowController::protection_ready);
             crate::ui::extensions::start(mtm);
             start_session_autosave();
@@ -140,21 +138,22 @@ define_class!(
         /// what resumes a download is never written to disk. On "Quit"
         /// they are stopped and their unfinished files removed.
         #[unsafe(method(applicationShouldTerminate:))]
-        fn application_should_terminate(&self, _application: &NSApplication) -> objc2_app_kit::NSApplicationTerminateReply {
+        fn application_should_terminate(&self, _application: &NSApplication) -> NSApplicationTerminateReply {
             let mtm = self.mtm();
             let unfinished = downloads::unfinished_count(mtm);
             if unfinished == 0 {
-                return objc2_app_kit::NSApplicationTerminateReply::TerminateNow;
+                return NSApplicationTerminateReply::TerminateNow;
             }
             if !download_dialogs::confirm_quit_with_downloads(unfinished, mtm) {
-                return objc2_app_kit::NSApplicationTerminateReply::TerminateCancel;
+                return NSApplicationTerminateReply::TerminateCancel;
             }
             downloads::stop_all(mtm);
-            objc2_app_kit::NSApplicationTerminateReply::TerminateNow
+            NSApplicationTerminateReply::TerminateNow
         }
 
-        /// Saves the open standard windows for the next launch and
-        /// removes the site icons no bookmark or saved tab uses.
+        /// Locks the password manager and clears a password it put on the
+        /// clipboard, then saves the open standard windows for the next
+        /// launch and removes the site icons no bookmark or saved tab uses.
         #[unsafe(method(applicationWillTerminate:))]
         fn application_will_terminate(&self, _notification: &NSNotification) {
             crate::services::passwords::lock_now();
@@ -201,11 +200,11 @@ define_class!(
         /// File > Open File… (⌘O): local files, each in its own tab.
         #[unsafe(method(openFile:))]
         fn open_file(&self, _sender: Option<&AnyObject>) {
-            let panel = objc2_app_kit::NSOpenPanel::openPanel(self.mtm());
+            let panel = NSOpenPanel::openPanel(self.mtm());
             panel.setCanChooseFiles(true);
             panel.setCanChooseDirectories(false);
             panel.setAllowsMultipleSelection(true);
-            if panel.runModal() == objc2_app_kit::NSModalResponseOK {
+            if panel.runModal() == NSModalResponseOK {
                 open_urls(&panel.URLs().to_vec(), self.mtm());
             }
         }
@@ -376,7 +375,7 @@ pub fn apply_language(delegate: &AppDelegate, mtm: MainThreadMarker) {
 /// The URL a generated History or Bookmarks menu item carries.
 pub fn represented_url(item: &NSMenuItem) -> Option<String> {
     let object = item.representedObject()?;
-    let url = object.downcast_ref::<objc2_foundation::NSString>()?;
+    let url = object.downcast_ref::<NSString>()?;
     Some(url.to_string())
 }
 
@@ -416,37 +415,28 @@ fn prune_site_icons() {
 
 /// Saves the session every `AUTOSAVE_INTERVAL_SECONDS` while wong runs.
 fn start_session_autosave() {
-    let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+    repeat_every(session::AUTOSAVE_INTERVAL_SECONDS, || {
         save_session(PruneIcons::WhenDue)
     });
-    let timer = unsafe {
-        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
-            session::AUTOSAVE_INTERVAL_SECONDS,
-            true,
-            &tick,
-        )
-    };
-    // A scheduled timer is retained by the run loop and repeats until wong
-    // quits; this handle is not needed.
-    drop(timer);
 }
 
 /// Checks every minute for idle tabs to put to sleep, for tabs whose
 /// sound ended unnoticed and for live folders due a refresh (decision 39).
 fn start_tab_sleep_checks() {
-    let tick = block2::RcBlock::new(|_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
+    repeat_every(60.0, || {
         BrowserWindowController::check_playing_tabs();
         BrowserWindowController::sleep_idle_tabs();
         prune_history_once_a_day();
-        crate::services::live_folder_fetch::refresh_due(
-            &crate::services::settings::live_folders().list,
-        );
+        crate::services::live_folder_fetch::refresh_due(&settings::live_folders().list);
     });
-    let timer = unsafe {
-        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(60.0, true, &tick)
-    };
-    // Retained by the run loop until wong quits.
-    drop(timer);
+}
+
+/// Runs `action` every `seconds` on the main run loop until wong quits.
+/// The run loop retains a scheduled timer, so no handle is kept.
+fn repeat_every(seconds: f64, action: impl Fn() + 'static) {
+    let tick = block2::RcBlock::new(move |_timer: std::ptr::NonNull<NSTimer>| action());
+    let _timer =
+        unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, true, &tick) };
 }
 
 /// Applies the history retention the user chose, once a day while wong
@@ -503,6 +493,8 @@ fn update_check_mark(item: &NSMenuItem) {
     });
 }
 
+/// The language a Language menu item stands for; `None` for "Use System
+/// Language" (see `main_menu::language_tag`).
 fn language_for_tag(tag: isize) -> Option<Language> {
     Language::ALL
         .into_iter()
