@@ -15,7 +15,9 @@
     <key>CFBundleExecutable</key>
     <string>wong</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
+    <string>wong</string>
+    <key>CFBundleIconName</key>
+    <string>wong</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

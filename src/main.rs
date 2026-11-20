@@ -54,15 +54,17 @@ fn main() {
     application.run();
 }
 
-/// The app icon, generated from the logo by `scripts/make-app-icon.swift`.
+/// The app icon's light rendition, exported from `assets/wong.icon` by
+/// `scripts/make-logo.sh`.
 const APPLICATION_ICON_PNG: &[u8] = include_bytes!("../assets/app-icon.png");
 
 /// Shows wong's icon in the Dock and the About panel when wong runs as the
 /// bare binary from `cargo run`. An `.app` bundle names its icon in
-/// Info.plist (`CFBundleIconFile`, made from the same PNG by
-/// `scripts/bundle.sh`), so the bundled app skips this: setting the
-/// 1024-pixel PNG delayed the first window by about 40 ms and kept about
-/// 32 MB of decoded icon images (measured 2026-11-19, docs/KNOWN-ISSUES.md).
+/// Info.plist (`CFBundleIconFile`/`CFBundleIconName`, compiled from
+/// `assets/wong.icon` by `scripts/bundle.sh`), so the bundled app skips
+/// this: setting the 1024-pixel PNG delayed the first window by about
+/// 40 ms and kept about 32 MB of decoded icon images (measured 2026-11-19,
+/// docs/KNOWN-ISSUES.md). The bare binary always shows the light icon.
 fn install_application_icon(application: &NSApplication) {
     let bundle_names_icon = NSBundle::mainBundle()
         .objectForInfoDictionaryKey(&NSString::from_str("CFBundleIconFile"))

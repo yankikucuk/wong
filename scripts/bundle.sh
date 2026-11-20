@@ -53,17 +53,15 @@ mkdir "$APP/Contents/Resources/FilterLists"
 cp filter-lists/README.md filter-lists/adguard-turkish.txt "$APP/Contents/Resources/FilterLists/"
 cp -R filter-lists/LICENSES "$APP/Contents/Resources/FilterLists/"
 
-step "Making AppIcon.icns from assets/app-icon.png"
+step "Compiling the app icon from assets/wong.icon"
+# An Icon Composer document (ADR 0052). actool writes Assets.car, which
+# holds the light, dark and tinted (mono) renditions macOS switches between,
+# and wong.icns for anything that only reads CFBundleIconFile.
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-ICONSET="$WORK/AppIcon.iconset"
-mkdir "$ICONSET"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" assets/app-icon.png --out "$ICONSET/icon_${size}x${size}.png" > /dev/null
-    double=$((size * 2))
-    sips -z "$double" "$double" assets/app-icon.png --out "$ICONSET/icon_${size}x${size}@2x.png" > /dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+xcrun actool assets/wong.icon --compile "$APP/Contents/Resources" \
+    --platform macosx --minimum-deployment-target 27.0 --app-icon wong \
+    --output-partial-info-plist "$WORK/icon-info.plist" > /dev/null
 
 step "Choosing a signing identity"
 IDENTITY=${WONG_SIGNING_IDENTITY:-}

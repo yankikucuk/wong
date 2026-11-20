@@ -1157,7 +1157,8 @@ WONG_SIGNING_IDENTITY="Developer ID Application: …" scripts/bundle.sh  # pick 
 
 The script builds the release binary, assembles `dist/wong.app` from
 `packaging/` (the version comes from `Cargo.toml`, the build number is
-the commit count), makes `AppIcon.icns` from `assets/app-icon.png`,
+the commit count), compiles the Icon Composer icon `assets/wong.icon`
+with `actool` (light, dark and tinted renditions in `Assets.car`),
 copies the filter lists' README, licences and the GPL-3.0 list beside
 the binary, signs with the hardened runtime and
 `packaging/wong.entitlements`, and makes a ULFO disk image.
@@ -1174,8 +1175,15 @@ Application identity in the keychain. Without one it signs with Apple
 Development and says the app runs on this Mac only. Bundle identifier:
 `com.playerberry.wong`.
 
-The app icon is generated once from the logo with
-`swift scripts/make-app-icon.swift assets/wong-logo-source.png assets/app-icon.png`.
+The app icon is an Icon Composer document, `assets/wong.icon` (ADR
+0052): a background and the "w" glyph, each with a colour for the light,
+dark and tinted (mono) appearances, so macOS switches the icon with the
+system look. `scripts/make-logo.sh` traces the glyph from
+`assets/wong-logo-source.png` (needs `brew install potrace`) and writes
+`assets/wong-glyph.svg`, `assets/wong-glyph.png`, the icon's glyph layer
+and `assets/app-icon.png`, the light rendition that `cargo run` and this
+README show. To change colours or effects, open `assets/wong.icon` in
+Icon Composer and run the script again.
 
 ## Keyboard shortcuts
 
@@ -1501,7 +1509,11 @@ src/
     english.rs, turkish.rs   one exhaustive match of every string per language
     icon_names.rs            spoken names of the workspace and container icons (tested)
 filter-lists/                the bundled filter lists, their sources and licences (LICENSES/)
-assets/                      logo source and the generated app icon
+assets/                      the logo and the app icon (ADR 0052)
+  wong.icon/                 the Icon Composer icon: light, dark, tinted (mono)
+  wong-glyph.svg, .png       the "w" alone, traced to a vector, transparent
+  wong-logo-source.png       the original artwork the glyph is traced from
+  app-icon.png               the icon's light rendition (cargo run, README)
 packaging/Info.plist         app bundle metadata (template)
 packaging/wong.entitlements  hardened runtime: camera, microphone, location
 packaging/*.lproj/           camera, microphone, location prompt texts (en, tr)
@@ -1509,7 +1521,7 @@ scripts/
   bundle.sh                  build, sign, notarize, make the DMG
   update-filter-lists.sh     refresh every bundled list before a release
   youtube-ads-check/         release check of the "YouTube ads" category (by hand, uses youtube.com)
-  make-app-icon.swift        logo -> app icon on Apple's icon grid
+  make-logo.sh, logo/        trace the glyph, refresh the icon's files
 docs/adr/                    architecture decisions
 ```
 
@@ -1573,6 +1585,7 @@ the repository; each record says what was decided.
 - [0049: Two-step verification codes, and what wong says about passkeys](docs/adr/0049-verification-codes-and-passkeys.md)
 - [0050: Content blocking by category, and a user-started list update](docs/adr/0050-blocking-categories.md)
 - [0051: A "YouTube ads" category with its own rules and page script](docs/adr/0051-youtube-ads.md)
+- [0052: The app icon as an Icon Composer document](docs/adr/0052-icon-composer-app-icon.md)
 
 Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 

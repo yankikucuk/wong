@@ -8,7 +8,7 @@ Status: accepted
 - `scripts/bundle.sh` builds `dist/wong.app` and `dist/wong-<version>.dmg`:
   release binary, `packaging/Info.plist` (version from `Cargo.toml`, build
   number = commit count), `AppIcon.icns` generated from
-  `assets/app-icon.png`, hardened runtime.
+  `assets/app-icon.png` (since ADR 0052 `assets/wong.icon`), hardened runtime.
 - Bundle identifier `com.playerberry.wong` (project decision 21). Settings
   live in that defaults domain and WebKit data under
   `~/Library/WebKit/com.playerberry.wong`; `cargo run` keeps using the
@@ -62,3 +62,6 @@ extensions (ADR 0008, ADR 0009).
   `packaging/Info.plist` now declares XHTML, JSON, plain text, PDF, every
   image type and audio and video (decision 48, ADR 0031), so wong can be
   chosen to open those files from the Finder.
+- **App icon (2026-11-20).** `scripts/make-app-icon.swift` and the
+  `iconutil` step are gone: the icon is the Icon Composer document
+  `assets/wong.icon`, compiled by `actool` (ADR 0052).
