@@ -114,9 +114,13 @@ points at:
 
 - `services::crash_journal::install()` in `src/main.rs`;
 - `pub mod crash_journal;` in `src/services/mod.rs`;
-- `offer_after_crash` and the `showCrashLogs:` action in
+- `crash_notice::offer_after_crash` and the `showCrashLogs:` action in
   `src/app/app_delegate.rs`, and the Help menu item in
   `src/app/main_menu.rs`;
+- `src/ui/dialogs/crash_notice.rs` (the next-launch note; moved out of
+  the service on 2026-11-20 so the service no longer calls `ui`, see
+  ADR 0030 "Later changes") and its `pub mod` line in
+  `src/ui/dialogs/mod.rs`;
 - every `crash_journal::note(…)` call (`grep -rn crash_journal src`);
 - the `Text` keys `MenuShowCrashLogs` and `CrashNotice…` in
   `src/localization/` (three files);

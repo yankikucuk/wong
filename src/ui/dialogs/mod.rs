@@ -8,6 +8,7 @@ use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
 
 pub mod code_dialogs;
 pub mod container_ui;
+pub mod crash_notice;
 pub mod download_dialogs;
 pub mod folder_dialogs;
 pub mod icon_choices;

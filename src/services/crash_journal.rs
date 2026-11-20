@@ -26,10 +26,12 @@
 //!
 //! **Temporary and removable.** This file is the whole feature. Removing
 //! it means deleting this file and the handful of one-line calls that use
-//! it: `crash_journal::install()` in `main.rs`, `crash_journal::offer_after_crash`
-//! and the `showCrashLogs:` action in `app/app_delegate.rs`, the Help menu
-//! item in `app/main_menu.rs`, the `crash_journal::note(…)` calls (search
-//! for `crash_journal::`), the `pub mod crash_journal;` line in
+//! it: `crash_journal::install()` in `main.rs`, `crash_notice::offer_after_crash`
+//! and the `showCrashLogs:` action in `app/app_delegate.rs`, the
+//! next-launch notice `ui/dialogs/crash_notice.rs` (and its `pub mod`
+//! line in `ui/dialogs/mod.rs`), the Help menu item in
+//! `app/main_menu.rs`, the `crash_journal::note(…)` calls (search for
+//! `crash_journal::`), the `pub mod crash_journal;` line in
 //! `services/mod.rs`, and the five `Text` keys whose names start with
 //! `CrashNotice` or are `MenuShowCrashLogs` in `localization/`.
 //!
@@ -45,9 +47,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use objc2_foundation::{MainThreadMarker, NSBundle, NSProcessInfo, NSString, NSURL};
-
-use crate::localization::{Text, text};
+use objc2_foundation::{NSBundle, NSProcessInfo, NSString, NSURL};
 
 /// How many breadcrumbs the journal keeps; older ones are dropped.
 pub const BREADCRUMB_CAPACITY: usize = 50;
@@ -67,9 +67,6 @@ const CRASH_FILE_SUFFIX: &str = ".txt";
 /// The hidden file that holds the name of the newest crash file the
 /// next-launch note already offered, so it is offered once.
 const NOTICED_MARKER: &str = ".last-noticed";
-/// Seconds after launch before the next-launch note is shown: the
-/// restored windows are on screen by then.
-const NOTICE_DELAY_SECONDS: f64 = 1.5;
 
 /// One breadcrumb: when it happened and what happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,57 +232,48 @@ pub fn show_folder() {
     objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
 }
 
-/// At launch: when a crash file was written since the last one offered,
-/// shows a small note in wong's dialog style (not modal: other windows
-/// keep working) offering to show it in Finder. Nothing is sent anywhere.
-pub fn offer_after_crash(mtm: MainThreadMarker) {
-    let Some(directory) = directory() else {
-        return;
-    };
-    let Some(newest) = newest_crash_file(&directory) else {
-        return;
-    };
-    let noticed = std::fs::read_to_string(directory.join(NOTICED_MARKER)).unwrap_or_default();
-    if !is_new_crash(&newest, noticed.trim()) {
-        return;
-    }
-    let tick = block2::RcBlock::new(
-        move |_timer: std::ptr::NonNull<objc2_foundation::NSTimer>| {
-            show_crash_notice(&directory, &newest, mtm);
-        },
-    );
-    let timer = unsafe {
-        objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_repeats_block(
-            NOTICE_DELAY_SECONDS,
-            false,
-            &tick,
-        )
-    };
-    // The run loop keeps the timer until it fires.
-    drop(timer);
+/// A crash file written since the last one the next-launch notice
+/// offered. The service finds it and acts on the answer; the interface
+/// (`ui::dialogs::crash_notice`) asks the question, since services never
+/// call `ui` (ADR 0030).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnofferedCrash {
+    /// The journal's folder.
+    directory: PathBuf,
+    /// The crash file's name in it.
+    file_name: String,
 }
 
-/// Shows the next-launch note for `file_name` and remembers it as
-/// offered, whatever the answer.
-fn show_crash_notice(directory: &Path, file_name: &str, mtm: MainThreadMarker) {
-    use crate::ui::design::dialog_window::{Dialog, DialogIcon};
-    if let Err(error) = std::fs::write(directory.join(NOTICED_MARKER), file_name) {
-        eprintln!("wong: could not note the crash file as offered: {error}");
+impl UnofferedCrash {
+    /// Remembers this crash file as offered, so the notice offers it
+    /// once whatever the answer.
+    pub fn mark_offered(&self) {
+        if let Err(error) = std::fs::write(self.directory.join(NOTICED_MARKER), &self.file_name) {
+            eprintln!("wong: could not note the crash file as offered: {error}");
+        }
     }
-    let file = directory.join(file_name);
-    Dialog::titled(Text::CrashNoticeTitle)
-        .message(text(Text::CrashNoticeMessage))
-        .icon(DialogIcon::Warning("exclamationmark.triangle"))
-        .confirm(text(Text::CrashNoticeShow))
-        .dismiss(text(Text::CrashNoticeLater))
-        .show_floating(
-            move |answer| {
-                if answer.is_confirmed() {
-                    reveal_file(&file);
-                }
-            },
-            mtm,
-        );
+
+    /// Selects the crash file in a Finder window.
+    pub fn reveal_in_finder(&self) {
+        reveal_file(&self.directory.join(&self.file_name));
+    }
+}
+
+/// At launch: the newest crash file, when it was written since the last
+/// one offered; `None` when there is nothing new to offer. Reads the
+/// folder only, nothing is sent anywhere.
+pub fn unoffered_crash() -> Option<UnofferedCrash> {
+    unoffered_crash_in(&directory()?)
+}
+
+/// [`unoffered_crash`] for the journal folder `directory`.
+fn unoffered_crash_in(directory: &Path) -> Option<UnofferedCrash> {
+    let newest = newest_crash_file(directory)?;
+    let noticed = std::fs::read_to_string(directory.join(NOTICED_MARKER)).unwrap_or_default();
+    is_new_crash(&newest, noticed.trim()).then(|| UnofferedCrash {
+        directory: directory.to_path_buf(),
+        file_name: newest,
+    })
 }
 
 /// Selects `file` in a Finder window.
@@ -1047,6 +1035,26 @@ mod tests {
         assert!(is_new_crash(newest, ""));
         assert!(is_new_crash(newest, "crash-2026-11-17T09-00-00Z.txt"));
         assert!(!is_new_crash(newest, newest));
+    }
+
+    #[test]
+    fn the_newest_crash_is_offered_until_it_is_marked_offered() {
+        let folder = scratch_folder("offer");
+        assert_eq!(unoffered_crash_in(&folder), None);
+        let name = crash_file_name(1_795_000_000);
+        save_report(&folder, &name, "first").expect("first");
+        save_report(&folder, &name, "second").expect("second");
+        let crash = unoffered_crash_in(&folder).expect("a new crash");
+        assert_eq!(crash.file_name, "crash-2026-11-18T11-06-40Z-2.txt");
+        crash.mark_offered();
+        assert_eq!(unoffered_crash_in(&folder), None);
+        // A later crash is offered again.
+        save_report(&folder, &crash_file_name(1_795_000_060), "third").expect("third");
+        assert_eq!(
+            unoffered_crash_in(&folder).map(|crash| crash.file_name),
+            Some("crash-2026-11-18T11-07-40Z.txt".to_string())
+        );
+        std::fs::remove_dir_all(&folder).expect("clean up");
     }
 
     #[test]

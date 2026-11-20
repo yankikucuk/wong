@@ -114,6 +114,15 @@ Toolbar and menu symbols stay unsized; AppKit scales those itself.
   `services` only in one test (`model::passwords::codes::totp`, the
   system HMAC). The longest file is `browser_window/mod.rs` at about
   2,800 lines, not 2,000.
+- **2026-11-20, later the same day.** Both services' reaches into
+  `ui::design` are gone. `main` hands the pages' colour tokens
+  (`theme::page_tokens::css`) to `internal_pages::install_colour_tokens`
+  at launch, and the service puts them in its sheet; only its unit
+  tests, which run without `main`, still read them from `ui` directly.
+  The after-crash note moved to `ui::dialogs::crash_notice`, which asks
+  `crash_journal::unoffered_crash` for the file and answers through it.
+  `escape_html`, written three times (the source page, the error page,
+  the reader), is now one function in `model::html_text`.
 - The design system this record started has grown: Quiet Graphite
   (ADR 0034), the LookAway-derived tokens and controls (ADR 0040), and
   every colour value in two theme files (ADR 0045).

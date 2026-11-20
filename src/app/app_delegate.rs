@@ -130,7 +130,7 @@ define_class!(
             // The first launch shows a short tour (decision 42).
             crate::ui::welcome_window::show_once(mtm);
             NSApplication::sharedApplication(mtm).activate();
-            crate::services::crash_journal::offer_after_crash(mtm);
+            crate::ui::dialogs::crash_notice::offer_after_crash(mtm);
         }
 
         /// Quitting with running or paused downloads asks first, once

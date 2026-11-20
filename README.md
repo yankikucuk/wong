@@ -1488,6 +1488,7 @@ src/
       proxy_dialog.rs        the dialog that sets a container's proxy
       password_dialogs.rs    editing and deleting a login, the import questions
       code_dialogs.rs        a code's source, its confirmation, deleting it, the Google import mapping
+      crash_notice.rs        TEMPORARY: the note at launch after a crash (ADR 0046)
   localization/              interface strings, one file per language (tested)
     english.rs, turkish.rs   one exhaustive match of every string per language
     icon_names.rs            spoken names of the workspace and container icons (tested)

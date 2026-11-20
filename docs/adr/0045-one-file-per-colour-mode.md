@@ -66,7 +66,10 @@ nothing outside the theme folder builds a colour from numbers.
 `wong-pages.css` keeps only `var(--…)` references. Where its token
 section begins it has one marker line,
 `/* @colour-tokens: … */`; `theme::page_tokens::assemble` puts the
-generated colour blocks there. The blocks mirror the hand-written ones
+generated colour blocks there. (Since 2026-11-20 `page_tokens::css`
+only writes the blocks: `main` hands them to
+`internal_pages::install_colour_tokens`, and the service puts them in
+place, so the service no longer calls `ui`; ADR 0030 "Later changes".) The blocks mirror the hand-written ones
 they replaced, rule for rule and in the same cascade order: light values
 on `:root`, dark ones in `@media (prefers-color-scheme: dark)`, the
 private accent on `:root.private`, Increase Contrast under
