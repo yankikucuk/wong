@@ -15,6 +15,7 @@ mod routes;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use crate::model::page_source::PageSource;
 use crate::services::change_notices::{self, Change};
@@ -37,14 +38,61 @@ const PAGE_STYLE_SHEET_WITHOUT_COLOURS: &str = include_str!("assets/wong-pages.c
 /// JSON viewer carry it inline, since they run with the site's origin
 /// and cannot load a `wong://` file.
 ///
-/// Its colour tokens are written from `ui/design/theme/dark.rs` and
-/// `light.rs` (`theme::page_tokens`, ADR 0045) the first time the sheet
-/// is asked for; the sheet is then kept for the life of the app.
+/// Its colour tokens are the ones handed over by [`install_colour_tokens`]
+/// (written from `ui/design/theme/dark.rs` and `light.rs`, ADR 0045); they
+/// take the place of the sheet's [`COLOUR_TOKENS_MARKER`] line the first
+/// time the sheet is asked for, and the sheet is then kept for the life
+/// of the app.
 pub fn page_style_sheet() -> &'static str {
-    static SHEET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    SHEET.get_or_init(|| {
-        crate::ui::design::theme::page_tokens::assemble(PAGE_STYLE_SHEET_WITHOUT_COLOURS)
-    })
+    static SHEET: OnceLock<String> = OnceLock::new();
+    SHEET.get_or_init(|| with_colour_tokens(PAGE_STYLE_SHEET_WITHOUT_COLOURS, colour_tokens()))
+}
+
+/// The line of `wong-pages.css` the colour tokens replace.
+pub const COLOUR_TOKENS_MARKER: &str =
+    "/* @colour-tokens: written here by ui::design::theme::page_tokens */";
+
+/// The colour custom properties of the pages, as the interface layer
+/// wrote them from its theme files.
+static COLOUR_TOKENS: OnceLock<String> = OnceLock::new();
+
+/// Hands over the pages' colour custom properties (`css`, the blocks
+/// `ui::design::theme::page_tokens::css` writes). `main` calls this once
+/// at launch, before any page is drawn: the colours belong to the
+/// interface layer, and a service never reaches up into it (ADR 0030),
+/// so they are passed down instead. A second call is ignored, since the
+/// sheet may already have been built with the first.
+pub fn install_colour_tokens(css: String) {
+    if COLOUR_TOKENS.set(css).is_err() {
+        eprintln!("wong: the page colour tokens were installed twice; the first are kept");
+    }
+}
+
+/// The installed colour tokens. Unit tests run without `main`, so a test
+/// build installs the theme's own on first use; that one test-only
+/// reach into `ui` keeps every test that renders a page in colour.
+fn colour_tokens() -> &'static str {
+    #[cfg(test)]
+    COLOUR_TOKENS.get_or_init(crate::ui::design::theme::page_tokens::css);
+    match COLOUR_TOKENS.get() {
+        Some(css) => css,
+        None => {
+            debug_assert!(
+                false,
+                "page_style_sheet was asked for before main installed the colour tokens"
+            );
+            ""
+        }
+    }
+}
+
+/// `sheet` with `colour_tokens` in place of its [`COLOUR_TOKENS_MARKER`]
+/// line, or in front of it when it has none.
+fn with_colour_tokens(sheet: &str, colour_tokens: &str) -> String {
+    match sheet.split_once(COLOUR_TOKENS_MARKER) {
+        Some((before, after)) => format!("{before}{}{after}", colour_tokens.trim_end()),
+        None => format!("{colour_tokens}\n{sheet}"),
+    }
 }
 
 /// The URL scheme of internal pages.
@@ -401,9 +449,9 @@ mod tests {
     /// references and the line the generated colour tokens replace.
     #[test]
     fn the_written_sheet_holds_no_colour_of_its_own() {
-        use crate::ui::design::theme::page_tokens::MARKER;
-        assert_eq!(PAGE_STYLE_SHEET_WITHOUT_COLOURS.matches(MARKER).count(), 1);
-        assert!(!page_style_sheet().contains(MARKER));
+        let marker = COLOUR_TOKENS_MARKER;
+        assert_eq!(PAGE_STYLE_SHEET_WITHOUT_COLOURS.matches(marker).count(), 1);
+        assert!(!page_style_sheet().contains(marker));
         for marker in ["rgb(", "rgba(", "hsl(", "hsla("] {
             assert!(
                 !PAGE_STYLE_SHEET_WITHOUT_COLOURS.contains(marker),
@@ -550,6 +598,25 @@ mod tests {
         assert!(!card_rule.contains("shadow"));
         assert!(card_rule.contains("var(--radius-card)"));
         assert!(page_style_sheet().contains("--radius-card: 12px;"));
+    }
+
+    #[test]
+    fn the_colour_tokens_go_where_the_marker_is() {
+        // A stand-in for the blocks; colour values live in the theme files.
+        let tokens = "/* Colour tokens */\n:root {\n  --page: var(--x);\n}\n";
+        let sheet = with_colour_tokens(
+            &format!("/* head */\n{COLOUR_TOKENS_MARKER}\n.card {{}}\n"),
+            tokens,
+        );
+        assert_eq!(
+            sheet,
+            "/* head */\n/* Colour tokens */\n:root {\n  --page: var(--x);\n}\n.card {}\n"
+        );
+        // A sheet without the marker gets them in front.
+        assert_eq!(
+            with_colour_tokens(".card {}\n", tokens),
+            format!("{tokens}\n.card {{}}\n")
+        );
     }
 
     #[test]

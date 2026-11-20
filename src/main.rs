@@ -33,6 +33,10 @@ use crate::app::app_delegate::AppDelegate;
 fn main() {
     // Temporary local crash journal (decision 71, ADR 0046).
     services::crash_journal::install();
+    // The pages' colours come from the interface's theme files; services
+    // never reach up into `ui` (ADR 0030), so they are handed down here,
+    // before any page can be drawn.
+    services::internal_pages::install_colour_tokens(ui::design::theme::page_tokens::css());
     let mtm = MainThreadMarker::new().expect("wong must start on the main thread");
 
     let application = NSApplication::sharedApplication(mtm);

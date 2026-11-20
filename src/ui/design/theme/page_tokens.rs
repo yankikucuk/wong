@@ -2,11 +2,14 @@
 //! theme files (ADR 0045).
 //!
 //! `wong-pages.css` holds no colour of its own: where its token section
-//! begins it has the line [`MARKER`], and [`assemble`] puts the blocks
-//! [`css`] writes there when `internal_pages::page_style_sheet` builds
-//! the sheet (once, on first use). Every page that carries the sheet
-//! (the linked `wong://` pages, the inlined error and reader pages, the
-//! JSON viewer) therefore draws with `theme::dark` and `theme::light`.
+//! begins it has a marker line (`internal_pages::COLOUR_TOKENS_MARKER`).
+//! `main` hands the blocks [`css`] writes to the service at launch
+//! (`internal_pages::install_colour_tokens`), and the service puts them
+//! in the marker's place when it builds the sheet (once, on first use).
+//! They are passed down rather than read by the service because services
+//! never call `ui` (ADR 0030). Every page that carries the sheet (the
+//! linked `wong://` pages, the inlined error and reader pages, the JSON
+//! viewer) therefore draws with `theme::dark` and `theme::light`.
 //!
 //! The blocks mirror the hand-written ones they replaced, rule for rule:
 //! light values on `:root`, dark ones under `prefers-color-scheme: dark`,
@@ -16,9 +19,6 @@
 
 use super::shade::Shade;
 use super::{dark, light};
-
-/// The line of `wong-pages.css` the generated colour blocks replace.
-pub const MARKER: &str = "/* @colour-tokens: written here by ui::design::theme::page_tokens */";
 
 /// One custom property and the shade it takes in each appearance.
 struct PageColour {
@@ -233,15 +233,6 @@ pub fn css() -> String {
     format!("{header}{}", rules.join("\n"))
 }
 
-/// `sheet` with the colour blocks in place of its [`MARKER`] line, or in
-/// front of it when it has none.
-pub fn assemble(sheet: &str) -> String {
-    match sheet.split_once(MARKER) {
-        Some((before, after)) => format!("{before}{}{after}", css().trim_end()),
-        None => format!("{}\n{sheet}", css()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,11 +258,13 @@ mod tests {
     }
 
     #[test]
-    fn the_blocks_go_where_the_marker_is() {
-        let sheet = assemble(&format!("/* head */\n{MARKER}\n.card {{}}\n"));
-        assert!(sheet.starts_with("/* head */\n/* Colour tokens"));
-        assert!(sheet.ends_with("}\n.card {}\n"));
-        assert!(!sheet.contains(MARKER));
+    fn the_page_style_sheet_carries_these_blocks() {
+        let blocks = css();
+        assert!(blocks.starts_with("/* Colour tokens"));
+        assert!(
+            crate::services::internal_pages::page_style_sheet().contains(blocks.trim_end()),
+            "the sheet the pages load holds the blocks written here"
+        );
     }
 
     #[test]
