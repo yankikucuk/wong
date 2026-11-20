@@ -17,6 +17,20 @@ pub enum Density {
     Compact,
 }
 
+impl Density {
+    /// `airy` or `compact`, whichever this density calls for.
+    ///
+    /// Kept apart from the process-wide setting so the choice can be
+    /// tested without switching it: tests run in parallel, and other
+    /// tests read sizes through [`pick`].
+    pub fn pick(self, airy: f64, compact: f64) -> f64 {
+        match self {
+            Density::Airy => airy,
+            Density::Compact => compact,
+        }
+    }
+}
+
 static COMPACT: AtomicBool = AtomicBool::new(false);
 
 /// The density in use.
@@ -35,22 +49,24 @@ pub fn set(density: Density) {
 
 /// `airy` or `compact`, whichever the current density calls for.
 pub fn pick(airy: f64, compact: f64) -> f64 {
-    match current() {
-        Density::Airy => airy,
-        Density::Compact => compact,
-    }
+    current().pick(airy, compact)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // No test here calls `set`: the density is process-wide, and tests
+    // that read sizes through `pick` run in parallel with these.
+
     #[test]
     fn the_density_picks_the_matching_size() {
-        set(Density::Compact);
-        assert_eq!(pick(34.0, 28.0), 28.0);
-        set(Density::Airy);
-        assert_eq!(pick(34.0, 28.0), 34.0);
+        assert_eq!(Density::Compact.pick(34.0, 28.0), 28.0);
+        assert_eq!(Density::Airy.pick(34.0, 28.0), 34.0);
+    }
+
+    #[test]
+    fn the_interface_starts_airy() {
         assert_eq!(current(), Density::Airy);
     }
 }
