@@ -13,6 +13,8 @@
 # the browser's update button uses (`catalog::LISTS` in
 # src/services/content_blocking/catalog.rs); keep both
 # in step. Lists that are never offered (decision 87, 8A) are not here.
+#
+# Usage: scripts/update-filter-lists.sh
 set -eu
 
 cd "$(dirname "$0")/../filter-lists"

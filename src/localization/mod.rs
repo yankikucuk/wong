@@ -81,7 +81,8 @@ pub enum Text {
     MenuHideOthers,
     MenuShowAll,
     MenuQuit,
-    // File menu
+    // File menu, then commands added later to the View and Window menus
+    // and the sidebar
     MenuFile,
     MenuNewTab,
     MenuNewWindow,
