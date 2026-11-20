@@ -19,8 +19,10 @@ use crate::ui::design::dialog_window::{ButtonRole, Dialog, DialogIcon};
 use crate::ui::design::{dialog, popup};
 use crate::ui::dialogs::library_dialogs::form_with_widths;
 
-/// How wide the fields are.
-const FIELD_WIDTH: f64 = 280.0;
+/// How wide the fields and switch rows are: room for the longest switch
+/// text, "Offer in every container and private windows", beside its
+/// switch.
+const FIELD_WIDTH: f64 = 320.0;
 /// Room for the longest label, Turkish "Kullanıcı adı:".
 const LABEL_WIDTH: f64 = 110.0;
 
