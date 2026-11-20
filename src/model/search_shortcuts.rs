@@ -296,6 +296,7 @@ pub enum WindowScope {
 /// A shortcut found in typed text, and the words to search for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundBang<'a> {
+    /// The shortcut the bang names.
     pub shortcut: &'a SearchShortcut,
     /// The rest of the text, trimmed; empty when the shortcut was typed
     /// alone.
@@ -357,9 +358,11 @@ pub enum ShortcutProblem {
 /// A shortcut as typed in the Settings dialog, before checking.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShortcutDraft {
+    /// As typed; trimmed when checked.
     pub name: String,
     /// With or without the leading `!`.
     pub trigger: String,
+    /// As typed; [`validated`] trims it and lower-cases its scheme.
     pub url: String,
     /// `None`: every container.
     pub containers: Option<Vec<String>>,
@@ -476,6 +479,7 @@ fn user_id(uuid: &str) -> String {
 /// built-ins the user deleted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchShortcuts {
+    /// Built-ins and the user's own, in the order Settings lists them.
     pub list: Vec<SearchShortcut>,
     /// Ids of built-ins the user deleted: they are not added back at the
     /// next launch, only by Restore Defaults.
@@ -775,6 +779,7 @@ pub struct SkippedEntry {
     pub name: Option<String>,
     /// Its place in the file, counted from 1.
     pub position: usize,
+    /// Why it was left out.
     pub problem: EntryProblem,
 }
 

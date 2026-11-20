@@ -33,6 +33,7 @@ pub enum Capability {
 }
 
 impl Capability {
+    /// Every capability; stored codes are looked up among them.
     pub const ALL: [Capability; 4] = [
         Capability::Camera,
         Capability::Microphone,
@@ -89,7 +90,9 @@ impl Decision {
 pub struct Entry {
     /// The origin the answer is for (see [`origin`]).
     pub site: String,
+    /// What the answer is about.
     pub capability: Capability,
+    /// The answer.
     pub decision: Decision,
 }
 
@@ -155,8 +158,8 @@ pub fn parse_entry(key: &str, value: &str) -> Option<Entry> {
     })
 }
 
-/// The answer for a request needing all of `capabilities`, from the saved
-/// decisions: any saved "deny" denies, all saved "allow" allows, anything
+/// The answer for a request needing several capabilities, from the saved
+/// `decisions` for each: any saved "deny" denies, all saved "allow" allows, anything
 /// else means ask.
 pub fn combined(decisions: &[Option<Decision>]) -> Option<Decision> {
     if decisions.contains(&Some(Decision::Deny)) {

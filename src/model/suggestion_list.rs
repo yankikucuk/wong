@@ -31,7 +31,9 @@ pub enum SuggestionKind {
 pub struct Suggestion {
     /// The address to open (pages, open tabs, the action).
     pub url: String,
+    /// The page's or the command's title.
     pub title: String,
+    /// The page is a bookmark, not only a page from the history.
     pub is_bookmark: bool,
     /// A menu command to run instead of a page to open.
     pub command: Option<String>,
@@ -41,6 +43,7 @@ pub struct Suggestion {
     /// The keys that do what the row does, shown as a key label after the
     /// detail: Return for the action row, a command's shortcut.
     pub keys: Option<String>,
+    /// What choosing it does, and the group it is listed in.
     pub kind: SuggestionKind,
 }
 

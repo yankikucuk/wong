@@ -50,6 +50,7 @@ pub enum Weakness {
     Guessable,
 }
 
+/// The common list as a set, built once on first use.
 fn common_set() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
     SET.get_or_init(|| {
@@ -123,6 +124,8 @@ fn estimated_bits(password: &str) -> f64 {
     bits
 }
 
+/// How many characters the classes `password` uses span together; at
+/// least 1, so its logarithm is never negative infinity.
 fn pool_size(password: &str) -> usize {
     let has = |test: fn(&char) -> bool| password.chars().any(|character| test(&character));
     let mut pool = 0;

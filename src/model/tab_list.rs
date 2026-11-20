@@ -9,8 +9,8 @@
 //! never land among the pinned ones, and dragging a tab never crosses the
 //! border between the two groups (pin or unpin it instead).
 
-/// An ordered, non-empty-or-empty list with exactly one selected item when
-/// it is not empty.
+/// An ordered list of tabs with exactly one selected when it is not
+/// empty.
 #[derive(Debug)]
 pub struct TabList<T> {
     items: Vec<T>,
@@ -61,18 +61,22 @@ impl<T> TabList<T> {
         }
     }
 
+    /// How many tabs the list holds.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    /// Whether the list holds no tab.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    /// The tabs in order, pinned ones first.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.items.iter()
     }
 
+    /// The tab at `index`, if there is one.
     pub fn get(&self, index: usize) -> Option<&T> {
         self.items.get(index)
     }
@@ -82,6 +86,7 @@ impl<T> TabList<T> {
         (!self.is_empty()).then_some(self.selected)
     }
 
+    /// The selected tab; `None` only when the list is empty.
     pub fn selected(&self) -> Option<&T> {
         self.items.get(self.selected)
     }

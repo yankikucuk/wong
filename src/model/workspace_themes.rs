@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 
 /// Most colours in one gradient.
 pub const MAXIMUM_COLORS: usize = 3;
-/// Strength range, in percent.
+/// The faintest a theme's tint can be, in percent.
 pub const MINIMUM_INTENSITY: u8 = 10;
 /// The strongest a theme's tint can be, in percent.
 pub const MAXIMUM_INTENSITY: u8 = 100;
+/// The strength a theme made from a preset starts at.
 const DEFAULT_INTENSITY: u8 = 60;
 
 /// A workspace's gradient.
@@ -27,7 +28,9 @@ pub struct Theme {
 
 /// A ready-made theme for the panel.
 pub struct Preset {
+    /// A colour word, the same in every language.
     pub name: &'static str,
+    /// "#RRGGBB" colours, from the strong end.
     pub colors: &'static [&'static str],
 }
 
@@ -68,6 +71,7 @@ pub const PRESETS: [Preset; 8] = [
 ];
 
 impl Theme {
+    /// The theme of `preset`, at the default strength.
     pub fn from_preset(preset: &Preset) -> Theme {
         Theme {
             colors: preset

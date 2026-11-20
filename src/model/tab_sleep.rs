@@ -66,13 +66,18 @@ pub struct TabState {
     /// How long ago the tab was last on screen; `None` if never shown (a
     /// tab opened in the background), which counts from when it opened.
     pub away_for: Option<Duration>,
+    /// On screen in its window.
     pub is_shown: bool,
+    /// Pinned tabs never sleep.
     pub is_pinned: bool,
+    /// Still loading: left awake until the page has loaded.
     pub is_loading: bool,
+    /// Sleeping would stop the sound.
     pub is_playing_sound: bool,
     /// The page holds the camera or the microphone
     /// (`media_capture::TabCapture::is_capturing`).
     pub is_capturing: bool,
+    /// Already asleep: nothing to do.
     pub is_asleep: bool,
 }
 

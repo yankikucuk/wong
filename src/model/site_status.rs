@@ -44,7 +44,9 @@ pub enum Standing {
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
+    /// What the line is about.
     pub subject: Subject,
+    /// Where it stands for the site.
     pub standing: Standing,
     /// Whether the line carries a check mark: protection that is working.
     pub assured: bool,
@@ -65,8 +67,11 @@ pub struct SiteFacts {
     pub location_may_be_asked: bool,
     /// The remembered answers for the page's origin.
     pub camera: Option<Decision>,
+    /// The remembered microphone answer.
     pub microphone: Option<Decision>,
+    /// The remembered location answer.
     pub location: Option<Decision>,
+    /// The remembered downloads answer.
     pub downloads: Option<Decision>,
 }
 

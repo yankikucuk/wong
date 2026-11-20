@@ -16,12 +16,14 @@ use serde::{Deserialize, Serialize};
 pub struct Route {
     /// Lower case, without a leading `www.`.
     pub domain: String,
+    /// The id of the workspace its pages open in.
     pub workspace: String,
 }
 
 /// Every route, as stored in the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Routes {
+    /// In the order they were made; [`Routes::set`] keeps one per domain.
     pub list: Vec<Route>,
 }
 

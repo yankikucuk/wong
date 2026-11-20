@@ -31,8 +31,11 @@ use super::secret::{Secret, wipe_string};
 /// One login read from an export, with its password.
 #[derive(Debug)]
 pub struct ImportedLogin {
+    /// The https origin it is offered on.
     pub origin: Origin,
+    /// Trimmed; may be empty.
     pub username: String,
+    /// Never empty: an item without one is skipped.
     pub password: Secret,
     /// Its verification code, when the export had one wong can read.
     pub code: Option<CodeEntry>,
@@ -65,11 +68,14 @@ pub const ENTRY_LIMIT: usize = 100_000;
 /// An export, read.
 #[derive(Debug, Default)]
 pub struct ParsedImport {
+    /// One per distinct https origin of each login item, in file order.
     pub logins: Vec<ImportedLogin>,
+    /// What was left out, by reason.
     pub skipped: SkipCounts,
-    /// Login items that came with a code wong reads, and how many of those
-    /// codes have a secret under 128 bits (said before importing).
+    /// Login items that came with a code wong reads.
     pub codes: usize,
+    /// How many of those codes have a secret under 128 bits (said before
+    /// importing).
     pub short_codes: usize,
     /// The sites and user names already taken from the file, so a repeat
     /// is found in constant time (security review L8).

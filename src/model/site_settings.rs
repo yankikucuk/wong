@@ -35,6 +35,7 @@ pub enum Setting {
 }
 
 impl Setting {
+    /// Every setting; stored codes are looked up among them.
     pub const ALL: [Setting; 3] = [Setting::PopUps, Setting::Autoplay, Setting::JavaScript];
 
     /// The setting's stable name (stored and used as an identifier).
@@ -103,7 +104,9 @@ impl Choice {
 pub struct Entry {
     /// The origin the choice is for.
     pub origin: String,
+    /// What was set.
     pub setting: Setting,
+    /// Never the setting's default: that is not stored.
     pub choice: Choice,
 }
 

@@ -111,18 +111,26 @@ pub enum SecretFormat {
 /// A login read from an item's attributes, and how its secret is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredLogin {
+    /// What the generic attribute says, not yet checked against the secret.
     pub metadata: LoginMetadata,
+    /// How the secret is written, from the attribute's version.
     pub format: SecretFormat,
 }
 
 /// What a password is bound to inside the secret.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
+    /// The https origin the password may be filled on.
     pub origin: Origin,
+    /// The container, in lower case; empty for the shared store.
     pub container: String,
+    /// Offered in every container and private window.
     pub all_containers: bool,
+    /// Also offered on hosts under the saved one.
     pub subdomains: bool,
+    /// Filled without a click; off for format 2.
     pub auto_fill: bool,
+    /// The user name the password belongs to.
     pub username: String,
 }
 
@@ -143,7 +151,9 @@ impl Binding {
 /// A secret read back: the password and what it is bound to.
 #[derive(Debug)]
 pub struct SecretRecord {
+    /// What the password is bound to, compared with the attributes by [`binding_matches`].
     pub binding: Binding,
+    /// The password itself.
     pub password: Secret,
 }
 

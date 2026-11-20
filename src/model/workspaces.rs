@@ -25,7 +25,9 @@ const MAXIMUM_NAME_LENGTH: usize = 40;
 /// window can show.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
+    /// Stable and unique: windows, routes and the session name it.
     pub id: String,
+    /// Single line, at most 40 characters, never empty.
     pub name: String,
     /// One of [`SYMBOLS`].
     pub symbol: String,
@@ -45,6 +47,7 @@ pub struct Workspace {
 /// The ordered list of workspaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspaces {
+    /// In the order the switcher shows them; never empty once read.
     pub list: Vec<Workspace>,
 }
 

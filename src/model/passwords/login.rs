@@ -98,6 +98,7 @@ impl Place {
 /// A saved login without its password.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginMetadata {
+    /// Its Keychain item's account.
     pub id: LoginId,
     /// The exact origin the login was saved on (https only).
     pub origin: Origin,

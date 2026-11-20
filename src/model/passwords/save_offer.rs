@@ -18,7 +18,9 @@ use super::secret::Secret;
 pub struct Submission {
     /// From `WKScriptMessage.frameInfo`, never from the page.
     pub origin: Origin,
+    /// As typed; trimmed before it is compared.
     pub username: String,
+    /// As typed; empty when the field was.
     pub password: Secret,
     /// Where the form posts, when it says (`<form action>`); `None` for
     /// script-driven logins.

@@ -8,7 +8,9 @@
 /// A window size in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowSize {
+    /// In points.
     pub width: f64,
+    /// In points.
     pub height: f64,
 }
 

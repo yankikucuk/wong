@@ -328,8 +328,11 @@ struct LegacyEngines {
 /// An engine's keyword from before search shortcuts (decision 60d).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegacyKeyword {
+    /// The custom engine's name, which the shortcut takes.
     pub engine_name: String,
+    /// Its address with `%s`, checked again when it becomes a shortcut.
     pub address: String,
+    /// The keyword, trimmed and never empty.
     pub keyword: String,
 }
 

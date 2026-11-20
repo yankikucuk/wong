@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 /// One folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folder {
+    /// Unique in the window; tabs name their folder by it.
     pub id: String,
+    /// As the user named it.
     pub name: String,
     /// Collapsed folders show only their selected tab, if any.
     pub collapsed: bool,

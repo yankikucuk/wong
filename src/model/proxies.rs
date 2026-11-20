@@ -67,9 +67,11 @@ impl ProxyKind {
 /// A store's proxy, as stored in the settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proxy {
+    /// How the store talks to the proxy.
     pub kind: ProxyKind,
     /// A host name or an IP address, lower case; IPv6 without brackets.
     pub host: String,
+    /// Never 0.
     pub port: u16,
     /// Empty when the proxy takes no sign-in.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -77,7 +79,7 @@ pub struct Proxy {
     /// Whether a password for this proxy is in the Keychain. The
     /// password itself is never stored here; the flag spares a Keychain
     /// read for the many proxies that have none.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_password: bool,
     /// Domains that connect directly instead (each covers its
     /// subdomains), lower case, without a leading dot.
@@ -87,7 +89,7 @@ pub struct Proxy {
     /// through this proxy; every other site connects directly (Yankı,
     /// 2026-11-18: an I2P proxy cannot reach the ordinary web, yet the
     /// container's cookies should still serve both).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub only_overlay_networks: bool,
 }
 
@@ -96,10 +98,6 @@ pub struct Proxy {
 /// Yggdrasil's numeric addresses cannot be named this way, so they connect
 /// directly under that setting.
 pub const OVERLAY_MATCH_DOMAINS: [&str; 2] = ["i2p", "ygg"];
-
-fn is_false(value: &bool) -> bool {
-    !*value
-}
 
 impl Proxy {
     /// What Settings shows beside a store with this proxy, such as
@@ -181,9 +179,13 @@ impl Proxy {
 pub struct ProxyDraft {
     /// `None` for "no proxy".
     pub kind: Option<ProxyKind>,
+    /// As typed; [`validate`] trims and checks it.
     pub host: String,
+    /// As typed: a number from 1 to 65535 to pass.
     pub port: String,
+    /// As typed; trimmed by [`validate`].
     pub username: String,
+    /// As typed, spaces included; it goes to the Keychain, never the settings.
     pub password: String,
     /// Separated by commas, spaces or new lines.
     pub excluded_domains: String,
@@ -214,7 +216,9 @@ impl ProxyDraft {
 /// password for the Keychain (`None`: remove any saved password).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidProxy {
+    /// `None` for "no proxy".
     pub proxy: Option<Proxy>,
+    /// The password to keep in the Keychain; `None` removes a saved one.
     pub password: Option<String>,
 }
 
@@ -325,6 +329,7 @@ fn is_host_name(host: &str) -> bool {
     labels_are_valid && !looks_numeric
 }
 
+/// A port as typed: digits only (no sign or spaces inside), 1 to 65535.
 fn parse_port(typed: &str) -> Option<u16> {
     let typed = typed.trim();
     if typed.is_empty() || !typed.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -358,6 +363,8 @@ fn parse_excluded_domains(typed: &str) -> Result<Vec<String>, ProxyProblem> {
     Ok(domains)
 }
 
+/// One excluded domain, without the `*.` or `.` some people write in
+/// front: every entry covers its subdomains anyway.
 fn parse_excluded_domain(entry: &str) -> Option<String> {
     let trimmed = entry.trim();
     let without_wildcard = trimmed

@@ -35,6 +35,7 @@ pub enum BoostFont {
 }
 
 impl BoostFont {
+    /// Every font a Boost can put on a site.
     pub const ALL: [BoostFont; 4] = [
         BoostFont::Page,
         BoostFont::System,
@@ -56,10 +57,13 @@ impl BoostFont {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Boost {
+    /// The font put on the page's text.
     pub font: BoostFont,
     /// -50…50: percent brighter (positive) or darker.
     pub brightness: i32,
+    /// -50…50: percent more (positive) or less contrast.
     pub contrast: i32,
+    /// -50…50: percent more (positive) or less colour.
     pub saturation: i32,
     /// Inverts the page's colours (a light page turns dark and a dark one
     /// light); pictures and video are turned back so they keep theirs.
@@ -69,6 +73,7 @@ pub struct Boost {
 }
 
 impl Boost {
+    /// Whether it leaves the site's look as it is.
     pub fn is_empty(&self) -> bool {
         *self == Boost::default()
     }
@@ -78,12 +83,14 @@ impl Boost {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SiteStyle {
+    /// How the site looks.
     pub boost: Boost,
     /// CSS selectors of zapped elements.
     pub zaps: Vec<String>,
 }
 
 impl SiteStyle {
+    /// Whether there is nothing to store or apply for the site.
     pub fn is_empty(&self) -> bool {
         self.boost.is_empty() && self.zaps.is_empty()
     }
@@ -150,6 +157,7 @@ pub fn is_safe_selector(selector: &str) -> bool {
 /// Every site's style, keyed by site (`content_blocking::site_key`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteStyles {
+    /// By site; [`SiteStyles::set`] keeps no empty style.
     pub sites: BTreeMap<String, SiteStyle>,
 }
 
