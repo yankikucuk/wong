@@ -270,7 +270,7 @@ fn poll(attempt: u64, device_code: String, interval: Duration, deadline: Instant
             .filter(|response| response.is_success())
             .map_or(Poll::Stop, |response| parse_poll(&response.body));
         match answer {
-            Poll::Token(token) => finish_sign_in(token),
+            Poll::Token(token) => finish_sign_in(attempt, token),
             Poll::Pending => schedule_poll(attempt, device_code.clone(), interval, deadline),
             Poll::SlowDown => schedule_poll(
                 attempt,
@@ -283,22 +283,30 @@ fn poll(attempt: u64, device_code: String, interval: Duration, deadline: Instant
     });
 }
 
-/// Keeps the token and learns the user's name for Settings.
-fn finish_sign_in(token: String) {
-    if security_framework::passwords::set_generic_password(
-        KEYCHAIN_SERVICE,
-        KEYCHAIN_ACCOUNT,
-        token.as_bytes(),
-    )
-    .is_err()
-    {
-        set_state(SignIn::Failed);
-        return;
-    }
+/// Learns the user's name for Settings, then keeps the token. The token
+/// is written to the Keychain only once that answer is in and `attempt`
+/// is still the one waiting: a Cancel (or a newer attempt) while the
+/// request was on its way must leave no token behind for live folders to
+/// send, and must not show the user as signed in.
+fn finish_sign_in(attempt: u64, token: String) {
     let request = Request::get(USER_ADDRESS)
         .header("Accept", "application/vnd.github+json")
         .header("Authorization", &format!("Bearer {token}"));
-    own_requests::send(request, |response| {
+    own_requests::send(request, move |response| {
+        if !is_waiting(attempt) {
+            // Cancelled while the request was on its way.
+            return;
+        }
+        if security_framework::passwords::set_generic_password(
+            KEYCHAIN_SERVICE,
+            KEYCHAIN_ACCOUNT,
+            token.as_bytes(),
+        )
+        .is_err()
+        {
+            set_state(SignIn::Failed);
+            return;
+        }
         let login = response
             .filter(|response| response.is_success())
             .and_then(|response| serde_json::from_slice::<User>(&response.body).ok())

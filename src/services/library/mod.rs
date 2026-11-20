@@ -211,9 +211,20 @@ pub fn prune_history() {
     if let crate::services::settings::HistoryRetention::Days(days) =
         crate::services::settings::history_retention()
     {
-        let cutoff = now() - days * 24 * 60 * 60;
+        let cutoff = retention_cutoff(now(), days);
         with_library(|library| library.delete_visits_before(cutoff));
     }
+}
+
+/// The earliest visit time kept when visits stay `days` days, counted
+/// back from `now`. Saturating: the number of days comes from the
+/// defaults database, where any positive number is accepted, and a huge
+/// one must keep everything rather than overflow (a panic in a debug
+/// build, and in a release build a wrapped cutoff that could lie in the
+/// future and remove every visit).
+fn retention_cutoff(now: i64, days: i64) -> i64 {
+    const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
+    now.saturating_sub(days.saturating_mul(SECONDS_PER_DAY))
 }
 
 /// Runs `action` with the shared library. Returns `None` when it could not
@@ -280,5 +291,24 @@ mod tests {
             .map(|node| node.title)
             .collect();
         assert_eq!(titles, ["Saved"]);
+    }
+
+    #[test]
+    fn a_huge_retention_keeps_every_visit() {
+        let now = 1_794_000_000;
+        assert_eq!(retention_cutoff(now, 1), now - 86_400);
+        assert_eq!(retention_cutoff(now, 30), now - 30 * 86_400);
+        // A hand-edited setting of absurdly many days: the cutoff lies
+        // before 1970, so nothing is removed.
+        assert!(retention_cutoff(now, i64::MAX / 1_000) < 0);
+        assert!(retention_cutoff(now, i64::MAX) < 0);
+        let library = Library::open_in_memory();
+        library
+            .record_visit("https://example.com/", "", now)
+            .unwrap();
+        library
+            .delete_visits_before(retention_cutoff(now, i64::MAX))
+            .unwrap();
+        assert_eq!(library.recent_visits(10).unwrap().len(), 1);
     }
 }
