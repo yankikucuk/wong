@@ -16,6 +16,8 @@ pub const ESCAPE: u16 = 53;
 pub const TAB: u16 = 48;
 /// Delete, the backspace key (`kVK_Delete`).
 pub const DELETE: u16 = 51;
+/// Forward delete, the ⌦ key (`kVK_ForwardDelete`).
+pub const FORWARD_DELETE: u16 = 117;
 /// The left arrow (`kVK_LeftArrow`).
 pub const LEFT_ARROW: u16 = 123;
 /// The right arrow (`kVK_RightArrow`).

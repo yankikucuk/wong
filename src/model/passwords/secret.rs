@@ -70,8 +70,9 @@ impl Secret {
 }
 
 impl Drop for Secret {
+    /// Wipes the whole buffer, spare capacity included ([`wipe_vec`]).
     fn drop(&mut self) {
-        wipe(&mut self.bytes);
+        wipe_vec(&mut self.bytes);
     }
 }
 

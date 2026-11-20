@@ -46,6 +46,10 @@ impl SleepAfter {
         if code == "never" {
             return Some(SleepAfter::Never);
         }
+        // Digits only: Rust's parser would also take a leading `+`.
+        if code.is_empty() || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
         let minutes: u64 = code.parse().ok()?;
         SleepAfter::CHOICES
             .into_iter()
@@ -104,6 +108,13 @@ mod tests {
             away_for: Some(Duration::from_secs(minutes * 60)),
             ..TabState::default()
         }
+    }
+
+    #[test]
+    fn a_stored_choice_is_read_from_digits_only() {
+        assert_eq!(SleepAfter::from_code("30"), Some(SleepAfter::Minutes(30)));
+        assert_eq!(SleepAfter::from_code("+30"), None);
+        assert_eq!(SleepAfter::from_code(""), None);
     }
 
     #[test]

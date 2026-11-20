@@ -48,6 +48,21 @@ pub fn parse(text: &str) -> Result<Vec<Vec<String>>, CsvError> {
     Ok(std::mem::take(&mut reader.rows))
 }
 
+/// Adds `character` to `field`. When the field must grow, its text is
+/// copied into a larger buffer and the old buffer is wiped, so a growing
+/// password leaves no freed copy behind (`String::push` would reallocate
+/// without wiping).
+fn push_wiping(field: &mut String, character: char) {
+    let needed = field.len() + character.len_utf8();
+    if needed > field.capacity() {
+        let mut larger = String::with_capacity((field.capacity() * 2).max(needed).max(32));
+        larger.push_str(field);
+        wipe_string(field);
+        *field = larger;
+    }
+    field.push(character);
+}
+
 /// Wipes every field of `row` and empties them.
 fn wipe_row(row: &mut [String]) {
     for field in row {
@@ -133,11 +148,11 @@ impl Reader {
             (State::Quoted, '"') => self.state = State::AfterQuote,
             (State::Quoted, '\n') => {
                 self.line += 1;
-                self.field.push('\n');
+                push_wiping(&mut self.field, '\n');
             }
-            (State::Quoted, other) => self.field.push(other),
+            (State::Quoted, other) => push_wiping(&mut self.field, other),
             (State::AfterQuote, '"') => {
-                self.field.push('"');
+                push_wiping(&mut self.field, '"');
                 self.state = State::Quoted;
             }
             (State::FieldStart, '"') => {
@@ -153,7 +168,7 @@ impl Reader {
                 });
             }
             (State::FieldStart | State::Unquoted, other) => {
-                self.field.push(other);
+                push_wiping(&mut self.field, other);
                 self.state = State::Unquoted;
             }
         }

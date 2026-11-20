@@ -21,6 +21,7 @@
 use super::*;
 use crate::model::shortcuts::{Preset, Shortcut};
 use crate::ui::design::buttons::{self, RecorderState};
+use crate::ui::design::key_codes;
 use crate::ui::design::shape::{Corners, Fill, ShapeView};
 use objc2::runtime::Sel;
 
@@ -35,13 +36,6 @@ pub(super) const SHORTCUT_LIST_HEIGHT: f64 = 440.0;
 const COMMAND_ROW_HEIGHT: f64 = 40.0;
 /// A menu's name over its card: the words and the gap under them.
 const HEADING_HEIGHT: f64 = 26.0;
-
-/// Key codes the recorder treats specially (physical keys, the same on
-/// every layout): Escape cancels recording; Delete and Forward Delete
-/// remove the main shortcut.
-const ESCAPE_KEY_CODE: u16 = 53;
-const DELETE_KEY_CODE: u16 = 51;
-const FORWARD_DELETE_KEY_CODE: u16 = 117;
 
 /// The filter pop-up's choices, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -526,12 +520,14 @@ impl SettingsWindowController {
                 | objc2_app_kit::NSEventModifierFlags::Control
                 | objc2_app_kit::NSEventModifierFlags::Shift))
             .is_empty();
+        // Physical keys, the same on every layout: Esc cancels recording;
+        // Delete and Forward Delete remove the main shortcut.
         match event.keyCode() {
-            ESCAPE_KEY_CODE => {}
-            DELETE_KEY_CODE | FORWARD_DELETE_KEY_CODE if no_modifiers && !extra => {
+            key_codes::ESCAPE => {}
+            key_codes::DELETE | key_codes::FORWARD_DELETE if no_modifiers && !extra => {
                 crate::app::menu_shortcuts::set(&command, None, mtm);
             }
-            DELETE_KEY_CODE | FORWARD_DELETE_KEY_CODE if no_modifiers => {}
+            key_codes::DELETE | key_codes::FORWARD_DELETE if no_modifiers => {}
             _ => {
                 let Some(shortcut) = crate::app::menu_shortcuts::shortcut_from_event(event)
                     .filter(Shortcut::is_usable)

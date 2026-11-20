@@ -25,8 +25,8 @@ impl WindowSize {
     /// falls back to the default size.
     pub fn parse(text: &str) -> Option<WindowSize> {
         let (width, height) = text.trim().split_once('x')?;
-        let width: f64 = width.trim().parse().ok()?;
-        let height: f64 = height.trim().parse().ok()?;
+        let width = parse_points(width)?;
+        let height = parse_points(height)?;
         let usable = |value: f64| value.is_finite() && value > 0.0;
         (usable(width) && usable(height)).then_some(WindowSize { width, height })
     }
@@ -35,6 +35,21 @@ impl WindowSize {
     pub fn to_text(self) -> String {
         format!("{:.0}x{:.0}", self.width, self.height)
     }
+}
+
+/// One side of the stored form: digits with at most one decimal point.
+/// Rust's float parser also takes a sign, exponents and words such as
+/// "inf", none of which wong ever writes.
+fn parse_points(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let digits_and_one_point = text
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b'.')
+        && text.bytes().filter(|byte| *byte == b'.').count() <= 1;
+    if text.is_empty() || !digits_and_one_point {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// The size a new window opens at: the remembered one (or `default` when
@@ -77,7 +92,18 @@ mod tests {
     #[test]
     fn damaged_or_odd_values_are_ignored() {
         for text in [
-            "", "1440", "x", "axb", "-5x700", "0x700", "1440x", "infx700", "NaNx700",
+            "",
+            "1440",
+            "x",
+            "axb",
+            "-5x700",
+            "0x700",
+            "1440x",
+            "infx700",
+            "NaNx700",
+            "+1440x900",
+            "1e3x700",
+            "1.2.3x700",
         ] {
             assert_eq!(WindowSize::parse(text), None, "{text}");
         }
