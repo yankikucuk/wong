@@ -26,6 +26,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets};
 use objc2_web_kit::WKWebView;
 
 use super::{BrowserWindowController, page_key};
+use crate::ui::design::constraints;
 use crate::ui::design::controls::Weight;
 use crate::ui::design::shape::ShapeView;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
@@ -201,20 +202,9 @@ impl BrowserWindowController {
         let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         list.setTranslatesAutoresizingMaskIntoConstraints(false);
         surface.addSubview(&list);
-        for constraint in super::page_card::fill(&list, &surface) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&list, &surface));
         root.addSubview(&surface);
-        for constraint in [
-            surface
-                .centerXAnchor()
-                .constraintEqualToAnchor(&root.centerXAnchor()),
-            surface
-                .centerYAnchor()
-                .constraintEqualToAnchor(&root.centerYAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::centre(&surface, root));
         (Retained::into_super(surface), rows)
     }
 }

@@ -36,8 +36,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSRect, NSSize};
 
-use super::page_card::fill;
 use crate::services::settings::{self, TabLayout};
+use crate::ui::design::constraints::fill;
 use crate::ui::design::corners::ConcentricView;
 use crate::ui::design::{colors, radius, space};
 

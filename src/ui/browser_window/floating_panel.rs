@@ -25,6 +25,7 @@ use objc2_app_kit::{NSButton, NSEvent, NSEventMask};
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::{BrowserWindowController, TabLayout};
+use crate::ui::design::constraints;
 use crate::ui::design::panel::Panel;
 use crate::ui::design::space;
 
@@ -95,9 +96,7 @@ impl BrowserWindowController {
         let root = &layout.root;
         let click_catcher = make_click_catcher(self, mtm);
         root.addSubview(&click_catcher);
-        for constraint in super::page_card::fill(&click_catcher, root) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&click_catcher, root));
         let surface = panel.view();
         root.addSubview(surface);
         let corner = self.corner_for(kind);

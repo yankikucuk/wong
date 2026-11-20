@@ -47,6 +47,7 @@ use crate::model::library_list::{self, HistoryLine, Section};
 use crate::services::downloads::{self, DownloadState, DownloadSummary};
 use crate::services::library::{self, BookmarkNode, NodeKind};
 use crate::services::settings;
+use crate::ui::design::constraints;
 use crate::ui::design::transient::{self, CapsuleSegments, TransientSurface};
 use crate::ui::design::{control_size, fields, palette, space};
 
@@ -365,7 +366,7 @@ fn build_library(target: &AnyObject, accent: &NSColor, mtm: MainThreadMarker) ->
     // as a card over the sidebar rather than a new sidebar.
     let card = TransientSurface::new(transient::SURFACE_RADIUS, false, mtm);
     card.addSubview(&column);
-    constraints.extend(super::page_card::fill(&column, &card));
+    constraints.extend(constraints::fill(&column, &card));
     let root = NSView::new(mtm);
     root.addSubview(&card);
     let side = sidebar_metrics::side_padding().min(space::TIGHT);

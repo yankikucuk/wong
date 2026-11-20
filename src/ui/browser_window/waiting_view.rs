@@ -17,6 +17,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSString};
 
 use crate::localization::{Text, text};
+use crate::ui::design::constraints;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{space, type_size};
 
@@ -68,14 +69,7 @@ impl WaitingView {
         root.setFillColor(&fill.color());
         root.setTranslatesAutoresizingMaskIntoConstraints(false);
         root.addSubview(&stack);
-        stack
-            .centerXAnchor()
-            .constraintEqualToAnchor(&root.centerXAnchor())
-            .setActive(true);
-        stack
-            .centerYAnchor()
-            .constraintEqualToAnchor(&root.centerYAnchor())
-            .setActive(true);
+        constraints::activate(&constraints::centre(&stack, &root));
         root.setHidden(true);
 
         let view = WaitingView {

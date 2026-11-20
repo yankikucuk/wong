@@ -27,9 +27,9 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString, NSURLRequest};
 use objc2_web_kit::WKWebView;
 
 use super::BrowserWindowController;
-use super::page_card::fill;
 use crate::localization::{Text, text};
 use crate::ui::design::colors::{self, Token};
+use crate::ui::design::constraints::{self, fill};
 use crate::ui::design::controls::{self};
 use crate::ui::design::surface::FloatingSurface;
 use crate::ui::design::transient::{Tone, TransientSurface};
@@ -72,9 +72,7 @@ impl BrowserWindowController {
         super::load_request(&web_view, request);
         let overlay = build_overlay(&web_view, self, self.surfaces().floating, mtm);
         container.addSubview(&overlay);
-        for constraint in fill(&overlay, container) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&overlay, container));
         if let Some(window) = self.ivars().window.get() {
             window.makeFirstResponder(Some(&web_view));
         }

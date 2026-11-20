@@ -51,6 +51,7 @@ use objc2_web_kit::{WKContentWorld, WKFindConfiguration, WKFindResult, WKWebView
 use super::motion;
 use crate::localization::{Text, active_language, text};
 use crate::model::find_matches::MatchCount;
+use crate::ui::design::constraints;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::shape::{Corners, Fill, ShapeView};
 use crate::ui::design::transient::{self, TransientSurface};
@@ -195,9 +196,7 @@ impl FindBar {
 
         let root = TransientSurface::new(BAR_RADIUS, true, mtm);
         root.addSubview(&row);
-        for constraint in transient::fill(&row, &root) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&row, &root));
         root.setHidden(true);
 
         let shared = Rc::new(Shared {
@@ -575,16 +574,16 @@ fn case_toggle(
     )));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     capsule.addSubview(&button);
-    for constraint in transient::fill(&button, &capsule).into_iter().chain([
+    let mut layout = constraints::fill(&button, &capsule);
+    layout.extend([
         capsule
             .heightAnchor()
             .constraintEqualToConstant(transient::CAPSULE_HEIGHT),
         capsule
             .widthAnchor()
             .constraintEqualToConstant(transient::CAPSULE_HEIGHT + space::SMALL),
-    ]) {
-        constraint.setActive(true);
-    }
+    ]);
+    constraints::activate(&layout);
     (capsule, button)
 }
 
@@ -633,15 +632,14 @@ fn arrow_capsule(
     set_label(&button, label);
     capsule.addSubview(&button);
 
-    for constraint in transient::fill(&content, &capsule)
-        .into_iter()
-        .chain(transient::fill(&button, &capsule))
-        .chain([capsule
+    let mut layout = constraints::fill(&content, &capsule);
+    layout.extend(constraints::fill(&button, &capsule));
+    layout.push(
+        capsule
             .heightAnchor()
-            .constraintEqualToConstant(transient::CAPSULE_HEIGHT)])
-    {
-        constraint.setActive(true);
-    }
+            .constraintEqualToConstant(transient::CAPSULE_HEIGHT),
+    );
+    constraints::activate(&layout);
     capsule.setContentHuggingPriority_forOrientation(
         objc2_app_kit::NSLayoutPriorityRequired,
         NSLayoutConstraintOrientation::Horizontal,

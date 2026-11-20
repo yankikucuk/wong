@@ -33,6 +33,7 @@ use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
 use crate::localization::{Text, text};
 use crate::ui::design::buttons::{self, ButtonStyle};
+use crate::ui::design::constraints;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
@@ -155,9 +156,7 @@ impl PasswordBar {
 
         let root = TransientSurface::new(BAR_RADIUS, true, mtm);
         root.addSubview(&row);
-        for constraint in transient::fill(&row, &root) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&row, &root));
         root.widthAnchor()
             .constraintLessThanOrEqualToConstant(MAXIMUM_WIDTH)
             .setActive(true);

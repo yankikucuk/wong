@@ -16,10 +16,11 @@
 //! note, the loading line and the find bar, and draws the hairline over
 //! their edge.
 
+use crate::ui::design::constraints;
 use crate::ui::design::corners::ConcentricView;
 use crate::ui::design::{colors, radius};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSLayoutConstraint, NSView};
+use objc2_app_kit::NSView;
 use objc2_foundation::{MainThreadMarker, NSSize};
 
 /// The card's smallest corner radius. Its actual corners are concentric
@@ -47,9 +48,7 @@ impl PageCard {
         let frame = make_shadow(mtm);
         let content = make_clipping_content(colour, mtm);
         frame.addSubview(&content);
-        for constraint in fill(&content, &frame) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&content, &frame));
         PageCard { frame, content }
     }
 }
@@ -79,18 +78,4 @@ fn make_clipping_content(colour: colors::Token, mtm: MainThreadMarker) -> Retain
     content.set_fill(colour);
     content.set_outline(colors::HAIRLINE);
     Retained::into_super(content)
-}
-
-/// Constraints pinning `view` to every edge of `container`.
-pub fn fill(view: &NSView, container: &NSView) -> [Retained<NSLayoutConstraint>; 4] {
-    [
-        view.topAnchor()
-            .constraintEqualToAnchor(&container.topAnchor()),
-        view.leadingAnchor()
-            .constraintEqualToAnchor(&container.leadingAnchor()),
-        view.trailingAnchor()
-            .constraintEqualToAnchor(&container.trailingAnchor()),
-        view.bottomAnchor()
-            .constraintEqualToAnchor(&container.bottomAnchor()),
-    ]
 }

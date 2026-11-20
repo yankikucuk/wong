@@ -19,6 +19,7 @@ use crate::ui::browser_window::sidebar_metrics::{
     self, FOOTER_TOP_PADDING, HEADING_SIZE, PINNED_TILE_GAP, ROW_GAP, ROW_INSET, SECTION_GAP,
     SECTION_LABEL_HEIGHT, TITLE_SIZE,
 };
+use crate::ui::design::constraints;
 use crate::ui::design::control_size;
 
 /// Room for the close, minimise and zoom buttons at the top left, until
@@ -303,11 +304,10 @@ pub fn make_tab_sidebar(target: &AnyObject, is_private: bool, mtm: MainThreadMar
     // field is away in the address palette.
     root.addSubview(&controls.address_slot);
     root.addSubview(&controls.address_row);
-    for constraint in
-        crate::ui::browser_window::page_card::fill(&controls.address_slot, &controls.address_row)
-    {
-        constraint.setActive(true);
-    }
+    constraints::activate(&constraints::fill(
+        &controls.address_slot,
+        &controls.address_row,
+    ));
     root.addSubview(&scroll);
     root.addSubview(&media_slot);
     root.addSubview(&footer);

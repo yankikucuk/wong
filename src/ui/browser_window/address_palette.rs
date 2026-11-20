@@ -18,6 +18,7 @@
 //! suggestions, Enter and Esc all keep working through the code that
 //! already handles the address field.
 
+use crate::ui::design::constraints;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::palette;
 use crate::ui::design::transient::{self, TransientSurface};
@@ -72,9 +73,7 @@ impl AddressPalette {
     ) -> AddressPalette {
         let dimmer = make_dimmer(target, mtm);
         window_root.addSubview(&dimmer);
-        for constraint in super::page_card::fill(&dimmer, card) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&dimmer, card));
         let surface = TransientSurface::new(transient::SURFACE_RADIUS, true, mtm);
         surface.setHidden(true);
         window_root.addSubview(&surface);
@@ -88,9 +87,7 @@ impl AddressPalette {
         column.setSpacing(0.0);
         column.setTranslatesAutoresizingMaskIntoConstraints(false);
         surface.addSubview(&column);
-        for constraint in super::page_card::fill(&column, &surface) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&column, &surface));
         add_full_width(&column, &input_row);
 
         // From the card's top down to where the input row's centre goes.
@@ -154,9 +151,7 @@ impl AddressPalette {
         address.removeFromSuperview();
         address.setTranslatesAutoresizingMaskIntoConstraints(false);
         self.holder.addSubview(address);
-        for constraint in super::page_card::fill(address, &self.holder) {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(address, &self.holder));
         // The panel is the field's surface while it floats.
         super::address_field::set_surface_floating(address, true);
         self.dimmer.setHidden(false);
@@ -265,8 +260,6 @@ fn make_dimmer(target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSBox> {
     button.setTransparent(true);
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     dimmer.addSubview(&button);
-    for constraint in super::page_card::fill(&button, &dimmer) {
-        constraint.setActive(true);
-    }
+    constraints::activate(&constraints::fill(&button, &dimmer));
     dimmer
 }

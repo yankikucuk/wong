@@ -40,6 +40,7 @@ use crate::model::suggestion_list::{
     SuggestionKind, goes_to_address, group_starts, moved_selection,
 };
 use crate::services::library::Suggestion;
+use crate::ui::design::constraints;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::shape::ShapeView;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
@@ -238,9 +239,7 @@ impl AddressSuggestions {
         if !on_surface {
             self.list.removeFromSuperview();
             self.panel_surface.addSubview(&self.list);
-            for constraint in super::page_card::fill(&self.list, &self.panel_surface) {
-                constraint.setActive(true);
-            }
+            constraints::activate(&constraints::fill(&self.list, &self.panel_surface));
         }
         // The field's surface (`address_field::surface`) is the visible
         // shape; the panel lines up with it.
@@ -471,9 +470,7 @@ fn make_row(
         row.addArrangedSubview(&transient::keycap(keys, mtm));
     }
     surface.addSubview(&row);
-    for constraint in super::page_card::fill(&row, &surface) {
-        constraint.setActive(true);
-    }
+    constraints::activate(&constraints::fill(&row, &surface));
 
     let click_area = unsafe {
         NSButton::buttonWithTitle_target_action(
@@ -490,9 +487,7 @@ fn make_row(
     click_area.setTag(index as isize);
     click_area.setTranslatesAutoresizingMaskIntoConstraints(false);
     surface.addSubview(&click_area);
-    for constraint in super::page_card::fill(&click_area, &surface) {
-        constraint.setActive(true);
-    }
+    constraints::activate(&constraints::fill(&click_area, &surface));
     surface
 }
 
