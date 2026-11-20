@@ -275,7 +275,7 @@ impl BrowserWindowController {
     /// button's identifier. The row leads with the site's icon when the
     /// window has one for it (looking it up never stores one).
     fn page_row(&self, title: &str, address: &str, indent: f64) -> Retained<NSView> {
-        let icon = tab_views::list_site_icon(self.icon_for_address(address).as_ref());
+        let icon = tab_views::row_icon(self.icon_for_address(address).as_ref());
         let (row, button) = tab_views::list_row(
             title,
             &icon,
@@ -439,7 +439,7 @@ fn download_rows(
     };
     let (folder, _) = tab_views::list_row(
         text(Text::DownloadsShowFolder),
-        &tab_views::list_symbol("folder"),
+        &tab_views::quiet_row_symbol("folder"),
         None,
         0.0,
         sel!(showDownloadsFolder:),
@@ -464,7 +464,7 @@ fn download_row(
     let preview = super::downloads_panel::download_preview(download);
     let image = match &preview {
         Some(picture) => tab_views::list_picture(picture),
-        None => tab_views::list_symbol("doc"),
+        None => tab_views::quiet_row_symbol("doc"),
     };
     let controls = super::downloads_panel::row_controls(download, target, mtm);
     let (row, button) = tab_views::list_row_with_controls(

@@ -209,8 +209,9 @@ pub(in crate::ui::browser_window) fn row_icon(
 }
 
 /// A symbol in the secondary colour where a row's icon goes (the
-/// placeholder, a bookmark folder).
-fn quiet_row_symbol(name: &str) -> Retained<NSImage> {
+/// placeholder, a bookmark folder, the library's folder and file rows), on
+/// a canvas as large as a site icon so titles line up.
+pub(in crate::ui::browser_window) fn quiet_row_symbol(name: &str) -> Retained<NSImage> {
     icon_sized(&controls::tinted_symbol_image(
         name,
         symbol_size::MEDIUM,

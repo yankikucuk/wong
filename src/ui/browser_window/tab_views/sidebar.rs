@@ -771,18 +771,6 @@ pub fn list_note(content: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     row
 }
 
-/// What leads a row of such a list for a site: its icon at row size, or
-/// the neutral globe when `icon` is `None`.
-pub fn list_site_icon(icon: Option<&Retained<NSImage>>) -> Retained<NSImage> {
-    row_icon(icon)
-}
-
-/// A symbol in the secondary colour where a row's icon goes, on a canvas
-/// as large as a site icon so titles line up.
-pub fn list_symbol(name: &str) -> Retained<NSImage> {
-    quiet_row_symbol(name)
-}
-
 /// A picture (a downloaded image's preview) at the size of a row's icon.
 pub fn list_picture(picture: &NSImage) -> Retained<NSImage> {
     picture.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));

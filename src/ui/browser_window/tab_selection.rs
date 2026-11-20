@@ -131,11 +131,6 @@ impl BrowserWindowController {
         self.show_split_hint(false);
     }
 
-    /// The tab at `index` was dropped on the page: split it in.
-    pub(super) fn split_dropped_tab(&self, index: usize) {
-        self.open_in_split_view(index);
-    }
-
     /// A dimmed, outlined right half of the page while a dropped tab
     /// would split.
     fn show_split_hint(&self, shown: bool) {

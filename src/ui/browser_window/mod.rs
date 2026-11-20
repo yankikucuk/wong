@@ -2038,7 +2038,7 @@ define_class!(
         #[unsafe(method(splitTabFromDrag:))]
         fn split_tab_from_drag(&self, sender: &NSButton) {
             if let Ok(index) = usize::try_from(sender.tag()) {
-                self.split_dropped_tab(index);
+                self.open_in_split_view(index);
             }
         }
 

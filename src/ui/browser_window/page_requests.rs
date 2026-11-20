@@ -82,7 +82,7 @@ impl BrowserWindowController {
             move |allowed, remember| {
                 if remember {
                     for capability in &capabilities {
-                        asking.remember(*capability, remembered_decision(allowed));
+                        asking.remember(*capability, Decision::from_allowed(allowed));
                     }
                 }
                 decision_handler.call((permission_decision(allowed),));
@@ -144,7 +144,7 @@ impl BrowserWindowController {
             move |allowed, remember| {
                 controller.ivars().download_question_open.set(false);
                 if remember {
-                    asking.remember(Capability::Downloads, remembered_decision(allowed));
+                    asking.remember(Capability::Downloads, Decision::from_allowed(allowed));
                 }
                 done(allowed);
             },
@@ -331,15 +331,6 @@ impl AskingPage {
         if let Some(origin) = &self.origin {
             settings::set_media_permission(origin, capability, Some(decision));
         }
-    }
-}
-
-/// The decision to remember for an answer the user gave.
-fn remembered_decision(allowed: bool) -> Decision {
-    if allowed {
-        Decision::Allow
-    } else {
-        Decision::Deny
     }
 }
 

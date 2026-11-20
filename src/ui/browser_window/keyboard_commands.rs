@@ -109,12 +109,7 @@ impl BrowserWindowController {
 
     /// View > Start Page (⇧⌘H): the new tab page in the selected tab.
     pub(super) fn go_to_start_page(&self) {
-        let start = if self.is_private() {
-            internal_pages::PRIVATE_START_URL
-        } else {
-            internal_pages::START_URL
-        };
-        self.load_in_selected_tab(start);
+        self.load_in_selected_tab(self.start_page_address());
     }
 
     /// ⌃1…⌃9: the workspace at that place in the list.

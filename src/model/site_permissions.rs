@@ -66,6 +66,17 @@ pub enum Decision {
 }
 
 impl Decision {
+    /// The decision for an answer the user gave in a permission question:
+    /// `Allow` when they allowed, `Deny` when they refused. Kept here so
+    /// every place that turns a dialog's yes/no into a stored answer agrees.
+    pub fn from_allowed(allowed: bool) -> Decision {
+        if allowed {
+            Decision::Allow
+        } else {
+            Decision::Deny
+        }
+    }
+
     /// How the answer is stored in the settings.
     pub fn code(self) -> &'static str {
         match self {
@@ -191,6 +202,17 @@ pub fn answer_for_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_becomes_the_matching_decision() {
+        assert_eq!(Decision::from_allowed(true), Decision::Allow);
+        assert_eq!(Decision::from_allowed(false), Decision::Deny);
+        // The stored form of a converted answer reads back as the same answer.
+        for allowed in [true, false] {
+            let decision = Decision::from_allowed(allowed);
+            assert_eq!(Decision::from_code(decision.code()), Some(decision));
+        }
+    }
 
     #[test]
     fn a_private_window_never_uses_a_stored_answer() {
