@@ -53,8 +53,9 @@ pub struct Shape {
 
 /// Between the miniature window's edge and what is inside it.
 const INSET: f64 = 5.0;
-/// Corner radius of the miniature window and of the card in it.
+/// Corner radius of the miniature window.
 const WINDOW_RADIUS: f64 = 7.0;
+/// Corner radius of the page card inside it.
 const CARD_RADIUS: f64 = 4.0;
 /// Width of the miniature sidebar's rows.
 const SIDEBAR_ROW_WIDTH: f64 = 26.0;
@@ -69,6 +70,7 @@ const TAB_COUNT: usize = 3;
 /// Row height, gap and count of the two density previews. Compact shows
 /// more rows in the same room, which is the point of the setting.
 const AIRY_ROWS: (f64, f64, usize) = (10.0, 5.0, 3);
+/// See [`AIRY_ROWS`].
 const COMPACT_ROWS: (f64, f64, usize) = (6.0, 3.0, 5);
 /// Between the miniature window's edge and the rows of a density preview.
 const LIST_INSET: f64 = 9.0;

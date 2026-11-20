@@ -131,17 +131,15 @@ fn within_limit(text: &str) -> (&str, bool) {
     if text.len() <= MAXIMUM_SOURCE_BYTES {
         return (text, false);
     }
-    let mut end = MAXIMUM_SOURCE_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let start = &text[..end];
+    let start = &text[..text.floor_char_boundary(MAXIMUM_SOURCE_BYTES)];
     let cut = start
         .rfind('\n')
         .map_or(start, |line_end| &start[..line_end]);
     (cut, true)
 }
 
+/// `text` with the five characters HTML gives meaning to escaped, so a
+/// page's source shows as text and never becomes markup of wong's page.
 fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

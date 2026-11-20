@@ -40,19 +40,18 @@ pub const OWN_GROUND_COVERAGE: f64 = 0.9;
 /// premultiplied, the sum of the pixels' luminance over the sum of their
 /// alpha is the average luminance of the visible part.
 pub fn needs_light_plate(premultiplied_rgba: &[u8]) -> bool {
-    let mut pixels = 0usize;
+    let pixels = premultiplied_rgba.as_chunks::<4>().0;
     let mut alpha_sum = 0.0;
     let mut luminance_sum = 0.0;
-    for pixel in premultiplied_rgba.as_chunks::<4>().0 {
+    for pixel in pixels {
         let [red, green, blue, alpha] = pixel.map(f64::from);
         luminance_sum += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
         alpha_sum += alpha;
-        pixels += 1;
     }
-    if pixels == 0 || alpha_sum == 0.0 {
+    if alpha_sum == 0.0 {
         return false;
     }
-    let coverage = alpha_sum / (255.0 * pixels as f64);
+    let coverage = alpha_sum / (255.0 * pixels.len() as f64);
     if !(MINIMUM_COVERAGE..=OWN_GROUND_COVERAGE).contains(&coverage) {
         return false;
     }

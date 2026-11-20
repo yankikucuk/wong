@@ -110,6 +110,9 @@ pub fn parse(mut text: String) -> Result<(CsvFormat, ParsedImport), ImportError>
     result
 }
 
+/// The logins of `rows`, the first being the header that names the
+/// format. A row shorter than the header reads its missing fields as
+/// empty.
 fn read_rows(rows: &[Vec<String>]) -> Result<(CsvFormat, ParsedImport), ImportError> {
     let (header, records) = rows.split_first().ok_or(ImportError::UnknownFormat)?;
     let (format, columns) = detect(header).ok_or(ImportError::UnknownFormat)?;

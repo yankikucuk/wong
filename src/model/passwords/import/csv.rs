@@ -72,6 +72,7 @@ struct Reader {
 }
 
 impl Reader {
+    /// A reader at the start of a file.
     fn new() -> Reader {
         Reader {
             rows: Vec::new(),
@@ -84,6 +85,7 @@ impl Reader {
         }
     }
 
+    /// The line being read, counted from 1 as editors do, for errors.
     fn line_number(&self) -> usize {
         self.line + 1
     }
@@ -121,11 +123,14 @@ impl Reader {
         Ok(())
     }
 
+    /// Closes the current field and starts the next one in the row.
     fn end_field(&mut self) {
         self.row.push(std::mem::take(&mut self.field));
         self.state = State::FieldStart;
     }
 
+    /// Closes the current row at a line break outside quotes. A blank
+    /// line is dropped; a row past [`ROW_LIMIT`] stops the whole read.
     fn end_row(&mut self) -> Result<(), CsvError> {
         self.end_field();
         self.line += 1;
@@ -141,6 +146,8 @@ impl Reader {
         Ok(())
     }
 
+    /// The rows once the text has ended: an open quote is an error, and
+    /// a last row without a line break after it still counts.
     fn finish(mut self) -> Result<Vec<Vec<String>>, CsvError> {
         if self.state == State::Quoted {
             return Err(CsvError::UnterminatedQuote {

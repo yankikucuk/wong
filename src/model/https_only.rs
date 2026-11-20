@@ -121,10 +121,7 @@ pub fn is_local_host(host: &str) -> bool {
     if let Some(address) = parse_ipv4(&host) {
         return is_local_ipv4(address);
     }
-    match host.parse::<Ipv6Addr>() {
-        Ok(address) => is_local_ipv6(address),
-        Err(_) => false,
-    }
+    host.parse::<Ipv6Addr>().is_ok_and(is_local_ipv6)
 }
 
 /// Whether a plain http page of `host` opens without the warning and
@@ -134,10 +131,7 @@ pub fn is_local_host(host: &str) -> bool {
 /// DNS, which cannot answer it and learns the name; a domain the proxy
 /// excludes would do the same, so it is not exempt either.
 pub fn is_proxied_overlay_host(host: &str, proxy: Option<&Proxy>) -> bool {
-    let Some(proxy) = proxy else {
-        return false;
-    };
-    is_overlay_network_host(host) && proxy.carries(host)
+    proxy.is_some_and(|proxy| is_overlay_network_host(host) && proxy.carries(host))
 }
 
 /// Whether `host` names a site on an overlay network that encrypts its
@@ -152,13 +146,9 @@ pub fn is_proxied_overlay_host(host: &str, proxy: Option<&Proxy>) -> bool {
 /// The top-level names alone (`i2p`, `ygg`) are not sites.
 pub fn is_overlay_network_host(host: &str) -> bool {
     let host = normalized(host);
-    if host.ends_with(".i2p") || host.ends_with(".ygg") {
-        return true;
-    }
-    match host.parse::<Ipv6Addr>() {
-        Ok(address) => is_yggdrasil_address(address),
-        Err(_) => false,
-    }
+    host.ends_with(".i2p")
+        || host.ends_with(".ygg")
+        || host.parse::<Ipv6Addr>().is_ok_and(is_yggdrasil_address)
 }
 
 /// Yggdrasil's addresses (`200::/8`) and subnets (`300::/8`): together
@@ -186,18 +176,19 @@ fn parse_ipv4(host: &str) -> Option<Ipv4Addr> {
     host.parse().ok()
 }
 
+/// The IPv4 rows of [`is_local_host`]'s table: loopback, RFC 1918 private
+/// networks and link-local.
 fn is_local_ipv4(address: Ipv4Addr) -> bool {
     address.is_loopback() || address.is_private() || address.is_link_local()
 }
 
+/// The IPv6 rows of [`is_local_host`]'s table, and an IPv4 address
+/// mapped into IPv6 by the IPv4 rules.
 fn is_local_ipv6(address: Ipv6Addr) -> bool {
     if let Some(inner) = address.to_ipv4_mapped() {
         return is_local_ipv4(inner);
     }
-    let first = address.segments()[0];
-    let is_unique_local = first & 0xfe00 == 0xfc00;
-    let is_link_local = first & 0xffc0 == 0xfe80;
-    address.is_loopback() || is_unique_local || is_link_local
+    address.is_loopback() || address.is_unique_local() || address.is_unicast_link_local()
 }
 
 #[cfg(test)]

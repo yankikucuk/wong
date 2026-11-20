@@ -122,14 +122,18 @@ pub enum ParameterProblem {
 }
 
 impl CodeParameters {
-    /// The fewest and most digits a TOTP code may have (decision 82, 8A).
+    /// The fewest digits a TOTP code may have (decision 82, 8A).
     pub const MINIMUM_DIGITS: u8 = 6;
+    /// The most digits a TOTP code may have (decision 82, 8A).
     pub const MAXIMUM_DIGITS: u8 = 8;
-    /// The shortest and longest period, in seconds.
+    /// The shortest period, in seconds.
     pub const MINIMUM_PERIOD: u32 = 1;
+    /// The longest period, in seconds.
     pub const MAXIMUM_PERIOD: u32 = 300;
-    /// What an `otpauth` URI means when it leaves a parameter out.
+    /// The digits an `otpauth` URI means when it leaves them out.
     pub const DEFAULT_DIGITS: u8 = 6;
+    /// The period an `otpauth` URI means when it leaves it out (and the
+    /// only one Google Authenticator's export knows).
     pub const DEFAULT_PERIOD: u32 = 30;
 
     /// Steam Guard's fixed parameters.

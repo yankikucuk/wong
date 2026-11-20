@@ -89,10 +89,15 @@ pub fn best_matches(query: &str, titles: &[String]) -> Vec<usize> {
         .collect()
 }
 
+/// A rougher test than `address_input::looks_like_address`, enough to
+/// keep commands out of the way while an address is typed: one word with
+/// a dot, slash or colon in it.
 fn looks_like_address(query: &str) -> bool {
     query.contains(['.', '/', ':']) && !query.contains(' ')
 }
 
+/// The words of `text`: runs of letters and digits, so punctuation in a
+/// title ("Open Location…") does not stop a word from matching.
 fn words(text: &str) -> Vec<&str> {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())

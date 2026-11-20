@@ -161,10 +161,12 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A reader at the first field of the message `bytes`.
     fn new(bytes: &'a [u8]) -> Reader<'a> {
         Reader { bytes, position: 0 }
     }
 
+    /// Whether every field of the message has been read.
     fn at_end(&self) -> bool {
         self.position >= self.bytes.len()
     }
@@ -281,6 +283,7 @@ enum Skip {
 }
 
 impl Skip {
+    /// Adds this skip to its reason's count in `skips`.
     fn count(self, skips: &mut MigrationSkips) {
         match self {
             Skip::Hotp => skips.hotp += 1,

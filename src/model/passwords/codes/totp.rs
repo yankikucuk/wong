@@ -28,6 +28,8 @@ pub const STEAM_ALPHABET: &[u8; 26] = b"23456789BCDFGHJKMNPQRTVWXY";
 
 /// An HMAC primitive: `HMAC(key, message)` with `algorithm`'s hash.
 pub trait MacFunction {
+    /// The HMAC of `message` under `key`. The caller wipes the digest; a
+    /// digest of the wrong length is refused ([`CodeError::BadMac`]).
     fn mac(&self, algorithm: Algorithm, key: &[u8], message: &[u8]) -> Vec<u8>;
 }
 

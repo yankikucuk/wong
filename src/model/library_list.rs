@@ -16,6 +16,7 @@ pub enum Section {
 }
 
 impl Section {
+    /// Every section, in picker order: a section's position is its index.
     pub const ALL: [Section; 3] = [Section::Downloads, Section::History, Section::Bookmarks];
 
     /// The section at `position` in the picker. A position that is out of

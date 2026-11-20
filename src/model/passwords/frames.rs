@@ -56,20 +56,16 @@ pub fn frame_verdict(facts: &FrameFacts, top: Option<&Origin>) -> FrameVerdict {
     let Some(top) = top.filter(|top| top.is_https()) else {
         return FrameVerdict::Ignore(Ignored::UnknownTopOrigin);
     };
-    if facts.is_main_frame {
-        // The main frame's own report must agree with the address the
-        // web view shows; a mismatch means the page moved on meanwhile.
-        return if origin == *top {
-            FrameVerdict::Use(origin)
-        } else {
-            FrameVerdict::Ignore(Ignored::UnknownTopOrigin)
-        };
-    }
     if origin == *top {
-        FrameVerdict::Use(origin)
-    } else {
-        FrameVerdict::Ignore(Ignored::CrossOriginFrame)
+        return FrameVerdict::Use(origin);
     }
+    // The main frame's own report must agree with the address the web
+    // view shows; a mismatch means the page moved on meanwhile.
+    FrameVerdict::Ignore(if facts.is_main_frame {
+        Ignored::UnknownTopOrigin
+    } else {
+        Ignored::CrossOriginFrame
+    })
 }
 
 #[cfg(test)]

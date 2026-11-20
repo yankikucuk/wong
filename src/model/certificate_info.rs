@@ -185,7 +185,8 @@ fn name_matches(pattern: &str, host: &str) -> bool {
 }
 
 /// A SHA-256 digest as the panel shows it: 64 hexadecimal digits in
-/// capitals, in pairs, sixteen pairs to a line.
+/// capitals, in pairs, [`FINGERPRINT_BYTES_PER_LINE`] (eight) pairs to a
+/// line, so the 32 bytes take four short lines in the narrow panel.
 pub fn fingerprint_text(digest: &[u8]) -> String {
     digest
         .chunks(FINGERPRINT_BYTES_PER_LINE)
@@ -199,6 +200,7 @@ pub fn fingerprint_text(digest: &[u8]) -> String {
         .join("\n")
 }
 
+/// How many bytes (pairs of digits) one line of a fingerprint shows.
 const FINGERPRINT_BYTES_PER_LINE: usize = 8;
 
 /// A moment (seconds since 1970, UTC) as a date: `2026-11-15`. The form
@@ -209,6 +211,8 @@ pub fn date_text(seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// Seconds in a day: certificate times are UTC, which has no leap
+/// seconds in its count since 1970.
 const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Year, month and day of the day `days` after 1970-01-01 (proleptic
@@ -293,13 +297,25 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A reader at the first element of `bytes`.
     fn new(bytes: &'a [u8]) -> Reader<'a> {
         Reader { rest: bytes }
     }
 
+    /// The next element when it has `tag`.
+    fn expect(&mut self, tag: u8) -> Option<Element<'a>> {
+        self.next().filter(|element| element.tag == tag)
+    }
+}
+
+impl<'a> Iterator for Reader<'a> {
+    type Item = Element<'a>;
+
     /// The next element, or `None` at the end or when the bytes are not
     /// well formed (a length that runs past the end, a tag in the long
     /// form, an indefinite length: none of which DER certificates use).
+    /// A malformed element stops the reader where it is, so every later
+    /// call answers `None` too.
     fn next(&mut self) -> Option<Element<'a>> {
         let (&tag, after_tag) = self.rest.split_first()?;
         if tag & 0x1F == 0x1F {
@@ -332,11 +348,6 @@ impl<'a> Reader<'a> {
             whole,
         })
     }
-
-    /// The next element when it has `tag`.
-    fn expect(&mut self, tag: u8) -> Option<Element<'a>> {
-        self.next().filter(|element| element.tag == tag)
-    }
 }
 
 /// Reads the fields the panel shows from a DER-encoded X.509
@@ -367,7 +378,7 @@ pub fn parse(der: &[u8]) -> Option<Certificate> {
     let not_after = validity_times.next().and_then(time_of);
 
     let mut hosts = Vec::new();
-    while let Some(optional_field) = fields.next() {
+    for optional_field in fields {
         if optional_field.tag == tag::EXTENSIONS {
             hosts = alternative_names(optional_field.content);
         }
@@ -491,15 +502,12 @@ fn alternative_names(extensions_field: &[u8]) -> Vec<String> {
             continue;
         }
         // An optional "critical" flag stands before the value.
-        let value = parts
-            .by_ref_elements()
-            .find(|part| part.tag == tag::OCTET_STRING);
+        let value = parts.find(|part| part.tag == tag::OCTET_STRING);
         let Some(list) = value.and_then(|value| Reader::new(value.content).expect(tag::SEQUENCE))
         else {
             continue;
         };
-        let mut entries = Reader::new(list.content);
-        while let Some(entry) = entries.next() {
+        for entry in Reader::new(list.content) {
             match entry.tag {
                 tag::DNS_NAME => {
                     if let Ok(name) = std::str::from_utf8(entry.content) {
@@ -516,13 +524,6 @@ fn alternative_names(extensions_field: &[u8]) -> Vec<String> {
         }
     }
     names
-}
-
-impl<'a> Reader<'a> {
-    /// The remaining elements as an iterator.
-    fn by_ref_elements(&mut self) -> impl Iterator<Item = Element<'a>> + '_ {
-        std::iter::from_fn(move || self.next())
-    }
 }
 
 /// An IP address from its 4 or 16 bytes.

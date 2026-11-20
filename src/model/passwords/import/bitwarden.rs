@@ -20,46 +20,45 @@ const LOGIN_TYPE: u64 = 1;
 /// and "never" (`UriMatchStrategy.RegularExpression`, `.Never`).
 const UNUSABLE_MATCHES: [u64; 2] = [4, 5];
 
+// The parts of the export wong reads. Every field is an `Option`, which
+// serde leaves `None` when the field is missing: an export from another
+// version of Bitwarden still reads, and what it lacks is decided below.
+
+/// The whole export file.
 #[derive(Deserialize)]
 struct Export {
-    #[serde(default)]
     encrypted: Option<bool>,
-    #[serde(default, rename = "passwordProtected")]
+    #[serde(rename = "passwordProtected")]
     password_protected: Option<bool>,
-    #[serde(default)]
     items: Option<Vec<Item>>,
     /// Present (as cipher text) in password-protected exports.
-    #[serde(default)]
     data: Option<serde_json::Value>,
 }
 
+/// One item of the vault: a login, or a note, card, identity or key.
 #[derive(Deserialize)]
 struct Item {
     #[serde(rename = "type")]
     kind: Option<u64>,
-    #[serde(default)]
     login: Option<LoginPart>,
 }
 
+/// The login part of a login item.
 #[derive(Deserialize)]
 struct LoginPart {
-    #[serde(default)]
     username: Option<String>,
-    #[serde(default)]
     password: Option<String>,
-    #[serde(default)]
     uris: Option<Vec<UriPart>>,
     /// The verification code: an `otpauth` or `steam` URI or a bare
     /// Base32 secret (ADR 0049).
-    #[serde(default)]
     totp: Option<String>,
 }
 
+/// One address of a login, with how Bitwarden matches it.
 #[derive(Deserialize)]
 struct UriPart {
-    #[serde(default)]
     uri: Option<String>,
-    #[serde(default, rename = "match")]
+    #[serde(rename = "match")]
     match_kind: Option<u64>,
 }
 
@@ -85,6 +84,8 @@ pub fn parse_json(mut text: String) -> Result<ParsedImport, ImportError> {
     Ok(result)
 }
 
+/// Adds `item` to `result`: its logins when it is a login item, counted
+/// as not a login otherwise. The code's text is wiped once it is read.
 fn add_json_item(item: Item, result: &mut ParsedImport) {
     let Some(mut login) = item.login.filter(|_| item.kind == Some(LOGIN_TYPE)) else {
         result.skipped.not_login += 1;

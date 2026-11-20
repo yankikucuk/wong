@@ -186,6 +186,7 @@ pub fn github_repository(input: &str) -> Option<String> {
     (valid(owner) && valid(name)).then(|| format!("{owner}/{name}"))
 }
 
+/// The host of `address` without "www.", for naming a feed's folder.
 fn host_of(address: &str) -> Option<String> {
     let rest = address.split_once("://")?.1;
     let host = rest.split(['/', '?', '#']).next()?;
@@ -246,6 +247,8 @@ fn entry_link(entry: roxmltree::Node) -> Option<String> {
     None
 }
 
+/// All the text inside the first child element `name` of `node`,
+/// markup left out: a title may hold CDATA or inline elements.
 fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
     node.children()
         .find(|child| child.is_element() && child.tag_name().name() == name)
@@ -258,6 +261,8 @@ fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
         })
 }
 
+/// `text` on one line, every run of white space made one space: an entry
+/// is one row of the sidebar.
 fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

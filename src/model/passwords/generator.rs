@@ -45,10 +45,12 @@ pub const GROUP_SEPARATOR: char = '-';
 /// The longest a readable group is.
 pub const GROUP_SIZE: usize = 6;
 
-/// The letters and digits a random run draws from (the readable groups
+/// The lower-case letters a random run draws from (the readable groups
 /// use their own, smaller sets without look-alikes).
 pub const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
+/// The capitals a random run draws from.
 pub const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/// The digits a random run draws from.
 pub const DIGITS: &str = "0123456789";
 
 /// The entropy a generated password should have: readable groups are kept
@@ -125,8 +127,9 @@ pub struct GeneratorSettings {
 }
 
 impl GeneratorSettings {
-    /// The shortest and longest length Settings offers (decision 80, 7A).
+    /// The shortest length Settings offers (decision 80, 7A).
     pub const MINIMUM_LENGTH: usize = 12;
+    /// The longest length Settings offers (decision 80, 7A).
     pub const MAXIMUM_LENGTH: usize = 64;
     /// Decision 80, 7A.
     pub const DEFAULT: GeneratorSettings = GeneratorSettings {
@@ -144,9 +147,7 @@ impl GeneratorSettings {
             ..self
         }
     }
-}
 
-impl GeneratorSettings {
     /// The setting's stored text: `length:groups:symbols`, the switches
     /// as 1 or 0 (`24:1:0`).
     pub fn code(self) -> String {
@@ -414,6 +415,7 @@ pub fn grouped_length(characters: usize) -> usize {
     characters + characters.div_ceil(GROUP_SIZE).max(1) - 1
 }
 
+/// One character for each of `slots`, each drawn uniformly from its set.
 fn draw_slots(
     slots: &[CharacterSet],
     source: &mut dyn RandomSource,

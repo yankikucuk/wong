@@ -41,8 +41,9 @@ pub const ACCOUNT_PREFIX: &str = "code.";
 /// The item's description, shown in Keychain Access as its kind.
 pub const ITEM_DESCRIPTION: &str = "wong verification code";
 
-/// The largest secret and generic attribute wong reads.
+/// The largest secret wong reads; anything longer is damaged.
 pub const SECRET_LIMIT: usize = 4 * 1024;
+/// The largest generic attribute wong reads; anything longer is damaged.
 pub const METADATA_LIMIT: usize = 2 * 1024;
 
 /// A saved code without its key: what Settings lists.
@@ -276,6 +277,10 @@ pub fn decode_secret(mut bytes: Vec<u8>) -> Result<CodeSecretRecord, RecordProbl
     record
 }
 
+/// The record a parsed secret holds, when every field is one wong would
+/// have written: its version, an id, an https origin, supported
+/// parameters and a key of an allowed length. The caller wipes the
+/// secret's text afterwards, whatever the answer.
 fn read_secret(stored: &SecretIn) -> Result<CodeSecretRecord, RecordProblem> {
     if stored.version != FORMAT_VERSION {
         return Err(RecordProblem::UnknownVersion);

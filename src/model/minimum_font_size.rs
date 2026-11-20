@@ -5,7 +5,7 @@
 //! Pure and tested; `settings` stores the choice and the window hands it
 //! to WebKit (`WKPreferences.minimumFontSize`) for every tab.
 
-/// The smallest and largest minimum that can be chosen, in points.
+/// The smallest minimum Settings offers, in points.
 pub const SMALLEST: u8 = 9;
 /// The largest minimum Settings offers, in points.
 pub const LARGEST: u8 = 24;

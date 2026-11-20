@@ -5,7 +5,7 @@
 //! Pure and tested; `ui::browser_window::page_sharing` shows the picker.
 
 use super::address_input::display_form;
-use super::page_menu::is_web_address;
+use super::page_menu::{is_web_address, one_line};
 
 /// Longest title that goes along as the subject, in characters.
 const MAXIMUM_SUBJECT_LENGTH: usize = 200;
@@ -61,16 +61,7 @@ pub fn link_item(link: &str) -> Option<SharedItem> {
 /// `title` as a subject: on one line, without control characters, cut at
 /// [`MAXIMUM_SUBJECT_LENGTH`]; `None` when nothing is left.
 fn subject_from(title: &str) -> Option<String> {
-    let words: Vec<&str> = title
-        .split(|character: char| character.is_whitespace() || character.is_control())
-        .filter(|word| !word.is_empty())
-        .collect();
-    let subject: String = words
-        .join(" ")
-        .chars()
-        .take(MAXIMUM_SUBJECT_LENGTH)
-        .collect();
-    (!subject.is_empty()).then_some(subject)
+    Some(one_line(title, MAXIMUM_SUBJECT_LENGTH)).filter(|subject| !subject.is_empty())
 }
 
 #[cfg(test)]

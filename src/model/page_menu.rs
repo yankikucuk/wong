@@ -89,7 +89,8 @@ fn usable_address(address: Option<String>) -> Option<String> {
 
 /// `text` on one line: runs of white space and control characters become
 /// one space, the ends are trimmed and at most `limit` characters stay.
-fn one_line(text: &str, limit: usize) -> String {
+/// Also tidies the subject Share hands over (`page_share`).
+pub fn one_line(text: &str, limit: usize) -> String {
     let words: Vec<&str> = text
         .split(|character: char| character.is_whitespace() || character.is_control())
         .filter(|word| !word.is_empty())
@@ -269,7 +270,11 @@ const QUICK_NOTE: [&str; 2] = [
     "WKMenuItemIdentifierAddHighlightToNewQuickNote",
 ];
 
+/// WebKit's Copy, placed among the selection's items and given wong's
+/// words ([`Command::Copy`]).
 const COPY: &str = "WKMenuItemIdentifierCopy";
+/// WebKit's Copy Image, placed among the picture's items and given
+/// wong's words ([`Command::CopyImage`]).
 const COPY_IMAGE: &str = "WKMenuItemIdentifierCopyImage";
 
 /// Whether `address` is a web address (http or https): the only kind a
@@ -371,6 +376,7 @@ fn add_group(entries: &mut Vec<Entry>, group: Vec<Entry>) {
     entries.extend(group);
 }
 
+/// One of wong's own items, enabled.
 fn own(command: Command) -> Entry {
     Entry::Own {
         command,
@@ -438,6 +444,9 @@ fn selection_entries(click: &Click, copy: Option<usize>, placed: &mut Vec<usize>
     entries
 }
 
+/// Back, Forward and Reload, for a click on the page itself. Back and
+/// Forward stay in the menu when there is nowhere to go, disabled, so the
+/// menu keeps its shape.
 fn navigation_entries(page: PageState) -> Vec<Entry> {
     vec![
         Entry::Own {
@@ -452,6 +461,8 @@ fn navigation_entries(page: PageState) -> Vec<Entry> {
     ]
 }
 
+/// The items for the page itself: bookmark, screenshot, share and view
+/// source, each where the page allows it.
 fn page_entries(page: PageState) -> Vec<Entry> {
     let mut entries = Vec::new();
     if page.is_web_page {

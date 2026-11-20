@@ -111,7 +111,8 @@ pub fn parse(text: &str) -> Result<CodeEntry, CodeProblem> {
             key: key_from_base32(secret)?,
         });
     }
-    if text.contains("://") || text.contains(':') {
+    // Any other scheme, or a colon no Base32 secret has.
+    if text.contains(':') {
         return Err(CodeProblem::UnknownForm);
     }
     Ok(CodeEntry {
@@ -260,6 +261,7 @@ pub fn percent_decode(text: &str, plus_is_space: bool) -> Option<String> {
     }
 }
 
+/// The value of one hexadecimal digit, in either case.
 fn hex_value(byte: u8) -> Option<u8> {
     char::from(byte)
         .to_digit(16)

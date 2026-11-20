@@ -55,6 +55,8 @@ const DEFAULTS: [(&str, &str, &str); 4] = [
     ("8d9c6e4b-bf5a-4bad-8e43-5c7f9ab13d44", "pink", "cart"),
 ];
 
+/// Longest container name kept, in characters: enough for a name, short
+/// enough for a menu item and the sidebar.
 const MAXIMUM_NAME_LENGTH: usize = 40;
 
 /// One container (decision 38): a named cookie jar with a data store of
@@ -160,9 +162,9 @@ impl Containers {
         }
     }
 
-    /// Reads the stored JSON, dropping broken entries. Nothing stored gives
-    /// [`Containers::initial`]; a stored empty list stays empty (the user
-    /// deleted them all).
+    /// Reads the stored JSON, dropping broken entries. Nothing stored, or
+    /// JSON that cannot be read at all, gives [`Containers::initial`]; a
+    /// stored empty list stays empty (the user deleted them all).
     pub fn from_json(json: Option<&str>, names: [&str; 4]) -> Containers {
         let Some(json) = json else {
             return Containers::initial(names);
@@ -321,6 +323,9 @@ pub fn is_uuid(text: &str) -> bool {
         })
 }
 
+/// `name` as a container may have it: on one line, trimmed, at most
+/// [`MAXIMUM_NAME_LENGTH`] characters, and never empty (a dot stands in),
+/// so every container can be told apart in a menu.
 fn clean_name(name: &str) -> String {
     let single_line: String = name
         .chars()
@@ -353,6 +358,8 @@ fn default_symbol(id: &str) -> &'static str {
         .map_or("", |(_, _, symbol)| symbol)
 }
 
+/// `color` when it is one of [`COLORS`], else the first of them: a
+/// hand-edited or newer settings file must still draw in a known colour.
 fn valid_color(color: &str) -> String {
     if COLORS.contains(&color) {
         color.to_string()

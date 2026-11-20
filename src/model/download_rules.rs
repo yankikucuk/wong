@@ -100,23 +100,19 @@ pub fn save_folder(
     standard: &Path,
     ready: impl Fn(&Path) -> bool,
 ) -> SaveFolder {
-    if let Some(chosen) = chosen.filter(|chosen| *chosen != standard) {
-        if ready(chosen) {
-            return SaveFolder {
-                folder: chosen.to_path_buf(),
-                fell_back: false,
-            };
-        }
-        ready(standard);
+    let other_choice = chosen.filter(|chosen| *chosen != standard);
+    if let Some(chosen) = other_choice
+        && ready(chosen)
+    {
         return SaveFolder {
-            folder: standard.to_path_buf(),
-            fell_back: true,
+            folder: chosen.to_path_buf(),
+            fell_back: false,
         };
     }
     ready(standard);
     SaveFolder {
         folder: standard.to_path_buf(),
-        fell_back: false,
+        fell_back: other_choice.is_some(),
     }
 }
 

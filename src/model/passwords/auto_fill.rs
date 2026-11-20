@@ -92,6 +92,8 @@ impl FormAction {
         }
     }
 
+    /// Whether the form posts to `page`'s own origin (rule 6). An
+    /// unreadable action counts as elsewhere.
     fn stays_on(&self, page: &Origin) -> bool {
         match self {
             FormAction::None => true,
@@ -201,6 +203,8 @@ pub fn decide(facts: &Facts) -> Decision {
     }
 }
 
+/// The module's rules in their order; the first that fails names the
+/// skip, so the cheap facts are checked before the logins are matched.
 fn check(facts: &Facts) -> Result<LoginId, Skip> {
     let place = facts.place.ok_or(Skip::UnknownPlace)?;
     if *place == Place::Private {
