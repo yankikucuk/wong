@@ -22,7 +22,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{
-    MainThreadMarker, NSData, NSDictionary, NSHTTPURLResponse, NSString, NSURL,
+    MainThreadMarker, NSData, NSDictionary, NSError, NSHTTPURLResponse, NSInteger, NSString, NSURL,
+    NSURLErrorBadServerResponse, NSURLErrorBadURL, NSURLErrorDomain,
 };
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewConfiguration};
 
@@ -276,7 +277,10 @@ impl TrustedInternalLoads {
 /// hands it to WebKit with the page's security policy and `no-store`.
 fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
     let request = unsafe { task.request() };
-    let Some(url) = request.URL() else { return };
+    let Some(url) = request.URL() else {
+        fail(task, NSURLErrorBadURL);
+        return;
+    };
     let method = request
         .HTTPMethod()
         .map(|method| method.to_string())
@@ -330,6 +334,7 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
         Some(&NSString::from_str("HTTP/1.1")),
         Some(&headers),
     ) else {
+        fail(task, NSURLErrorBadServerResponse);
         return;
     };
     if method == "POST" && response.status == 200 {
@@ -340,6 +345,19 @@ fn answer(web_view: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
         task.didReceiveData(&NSData::with_bytes(&response.body));
         task.didFinish();
     }
+}
+
+/// Ends `task` with an `NSURLErrorDomain` error of `code`. WebKit
+/// requires every task it starts to be finished or failed: one left open
+/// keeps its load (or the page's `fetch`) waiting for good.
+fn fail(task: &ProtocolObject<dyn WKURLSchemeTask>, code: NSInteger) {
+    // SAFETY: `NSURLErrorDomain` is an immutable string constant of
+    // Foundation, valid for the life of the process.
+    let domain = unsafe { NSURLErrorDomain };
+    let error = NSError::new(code, domain);
+    // SAFETY: WebKit handed the task to `answer`, which has neither
+    // finished nor failed it; every path of `answer` ends it once.
+    unsafe { task.didFailWithError(&error) };
 }
 
 #[cfg(test)]
