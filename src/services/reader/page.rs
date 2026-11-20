@@ -2,6 +2,8 @@
 
 use serde::Deserialize;
 
+use crate::model::html_text::escape_html;
+
 const READER_CSS: &str = include_str!("reader.css");
 
 /// What Readability extracted (only the fields wong shows).
@@ -85,15 +87,6 @@ pub fn render(article: &Article) -> String {
         },
         content = article.content.as_deref().unwrap_or_default(),
     )
-}
-
-/// Escapes text for element content and attribute values.
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 /// `tr`, `en-GB`: letters, digits and hyphens only, so the value is safe

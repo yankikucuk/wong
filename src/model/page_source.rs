@@ -11,6 +11,7 @@
 //! source tab in memory and serves the page.
 
 use crate::localization::{Text, text};
+use crate::model::html_text::escape_html;
 
 /// Returns the shown document as text: its doctype and its root element
 /// as they are now. Run in a content world of wong's, out of the page's
@@ -136,16 +137,6 @@ fn within_limit(text: &str) -> (&str, bool) {
         .rfind('\n')
         .map_or(start, |line_end| &start[..line_end]);
     (cut, true)
-}
-
-/// `text` with the five characters HTML gives meaning to escaped, so a
-/// page's source shows as text and never becomes markup of wong's page.
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]

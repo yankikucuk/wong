@@ -13,6 +13,7 @@
 //! (`navigation::is_click_in_own_error_page`).
 
 use crate::localization::{Text, text};
+use crate::model::html_text::escape_html;
 
 /// `NSURLErrorDomain` and `WebKitErrorDomain` as WebKit reports them.
 const URL_ERROR_DOMAIN: &str = "NSURLErrorDomain";
@@ -351,16 +352,6 @@ fn glyph(kind: FailureKind) -> String {
         FailureKind::Other => "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8v5M12 16h.01",
     };
     format!(r#"<svg class="glyph" viewBox="0 0 24 24"><path d="{path}"/></svg>"#)
-}
-
-/// `text` made safe inside HTML text and attribute values: the failed
-/// address and the system's message come from outside wong.
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]

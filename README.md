@@ -1254,6 +1254,7 @@ src/
     tab_sleep.rs             when idle tabs go to sleep (tested)
     download_rules.rs        downloads: the folder, what a row offers, pausing, quitting (tested)
     history_days.rs          which day a visit belongs to, for the history's day headings (tested)
+    html_text.rs             escaping outside text for the HTML pages wong builds (tested)
     pending_titles.rs        page titles waiting to be written to the history (tested)
     suggestion_list.rs       what the address field suggests, and in which order (tested)
     text_folding.rs          matching typed text whatever its case or Turkish letters (tested)

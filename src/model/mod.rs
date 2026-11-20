@@ -13,6 +13,7 @@ pub mod developer_tools;
 pub mod download_rules;
 pub mod find_matches;
 pub mod history_days;
+pub mod html_text;
 pub mod https_only;
 pub mod icon_contrast;
 pub mod icons;
