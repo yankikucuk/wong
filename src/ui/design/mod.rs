@@ -56,6 +56,8 @@
 //! - `choice_tiles`: a visual choice as thumbnail tiles over captions.
 //! - `icon_tiles`: the gradient tile (navigation) and grey circle
 //!   (settings) that lead a row.
+//! - `key_codes`: the virtual key codes of Esc, Return, Tab, Delete and
+//!   the arrows, which views compare key events with.
 //!
 //! New interface code takes its numbers from here. A component may keep a
 //! named constant of its own (a panel's width, say) when the value only
@@ -77,6 +79,7 @@ pub mod grouped;
 pub mod icon_grid;
 pub mod icon_plate;
 pub mod icon_tiles;
+pub mod key_codes;
 pub mod option_cards;
 pub mod palette;
 pub mod panel;

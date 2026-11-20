@@ -28,6 +28,7 @@ use objc2_web_kit::WKWebView;
 use super::{BrowserWindowController, page_key};
 use crate::ui::design::constraints;
 use crate::ui::design::controls::Weight;
+use crate::ui::design::key_codes;
 use crate::ui::design::shape::ShapeView;
 use crate::ui::design::transient::{self, Tone, TransientSurface};
 use crate::ui::design::{space, type_size};
@@ -40,10 +41,6 @@ const ROW_WIDTH: f64 = 380.0;
 const ROW_HEIGHT: f64 = 38.0;
 /// A row's distance from the surface's edge, as in the address palette.
 const ROW_MARGIN: f64 = transient::ROW_MARGIN;
-/// The virtual key codes of Tab and Esc, which do not change with the
-/// keyboard layout.
-const TAB_KEY_CODE: u16 = 48;
-const ESCAPE_KEY_CODE: u16 = 53;
 
 thread_local! {
     /// Whether the app-wide key watcher is in place; it is installed
@@ -287,7 +284,7 @@ pub fn install_monitor() {
         let flags = event_ref.modifierFlags();
         let control = flags.contains(NSEventModifierFlags::Control);
         match event_ref.r#type() {
-            NSEventType::KeyDown if control && event_ref.keyCode() == TAB_KEY_CODE => {
+            NSEventType::KeyDown if control && event_ref.keyCode() == key_codes::TAB => {
                 let backwards = flags.contains(NSEventModifierFlags::Shift);
                 if crate::services::settings::control_tab_in_tab_order() {
                     // Tab order (Settings > Tabs, decision 50): like ⇧⌘] / ⇧⌘[.
@@ -298,7 +295,8 @@ pub fn install_monitor() {
                 std::ptr::null_mut()
             }
             NSEventType::KeyDown
-                if controller.is_tab_switcher_open() && event_ref.keyCode() == ESCAPE_KEY_CODE =>
+                if controller.is_tab_switcher_open()
+                    && event_ref.keyCode() == key_codes::ESCAPE =>
             {
                 controller.close_tab_switcher(false);
                 std::ptr::null_mut()

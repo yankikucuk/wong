@@ -32,6 +32,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSNumber, NSPoint, NSRect, NSSize, NSString};
 
+use super::key_codes::{DOWN_ARROW, LEFT_ARROW, RIGHT_ARROW, UP_ARROW};
 use super::tokens::{radius, space, symbol_size};
 use super::{colors, palette};
 
@@ -44,12 +45,6 @@ pub const CELL_GAP: f64 = space::EXTRA_SMALL;
 
 /// How many icons a row holds unless the caller asks otherwise.
 pub const DEFAULT_COLUMNS: usize = 10;
-
-/// Key codes of the arrow keys (`kVK_LeftArrow` and the next three).
-const LEFT_ARROW: u16 = 123;
-const RIGHT_ARROW: u16 = 124;
-const DOWN_ARROW: u16 = 125;
-const UP_ARROW: u16 = 126;
 
 /// One icon the grid offers.
 pub struct IconChoice<'a> {

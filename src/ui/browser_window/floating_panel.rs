@@ -26,13 +26,12 @@ use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::{BrowserWindowController, TabLayout};
 use crate::ui::design::constraints;
+use crate::ui::design::key_codes;
 use crate::ui::design::panel::Panel;
 use crate::ui::design::space;
 
 /// Space between a panel and the edges of the page card.
 const CARD_INSET: f64 = space::MEDIUM;
-/// The virtual key code of Esc.
-const ESCAPE_KEY_CODE: u16 = 53;
 
 thread_local! {
     /// Set once the app-wide Esc watcher is installed; one serves every
@@ -230,7 +229,7 @@ pub(super) fn install_escape_monitor() {
         let Some(mtm) = MainThreadMarker::new() else {
             return event.as_ptr();
         };
-        if event_ref.keyCode() != ESCAPE_KEY_CODE {
+        if event_ref.keyCode() != key_codes::ESCAPE {
             return event.as_ptr();
         }
         let Some(window) = event_ref.window(mtm) else {

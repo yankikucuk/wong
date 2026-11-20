@@ -44,6 +44,7 @@ use super::colors::{self, Token};
 use super::constraints;
 use super::controls::{self, Weight};
 use super::icon_tiles;
+use super::key_codes;
 use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
 use super::theme::{dark, light};
@@ -69,13 +70,6 @@ pub const BUTTON_HEIGHT: f64 = 32.0;
 const BUTTON_GAP: f64 = space::SMALL;
 /// Inside a button, from its edge to the title and to the keycap.
 const BUTTON_PADDING: f64 = space::MEDIUM;
-
-/// Key codes of the keys a dialog answers (`kVK_Return`, `kVK_ANSI_KeypadEnter`,
-/// `kVK_Escape`). Key codes name physical keys, so they are the same on a
-/// Turkish, a US or any other layout.
-const RETURN_KEY_CODE: u16 = 36;
-const KEYPAD_ENTER_KEY_CODE: u16 = 76;
-const ESCAPE_KEY_CODE: u16 = 53;
 
 /// The modal response of the button at index 0; the others follow. Kept
 /// clear of AppKit's own responses (`NSModalResponseAbort` and friends),
@@ -183,8 +177,8 @@ pub fn dialog_key(
         return None;
     }
     match key_code {
-        RETURN_KEY_CODE | KEYPAD_ENTER_KEY_CODE => Some(DialogKey::Return),
-        ESCAPE_KEY_CODE => Some(DialogKey::Escape),
+        key_codes::RETURN | key_codes::KEYPAD_ENTER => Some(DialogKey::Return),
+        key_codes::ESCAPE => Some(DialogKey::Escape),
         _ => None,
     }
 }

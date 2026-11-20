@@ -14,18 +14,12 @@
 //! Part of `BrowserWindowController`; see `mod.rs` for the class.
 
 use super::*;
+use crate::ui::design::key_codes;
 use crate::ui::design::radius;
 use block2::RcBlock;
 use objc2_app_kit::{
     NSAppearanceCustomization, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
 };
-
-/// macOS key codes the sidebar handles.
-const KEY_UP: u16 = 126;
-const KEY_DOWN: u16 = 125;
-const KEY_RETURN: u16 = 36;
-const KEY_ESCAPE: u16 = 53;
-const KEY_DELETE: u16 = 51;
 
 thread_local! {
     /// Set once the sidebar's key watcher is installed; one serves every
@@ -128,8 +122,12 @@ impl BrowserWindowController {
     fn handle_sidebar_key(&self, event: &NSEvent) -> bool {
         let option = event.modifierFlags().contains(NSEventModifierFlags::Option);
         match event.keyCode() {
-            KEY_UP | KEY_DOWN => {
-                let step = if event.keyCode() == KEY_UP { -1 } else { 1 };
+            key_codes::UP_ARROW | key_codes::DOWN_ARROW => {
+                let step = if event.keyCode() == key_codes::UP_ARROW {
+                    -1
+                } else {
+                    1
+                };
                 if option {
                     self.move_selected_tab(step);
                 } else {
@@ -150,7 +148,7 @@ impl BrowserWindowController {
                 }
                 true
             }
-            KEY_DELETE => {
+            key_codes::DELETE => {
                 if let Some(index) = self.ivars().tabs.borrow().selected_index() {
                     self.close_tab_at(index);
                 }
@@ -159,7 +157,7 @@ impl BrowserWindowController {
                 }
                 true
             }
-            KEY_RETURN | KEY_ESCAPE => {
+            key_codes::RETURN | key_codes::ESCAPE => {
                 self.set_sidebar_keyboard(false);
                 self.give_page_focus();
                 true

@@ -21,6 +21,7 @@ use objc2_foundation::{MainThreadMarker, NSNotification, NSSize, NSString};
 use crate::localization::{Text, text};
 use crate::model::address_input::display_form;
 use crate::model::connection_warning::ConnectionWarning;
+use crate::ui::design::key_codes;
 use crate::ui::design::{self, colors, control_size, radius, space, symbol_size};
 
 /// The insecure-page warning at the field's leading edge (decision 56d)
@@ -127,16 +128,13 @@ define_class!(
     }
 );
 
-/// Key codes of Return and the keypad's Enter.
-const RETURN_KEY_CODES: [u16; 2] = [36, 76];
-
 /// Whether `event` is ⌘↩ (or ⌘ with keypad Enter) and no other modifier.
 fn is_command_return(event: &NSEvent) -> bool {
     let held = event.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask;
     // Keypad Enter carries the NumericPad flag; it is not a modifier.
     let held = held & !NSEventModifierFlags::NumericPad;
     event.r#type() == NSEventType::KeyDown
-        && RETURN_KEY_CODES.contains(&event.keyCode())
+        && key_codes::is_return(event.keyCode())
         && held == NSEventModifierFlags::Command
 }
 
