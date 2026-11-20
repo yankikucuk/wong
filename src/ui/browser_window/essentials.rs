@@ -128,6 +128,9 @@ impl BrowserWindowController {
         }
     }
 
+    /// Keeps the address `web_view` shows as its pinned home, unless it
+    /// has one already: re-pinning a tab that left its home keeps the
+    /// first one.
     fn remember_home(&self, web_view: &WKWebView) {
         if let Some(address) = self.page_url(web_view).and_then(|url| url.absoluteString()) {
             self.ivars()

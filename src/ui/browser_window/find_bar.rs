@@ -78,7 +78,7 @@ const GROUP_GAP: f64 = space::SMALL;
 const PAIR_GAP: f64 = space::EXTRA_SMALL;
 /// The counter: rounded numerals a step below the field's text.
 const COUNTER_SIZE: f64 = type_size::CALLOUT;
-/// How far the bar travels while it appears, and how long it takes.
+/// How far the bar travels while it appears.
 const SLIDE_DISTANCE: f64 = 8.0;
 /// How long the bar takes to appear.
 const APPEAR_SECONDS: f64 = 0.2;

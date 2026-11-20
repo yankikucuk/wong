@@ -21,6 +21,7 @@ thread_local! {
     /// The last ⌘-click or middle-click on a page, until a navigation
     /// uses it up or it gets too old.
     static LAST_CLICK: Cell<Option<ModifiedClick>> = const { Cell::new(None) };
+    /// Set once the click monitor is installed; one serves every window.
     static MONITOR_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 

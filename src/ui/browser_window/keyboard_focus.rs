@@ -28,6 +28,8 @@ const KEY_ESCAPE: u16 = 53;
 const KEY_DELETE: u16 = 51;
 
 thread_local! {
+    /// Set once the sidebar's key watcher is installed; one serves every
+    /// window.
     static SIDEBAR_MONITOR_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -59,6 +61,8 @@ impl BrowserWindowController {
         self.focus_area(next);
     }
 
+    /// The area that has the keyboard now; the page when neither the
+    /// sidebar nor the address field has it.
     fn focused_area(&self) -> Area {
         if self.ivars().sidebar_has_keyboard.get() {
             return Area::Sidebar;
@@ -75,6 +79,8 @@ impl BrowserWindowController {
         }
     }
 
+    /// Hands the keyboard to `area`; the sidebar loses it first, so only
+    /// one area ever shows that it has it.
     fn focus_area(&self, area: Area) {
         let Some(window) = self.ivars().window.get() else {
             return;

@@ -64,7 +64,7 @@ impl BrowserWindowController {
         }
     }
 
-    /// File > New Live Folder…: adds one to the shown workspace.
+    /// Window > New Live Folder…: adds one to the shown workspace.
     pub(super) fn new_live_folder(&self) {
         if self.ivars().mode == BrowsingMode::Private {
             return;
@@ -201,6 +201,9 @@ fn symbol_for(source: &Source) -> &'static str {
     }
 }
 
+/// A live folder's header: its source's symbol and name; a click opens
+/// or closes it, its menu refreshes, renames or removes it. The button's
+/// identifier is the folder id.
 fn header(folder: &LiveFolder, target: &AnyObject, mtm: MainThreadMarker) -> Retained<NSView> {
     let button = unsafe {
         NSButton::buttonWithTitle_target_action(
