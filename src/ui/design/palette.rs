@@ -166,7 +166,9 @@ pub const DANGER: Token = Token {
 /// ramp to both appearances; each can change its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RampStep {
+    /// The tile's colour at its top.
     pub top: Token,
+    /// About 8 % darker, at its bottom.
     pub bottom: Token,
 }
 
@@ -214,8 +216,9 @@ pub fn ramp_step(position: usize, count: usize) -> RampStep {
     if count <= 1 {
         return RAMP[0];
     }
+    // Rounded to the nearest step; the last item lands exactly on `last`.
     let index = (position.min(count - 1) * last + (count - 1) / 2) / (count - 1);
-    RAMP[index.min(last)]
+    RAMP[index]
 }
 
 /// The foot of the wallpaper behind a choice tile's miniature (the

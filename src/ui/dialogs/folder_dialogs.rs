@@ -10,13 +10,10 @@ use crate::localization::{Text, text};
 use crate::model::live_folders::{Source, feed_address, github_repository};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, popup};
-use crate::ui::dialogs::library_dialogs::form;
+use crate::ui::dialogs::library_dialogs::{DIALOG_CONTROL_WIDTH as FORM_FIELD_WIDTH, form};
 
 /// How wide the name field of the folder dialog is.
 const NAME_FIELD_WIDTH: f64 = 240.0;
-/// How wide a field in a form row is (`library_dialogs::form` sets the
-/// same width on every control).
-const FORM_FIELD_WIDTH: f64 = 260.0;
 
 /// Asks for a folder's name, starting from `current`. `None` when
 /// cancelled or left empty.

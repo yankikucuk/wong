@@ -14,6 +14,7 @@ use objc2_foundation::{MainThreadMarker, NSString};
 
 use super::colors;
 use super::tokens::{control_size, radius, space, symbol_size, type_size};
+
 /// Font weights the interface uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weight {
@@ -24,6 +25,7 @@ pub enum Weight {
 }
 
 impl Weight {
+    /// AppKit's weight for this one.
     fn font_weight(self) -> NSFontWeight {
         unsafe {
             match self {
@@ -48,8 +50,8 @@ pub fn font(size: f64, weight: Weight) -> Retained<NSFont> {
 }
 
 /// SF Pro Rounded at `size` and `weight`: the redesign's numerals (the
-/// new tab page's clock, counters on transient surfaces; ADR 0040). Falls back to the
-/// plain system font if the rounded design is missing.
+/// new tab page's clock, counters on transient surfaces; ADR 0040).
+/// Falls back to the plain system font if the rounded design is missing.
 pub fn rounded_font(size: f64, weight: Weight) -> Retained<NSFont> {
     let plain = font(size, weight);
     // SAFETY: the design name is a constant AppKit exports.
@@ -95,21 +97,7 @@ pub fn tinted_symbol_image(
     weight: Weight,
     color: &NSColor,
 ) -> Retained<NSImage> {
-    let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-        &NSString::from_str(name),
-        None,
-    )
-    .expect("SF Symbols ship with macOS");
-    let size = NSImageSymbolConfiguration::configurationWithPointSize_weight(
-        point_size,
-        weight.font_weight(),
-    );
-    let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(
-        &objc2_foundation::NSArray::from_slice(&[color]),
-    );
-    image
-        .imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&palette))
-        .unwrap_or(image)
+    palette_symbol_image(name, point_size, weight, &[color])
 }
 
 /// An SF Symbol in two colours: its first layer in `primary`, the rest in
@@ -122,6 +110,17 @@ pub fn two_tone_symbol_image(
     primary: &NSColor,
     secondary: &NSColor,
 ) -> Retained<NSImage> {
+    palette_symbol_image(name, point_size, weight, &[primary, secondary])
+}
+
+/// An SF Symbol whose layers take `colors` in order (the symbol
+/// configuration's palette rendering).
+fn palette_symbol_image(
+    name: &str,
+    point_size: f64,
+    weight: Weight,
+    colors: &[&NSColor],
+) -> Retained<NSImage> {
     let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(name),
         None,
@@ -132,7 +131,7 @@ pub fn two_tone_symbol_image(
         weight.font_weight(),
     );
     let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(
-        &objc2_foundation::NSArray::from_slice(&[primary, secondary]),
+        &objc2_foundation::NSArray::from_slice(colors),
     );
     image
         .imageWithSymbolConfiguration(&size.configurationByApplyingConfiguration(&palette))
@@ -195,6 +194,8 @@ pub fn set_symbol(button: &NSButton, symbol: &str, point_size: f64, label: &str)
     set_label(button, label);
 }
 
+/// Gives `button` `label` as its tooltip and its spoken label: an icon
+/// button has no title to show or read.
 fn set_label(button: &NSButton, label: &str) {
     let label = NSString::from_str(label);
     button.setToolTip(Some(&label));

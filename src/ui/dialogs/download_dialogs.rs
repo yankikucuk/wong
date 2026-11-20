@@ -67,11 +67,7 @@ pub fn choose_download_folder(current: &Path, mtm: MainThreadMarker) -> Option<P
     panel.setAllowsMultipleSelection(false);
     panel.setDirectoryURL(Some(&file_url(current)));
     panel.setPrompt(Some(&NSString::from_str(text(Text::PanelChoose))));
-    if panel.runModal() != NSModalResponseOK {
-        return None;
-    }
-    let path = panel.URL()?.path()?;
-    Some(PathBuf::from(path.to_string()))
+    super::run_panel(&panel)
 }
 
 /// Asks, once, whether to quit although `unfinished` downloads are
@@ -92,6 +88,7 @@ pub fn confirm_quit_with_downloads(unfinished: usize, mtm: MainThreadMarker) -> 
         .is_confirmed()
 }
 
+/// `path` as a file URL to a folder, which panels want.
 fn file_url(path: &Path) -> Retained<NSURL> {
     NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&path.to_string_lossy()), true)
 }

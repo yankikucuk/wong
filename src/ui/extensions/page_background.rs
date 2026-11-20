@@ -348,6 +348,8 @@ fn contains_symlink(folder: &Path) -> bool {
     })
 }
 
+/// The text of `path`, refused when it is larger than `limit` bytes; the
+/// error is the sentence the outcome remembers.
 fn read_limited(path: &Path, limit: u64) -> Result<String, String> {
     let metadata = std::fs::metadata(path).map_err(|_| {
         format!(
@@ -374,6 +376,9 @@ fn cache_key(original: &Path, resource_name: &str) -> Option<String> {
     Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// Adds the stamp (path relative to the original, size, modification
+/// time) of every file under `path` to `files`; links are skipped, as
+/// copying skips them.
 fn collect_stamps(path: &Path, relative: &str, files: &mut Vec<FileStamp>) -> std::io::Result<()> {
     let metadata = std::fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink() {
@@ -405,6 +410,8 @@ fn collect_stamps(path: &Path, relative: &str, files: &mut Vec<FileStamp>) -> st
     Ok(())
 }
 
+/// The outcome remembered in `entry_folder`, if its file is there and
+/// readable.
 fn read_remembered(entry_folder: &Path) -> Option<Remembered> {
     let json = std::fs::read_to_string(entry_folder.join(OUTCOME_FILE)).ok()?;
     serde_json::from_str(&json).ok()

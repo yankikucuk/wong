@@ -77,9 +77,8 @@ pub mod radius {
     pub const GROUPED_CARD: f64 = 12.0;
     /// The floating, inset sidebar of the Settings window (ADR 0040).
     pub const FLOATING_SIDEBAR: f64 = 18.0;
-    /// Menu-bar-style popovers and heads-up cards on glass (ADR 0040).
-    /// Defined for the glass round (R2), which is the first to use it.
-    #[allow(dead_code)]
+    /// Transient surfaces: panels, popovers and the ⌘L palette
+    /// (`transient::SURFACE_RADIUS`, ADR 0040 and 0042).
     pub const POPOVER: f64 = 24.0;
 
     /// A capsule: half the height of the shape it rounds.
@@ -101,16 +100,13 @@ pub mod type_size {
     /// Section labels, captions, notes.
     pub const CAPTION: f64 = 11.0;
 
-    /// Full-screen moments: the new tab page's clock, empty states
-    /// (ADR 0040; bold, numerals in SF Pro Rounded). The clock's style
-    /// sheet declares it (a test keeps them equal); native views use it
-    /// from the third round (R3).
+    /// The new tab page's clock (ADR 0040; bold, numerals in SF Pro
+    /// Rounded). Only the page draws at this size, from `wong-pages.css`
+    /// (`--type-display`); it is kept here so the design's type scale stays
+    /// in one place, and a test keeps the style sheet's value equal to it.
+    /// No native view uses it, so outside tests it is never read.
     #[allow(dead_code)]
     pub const DISPLAY: f64 = 44.0;
-    /// Big counters on glass (ADR 0040; bold, SF Pro Rounded). Defined
-    /// for the glass round (R2).
-    #[allow(dead_code)]
-    pub const NUMERAL: f64 = 34.0;
     /// A pane's or panel's title (ADR 0040; bold).
     pub const TITLE: f64 = 15.0;
     /// Help paragraphs under a setting (ADR 0040; secondary colour).

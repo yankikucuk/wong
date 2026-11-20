@@ -21,7 +21,6 @@
 use super::*;
 use crate::model::shortcuts::{Preset, Shortcut};
 use crate::ui::design::buttons::{self, RecorderState};
-use crate::ui::design::fields;
 use crate::ui::design::shape::{Corners, Fill, ShapeView};
 use objc2::runtime::Sel;
 
@@ -40,9 +39,9 @@ const HEADING_HEIGHT: f64 = 26.0;
 /// Key codes the recorder treats specially (physical keys, the same on
 /// every layout): Escape cancels recording; Delete and Forward Delete
 /// remove the main shortcut.
-pub(super) const ESCAPE_KEY_CODE: u16 = 53;
-pub(super) const DELETE_KEY_CODE: u16 = 51;
-pub(super) const FORWARD_DELETE_KEY_CODE: u16 = 117;
+const ESCAPE_KEY_CODE: u16 = 53;
+const DELETE_KEY_CODE: u16 = 51;
+const FORWARD_DELETE_KEY_CODE: u16 = 117;
 
 /// The filter pop-up's choices, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,29 +161,17 @@ impl SettingsWindowController {
     /// Search field and filter: the field takes the room the filter
     /// leaves, so its placeholder is never cut.
     fn shortcut_tools(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        // The round's search field: no system bezel and no focus ring in
-        // the system accent; an accent outline while it is typed in.
-        let search = fields::search_field(&palette::ACCENT.color(), mtm);
-        search.setPlaceholderString(Some(&NSString::from_str(text(
+        let (search, search_surface) = self.search_well(
             Text::SettingsShortcutSearch,
-        ))));
-        search.setStringValue(&NSString::from_str(&self.ivars().shortcut_query.borrow()));
-        unsafe {
-            search.setTarget(Some(self));
-            search.setAction(Some(sel!(shortcutSearchChanged:)));
-        }
-        search.setSendsSearchStringImmediately(true);
-        let search_surface = fields::surface(&search, fields::HEIGHT, mtm);
-        search.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
-        if let Some(surface) = search_surface.downcast_ref::<objc2_app_kit::NSBox>() {
-            // A well in the card, like the recorders below.
-            surface.setFillColor(&palette::RECORDER.color());
-        }
+            &self.ivars().shortcut_query.borrow(),
+            sel!(shortcutSearchChanged:),
+            mtm,
+        );
         search_surface.setContentHuggingPriority_forOrientation(
             objc2_app_kit::NSLayoutPriorityDefaultLow,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
         );
-        *self.ivars().shortcut_search.borrow_mut() = Some(search.clone());
+        *self.ivars().shortcut_search.borrow_mut() = Some(search);
         let titles: Vec<&str> = ShortcutFilter::ALL
             .iter()
             .map(|filter| text(filter.title()))
@@ -604,31 +591,12 @@ impl SettingsWindowController {
         true
     }
 
-    /// After the list was rebuilt for a search, typing goes on in the new
-    /// search field.
-    pub(super) fn keep_typing_in_shortcut_search(&self) {
-        let (Some(window), Some(search)) = (
-            self.ivars().window.get(),
-            self.ivars().shortcut_search.borrow().clone(),
-        ) else {
-            return;
-        };
-        window.makeFirstResponder(Some(&search));
-        if let Some(editor) = search.currentEditor() {
-            let end = search.stringValue().length();
-            editor.setSelectedRange(objc2_foundation::NSRange::new(end, 0));
-        }
-    }
-
     /// Settings > Shortcuts > Export…: saves the set to a file.
     pub(super) fn export_shortcuts(&self) {
         let panel = objc2_app_kit::NSSavePanel::savePanel(self.mtm());
         panel.setNameFieldStringValue(&NSString::from_str("wong-shortcuts.json"));
-        if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-            return;
-        }
-        if let Some(path) = panel.URL().and_then(|url| url.path()) {
-            let _ = std::fs::write(path.to_string(), crate::app::menu_shortcuts::export_text());
+        if let Some(path) = crate::ui::dialogs::run_panel(&panel) {
+            let _ = std::fs::write(path, crate::app::menu_shortcuts::export_text());
         }
     }
 
@@ -638,13 +606,10 @@ impl SettingsWindowController {
         let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
         panel.setCanChooseFiles(true);
         panel.setCanChooseDirectories(false);
-        if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-            return;
-        }
-        let Some(path) = panel.URL().and_then(|url| url.path()) else {
+        let Some(path) = crate::ui::dialogs::run_panel(&panel) else {
             return;
         };
-        let content = std::fs::read_to_string(path.to_string()).unwrap_or_default();
+        let content = std::fs::read_to_string(path).unwrap_or_default();
         if !crate::app::menu_shortcuts::import_text(&content, mtm) {
             crate::ui::design::dialog_window::Dialog::titled(Text::SettingsShortcutImportFailed)
                 .icon(crate::ui::design::dialog_window::DialogIcon::Warning(

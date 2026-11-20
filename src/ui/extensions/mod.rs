@@ -578,14 +578,7 @@ pub fn install_with_panel(mtm: MainThreadMarker) {
     panel.setCanChooseFiles(true);
     panel.setCanChooseDirectories(true);
     panel.setAllowsMultipleSelection(false);
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return;
-    }
-    let Some(source) = panel
-        .URL()
-        .and_then(|url| url.path())
-        .map(|path| std::path::PathBuf::from(path.to_string()))
-    else {
+    let Some(source) = crate::ui::dialogs::run_panel(&panel) else {
         return;
     };
 
@@ -716,8 +709,12 @@ pub fn remove(id: &str) {
         return;
     };
     let _ = registry::save(&path, &installed);
-    data_removal::remove_page_copy(&registry::extensions_folder().join(id));
-    let _ = std::fs::remove_dir_all(registry::extensions_folder().join(id));
+    let entry_folder = registry::extensions_folder().join(id);
+    // The service-worker-as-page copy goes first and on its own, so it is
+    // gone even if deleting the whole folder fails half way: it is the
+    // largest part, a whole unpacked extension.
+    page_background::remove_copy(&entry_folder);
+    let _ = std::fs::remove_dir_all(&entry_folder);
     let Some(controller) = CONTROLLER.with(|cell| cell.get().cloned()) else {
         return;
     };
@@ -1270,6 +1267,7 @@ fn standard_window_for(
 }
 
 impl ExtensionTab {
+    /// The tab object for `web_view` in `window`; both are held weakly.
     fn new(
         web_view: &WKWebView,
         window: &BrowserWindowController,
@@ -1463,7 +1461,7 @@ define_class!(
             completion: &DynBlock<dyn Fn(*mut NSError)>,
         ) {
             let id = unsafe { context.uniqueIdentifier() }.to_string();
-            let name = unsafe { context.webExtension().displayName() }.map_or_else(|| id.clone(), |name| name.to_string());
+            let name = display_name(&id, context);
             crate::services::crash_journal::note(format!("extension popup shown: {name}"));
             let anchor = BrowserWindowController::front_standard_window()
                 .and_then(|window| window.extension_button(&id));

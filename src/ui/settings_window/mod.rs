@@ -100,6 +100,7 @@ define_class!(
 
     /// The Shortcuts list (`shortcuts_pane::shortcut_rows`).
     unsafe impl NSTableViewDataSource for SettingsWindowController {
+        /// How many rows the list has now.
         #[unsafe(method(numberOfRowsInTableView:))]
         fn number_of_rows(&self, _table: &objc2_app_kit::NSTableView) -> isize {
             isize::try_from(self.shortcut_list_row_count()).unwrap_or(0)
@@ -107,6 +108,7 @@ define_class!(
     }
 
     unsafe impl NSTableViewDelegate for SettingsWindowController {
+        /// A row's view, built as it scrolls into view.
         #[unsafe(method_id(tableView:viewForTableColumn:row:))]
         fn view_for_row(
             &self,
@@ -119,6 +121,7 @@ define_class!(
                 .and_then(|row| self.shortcut_list_row_view(row))
         }
 
+        /// A command row's or a menu heading's height.
         #[unsafe(method(tableView:heightOfRow:))]
         fn height_of_row(&self, _table: &objc2_app_kit::NSTableView, row: isize) -> f64 {
             usize::try_from(row).map_or(0.0, |row| self.shortcut_list_row_height(row))
@@ -161,7 +164,9 @@ define_class!(
         /// Settings > Passwords: the search field (decision 80).
         #[unsafe(method(passwordSearchChanged:))]
         fn password_search_changed(&self, sender: &objc2_app_kit::NSSearchField) {
-            self.search_passwords(sender.stringValue().to_string());
+            *self.ivars().password_query.borrow_mut() = sender.stringValue().to_string();
+            self.rebuild();
+            self.keep_typing_in(&self.ivars().password_search);
         }
 
         /// Show or Hide beside a saved login; its tag is the row.
@@ -215,9 +220,7 @@ define_class!(
         /// "Copy the code after filling a password".
         #[unsafe(method(codeCopyAfterFillToggled:))]
         fn code_copy_after_fill_toggled(&self, sender: &NSButton) {
-            self.change_code_copy_after_fill(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
+            self.change_code_copy_after_fill(is_on(sender));
         }
 
         /// Remove beside the codes whose login is gone.
@@ -266,7 +269,7 @@ define_class!(
         /// "Show only weak and reused".
         #[unsafe(method(passwordSecurityFilterToggled:))]
         fn password_security_filter_toggled(&self, sender: &NSButton) {
-            self.filter_flagged_passwords(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            self.filter_flagged_passwords(is_on(sender));
         }
 
         /// The generator's length pop-up.
@@ -278,13 +281,13 @@ define_class!(
         /// The generator's readable-groups switch.
         #[unsafe(method(generatorGroupsToggled:))]
         fn generator_groups_toggled(&self, sender: &NSButton) {
-            self.change_generator_groups(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            self.change_generator_groups(is_on(sender));
         }
 
         /// The generator's symbols switch.
         #[unsafe(method(generatorSymbolsToggled:))]
         fn generator_symbols_toggled(&self, sender: &NSButton) {
-            self.change_generator_symbols(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            self.change_generator_symbols(is_on(sender));
         }
 
         /// Import Passwords… (Bitwarden, Chrome, Firefox, Safari).
@@ -310,8 +313,8 @@ define_class!(
         /// the part (`new_tab_pane`).
         #[unsafe(method(newTabSectionToggled:))]
         fn new_tab_section_toggled(&self, sender: &NSButton) {
-            let part = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            self.toggle_new_tab_section(&part, sender.state() == objc2_app_kit::NSControlStateValueOn);
+            let part = identifier_of(sender);
+            self.toggle_new_tab_section(&part, is_on(sender));
         }
 
         /// Settings > Tabs > Density (decision 50). Tab rows follow at
@@ -366,7 +369,7 @@ define_class!(
         /// page load.
         #[unsafe(method(formatJsonToggled:))]
         fn format_json_toggled(&self, sender: &NSButton) {
-            settings::set_format_json(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            settings::set_format_json(is_on(sender));
         }
 
         /// Minimum font size pop-up; index into
@@ -386,7 +389,7 @@ define_class!(
         /// being so, at once.
         #[unsafe(method(developerToolsToggled:))]
         fn developer_tools_toggled(&self, sender: &NSButton) {
-            settings::set_developer_tools(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            settings::set_developer_tools(is_on(sender));
             BrowserWindowController::developer_tools_changed();
             crate::ui::extensions::developer_tools_changed();
         }
@@ -416,20 +419,20 @@ define_class!(
         /// file".
         #[unsafe(method(askWhereToSaveToggled:))]
         fn ask_where_to_save_toggled(&self, sender: &NSButton) {
-            settings::set_ask_where_to_save(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            settings::set_ask_where_to_save(is_on(sender));
         }
 
         /// Settings > Tabs > tab previews (decision 57). A card that is
         /// on screen goes by itself: it asks the setting while it shows.
         #[unsafe(method(tabPreviewsToggled:))]
         fn tab_previews_toggled(&self, sender: &NSButton) {
-            settings::set_tab_previews(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            settings::set_tab_previews(is_on(sender));
         }
 
         /// "Don't start videos with sound" checkbox.
         #[unsafe(method(autoplayToggled:))]
         fn autoplay_toggled(&self, sender: &NSButton) {
-            settings::set_block_autoplay_with_sound(sender.state() == objc2_app_kit::NSControlStateValueOn);
+            settings::set_block_autoplay_with_sound(is_on(sender));
         }
 
         /// Search engine pop-up; index into `SearchEngines::choices`.
@@ -454,7 +457,7 @@ define_class!(
         /// engine's name.
         #[unsafe(method(removeSearchEngine:))]
         fn remove_search_engine(&self, sender: &NSButton) {
-            let name = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let name = identifier_of(sender);
             let mut engines = settings::search_engines();
             engines.remove(&name);
             settings::set_search_engines(&engines);
@@ -471,7 +474,7 @@ define_class!(
         /// shortcut's id.
         #[unsafe(method(editSearchShortcut:))]
         fn edit_search_shortcut_action(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             self.edit_search_shortcut(&id);
         }
 
@@ -479,7 +482,7 @@ define_class!(
         /// shortcut's id.
         #[unsafe(method(deleteSearchShortcut:))]
         fn delete_search_shortcut_action(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             self.delete_search_shortcut(&id);
         }
 
@@ -487,8 +490,8 @@ define_class!(
         /// shortcut's id.
         #[unsafe(method(searchShortcutToggled:))]
         fn search_shortcut_toggled(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            self.toggle_search_shortcut(&id, sender.state() == objc2_app_kit::NSControlStateValueOn);
+            let id = identifier_of(sender);
+            self.toggle_search_shortcut(&id, is_on(sender));
         }
 
         /// Settings > Search > Export….
@@ -579,7 +582,7 @@ define_class!(
         /// Delete does while recording.
         #[unsafe(method(clearShortcut:))]
         fn clear_shortcut(&self, sender: &NSButton) {
-            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let command = identifier_of(sender);
             crate::app::menu_shortcuts::set(&command, None, self.mtm());
             self.rebuild();
         }
@@ -593,7 +596,7 @@ define_class!(
         /// An extra shortcut's "✕": removes it. The identifier holds it.
         #[unsafe(method(removeExtraShortcut:))]
         fn remove_extra_shortcut(&self, sender: &NSButton) {
-            let identifier = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let identifier = identifier_of(sender);
             if let Ok(shortcut) = serde_json::from_str::<crate::model::shortcuts::Shortcut>(&identifier) {
                 crate::app::menu_shortcuts::remove_extra(&shortcut, self.mtm());
                 self.rebuild();
@@ -606,7 +609,7 @@ define_class!(
         fn shortcut_search_changed(&self, sender: &objc2_app_kit::NSSearchField) {
             *self.ivars().shortcut_query.borrow_mut() = sender.stringValue().to_string();
             self.rebuild();
-            self.keep_typing_in_shortcut_search();
+            self.keep_typing_in(&self.ivars().shortcut_search);
         }
 
         /// The filter pop-up (`shortcuts_pane::ShortcutFilter`).
@@ -643,7 +646,7 @@ define_class!(
         /// ↺ next to a changed shortcut.
         #[unsafe(method(resetShortcut:))]
         fn reset_shortcut(&self, sender: &NSButton) {
-            let command = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let command = identifier_of(sender);
             crate::app::menu_shortcuts::set_built_in(&command, self.mtm());
             self.rebuild();
         }
@@ -659,7 +662,7 @@ define_class!(
         /// site. Both its Boost and its Zaps go.
         #[unsafe(method(removeSiteLook:))]
         fn remove_site_look(&self, sender: &NSButton) {
-            let site = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let site = identifier_of(sender);
             let mut styles = settings::site_styles();
             styles.sites.remove(&site);
             settings::set_site_styles(&styles);
@@ -670,7 +673,7 @@ define_class!(
         /// "Remove" next to a live folder; its identifier is the folder id.
         #[unsafe(method(removeLiveFolder:))]
         fn remove_live_folder(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             crate::ui::browser_window::remove_live_folder(&id);
             self.rebuild();
         }
@@ -678,7 +681,7 @@ define_class!(
         /// "Remove" next to a site route; its identifier is the domain.
         #[unsafe(method(removeSiteRoute:))]
         fn remove_site_route(&self, sender: &NSButton) {
-            let domain = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let domain = identifier_of(sender);
             let mut routes = settings::site_routes();
             routes.remove(&domain);
             settings::set_site_routes(&routes);
@@ -707,7 +710,7 @@ define_class!(
         /// The switch for all content blocking (decision 28).
         #[unsafe(method(protectionToggled:))]
         fn protection_toggled(&self, sender: &NSButton) {
-            let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            let enabled = is_on(sender);
             BrowserWindowController::set_protection_enabled(enabled);
             self.rebuild();
         }
@@ -716,9 +719,9 @@ define_class!(
         /// (decision 87).
         #[unsafe(method(blockingCategoryToggled:))]
         fn blocking_category_toggled(&self, sender: &NSButton) {
-            let code = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let code = identifier_of(sender);
             if let Some(category) = crate::services::content_blocking::Category::from_code(&code) {
-                let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+                let enabled = is_on(sender);
                 BrowserWindowController::set_blocking_category_enabled(category, enabled);
             }
             self.rebuild();
@@ -756,7 +759,7 @@ define_class!(
         /// "Homepage" beside a filter list; its identifier is the list's id.
         #[unsafe(method(openFilterListHomepage:))]
         fn open_filter_list_homepage(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             if let Some(list) = crate::services::content_blocking::catalog::list(&id) {
                 BrowserWindowController::open_in_front_window(
                     &[list.homepage.to_string()],
@@ -781,8 +784,8 @@ define_class!(
         /// Checkbox next to an extension; its identifier is the extension id.
         #[unsafe(method(extensionToggled:))]
         fn extension_toggled(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            let enabled = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            let id = identifier_of(sender);
+            let enabled = is_on(sender);
             crate::ui::extensions::set_enabled(&id, enabled, self.mtm());
             self.rebuild();
         }
@@ -791,8 +794,8 @@ define_class!(
         /// the extension id. Reloads that extension (ADR 0047).
         #[unsafe(method(extensionBackgroundToggled:))]
         fn extension_background_toggled(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
+            let id = identifier_of(sender);
+            let on = is_on(sender);
             crate::ui::extensions::set_background_as_page(&id, on, self.mtm());
             self.rebuild();
         }
@@ -800,7 +803,7 @@ define_class!(
         /// "Options…" next to an extension; its identifier is the extension id.
         #[unsafe(method(openExtensionOptions:))]
         fn open_extension_options(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             crate::ui::extensions::open_options(&id, self.mtm());
         }
 
@@ -822,7 +825,7 @@ define_class!(
         /// change at once (the sidebar heading names the container).
         #[unsafe(method(editContainer:))]
         fn edit_container(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             let Some(container) = settings::containers().get(&id).cloned() else { return };
             let Some(details) = crate::ui::dialogs::container_ui::ask_details(Some(&container), self.mtm()) else { return };
             // Read again: the dialog was modal, but the list is shared.
@@ -839,7 +842,7 @@ define_class!(
         /// the next launch.
         #[unsafe(method(deleteContainer:))]
         fn delete_container(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             let mut containers = settings::containers();
             let Some(container) = containers.get(&id).cloned() else { return };
             if !crate::ui::dialogs::container_ui::confirm_delete(&container, self.mtm()) {
@@ -869,14 +872,14 @@ define_class!(
         /// is the container id, or `containers_pane::SHARED_STORE_IDENTIFIER`.
         #[unsafe(method(editProxy:))]
         fn edit_proxy_action(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             self.edit_proxy(&id);
         }
 
         /// "Remove" next to an extension; its identifier is the extension id.
         #[unsafe(method(removeExtension:))]
         fn remove_extension(&self, sender: &NSButton) {
-            let id = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let id = identifier_of(sender);
             crate::ui::extensions::remove(&id);
             self.rebuild();
         }
@@ -906,7 +909,7 @@ define_class!(
         /// Settings is open.)
         #[unsafe(method(enableProtectionForSite:))]
         fn enable_protection_for_site(&self, sender: &NSButton) {
-            let site = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
+            let site = identifier_of(sender);
             if settings::protection_disabled_sites().contains(&site) {
                 settings::set_protection_disabled_for(&site, false);
                 BrowserWindowController::apply_settings_to_all_windows();
@@ -1004,6 +1007,20 @@ pub fn show(mtm: MainThreadMarker) {
     controller.bring_forward();
 }
 
+/// What `sender` acts on, where one action serves several rows: its
+/// identifier (an extension id, a site, a command), or empty.
+fn identifier_of(sender: &NSButton) -> String {
+    sender
+        .identifier()
+        .map(|identifier| identifier.to_string())
+        .unwrap_or_default()
+}
+
+/// Whether the switch `sender` is on now.
+fn is_on(sender: &NSButton) -> bool {
+    sender.state() == objc2_app_kit::NSControlStateValueOn
+}
+
 /// Rebuilds the window if it exists, so it shows a change made elsewhere
 /// (the language, an extension loaded, the passwords or account).
 pub fn refresh_if_created() {
@@ -1018,10 +1035,7 @@ impl SettingsWindowController {
     /// Starts recording the main (or an extra) shortcut of the command
     /// named in `sender`'s identifier.
     fn start_recording(&self, sender: &NSButton, extra: bool) {
-        let command = sender
-            .identifier()
-            .map(|id| id.to_string())
-            .unwrap_or_default();
+        let command = identifier_of(sender);
         install_shortcut_recorder();
         self.ivars().shortcut_conflict.borrow_mut().take();
         *self.ivars().recording.borrow_mut() = Some(shortcuts_pane::Recording { command, extra });

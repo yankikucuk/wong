@@ -21,9 +21,9 @@ use super::colors::Token;
 use super::palette;
 
 /// The track's width, in points (measured on LookAway's screenshots).
-pub const TRACK_WIDTH: f64 = 36.0;
+const TRACK_WIDTH: f64 = 36.0;
 /// The track's height, in points.
-pub const TRACK_HEIGHT: f64 = 16.0;
+const TRACK_HEIGHT: f64 = 16.0;
 /// The pill knob's width: wider than tall, the macOS 26 shape.
 const KNOB_WIDTH: f64 = 21.0;
 /// Between the track's edge and the knob.

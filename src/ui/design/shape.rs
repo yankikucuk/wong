@@ -25,7 +25,12 @@ pub enum Fill {
     /// One colour token.
     Solid(Token),
     /// A vertical gradient from `top` to `bottom` (the ramp's tiles).
-    Gradient { top: Token, bottom: Token },
+    Gradient {
+        /// The colour at the shape's top edge.
+        top: Token,
+        /// The colour at its bottom edge.
+        bottom: Token,
+    },
 }
 
 /// How round a shape's corners are.
@@ -39,8 +44,11 @@ pub enum Corners {
     /// piece of a card that is drawn row by row (the Shortcuts list,
     /// whose rows a table builds one at a time).
     Partial {
+        /// The radius of the rounded corners.
         radius: f64,
+        /// Whether the two top corners are rounded.
         top: bool,
+        /// Whether the two bottom corners are rounded.
         bottom: bool,
     },
 }
@@ -104,6 +112,7 @@ impl ShapeView {
         self.setNeedsDisplay(true);
     }
 
+    /// Fills (and outlines) the shape for the appearance being drawn in.
     fn draw(&self) {
         let bounds = self.bounds();
         let rim = self.ivars().rim.get();
@@ -165,8 +174,10 @@ impl ShapeView {
     }
 }
 
-/// `rect` shrunk by `dx` and `dy` on each side.
+/// Shrinking a rectangle, which `NSRect` has no method for.
 trait Inset {
+    /// The rectangle shrunk by `dx` and `dy` on each side, never below
+    /// an empty size.
     fn inset(self, dx: f64, dy: f64) -> NSRect;
 }
 

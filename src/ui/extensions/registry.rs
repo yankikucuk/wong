@@ -96,23 +96,28 @@ impl Registry {
 
     /// Remembers the pages' origin host of a turned-off extension.
     pub fn set_last_origin_host(&mut self, id: &str, host: Option<String>) {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+        if let Some(entry) = self.entry_mut(id) {
             entry.last_origin_host = host;
         }
     }
 
     /// Turns the service-worker-as-page workaround on or off for `id`.
     pub fn set_background_as_page(&mut self, id: &str, on: bool) {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+        if let Some(entry) = self.entry_mut(id) {
             entry.background_as_page = on;
         }
     }
 
     /// Turns the extension `id` on or off for the next loads.
     pub fn set_enabled(&mut self, id: &str, enabled: bool) {
-        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+        if let Some(entry) = self.entry_mut(id) {
             entry.enabled = enabled;
         }
+    }
+
+    /// The entry with `id`, to change in place.
+    fn entry_mut(&mut self, id: &str) -> Option<&mut ExtensionEntry> {
+        self.entries.iter_mut().find(|entry| entry.id == id)
     }
 }
 

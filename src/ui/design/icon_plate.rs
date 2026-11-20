@@ -122,6 +122,7 @@ fn remember(icon: &NSImage, plated: Option<&NSImage>) {
     }
 }
 
+/// The associated object key: the address of [`PRESENTABLE_KEY`].
 fn key() -> *const std::ffi::c_void {
     let key: *const u8 = &PRESENTABLE_KEY;
     key.cast()

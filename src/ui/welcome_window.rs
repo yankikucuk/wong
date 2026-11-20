@@ -35,6 +35,7 @@ use crate::ui::design::grouped::{self, Row};
 use crate::ui::design::shape::{Corners, Fill, ShapeView};
 use crate::ui::design::{icon_tiles, palette, radius, space, type_size};
 
+/// The window's fixed size: every page fits it, so paging never resizes it.
 const WINDOW_WIDTH: f64 = 520.0;
 const WINDOW_HEIGHT: f64 = 460.0;
 /// How wide a page's content (text, tiles, cards) may run: the window
@@ -48,6 +49,7 @@ const TEXT_WIDTH: f64 = CONTENT_WIDTH - 2.0 * space::LARGE;
 const HERO_TILE_SIZE: f64 = 52.0;
 const HERO_TILE_RADIUS: f64 = 12.0;
 const HERO_SYMBOL_SIZE: f64 = 24.0;
+/// How many pages the tour has.
 const PAGES: usize = 3;
 
 /// The window and the page shown.
@@ -68,6 +70,8 @@ define_class!(
     unsafe impl NSObjectProtocol for WelcomeController {}
 
     impl WelcomeController {
+        /// Next: the following page, or the end of the tour on the last
+        /// one (Get Started).
         #[unsafe(method(welcomeNext:))]
         fn next(&self, _sender: Option<&AnyObject>) {
             let page = self.ivars().page.get();
@@ -89,6 +93,7 @@ define_class!(
             }
         }
 
+        /// Back: the page before, staying on the first.
         #[unsafe(method(welcomeBack:))]
         fn back(&self, _sender: Option<&AnyObject>) {
             let page = self.ivars().page.get();
@@ -110,11 +115,15 @@ define_class!(
             self.show_page();
         }
 
+        /// The bookmarks row's Import Bookmarks… (Bookmarks > Import
+        /// Bookmarks… under another name).
         #[unsafe(method(welcomeImportBookmarks:))]
         fn import_bookmarks(&self, _sender: Option<&AnyObject>) {
             crate::ui::dialogs::library_dialogs::run_import_bookmarks(self.mtm());
         }
 
+        /// Make wong the Default Browser; the page is drawn again once
+        /// macOS answers, so the row says the new state.
         #[unsafe(method(welcomeMakeDefault:))]
         fn make_default(&self, _sender: Option<&AnyObject>) {
             crate::services::default_browser::make_default(refresh);
@@ -156,6 +165,7 @@ fn refresh() {
 }
 
 impl WelcomeController {
+    /// The controller and its window, not yet shown.
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WelcomeState {
             window: OnceCell::new(),
@@ -459,31 +469,7 @@ fn hero_tile(symbol: &str, step: usize, mtm: MainThreadMarker) -> Retained<NSVie
         Corners::Radius(HERO_TILE_RADIUS.min(radius::capsule(HERO_TILE_SIZE))),
         mtm,
     );
-    let image = controls::tinted_symbol_image(
-        symbol,
-        HERO_SYMBOL_SIZE,
-        Weight::Semibold,
-        &palette::ON_TILE.color(),
-    );
-    let glyph = objc2_app_kit::NSImageView::imageViewWithImage(&image, mtm);
-    glyph.setTranslatesAutoresizingMaskIntoConstraints(false);
-    tile.addSubview(&glyph);
-    use objc2_app_kit::NSAccessibility;
-    tile.setAccessibilityElement(false);
-    glyph.setAccessibilityElement(false);
-    for constraint in [
-        tile.widthAnchor().constraintEqualToConstant(HERO_TILE_SIZE),
-        tile.heightAnchor()
-            .constraintEqualToConstant(HERO_TILE_SIZE),
-        glyph
-            .centerXAnchor()
-            .constraintEqualToAnchor(&tile.centerXAnchor()),
-        glyph
-            .centerYAnchor()
-            .constraintEqualToAnchor(&tile.centerYAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
+    icon_tiles::centre_glyph(&tile, symbol, HERO_SYMBOL_SIZE, HERO_TILE_SIZE, mtm);
     Retained::into_super(tile)
 }
 

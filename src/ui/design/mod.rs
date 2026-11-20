@@ -43,6 +43,8 @@
 //!   scale, keycaps, tags, hairlines, quiet push buttons.
 //! - `shape`: the view that draws one rounded fill, gradient or rim, which
 //!   most of the components below are made of.
+//! - `constraints`: pinning a view to its container's edges and turning
+//!   a list of layout constraints on, which every component repeats.
 //! - `grouped`: Settings' layout (ADR 0040): section headers, cards of
 //!   rows, navigation rows and help paragraphs.
 //! - `buttons`: filled buttons (secondary, primary, destructive) and the
@@ -63,6 +65,7 @@
 pub mod buttons;
 pub mod choice_tiles;
 pub mod colors;
+pub mod constraints;
 pub mod controls;
 pub mod corners;
 pub mod density;

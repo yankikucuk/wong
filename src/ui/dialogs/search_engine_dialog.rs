@@ -10,11 +10,7 @@ use crate::localization::{Text, text};
 use crate::model::search_engine::EngineProblem;
 use crate::ui::design::dialog;
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
-use crate::ui::dialogs::library_dialogs::form;
-
-/// How wide the fields are (`library_dialogs::form` gives every control
-/// of a form this width).
-const FIELD_WIDTH: f64 = 260.0;
+use crate::ui::dialogs::library_dialogs::{DIALOG_CONTROL_WIDTH as FIELD_WIDTH, form};
 
 /// What the user typed into the dialog.
 #[derive(Clone, Debug, Default)]

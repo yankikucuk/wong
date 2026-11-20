@@ -41,7 +41,9 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use super::colors::{self, Token};
+use super::constraints;
 use super::controls::{self, Weight};
+use super::icon_tiles;
 use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
 use super::theme::{dark, light};
@@ -446,7 +448,7 @@ impl Dialog {
             .collect();
         let widest_button = buttons
             .iter()
-            .map(|(view, _)| view.fittingSize().width.ceil())
+            .map(|view| view.fittingSize().width.ceil())
             .fold(0.0, f64::max);
         let count = buttons.len() as f64;
         let buttons_width = count * widest_button + (count - 1.0) * BUTTON_GAP;
@@ -502,7 +504,7 @@ impl Dialog {
         row.setDistribution(NSStackViewDistribution::FillEqually);
         row.setSpacing(BUTTON_GAP);
         for index in visual_order(buttons.len()) {
-            row.addArrangedSubview(&buttons[index].0);
+            row.addArrangedSubview(&buttons[index]);
         }
         row.widthAnchor()
             .constraintEqualToConstant(width)
@@ -517,22 +519,7 @@ impl Dialog {
         );
         card.set_rim(Some((palette::SIDEBAR_RIM, colors::HAIRLINE_WIDTH)));
         card.addSubview(&column);
-        for constraint in [
-            column
-                .topAnchor()
-                .constraintEqualToAnchor(&card.topAnchor()),
-            column
-                .bottomAnchor()
-                .constraintEqualToAnchor(&card.bottomAnchor()),
-            column
-                .leadingAnchor()
-                .constraintEqualToAnchor(&card.leadingAnchor()),
-            column
-                .trailingAnchor()
-                .constraintEqualToAnchor(&card.trailingAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
+        constraints::activate(&constraints::fill(&column, &card));
         window.setContentView(Some(&card));
         let size = column.fittingSize();
         window.setContentSize(NSSize::new(
@@ -588,8 +575,9 @@ define_class!(
     /// The borderless window a dialog is drawn in. It becomes key (a
     /// borderless window does not by default), answers Return and Escape
     /// itself, and receives its buttons' clicks.
-    // SAFETY: NSWindow allows subclassing; the ivars hold plain values
-    // and a weak reference, and there is no Drop impl.
+    // SAFETY: NSWindow allows subclassing; the ivars hold plain values,
+    // a weak reference and an optional boxed callback, and there is no
+    // Drop impl.
     #[unsafe(super(NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WongDialogWindow"]
@@ -758,12 +746,10 @@ fn icon_view(icon: &DialogIcon, mtm: MainThreadMarker) -> Retained<NSView> {
             let view = NSImageView::imageViewWithImage(image, mtm);
             view.setTranslatesAutoresizingMaskIntoConstraints(false);
             view.setAccessibilityElement(false);
-            for constraint in [
+            constraints::activate(&[
                 view.widthAnchor().constraintEqualToConstant(ICON_SIZE),
                 view.heightAnchor().constraintEqualToConstant(ICON_SIZE),
-            ] {
-                constraint.setActive(true);
-            }
+            ]);
             return Retained::into_super(Retained::into_super(view));
         }
         // LookAway's dialog tile: the ramp's coral at the top, its pink
@@ -777,36 +763,14 @@ fn icon_view(icon: &DialogIcon, mtm: MainThreadMarker) -> Retained<NSView> {
         Corners::Radius(ICON_RADIUS),
         mtm,
     );
-    let image = controls::tinted_symbol_image(
-        symbol,
-        ICON_SYMBOL_SIZE,
-        Weight::Semibold,
-        &palette::ON_TILE.color(),
-    );
-    let glyph = NSImageView::imageViewWithImage(&image, mtm);
-    glyph.setTranslatesAutoresizingMaskIntoConstraints(false);
-    glyph.setAccessibilityElement(false);
-    tile.addSubview(&glyph);
-    tile.setAccessibilityElement(false);
-    for constraint in [
-        tile.widthAnchor().constraintEqualToConstant(ICON_SIZE),
-        tile.heightAnchor().constraintEqualToConstant(ICON_SIZE),
-        glyph
-            .centerXAnchor()
-            .constraintEqualToAnchor(&tile.centerXAnchor()),
-        glyph
-            .centerYAnchor()
-            .constraintEqualToAnchor(&tile.centerYAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
+    icon_tiles::centre_glyph(&tile, symbol, ICON_SYMBOL_SIZE, ICON_SIZE, mtm);
     Retained::into_super(tile)
 }
 
 /// One button of the row: the fill of its role, its title on the left
 /// and its keycap, if any, on the right; a see-through button over all
-/// of it takes the click, the keyboard focus and VoiceOver. Returns the
-/// view to lay out and the button.
+/// of it takes the click (its tag is `index`), the keyboard focus and
+/// VoiceOver. Returns the view to lay out.
 fn dialog_button(
     title: &str,
     role: ButtonRole,
@@ -814,14 +778,16 @@ fn dialog_button(
     index: usize,
     target: &AnyObject,
     mtm: MainThreadMarker,
-) -> (Retained<NSView>, Retained<NSButton>) {
-    let (fill, words, on_colour) = match role {
-        ButtonRole::Confirm => (palette::ACCENT, palette::ON_ACCENT, true),
-        ButtonRole::Destructive => (palette::DANGER, palette::ON_ACCENT, true),
-        ButtonRole::Cancel => (palette::CONTROL, palette::TEXT_PRIMARY, false),
+) -> Retained<NSView> {
+    // The buttons Return presses are the coloured ones.
+    let on_colour = role.is_default();
+    let (fill, words) = match role {
+        ButtonRole::Confirm => (palette::ACCENT, palette::ON_ACCENT),
+        ButtonRole::Destructive => (palette::DANGER, palette::ON_ACCENT),
+        ButtonRole::Cancel => (palette::CONTROL, palette::TEXT_PRIMARY),
     };
     let surface = ShapeView::new(Fill::Solid(fill), Corners::Radius(radius::CONTROL), mtm);
-    let weight = if role.is_default() {
+    let weight = if on_colour {
         Weight::Semibold
     } else {
         Weight::Regular
@@ -856,7 +822,8 @@ fn dialog_button(
     button.setAccessibilityLabel(Some(&NSString::from_str(title)));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     surface.addSubview(&button);
-    for constraint in [
+    let mut layout = constraints::fill(&button, &surface);
+    layout.extend([
         surface
             .heightAnchor()
             .constraintEqualToConstant(BUTTON_HEIGHT),
@@ -866,22 +833,9 @@ fn dialog_button(
             .constraintEqualToAnchor_constant(&surface.trailingAnchor(), -space::TIGHT),
         line.centerYAnchor()
             .constraintEqualToAnchor(&surface.centerYAnchor()),
-        button
-            .topAnchor()
-            .constraintEqualToAnchor(&surface.topAnchor()),
-        button
-            .bottomAnchor()
-            .constraintEqualToAnchor(&surface.bottomAnchor()),
-        button
-            .leadingAnchor()
-            .constraintEqualToAnchor(&surface.leadingAnchor()),
-        button
-            .trailingAnchor()
-            .constraintEqualToAnchor(&surface.trailingAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
-    (Retained::into_super(surface), button)
+    ]);
+    constraints::activate(&layout);
+    Retained::into_super(surface)
 }
 
 /// A keycap inside a button: the palette's keycap on a quiet fill, a

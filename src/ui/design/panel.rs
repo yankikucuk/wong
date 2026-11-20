@@ -23,9 +23,8 @@
 //! - an optional [`hint`] as the last block.
 //!
 //! The controls the rows carry come from here too, so they look the same
-//! in every panel: [`switch`], [`chip_button`] (an outlined capsule),
-//! [`slider`], [`check_mark`]. [`quiet_switch`] also serves wong's
-//! dialogs, which keep their own look; it is left as it was.
+//! in every panel: [`switch`], [`chip_button`] (a capsule button),
+//! [`slider`], [`check_mark`].
 //!
 //! Every colour is a palette token (ADR 0040), so a panel follows light
 //! and dark appearance with the window it is shown in.
@@ -36,22 +35,23 @@ use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2_app_kit::{
     NSAccessibility, NSBezierPath, NSBox, NSBoxType, NSButton, NSButtonType, NSCellImagePosition,
     NSColor, NSControlSize, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSImageView,
-    NSLayoutAttribute, NSLayoutConstraint, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSSlider, NSStackView, NSStackViewDistribution, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSSlider, NSStackView,
+    NSStackViewDistribution, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation,
+    NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use super::colors;
+use super::constraints::{activate, fill};
 use super::controls::{self, Weight};
 use super::palette;
 use super::tokens::{radius, space, symbol_size, type_size};
 use super::transient::{self, Tone, TransientSurface};
 
 /// Width of every panel.
-pub const WIDTH: f64 = 300.0;
+const WIDTH: f64 = 300.0;
 /// Height of a row in a group.
-pub const ROW_HEIGHT: f64 = 38.0;
+const ROW_HEIGHT: f64 = 38.0;
 /// From the panel's edge to its blocks: LookAway's 16 points.
 const PADDING: f64 = transient::PADDING;
 /// Between two blocks.
@@ -69,9 +69,9 @@ const HEADER_ICON_SIZE: f64 = 24.0;
 /// Side of the picture that leads a row.
 pub const ROW_ICON_SIZE: f64 = 16.0;
 /// The switch: a capsule with a round knob.
-pub const SWITCH_WIDTH: f64 = 34.0;
+const SWITCH_WIDTH: f64 = 34.0;
 /// The switch's height; the knob is this tall less twice its inset.
-pub const SWITCH_HEIGHT: f64 = 20.0;
+const SWITCH_HEIGHT: f64 = 20.0;
 /// Between the switch's edge and its knob.
 const SWITCH_KNOB_INSET: f64 = space::HAIRLINE;
 /// Width of a slider in a row.
@@ -104,21 +104,9 @@ impl Panel {
         });
         column.setTranslatesAutoresizingMaskIntoConstraints(false);
         surface.addSubview(&column);
-        activate(&[
-            surface.widthAnchor().constraintEqualToConstant(WIDTH),
-            column
-                .topAnchor()
-                .constraintEqualToAnchor(&surface.topAnchor()),
-            column
-                .leadingAnchor()
-                .constraintEqualToAnchor(&surface.leadingAnchor()),
-            column
-                .trailingAnchor()
-                .constraintEqualToAnchor(&surface.trailingAnchor()),
-            column
-                .bottomAnchor()
-                .constraintEqualToAnchor(&surface.bottomAnchor()),
-        ]);
+        let mut layout = fill(&column, &surface);
+        layout.push(surface.widthAnchor().constraintEqualToConstant(WIDTH));
+        activate(&layout);
         Panel { surface, column }
     }
 
@@ -274,7 +262,7 @@ pub fn group(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSVie
         add_full_width(&stack, row);
     }
     surface.addSubview(&stack);
-    activate(&transient::fill(&stack, &surface));
+    activate(&fill(&stack, &surface));
     Retained::into_super(surface)
 }
 
@@ -293,6 +281,8 @@ fn separator(mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(line)
 }
 
+/// Adds `view` to the bottom of `stack`, as wide as the stack, so a
+/// group's rows and separators span its card.
 fn add_full_width(stack: &NSStackView, view: &NSView) {
     stack.addArrangedSubview(view);
     view.widthAnchor()
@@ -403,6 +393,10 @@ pub fn text_row(content: &str, monospaced: bool, mtm: MainThreadMarker) -> Retai
     row
 }
 
+/// The row both [`row`] and [`action_row`] show: `content` laid out by
+/// hand (picture, title, then detail and control from the far end in),
+/// and, with an `action`, a see-through button over it that sends the
+/// action. Returns the row and that button.
 fn build_row(
     content: &RowContent,
     action: Option<(Sel, &AnyObject)>,
@@ -464,18 +458,7 @@ fn build_row(
         button.setTranslatesAutoresizingMaskIntoConstraints(false);
         button.setAccessibilityLabel(Some(&NSString::from_str(content.title)));
         row.addSubview(&button);
-        constraints.extend([
-            button.topAnchor().constraintEqualToAnchor(&row.topAnchor()),
-            button
-                .bottomAnchor()
-                .constraintEqualToAnchor(&row.bottomAnchor()),
-            button
-                .leadingAnchor()
-                .constraintEqualToAnchor(&row.leadingAnchor()),
-            button
-                .trailingAnchor()
-                .constraintEqualToAnchor(&row.trailingAnchor()),
-        ]);
+        constraints.extend(fill(&button, &row));
         button
     });
 
@@ -565,12 +548,6 @@ fn never_squeezed(label: &NSTextField) {
     );
 }
 
-fn activate(constraints: &[Retained<NSLayoutConstraint>]) {
-    for constraint in constraints {
-        constraint.setActive(true);
-    }
-}
-
 /// A switch: on or off, filled with `accent` while on. `label` is its
 /// tooltip and what VoiceOver says. It is a toggle button, so its state
 /// reads as any button's (`state()`), and `action` is sent on a click.
@@ -582,25 +559,14 @@ pub fn switch(
     target: &AnyObject,
     mtm: MainThreadMarker,
 ) -> Retained<NSButton> {
-    let button = quiet_switch(on, accent, label, mtm);
-    unsafe {
-        button.setTarget(Some(target));
-        button.setAction(Some(action));
-    }
-    button
-}
-
-/// A [`switch`] that tells nobody when it is clicked: a dialog reads its
-/// `state()` when it is confirmed.
-pub fn quiet_switch(
-    on: bool,
-    accent: &NSColor,
-    label: &str,
-    mtm: MainThreadMarker,
-) -> Retained<NSButton> {
     let off_track = colors::PANEL_SWITCH_OFF_TRACK.color();
     let button = unsafe {
-        NSButton::buttonWithImage_target_action(&switch_image(&off_track, false), None, None, mtm)
+        NSButton::buttonWithImage_target_action(
+            &switch_image(&off_track, false),
+            Some(target),
+            Some(action),
+            mtm,
+        )
     };
     button.setButtonType(NSButtonType::Toggle);
     button.setAlternateImage(Some(&switch_image(accent, true)));

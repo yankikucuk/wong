@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::ui::design::buttons::{self, ButtonStyle};
-use crate::ui::design::{popup, switch};
+use crate::ui::design::{fields, popup, switch};
 
 /// Gives a button that repeats on every row a spoken label naming its row
 /// ("Remove: uBlock Origin"), so VoiceOver users know which row it acts on.
@@ -109,6 +109,51 @@ impl SettingsWindowController {
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
         popup::borderless_popup(titles, selected, action, self, mtm).0
+    }
+
+    /// A pane's search field holding `query`, with `placeholder`, sending
+    /// `action` at every keystroke: the round's field (no system bezel,
+    /// an accent outline while typed in) in a well a step below the card,
+    /// like the recorders. Returns the field, to keep typing in it after
+    /// a rebuild ([`Self::keep_typing_in`]), and the well to lay out.
+    pub(super) fn search_well(
+        &self,
+        placeholder: Text,
+        query: &str,
+        action: objc2::runtime::Sel,
+        mtm: MainThreadMarker,
+    ) -> (Retained<objc2_app_kit::NSSearchField>, Retained<NSView>) {
+        let search = fields::search_field(&palette::ACCENT.color(), mtm);
+        search.setPlaceholderString(Some(&NSString::from_str(text(placeholder))));
+        search.setStringValue(&NSString::from_str(query));
+        unsafe {
+            search.setTarget(Some(self));
+            search.setAction(Some(action));
+        }
+        search.setSendsSearchStringImmediately(true);
+        let surface = fields::surface(&search, fields::HEIGHT, mtm);
+        search.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
+        if let Some(well) = surface.downcast_ref::<objc2_app_kit::NSBox>() {
+            well.setFillColor(&palette::RECORDER.color());
+        }
+        (search, surface)
+    }
+
+    /// After the pane was rebuilt for a search, typing goes on at the end
+    /// of the new search field kept in `field`.
+    pub(super) fn keep_typing_in(
+        &self,
+        field: &RefCell<Option<Retained<objc2_app_kit::NSSearchField>>>,
+    ) {
+        let (Some(window), Some(search)) = (self.ivars().window.get(), field.borrow().clone())
+        else {
+            return;
+        };
+        window.makeFirstResponder(Some(&search));
+        if let Some(editor) = search.currentEditor() {
+            let end = search.stringValue().length();
+            editor.setSelectedRange(objc2_foundation::NSRange::new(end, 0));
+        }
     }
 
     /// A row that lists one item with its actions: `title` (cut at its

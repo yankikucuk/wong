@@ -1,7 +1,7 @@
 //! What removing an extension deletes besides its files (ADR 0044).
 //!
 //! An extension leaves data in three places, and all go when it is
-//! removed:
+//! removed. This file deletes the first two:
 //!
 //! - **Extension storage** (`storage.local`, `storage.sync`,
 //!   `storage.session`), which WebKit keeps per context identifier. The
@@ -23,7 +23,8 @@
 //!
 //! - **The service-worker-as-page copy** (`super::page_background`,
 //!   ADR 0047) and its remembered outcome: wong's own files next to the
-//!   installed extension.
+//!   installed extension, which `super::remove` deletes with
+//!   `page_background::remove_copy`.
 //!
 //! WebKit keeps a small `State.plist` per identifier after its storage is
 //! removed; it holds no extension data, only its name, version and last
@@ -47,14 +48,6 @@ pub fn origin_host(base_url: &str) -> Option<String> {
     let rest = base_url.strip_prefix("webkit-extension://")?;
     let host = rest.split('/').next()?;
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
-}
-
-/// Deletes the service-worker-as-page copy kept in `entry_folder`
-/// (`Extensions/<id>`). The caller deletes the whole folder next; the
-/// copy goes first and on its own, so it is gone even if that fails half
-/// way (it is the largest part: a whole unpacked extension).
-pub fn remove_page_copy(entry_folder: &std::path::Path) {
-    super::page_background::remove_copy(entry_folder);
 }
 
 /// Deletes the extension storage WebKit keeps for context `id`.

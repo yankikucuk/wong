@@ -32,7 +32,9 @@ use super::theme::{dark, light};
 /// A colour token: what it is in dark and in light appearance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Token {
+    /// The shade in dark appearance.
     pub dark: Shade,
+    /// The shade in light appearance.
     pub light: Shade,
 }
 
@@ -55,9 +57,7 @@ impl Token {
         // SAFETY: the block returns a colour it keeps alive (see above).
         unsafe { NSColor::colorWithName_dynamicProvider(None, &provider) }
     }
-}
 
-impl Token {
     /// The token's fixed colour in `appearance`, for layers, which do not
     /// follow the appearance themselves.
     pub fn resolved(&self, appearance: &NSAppearance) -> Retained<NSColor> {
@@ -183,13 +183,13 @@ pub const SCROLL_EDGE: Token = Token {
     light: light::CHROME_SCROLL_EDGE,
 };
 
-/// A small panel's switch track while it is off (`panel::quiet_switch`).
+/// A small panel's switch track while it is off (`panel::switch`).
 pub const PANEL_SWITCH_OFF_TRACK: Token = Token {
     dark: dark::PANEL_SWITCH_OFF_TRACK,
     light: light::PANEL_SWITCH_OFF_TRACK,
 };
 
-/// A small panel's switch knob (`panel::quiet_switch`).
+/// A small panel's switch knob (`panel::switch`).
 pub const PANEL_SWITCH_KNOB: Token = Token {
     dark: dark::PANEL_SWITCH_KNOB,
     light: light::PANEL_SWITCH_KNOB,

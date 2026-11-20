@@ -32,13 +32,16 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibility, NSBox, NSButton, NSLayoutAttribute, NSLayoutConstraint,
-    NSLayoutConstraintOrientation, NSStackView, NSStackViewDistribution, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSBox, NSButton, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSStackView, NSStackViewDistribution, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSSize, NSString};
 
 use super::colors::{self, Token};
+use super::constraints::activate;
+/// Kept here as well, where the browser window's transient surfaces have
+/// always taken it from.
+pub use super::constraints::fill;
 use super::controls::{self, Weight};
 use super::palette;
 use super::shape::{Corners, Fill, ShapeView};
@@ -58,7 +61,7 @@ pub const PADDING: f64 = space::LARGE;
 /// The height of a capsule button.
 pub const CAPSULE_HEIGHT: f64 = 26.0;
 /// The height of a capsule segmented control.
-pub const SEGMENTS_HEIGHT: f64 = 28.0;
+const SEGMENTS_HEIGHT: f64 = 28.0;
 
 /// The surface's fill: the palette's window step.
 const SURFACE_FILL: Token = palette::WINDOW;
@@ -157,8 +160,8 @@ pub fn label(
     label
 }
 
-/// A big number ("16:24", "32 %"): bold SF Pro Rounded at `size`
-/// (`type_size::NUMERAL` for the largest), in the primary colour.
+/// A big number ("16:24", "32 %"): bold SF Pro Rounded at `size`, in
+/// the primary colour.
 pub fn numeral(content: &str, size: f64, mtm: MainThreadMarker) -> Retained<NSTextField> {
     let label = controls::label(content, size, Weight::Bold, mtm);
     label.setFont(Some(&controls::rounded_font(size, Weight::Bold)));
@@ -437,29 +440,6 @@ fn hug(view: &NSView) {
         );
     }
 }
-
-/// Pins `view`'s four edges to `container`'s.
-pub fn fill(view: &NSView, container: &NSView) -> Vec<Retained<NSLayoutConstraint>> {
-    vec![
-        view.topAnchor()
-            .constraintEqualToAnchor(&container.topAnchor()),
-        view.bottomAnchor()
-            .constraintEqualToAnchor(&container.bottomAnchor()),
-        view.leadingAnchor()
-            .constraintEqualToAnchor(&container.leadingAnchor()),
-        view.trailingAnchor()
-            .constraintEqualToAnchor(&container.trailingAnchor()),
-    ]
-}
-
-fn activate(constraints: &[Retained<NSLayoutConstraint>]) {
-    for constraint in constraints {
-        constraint.setActive(true);
-    }
-}
-
-// Radii step down from the surface to its cards and rows.
-const _: () = assert!(ROW_RADIUS < CARD_RADIUS && CARD_RADIUS < SURFACE_RADIUS);
 
 #[cfg(test)]
 mod tests {

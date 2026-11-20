@@ -22,6 +22,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSRect, NSString};
 
 use super::colors::Token;
+use super::constraints;
 use super::controls::{self, Weight};
 use super::option_cards;
 use super::palette;
@@ -204,19 +205,10 @@ fn tile(
         caption
             .bottomAnchor()
             .constraintEqualToAnchor(&container.bottomAnchor()),
-        button
-            .topAnchor()
-            .constraintEqualToAnchor(&container.topAnchor()),
-        button
-            .bottomAnchor()
-            .constraintEqualToAnchor(&container.bottomAnchor()),
-        button
-            .leadingAnchor()
-            .constraintEqualToAnchor(&container.leadingAnchor()),
-        button
-            .trailingAnchor()
-            .constraintEqualToAnchor(&container.trailingAnchor()),
-    ] {
+    ]
+    .into_iter()
+    .chain(constraints::fill(&button, &container))
+    {
         constraint.setActive(true);
     }
     container

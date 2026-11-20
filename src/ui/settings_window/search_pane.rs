@@ -259,14 +259,11 @@ impl SettingsWindowController {
         let mtm = self.mtm();
         let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
         panel.setNameFieldStringValue(&NSString::from_str(EXPORT_FILE_NAME));
-        if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-            return;
-        }
-        let Some(path) = panel.URL().and_then(|url| url.path()) else {
+        let Some(path) = crate::ui::dialogs::run_panel(&panel) else {
             return;
         };
         let content = settings::search_shortcuts().export();
-        if std::fs::write(path.to_string(), content).is_err() {
+        if std::fs::write(path, content).is_err() {
             tell(Text::SearchShortcutExportFailed, mtm);
         }
     }
@@ -279,13 +276,9 @@ impl SettingsWindowController {
         panel.setCanChooseFiles(true);
         panel.setCanChooseDirectories(false);
         panel.setAllowsMultipleSelection(false);
-        if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-            return;
-        }
-        let Some(path) = panel.URL().and_then(|url| url.path()) else {
+        let Some(path) = crate::ui::dialogs::run_panel(&panel) else {
             return;
         };
-        let path = std::path::PathBuf::from(path.to_string());
         let too_large = std::fs::metadata(&path).is_ok_and(|file| file.len() > IMPORT_SIZE_LIMIT);
         let content = if too_large {
             None

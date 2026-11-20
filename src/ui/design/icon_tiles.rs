@@ -11,6 +11,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSAccessibility, NSImageView, NSView};
 use objc2_foundation::MainThreadMarker;
 
+use super::constraints::activate;
 use super::controls::{self, Weight};
 use super::palette::{self, RampStep};
 use super::shape::{Corners, Fill, ShapeView};
@@ -47,9 +48,12 @@ pub fn grey_circle(symbol: &str, mtm: MainThreadMarker) -> Retained<NSView> {
     Retained::into_super(circle)
 }
 
-/// Puts `symbol`, white, in the middle of `shape` and makes the shape
-/// `side` points square.
-fn centre_glyph(
+/// Puts `symbol`, white and semibold at `point_size`, in the middle of
+/// `shape` and makes the shape `side` points square. Decoration only:
+/// VoiceOver skips both, since the text beside a tile says what it is.
+/// The dialog's icon tile and the welcome tour's large tiles are built
+/// the same way.
+pub fn centre_glyph(
     shape: &ShapeView,
     symbol: &str,
     point_size: f64,
@@ -67,7 +71,7 @@ fn centre_glyph(
     glyph.setAccessibilityElement(false);
     shape.addSubview(&glyph);
     shape.setAccessibilityElement(false);
-    for constraint in [
+    activate(&[
         shape.widthAnchor().constraintEqualToConstant(side),
         shape.heightAnchor().constraintEqualToConstant(side),
         glyph
@@ -76,7 +80,5 @@ fn centre_glyph(
         glyph
             .centerYAnchor()
             .constraintEqualToAnchor(&shape.centerYAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
+    ]);
 }

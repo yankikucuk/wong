@@ -44,7 +44,8 @@ pub struct ConcentricViewIvars {
 
 define_class!(
     /// A layer-backed view whose corners are concentric with the window's.
-    // SAFETY: NSView allows subclassing; the ivars hold a plain number.
+    // SAFETY: NSView allows subclassing; the ivars hold plain values in
+    // cells, and there is no Drop impl.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "WongConcentricView"]
@@ -105,7 +106,7 @@ impl ConcentricView {
     }
 
     /// The radius AppKit computed, or the minimum before it has.
-    pub fn radius(&self) -> f64 {
+    fn radius(&self) -> f64 {
         effective_radius(self).unwrap_or(self.ivars().minimum_radius)
     }
 
@@ -134,6 +135,7 @@ impl ConcentricView {
         self.apply_surface();
     }
 
+    /// Gives the layer the radius AppKit computed (or the minimum).
     fn apply_radius(&self) {
         if let Some(layer) = self.layer() {
             layer.setCornerRadius(self.radius());

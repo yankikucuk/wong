@@ -204,6 +204,8 @@ pub fn import_codes(mtm: MainThreadMarker) {
     }
 }
 
+/// The QR codes in `image` (searched on a thread of their own), then the
+/// export they hold, mapped to `logins` and saved.
 fn import_from_picture(logins: &[LoginMetadata], image: Option<&NSData>, mtm: MainThreadMarker) {
     let Some(image) = image else {
         tell(text(Text::CodeProblemNoPicture), mtm);
@@ -411,13 +413,7 @@ fn choose_image_path(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
     panel.setCanChooseDirectories(false);
     panel.setAllowsMultipleSelection(false);
     panel.setMessage(Some(&NSString::from_str(text(Text::CodeSourceFile))));
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return None;
-    }
-    panel
-        .URL()
-        .and_then(|url| url.path())
-        .map(|path| std::path::PathBuf::from(path.to_string()))
+    crate::ui::dialogs::run_panel(&panel)
 }
 
 #[cfg(test)]

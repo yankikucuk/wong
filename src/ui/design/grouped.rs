@@ -30,6 +30,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSString};
 
 use super::colors;
+use super::constraints;
 use super::controls::{self, Weight};
 use super::palette;
 use super::popup;
@@ -330,23 +331,9 @@ pub fn card(rows: Vec<Retained<NSView>>, width: f64, mtm: MainThreadMarker) -> R
         column.addArrangedSubview(row);
     }
     surface.addSubview(&column);
-    for constraint in [
-        column
-            .topAnchor()
-            .constraintEqualToAnchor(&surface.topAnchor()),
-        column
-            .bottomAnchor()
-            .constraintEqualToAnchor(&surface.bottomAnchor()),
-        column
-            .leadingAnchor()
-            .constraintEqualToAnchor(&surface.leadingAnchor()),
-        column
-            .trailingAnchor()
-            .constraintEqualToAnchor(&surface.trailingAnchor()),
-        surface.widthAnchor().constraintEqualToConstant(width),
-    ] {
-        constraint.setActive(true);
-    }
+    let mut layout = constraints::fill(&column, &surface);
+    layout.push(surface.widthAnchor().constraintEqualToConstant(width));
+    constraints::activate(&layout);
     Retained::into_super(surface)
 }
 
@@ -481,20 +468,7 @@ pub fn navigation_row(
     button.setAccessibilityLabel(Some(&NSString::from_str(&format!("{title}, {value}"))));
     button.setTranslatesAutoresizingMaskIntoConstraints(false);
     row.addSubview(&button);
-    for constraint in [
-        button.topAnchor().constraintEqualToAnchor(&row.topAnchor()),
-        button
-            .bottomAnchor()
-            .constraintEqualToAnchor(&row.bottomAnchor()),
-        button
-            .leadingAnchor()
-            .constraintEqualToAnchor(&row.leadingAnchor()),
-        button
-            .trailingAnchor()
-            .constraintEqualToAnchor(&row.trailingAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
+    constraints::activate(&constraints::fill(&button, &row));
     (row, button)
 }
 

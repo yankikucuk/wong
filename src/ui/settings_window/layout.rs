@@ -11,14 +11,15 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
 use objc2::sel;
 use objc2_app_kit::{
-    NSAccessibility, NSBezierPath, NSButton, NSColor, NSImage, NSImageResizingMode,
-    NSLayoutConstraint, NSScrollView, NSStackView, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSAccessibility, NSBezierPath, NSButton, NSColor, NSImage, NSImageResizingMode, NSScrollView,
+    NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
 };
 use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSRect, NSSize, NSString};
 
 use super::panes::{Pane, SIDEBAR};
 use crate::localization::{Text, text};
+use crate::ui::design::constraints::{activate, fill};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::flipped_view::FlippedView;
 use crate::ui::design::shape::{Corners, Fill, ShapeView};
@@ -284,15 +285,8 @@ fn sidebar(shown: Pane, target: &AnyObject, mtm: MainThreadMarker) -> Retained<N
         }
     }
     tint.addSubview(&column);
+    activate(&fill(&tint, &material));
     activate(&[
-        tint.topAnchor()
-            .constraintEqualToAnchor(&material.topAnchor()),
-        tint.bottomAnchor()
-            .constraintEqualToAnchor(&material.bottomAnchor()),
-        tint.leadingAnchor()
-            .constraintEqualToAnchor(&material.leadingAnchor()),
-        tint.trailingAnchor()
-            .constraintEqualToAnchor(&material.trailingAnchor()),
         column
             .topAnchor()
             .constraintEqualToAnchor_constant(&tint.topAnchor(), SIDEBAR_TOP),
@@ -366,17 +360,8 @@ fn sidebar_row(
             .constraintLessThanOrEqualToAnchor_constant(&row.trailingAnchor(), -space::SMALL),
         name.centerYAnchor()
             .constraintEqualToAnchor(&row.centerYAnchor()),
-        button.topAnchor().constraintEqualToAnchor(&row.topAnchor()),
-        button
-            .bottomAnchor()
-            .constraintEqualToAnchor(&row.bottomAnchor()),
-        button
-            .leadingAnchor()
-            .constraintEqualToAnchor(&row.leadingAnchor()),
-        button
-            .trailingAnchor()
-            .constraintEqualToAnchor(&row.trailingAnchor()),
     ]);
+    activate(&fill(&button, &row));
     Retained::into_super(row)
 }
 
@@ -517,13 +502,6 @@ fn rounded_mask(corner_radius: f64) -> Retained<NSImage> {
     });
     image.setResizingMode(NSImageResizingMode::Stretch);
     image
-}
-
-/// Turns every one of `constraints` on.
-fn activate(constraints: &[Retained<NSLayoutConstraint>]) {
-    for constraint in constraints {
-        constraint.setActive(true);
-    }
 }
 
 #[cfg(test)]

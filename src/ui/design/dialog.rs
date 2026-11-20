@@ -19,7 +19,9 @@ use objc2_foundation::{MainThreadMarker, NSObject, NSSize};
 
 use super::controls::{self, Weight};
 use super::shape::{Corners, Fill, ShapeView};
-use super::{colors, fields, palette, radius, space, switch as capsule_switch, type_size};
+use super::{
+    colors, constraints, fields, palette, radius, space, switch as capsule_switch, type_size,
+};
 
 /// How high a dialog's field is.
 pub const FIELD_HEIGHT: f64 = fields::HEIGHT;
@@ -83,25 +85,13 @@ fn sized_surface(
     );
     well.set_rim(Some((palette::RECORDER_RIM, colors::HAIRLINE_WIDTH)));
     well.addSubview(&outline);
-    for constraint in [
-        outline
-            .topAnchor()
-            .constraintEqualToAnchor(&well.topAnchor()),
-        outline
-            .bottomAnchor()
-            .constraintEqualToAnchor(&well.bottomAnchor()),
-        outline
-            .leadingAnchor()
-            .constraintEqualToAnchor(&well.leadingAnchor()),
-        outline
-            .trailingAnchor()
-            .constraintEqualToAnchor(&well.trailingAnchor()),
+    let mut layout = constraints::fill(&outline, &well);
+    layout.extend([
         well.widthAnchor().constraintEqualToConstant(width),
         well.heightAnchor()
             .constraintEqualToConstant(fields::HEIGHT),
-    ] {
-        constraint.setActive(true);
-    }
+    ]);
+    constraints::activate(&layout);
     well.setTranslatesAutoresizingMaskIntoConstraints(true);
     well.setFrameSize(NSSize::new(width, fields::HEIGHT));
     Retained::into_super(well)

@@ -11,8 +11,6 @@
 //!
 //! [`surface`] puts a field on its surface.
 
-use std::cell::RefCell;
-
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -30,9 +28,9 @@ use super::tokens::{radius, space, type_size};
 /// the find bar, Settings): the compact height of the address field.
 pub const HEIGHT: f64 = 28.0;
 
-/// The accent a field marks its focus with.
+/// The accent a field marks its focus with, fixed when it is made.
 pub struct AccentFieldIvars {
-    accent: RefCell<Retained<NSColor>>,
+    accent: Retained<NSColor>,
 }
 
 /// Declares one field class. Every class has the same three overrides:
@@ -56,7 +54,7 @@ macro_rules! accent_field_class {
                 fn become_first_responder(&self) -> bool {
                     let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
                     if became {
-                        show_focus(self, Some(&self.ivars().accent.borrow()));
+                        show_focus(self, Some(&self.ivars().accent));
                     }
                     became
                 }
@@ -129,9 +127,10 @@ accent_field_class!(
     ]
 );
 
+/// What every field class keeps: its accent.
 fn ivars(accent: &NSColor) -> AccentFieldIvars {
     AccentFieldIvars {
-        accent: RefCell::new(accent.into()),
+        accent: accent.into(),
     }
 }
 

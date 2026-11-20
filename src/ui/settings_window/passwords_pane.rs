@@ -44,7 +44,7 @@ use crate::model::passwords::never_list::NeverEntry;
 use crate::model::passwords::secret::Secret;
 use crate::model::passwords::strength::SecurityReport;
 use crate::services::passwords::{self, clipboard, export_file};
-use crate::ui::design::fields;
+use crate::ui::dialogs::code_dialogs;
 use crate::ui::dialogs::password_dialogs::{self, TargetChoice};
 
 /// How long a shown password stays in its row.
@@ -201,21 +201,12 @@ impl SettingsWindowController {
 
     /// The search field over the list.
     fn password_search_row(&self, mtm: MainThreadMarker) -> Retained<NSView> {
-        let search = fields::search_field(&palette::ACCENT.color(), mtm);
-        search.setPlaceholderString(Some(&NSString::from_str(text(
+        let (search, surface) = self.search_well(
             Text::SettingsPasswordsSearch,
-        ))));
-        search.setStringValue(&NSString::from_str(&self.ivars().password_query.borrow()));
-        unsafe {
-            search.setTarget(Some(self));
-            search.setAction(Some(sel!(passwordSearchChanged:)));
-        }
-        search.setSendsSearchStringImmediately(true);
-        let surface = fields::surface(&search, fields::HEIGHT, mtm);
-        search.setTextColor(Some(&palette::TEXT_PRIMARY.color()));
-        if let Some(well) = surface.downcast_ref::<objc2_app_kit::NSBox>() {
-            well.setFillColor(&palette::RECORDER.color());
-        }
+            &self.ivars().password_query.borrow(),
+            sel!(passwordSearchChanged:),
+            mtm,
+        );
         surface
             .widthAnchor()
             .constraintEqualToConstant(CONTENT_WIDTH - 2.0 * space::CARD_INSET)
@@ -293,20 +284,11 @@ impl SettingsWindowController {
         position: usize,
         mtm: MainThreadMarker,
     ) -> Retained<NSView> {
-        let none = text(Text::CodeUnknownName);
-        let issuer = if code.issuer.is_empty() {
-            none
-        } else {
-            &code.issuer
-        };
-        let account = if code.account.is_empty() {
-            none
-        } else {
-            &code.account
-        };
         let mut subtitle = format!(
-            "{issuer} · {account} · {}",
-            crate::ui::dialogs::code_dialogs::summary(&code.parameters)
+            "{} · {} · {}",
+            code_dialogs::name_or_unknown(&code.issuer),
+            code_dialogs::name_or_unknown(&code.account),
+            code_dialogs::summary(&code.parameters)
         );
         if passwords::with(|manager| manager.is_code_damaged(&login.id)) {
             subtitle = format!("{subtitle} · {}", text(Text::SettingsCodeDamaged));
@@ -656,6 +638,8 @@ impl SettingsWindowController {
         self.update_generator(|generator| generator.symbols = on);
     }
 
+    /// Changes the generator's settings with `change` and shows the
+    /// result (a new example among it).
     fn update_generator(&self, change: impl FnOnce(&mut GeneratorSettings)) {
         passwords::with(|manager| {
             let mut generator = manager.generator_settings();
@@ -762,22 +746,6 @@ impl SettingsWindowController {
             .find(|login| login.id == id)
     }
 
-    /// The search field changed: the list follows, typing goes on.
-    pub(super) fn search_passwords(&self, query: String) {
-        *self.ivars().password_query.borrow_mut() = query;
-        self.rebuild();
-        if let (Some(window), Some(search)) = (
-            self.ivars().window.get(),
-            self.ivars().password_search.borrow().clone(),
-        ) {
-            window.makeFirstResponder(Some(&search));
-            if let Some(editor) = search.currentEditor() {
-                let end = search.stringValue().length();
-                editor.setSelectedRange(objc2_foundation::NSRange::new(end, 0));
-            }
-        }
-    }
-
     /// Show or Hide on the row with `tag`. Show asks the lock gate.
     pub(super) fn toggle_reveal(&self, tag: isize) {
         let Some(login) = self.login_for_tag(tag) else {
@@ -807,6 +775,9 @@ impl SettingsWindowController {
         });
     }
 
+    /// Shows `password` in the row of login `id` and starts the timer
+    /// that hides it after [`REVEAL_SECONDS`]; the timer carries this
+    /// reveal's generation, so it never hides a later one.
     fn reveal(&self, id: LoginId, password: Secret) {
         let generation = self.ivars().reveal_generation.get() + 1;
         self.ivars().reveal_generation.set(generation);
@@ -885,6 +856,9 @@ impl SettingsWindowController {
         });
     }
 
+    /// The edit dialog for `login`, shown again with the reason while
+    /// what was typed is refused (`edit_problem`); then the changes are
+    /// saved, the password only when it changed.
     fn edit_login(&self, login: &LoginMetadata, password: &Secret) {
         let mtm = self.mtm();
         let mut problem = None;
@@ -940,6 +914,8 @@ impl SettingsWindowController {
         });
     }
 
+    /// Deletes `login` once the lock let it through, saying so when the
+    /// Keychain refused.
     fn delete_login(&self, login: &LoginMetadata) {
         if passwords::with(|manager| manager.delete(&login.id)).is_err() {
             password_dialogs::tell(
@@ -1063,6 +1039,8 @@ impl SettingsWindowController {
         });
     }
 
+    /// Writes `export` to `path`, readable by the user only, and says
+    /// how many logins went in.
     fn finish_export(&self, path: &std::path::Path, export: &passwords::ExportText) {
         let mtm = self.mtm();
         if export_file::write_private(path, export.bytes()).is_err() {
@@ -1080,6 +1058,9 @@ impl SettingsWindowController {
         password_dialogs::tell_exported(export.exported, export.left_out, &name, mtm);
     }
 
+    /// Imports `parsed` into `target` once the lock let it through, says
+    /// what happened, and moves the export at `path` to the Trash when the
+    /// user agrees.
     fn finish_import(&self, parsed: &ParsedImport, target: &ImportTarget, path: &std::path::Path) {
         let mtm = self.mtm();
         let (plan, (saved, error)) = passwords::with(|manager| {
@@ -1143,6 +1124,7 @@ fn container_name(id: &str) -> String {
         )
 }
 
+/// The code lock pop-up's name for `choice`.
 fn code_lock_name(choice: CodeLock) -> Text {
     match choice {
         CodeLock::AskEveryTime => Text::CodeLockEveryTime,
@@ -1150,6 +1132,8 @@ fn code_lock_name(choice: CodeLock) -> Text {
     }
 }
 
+/// The lock pop-up's name for `choice`. The minutes are those of
+/// `LockTimeout::CHOICES`; the last of them is an hour.
 fn lock_timeout_name(choice: LockTimeout) -> Text {
     match choice {
         LockTimeout::EveryTime => Text::PasswordLockEveryTime,
@@ -1216,13 +1200,7 @@ fn choose_export_destination(mtm: MainThreadMarker) -> Option<std::path::PathBuf
     if let Some(downloads) = downloads {
         panel.setDirectoryURL(Some(&downloads));
     }
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return None;
-    }
-    panel
-        .URL()
-        .and_then(|url| url.path())
-        .map(|path| std::path::PathBuf::from(path.to_string()))
+    crate::ui::dialogs::run_panel(&panel)
 }
 
 /// The launch argument that answers this pane's open and save panels in a
@@ -1262,13 +1240,7 @@ fn choose_export_file(mtm: MainThreadMarker) -> Option<std::path::PathBuf> {
     panel.setMessage(Some(&NSString::from_str(text(
         Text::PasswordImportPanelMessage,
     ))));
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return None;
-    }
-    panel
-        .URL()
-        .and_then(|url| url.path())
-        .map(|path| std::path::PathBuf::from(path.to_string()))
+    crate::ui::dialogs::run_panel(&panel)
 }
 
 /// Reads and parses the export at `path`, by its kind: JSON when it says
