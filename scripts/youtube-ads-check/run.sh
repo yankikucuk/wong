@@ -17,6 +17,14 @@ here=$(cd "$(dirname "$0")" && pwd)
 repository=$(cd "$here/../.." && pwd)
 script="$repository/src/services/content_blocking/youtube_ads/youtube-ads.js"
 what=${1:-videos}
+# A mistyped mode must not fall through to the network check.
+case "$what" in
+    videos | offline | baseline) ;;
+    *)
+        echo "usage: $0 [offline | baseline]" >&2
+        exit 64
+        ;;
+esac
 
 echo "== Offline check of the page script"
 node "$here/offline-check.mjs" "$script"
@@ -35,7 +43,9 @@ export CFFIXED_USER_HOME
 mkdir -p "$CFFIXED_USER_HOME"
 
 # Removes anything the probe still left under the real ~/Library (WebKit
-# may resolve some folders without the home above) and says so.
+# may resolve some folders without the home above) and says so. Called by
+# the EXIT trap below.
+# shellcheck disable=SC2329
 clean_library() {
     for leftover in "$HOME/Library/Caches/wong-ytprobe" "$HOME/Library/WebKit/wong-ytprobe" \
         "$HOME/Library/HTTPStorages/wong-ytprobe" "$HOME/Library/HTTPStorages/wong-ytprobe.binarycookies" \
