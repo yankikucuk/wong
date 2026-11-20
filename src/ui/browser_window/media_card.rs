@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSUserInterfaceLayoutOrientation, NSView,
 };
 
-use super::tab_views::SITE_ICON_SIZE;
+use super::tab_views::site_icon_at_row_size;
 use objc2_foundation::{NSEdgeInsets, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
@@ -188,8 +188,7 @@ impl BrowserWindowController {
             .and_then(|url| url.host())
             .map(|host| host.to_string());
         if let Some(icon) = host.as_deref().and_then(|host| self.site_icon(host)) {
-            icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
-            title.setImage(Some(&icon));
+            title.setImage(Some(&site_icon_at_row_size(&icon)));
             title.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageLeading);
         }
         let (symbol, label) = if playing {

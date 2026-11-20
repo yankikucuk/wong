@@ -44,7 +44,7 @@ use objc2_app_kit::{
     NSLineBreakMode, NSScrollView, NSStackView, NSStackViewDistribution, NSTextAlignment,
     NSTextField, NSTitlebarAccessoryViewController, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{MainThreadMarker, NSEdgeInsets, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSCopying, NSEdgeInsets, NSSize, NSString};
 
 use super::tab_audio::AudioIndicator;
 use crate::localization::{Text, text};
@@ -200,12 +200,19 @@ pub(in crate::ui::browser_window) fn row_icon(
     icon: Option<&Retained<NSImage>>,
 ) -> Retained<NSImage> {
     match icon {
-        Some(icon) => {
-            icon.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
-            icon.clone()
-        }
+        Some(icon) => site_icon_at_row_size(icon),
         None => quiet_row_symbol(PLACEHOLDER_ICON_SYMBOL),
     }
+}
+
+/// A copy of a site icon at row size. Site icons come from the window's
+/// icon cache and are shown in several places at once (pills, the library,
+/// the media card), so resizing the cached image itself would resize it
+/// everywhere; the copy shares the pictures and has a size of its own.
+pub(in crate::ui::browser_window) fn site_icon_at_row_size(icon: &NSImage) -> Retained<NSImage> {
+    let sized: Retained<NSImage> = icon.copy();
+    sized.setSize(NSSize::new(SITE_ICON_SIZE, SITE_ICON_SIZE));
+    sized
 }
 
 /// A symbol in the secondary colour where a row's icon goes (the

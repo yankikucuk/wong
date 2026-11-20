@@ -75,7 +75,9 @@ impl BrowserWindowController {
             root.bounds().size.width - 40.0,
             root.bounds().size.height - 26.0,
         ));
-        let icon = flying_icon(self.mtm());
+        let Some(icon) = flying_icon(self.mtm()) else {
+            return;
+        };
         root.addSubview(&icon);
         place(&icon, start, START_SIZE);
         let step = Rc::new(Cell::new(0_u32));
@@ -121,8 +123,10 @@ impl BrowserWindowController {
     }
 }
 
-/// The download symbol that flies, at its starting size.
-fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSImageView> {
+/// The download symbol that flies, at its starting size; `None` when the
+/// symbol cannot be loaded, in which case the download simply starts
+/// without the animation (it is decoration, never worth a crash).
+fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Option<Retained<NSImageView>> {
     let configuration =
         NSImageSymbolConfiguration::configurationWithPointSize_weight(START_SIZE, unsafe {
             objc2_app_kit::NSFontWeightSemibold
@@ -130,8 +134,7 @@ fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSImageView>
     let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str("arrow.down.circle.fill"),
         None,
-    )
-    .expect("SF Symbols ship with macOS");
+    )?;
     let image = image
         .imageWithSymbolConfiguration(&configuration)
         .unwrap_or(image);
@@ -140,7 +143,7 @@ fn flying_icon(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSImageView>
     // accent is not used for decoration).
     view.setContentTintColor(Some(&crate::ui::design::colors::TEXT_PRIMARY.color()));
     view.setImageScaling(objc2_app_kit::NSImageScaling::ScaleProportionallyUpOrDown);
-    view
+    Some(view)
 }
 
 /// Centres `view` on `point` at `size`.
