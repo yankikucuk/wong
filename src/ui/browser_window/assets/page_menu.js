@@ -20,7 +20,12 @@
   // How much text is sent at most; wong shortens it further.
   const LONGEST_TEXT = 2000;
 
-  // The absolute address `value` stands for on this page.
+  /**
+   * The absolute address `value` stands for on this page.
+   * @param {string | null} value An attribute as written in the page.
+   * @returns {string | null} The resolved address, or null when there is
+   *   none or it does not parse.
+   */
   const addressOf = (value) => {
     if (!value) {
       return null;
@@ -32,6 +37,12 @@
     }
   };
 
+  /**
+   * Posts what is under the pointer of a right click: the innermost link
+   * and picture, the selection, and whether the click was in a text field
+   * or editable content.
+   * @param {MouseEvent} event The `contextmenu` event.
+   */
   const report = (event) => {
     // From the clicked element outwards, through open shadow roots.
     const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];

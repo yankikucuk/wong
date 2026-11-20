@@ -116,6 +116,7 @@
     document.documentElement.append(host);
 
     let typed = "";
+    /** Removes the labels and listeners and resolves with `href`. */
     const finish = (href = null) => {
       showing = false;
       removeEventListener("keydown", onKey, true);
@@ -125,6 +126,10 @@
       resolve(href);
     };
     const end = () => finish();
+    /**
+     * Acts on a chosen label: hands a link to wong for a new tab, or
+     * focuses the element and clicks it (text fields are only focused).
+     */
     const activate = (target, newTab) => {
       const element = target.element;
       if (newTab && element instanceof HTMLAnchorElement && element.href) {
@@ -137,6 +142,7 @@
         element.click();
       }
     };
+    /** Every key goes to the hints while they show, never to the page. */
     const onKey = (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();

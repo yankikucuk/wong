@@ -27,10 +27,12 @@ return await new Promise((resolve) => {
   document.documentElement.append(box, hint);
 
   let current = null;
+  /** Whether `element` cannot be zapped: the page itself or wong's own marks. */
   const ignored = (element) =>
     !element || element === document.documentElement || element === document.body ||
     element === box || element === hint;
 
+  /** Outlines the element under the pointer and remembers it. */
   const onMove = (event) => {
     const element = document.elementFromPoint(event.clientX, event.clientY);
     if (ignored(element)) {
@@ -49,11 +51,17 @@ return await new Promise((resolve) => {
     });
   };
 
-  // A chain of tag:nth-of-type steps that leads to `element`: from the
-  // nearest ancestor with a usable id when `useIds`, else from <body>.
-  // The walk goes all the way up. It used to stop after twelve steps and
-  // still start the chain at <body>, so the selector of an element deeper
-  // than that found nothing on the next visit, or another element.
+  /**
+   * A chain of tag:nth-of-type steps that leads to `element`: from the
+   * nearest ancestor with a usable id when `useIds`, else from <body>.
+   * The walk goes all the way up. It used to stop after twelve steps and
+   * still start the chain at <body>, so the selector of an element deeper
+   * than that found nothing on the next visit, or another element. Ids
+   * with four digits in a row look generated and are not used.
+   * @param {Element} element
+   * @param {boolean} useIds
+   * @returns {string}
+   */
   const chainTo = (element, useIds) => {
     const usableId = (node) => useIds && node.id && !/\d{4,}/.test(node.id);
     const steps = [];
@@ -72,7 +80,7 @@ return await new Promise((resolve) => {
     return node === document.body ? `body > ${steps.join(" > ")}` : steps.join(" > ");
   };
 
-  // Whether `selector` finds `element` and nothing else on this page.
+  /** Whether `selector` finds `element` and nothing else on this page. */
   const findsOnly = (selector, element) => {
     try {
       const found = document.querySelectorAll(selector);
@@ -82,15 +90,20 @@ return await new Promise((resolve) => {
     }
   };
 
-  // A selector that finds this element again on the next visit: its id if
-  // it has a usable one, else a chain of tag:nth-of-type steps from the
-  // nearest ancestor with an id (or from <body>). An id that occurs twice
-  // on the page is not relied on: the chain then starts at <body>.
+  /**
+   * A selector that finds this element again on the next visit: its id if
+   * it has a usable one, else a chain of tag:nth-of-type steps from the
+   * nearest ancestor with an id (or from <body>). An id that occurs twice
+   * on the page is not relied on: the chain then starts at <body>.
+   * @param {Element} element
+   * @returns {string}
+   */
   const selectorFor = (element) => {
     const short = chainTo(element, true);
     return findsOnly(short, element) ? short : chainTo(element, false);
   };
 
+  /** Removes the outline, the hint and the listeners, then resolves. */
   const finish = (result) => {
     document.removeEventListener("mousemove", onMove, true);
     document.removeEventListener("click", onClick, true);
@@ -99,11 +112,13 @@ return await new Promise((resolve) => {
     hint.remove();
     resolve(result);
   };
+  /** A click picks the outlined element; the page never sees it. */
   const onClick = (event) => {
     event.preventDefault();
     event.stopPropagation();
     if (current) finish(selectorFor(current));
   };
+  /** Esc ends picking without a selector. */
   const onKey = (event) => {
     if (event.key === "Escape") {
       event.preventDefault();

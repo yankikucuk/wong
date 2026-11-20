@@ -24,12 +24,20 @@
 // on (then both count, as in WebKit), and text in different blocks never
 // runs together into one match.
 
+/** Stands between text of different blocks, so no match runs across them. */
 const BLOCK_BREAK = "￿";
+/** Elements whose text is not drawn as page text, or lives in form fields. */
 const SKIPPED = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TEXTAREA", "INPUT", "SELECT", "OPTION"]);
+/** Display values that keep an element's text in its parent's block. */
 const INLINE_DISPLAYS = new Set(["inline", "inline-block", "inline-flex", "inline-grid", "contents", "ruby", "ruby-text"]);
 
-/// Folds one character the way the count compares text, or returns "" to
-/// drop it (a combining accent).
+/**
+ * Folds one character the way the count compares text, or returns "" to
+ * drop it (a combining accent).
+ * @param {string} character one code point
+ * @param {boolean} caseSensitive whether case and accents count
+ * @returns {string}
+ */
 function foldCharacter(character, caseSensitive) {
   if (/\s/.test(character)) return " ";
   if (character === "‘" || character === "’") return "'";
@@ -40,13 +48,18 @@ function foldCharacter(character, caseSensitive) {
   return character.normalize("NFD").toLowerCase().replace(/\p{M}/gu, "");
 }
 
-/// Folds a whole string, collapsing runs of spaces, and keeps for every
-/// folded character the offset in `text` it came from.
-///
-/// The pieces are joined once at the end, and whether the last one was a
-/// space is remembered: asking the growing string `endsWith` made the
-/// engine flatten it on every character, which grew with the square of
-/// the page's length.
+/**
+ * Folds a whole string, collapsing runs of spaces, and keeps for every
+ * folded character the offset in `text` it came from.
+ *
+ * The pieces are joined once at the end, and whether the last one was a
+ * space is remembered: asking the growing string `endsWith` made the
+ * engine flatten it on every character, which grew with the square of
+ * the page's length.
+ * @param {string} text
+ * @param {boolean} caseSensitive
+ * @returns {{folded: string, origins: number[]}}
+ */
 function fold(text, caseSensitive) {
   const pieces = [];
   const origins = [];
@@ -66,7 +79,13 @@ function fold(text, caseSensitive) {
   return { folded: pieces.join(""), origins };
 }
 
-/// The nearest ancestor of `element` that is laid out as a block.
+/**
+ * The nearest ancestor of `element` (itself included) that is laid out as
+ * a block, or the body. `blocks` caches the answer per starting element.
+ * @param {Element} element
+ * @param {Map<Element, Element>} blocks
+ * @returns {Element}
+ */
 function blockOf(element, blocks) {
   let current = element;
   while (current && current !== document.body) {
@@ -81,7 +100,12 @@ function blockOf(element, blocks) {
   return document.body;
 }
 
-/// Whether the text inside `element` is drawn.
+/**
+ * Whether the text inside `element` is drawn. `shown` caches the answer.
+ * @param {Element} element
+ * @param {Map<Element, boolean>} shown
+ * @returns {boolean}
+ */
 function isShown(element, shown) {
   if (shown.has(element)) return shown.get(element);
   let answer = true;
@@ -95,8 +119,11 @@ function isShown(element, shown) {
   return answer;
 }
 
-/// Reads the page's visible text: one string, with a block break between
-/// text in different blocks, and where each text node starts in it.
+/**
+ * Reads the page's visible text: one string, with a block break between
+ * text in different blocks, and where each text node starts in it.
+ * @returns {{text: string, starts: Map<Text, number>}}
+ */
 function readPage() {
   const starts = new Map();
   const blocks = new Map();
@@ -118,7 +145,11 @@ function readPage() {
   return { text, starts };
 }
 
-/// The page's text, read again only when the page changed since.
+/**
+ * The page's text and its folded copies, read again only when the page
+ * changed since. Kept on the content world's global object between runs.
+ * @returns {{page: {text: string, starts: Map<Text, number>}, folds: Object}}
+ */
 function pageIndex() {
   const state = (globalThis.wongFindState ??= { page: null, folds: {} });
   if (!state.observer) {

@@ -49,15 +49,17 @@
   const querySelectorAllOf = Element.prototype.querySelectorAll;
   const addListenerTo = EventTarget.prototype.addEventListener;
 
+  /** The attribute `name` of `form`, read through the prototype's getAttribute. */
   function formAttribute(form, name) {
     return getAttributeOf.call(form, name);
   }
 
+  /** The controls of `form` as an array, read through the prototype's getter. */
   function formElements(form) {
     return Array.from(formElementsGetter.call(form));
   }
 
-  // Where `form` posts: its resolved action when it states one, else "".
+  /** Where `form` posts: its resolved action when it states one, else "". */
   function formAction(form) {
     return form && formAttribute(form, "action") ? formActionGetter.call(form) : "";
   }
@@ -72,15 +74,18 @@
   // the fill's own and must not ask for the menu again.
   let filling = false;
 
+  /** Whether `element` is an <input>. */
   function isInput(element) {
     return element instanceof HTMLInputElement;
   }
 
+  /** Whether `element` is a password field; one marked one-time-code is a code field instead. */
   function isPasswordField(element) {
     return isInput(element) && element.type === "password" &&
       (element.autocomplete || "").toLowerCase() !== "one-time-code";
   }
 
+  /** Whether `element` is an input a user name can be typed into. */
   function isTextField(element) {
     return isInput(element) && TEXT_TYPES.has(element.type);
   }
@@ -89,6 +94,7 @@
   // generator"), in English and Turkish.
   const SIGN_UP_HINTS = /sign.?up|register|registration|create.?account|new.?account|join|kay[ıi]t|kaydol|[üu]ye ol|hesap olu[şs]tur/i;
 
+  /** Whether `form` says it signs up (its id, name, action or button words). */
   function looksLikeSignUp(form) {
     if (!form) {
       return false;
@@ -100,11 +106,13 @@
     return SIGN_UP_HINTS.test(words);
   }
 
-  // The password fields of `field`'s form that take a new password: those
-  // marked new-password; else all but those marked current-password; else
-  // both of a pair (password and confirmation), or all but the first of
-  // three (current, new, confirmation); a single one only in a form that
-  // says it signs up.
+  /**
+   * The password fields of `field`'s form that take a new password: those
+   * marked new-password; else all but those marked current-password; else
+   * both of a pair (password and confirmation), or all but the first of
+   * three (current, new, confirmation); a single one only in a form that
+   * says it signs up.
+   */
   function newPasswordFields(field) {
     const passwords = scopeInputs(field).filter((input) => isPasswordField(input) && isVisible(input));
     const marked = (input, hint) => autocompleteOf(input).includes(hint);
@@ -123,11 +131,12 @@
     return passwords.length === 1 && looksLikeSignUp(field.form) ? passwords : [];
   }
 
+  /** Whether `element` is a password field that takes a new password. */
   function isNewPasswordField(element) {
     return isPasswordField(element) && newPasswordFields(element).includes(element);
   }
 
-  // What a new-password field says about the password it takes.
+  /** What a new-password field says about the password it takes. */
   function fieldRules(field) {
     return {
       maxlength: field.maxLength > 0 ? field.maxLength : null,
@@ -137,6 +146,7 @@
     };
   }
 
+  /** The words of `element`'s autocomplete attribute, in lower case. */
   function autocompleteOf(element) {
     return (element.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
   }
@@ -159,8 +169,10 @@
   const CODE_LENGTH_MAX = 10;
   const CODE_HINTS = /(^|_)(otp|totp|mfa|2fa|one_?time_?(code|password|pin)|verification_?code|auth(entication)?_?code|security_?code|two_?factor|dogrulama(_?kodu)?)(_|$)/;
 
-  // `name id` in lower case with words joined by "_": "loginOTP" and
-  // "login-otp" both read "login_otp".
+  /**
+   * `name id` in lower case with words joined by "_": "loginOTP" and
+   * "login-otp" both read "login_otp".
+   */
   function codeWords(element) {
     return `${element.name} ${element.id}`
       .replace(/([a-z])([A-Z])/g, "$1_$2")
@@ -170,6 +182,7 @@
       .join("_");
   }
 
+  /** Whether `element` is a one-time-code field, by the rules above. */
   function isCodeField(element) {
     if (!isInput(element)) {
       return false;
@@ -194,14 +207,17 @@
     return visiblePasswordFields(scopeInputs(element)).length === 0;
   }
 
-  // A field that asks the browser for a passkey (`autocomplete` with
-  // "webauthn", the conditional-mediation hint). wong cannot answer
-  // WebAuthn without Apple's entitlement (decision 82, 1C); the menu says
-  // so. Read from the DOM only: navigator.credentials is never touched.
+  /**
+   * A field that asks the browser for a passkey (`autocomplete` with
+   * "webauthn", the conditional-mediation hint). wong cannot answer
+   * WebAuthn without Apple's entitlement (decision 82, 1C); the menu says
+   * so. Read from the DOM only: navigator.credentials is never touched.
+   */
   function asksForPasskey(element) {
     return isInput(element) && autocompleteOf(element).includes("webauthn");
   }
 
+  /** Whether `element` is a text field that looks like it takes a user name. */
   function looksLikeUsername(element) {
     if (!isTextField(element)) {
       return false;
@@ -228,6 +244,7 @@
   const MINIMUM_OPACITY = 0.1;
   const MAXIMUM_BLUR_PX = 2;
 
+  /** Whether `element` is visible by the rules above. */
   function isVisible(element) {
     if (!element.isConnected || element.disabled || element.type === "hidden") {
       return false;
@@ -268,8 +285,10 @@
     return !(isTransparent(own.color) && isTransparent(own.backgroundColor));
   }
 
-  // Whether a CSS filter makes what it applies to invisible: opacity()
-  // below the minimum or a blur too strong to read.
+  /**
+   * Whether a CSS filter makes what it applies to invisible: opacity()
+   * below the minimum or a blur too strong to read.
+   */
   function filterHides(filter) {
     if (!filter || filter === "none") {
       return false;
@@ -285,6 +304,7 @@
     return Boolean(blur && parseFloat(blur[1]) > MAXIMUM_BLUR_PX);
   }
 
+  /** Whether a computed CSS colour is fully transparent. */
   function isTransparent(colour) {
     if (!colour || colour === "transparent") {
       return true;
@@ -304,12 +324,14 @@
     return value === 0;
   }
 
-  // Whether a field can be filled: visible, its middle inside the viewport
-  // on every side, and the topmost element at its middle is the field
-  // itself or something inside it, never an element over it and never an
-  // ancestor (a field under an overlay, or with pointer-events off inside
-  // a box, is a trap). Filling is something the user asks for while
-  // looking at the field, so a field out of view is not filled.
+  /**
+   * Whether a field can be filled: visible, its middle inside the viewport
+   * on every side, and the topmost element at its middle is the field
+   * itself or something inside it, never an element over it and never an
+   * ancestor (a field under an overlay, or with pointer-events off inside
+   * a box, is a trap). Filling is something the user asks for while
+   * looking at the field, so a field out of view is not filled.
+   */
   function isFillable(element) {
     if (!isVisible(element)) {
       return false;
@@ -324,8 +346,10 @@
     return Boolean(hit) && (hit === element || element.contains(hit));
   }
 
-  // The inputs a login form is made of: its <form>, or for fields outside
-  // any form, the inputs of the document that are outside forms too.
+  /**
+   * The inputs a login form is made of: its <form>, or for fields outside
+   * any form, the inputs of the document that are outside forms too.
+   */
   function scopeInputs(field) {
     if (field.form) {
       return formElements(field.form).filter(isInput);
@@ -333,12 +357,14 @@
     return Array.from(document.querySelectorAll("input")).filter((input) => !input.form);
   }
 
-  // The username field that belongs with `passwordField`: one with an
-  // `autocomplete` username or email hint, in the same form and before the
-  // password field; otherwise the nearest text field before it. With
-  // `forFill` only fillable fields count and nothing else is guessed; for
-  // saving, a hidden hinted field still tells the name (multi-step logins
-  // keep it there) and a field named like a user name is a last resort.
+  /**
+   * The username field that belongs with `passwordField`: one with an
+   * `autocomplete` username or email hint, in the same form and before the
+   * password field; otherwise the nearest text field before it. With
+   * `forFill` only fillable fields count and nothing else is guessed; for
+   * saving, a hidden hinted field still tells the name (multi-step logins
+   * keep it there) and a field named like a user name is a last resort.
+   */
   function usernameFor(passwordField, forFill) {
     const inputs = scopeInputs(passwordField);
     const position = inputs.indexOf(passwordField);
@@ -364,17 +390,21 @@
     return inputs.find((input) => looksLikeUsername(input)) || null;
   }
 
+  /** The visible password fields among `inputs`. */
   function visiblePasswordFields(inputs) {
     return inputs.filter((input) => isPasswordField(input) && isVisible(input));
   }
 
+  /** The password fields among `inputs` that can be filled (`isFillable`). */
   function fillablePasswordFields(inputs) {
     return inputs.filter((input) => isPasswordField(input) && isFillable(input));
   }
 
-  // The password field a submit of `form` (or of the page, without one)
-  // carries: the first visible new-password field with a value (a sign-up
-  // or change form), else the first visible one with a value.
+  /**
+   * The password field a submit of `form` (or of the page, without one)
+   * carries: the first visible new-password field with a value (a sign-up
+   * or change form), else the first visible one with a value.
+   */
   function filledPasswordField(form) {
     const inputs = form ? formElements(form).filter(isInput)
       : Array.from(document.querySelectorAll("input"));
@@ -386,6 +416,7 @@
     return fresh[0] || filled[0];
   }
 
+  /** What a login submit through `passwordField` would send, with where and when it was taken. */
   function snapshot(passwordField, form) {
     const username = usernameFor(passwordField, false);
     return {
@@ -398,6 +429,9 @@
     };
   }
 
+  /**
+   * Reports `capture` to wong, once per login within REPEAT_WINDOW_MS; nothing in a private window or without a password.
+   */
   function send(capture) {
     stopWatching();
     pending = null;
@@ -418,7 +452,7 @@
     }));
   }
 
-  // A form's submit event: the plainest sign of a login.
+  /** A form's submit event: the plainest sign of a login. */
   function onSubmit(event) {
     const form = event.target instanceof HTMLFormElement ? event.target : null;
     const passwordField = filledPasswordField(form);
@@ -427,8 +461,10 @@
     }
   }
 
-  // A click on something that may log in by script: remembered, and sent
-  // once the page shows the login went through.
+  /**
+   * A click on something that may log in by script: remembered, and sent
+   * once the page shows the login went through.
+   */
   function onActivate(event) {
     const target = event.target instanceof Element
       ? event.target.closest("button, input[type=submit], input[type=button], input[type=image], [role=button], a")
@@ -438,6 +474,7 @@
     }
   }
 
+  /** Return in a login field may submit by script: watched like a click. */
   function onKeyDown(event) {
     if (event.key === "Enter" && isInput(event.target) &&
         (isPasswordField(event.target) || isTextField(event.target))) {
@@ -445,6 +482,7 @@
     }
   }
 
+  /** Remembers the login `form` holds now and watches for a sign that it went through. */
   function arm(form) {
     if (!CAPTURE_ENABLED) {
       return;
@@ -458,6 +496,7 @@
     watchTimer = setInterval(watch, WATCH_INTERVAL_MS);
   }
 
+  /** One look for a sign of success; gives up after CONFIRM_WINDOW_MS. */
   function watch() {
     if (!pending) {
       stopWatching();
@@ -475,6 +514,7 @@
     }
   }
 
+  /** Stops the watch timer, if one runs. */
   function stopWatching() {
     if (watchTimer) {
       clearInterval(watchTimer);
@@ -482,19 +522,25 @@
     }
   }
 
+  /** Leaving the page right after a login click counts as success. */
   function onPageHide() {
     if (pending && Date.now() - pending.at <= CONFIRM_WINDOW_MS) {
       send(pending);
     }
   }
 
+  /**
+   * Whether `element` is a password field, a user name field, or a text field in a form with a visible password field.
+   */
   function isLoginField(element) {
     return isPasswordField(element) || looksLikeUsername(element) ||
       (isTextField(element) && element.form && visiblePasswordFields(scopeInputs(element)).length > 0);
   }
 
-  // Where `element` is in the top page's viewport, through same-origin
-  // frames; null when a frame above cannot be seen through.
+  /**
+   * Where `element` is in the top page's viewport, through same-origin
+   * frames; null when a frame above cannot be seen through.
+   */
   function topRect(element) {
     const rect = element.getBoundingClientRect();
     let x = rect.left;
@@ -515,9 +561,11 @@
     return { x, y, width: rect.width, height: rect.height };
   }
 
-  // Tells wong which login field has the focus (where ⌘\ fills). With
-  // `openMenu` it also asks for the field menu; that is only ever done for
-  // the user's own click or arrow key on the field (security review M1).
+  /**
+   * Tells wong which login field has the focus (where ⌘\ fills). With
+   * `openMenu` it also asks for the field menu; that is only ever done for
+   * the user's own click or arrow key on the field (security review M1).
+   */
   function reportFocus(element, openMenu) {
     if (filling) {
       return;
@@ -548,18 +596,22 @@
   const GESTURE_WINDOW_MS = 1000;
   let gesture = { field: null, at: 0 };
 
+  /** Whether the page has the user's transient activation now. */
   function userIsActing() {
     // Absent in old engines: then the trusted event alone decides.
     return !navigator.userActivation || navigator.userActivation.isActive;
   }
 
+  /** Remembers a trusted press on an input, for `onClickField`. */
   function onPointerDown(event) {
     gesture = event.isTrusted && isInput(event.target)
       ? { field: event.target, at: Date.now() } : { field: null, at: 0 };
   }
 
-  // The click that follows the user's own pointerdown on the same field
-  // opens the menu. A focus that a page moves by script never does.
+  /**
+   * The click that follows the user's own pointerdown on the same field
+   * opens the menu. A focus that a page moves by script never does.
+   */
   function onClickField(event) {
     const field = event.target;
     const fresh = gesture.field === field && Date.now() - gesture.at <= GESTURE_WINDOW_MS;
@@ -569,7 +621,7 @@
     gesture = { field: null, at: 0 };
   }
 
-  // ↓ (or ⌥↓) in a login field opens the menu from the keyboard.
+  /** ↓ (or ⌥↓) in a login field opens the menu from the keyboard. */
   function onArrowDown(event) {
     const plain = !event.metaKey && !event.ctrlKey && !event.shiftKey;
     if (event.isTrusted && event.key === "ArrowDown" && plain && isInput(event.target) &&
@@ -588,9 +640,11 @@
   document.addEventListener("click", onClickField, true);
   window.addEventListener("pagehide", onPageHide, true);
 
-  // The form to fill: the one of the login field focused last, or the
-  // first visible password field's. A code field focused last is never
-  // taken for a user name field.
+  /**
+   * The form to fill: the one of the login field focused last, or the
+   * first visible password field's. A code field focused last is never
+   * taken for a user name field.
+   */
   function fillTarget() {
     if (lastFocused && lastFocused.isConnected && !isCodeField(lastFocused) &&
         isFillable(lastFocused)) {
@@ -608,17 +662,20 @@
     return { username: usernameFor(password, true), password };
   }
 
+  /** Sets `field`'s value through the prototype's setter and tells the page, as typing would. */
   function setValue(field, value) {
     valueSetter.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
     field.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  // The live check every fill makes: this document, and the top frame for
-  // a subframe, still have the origins wong checked. Both the address's
-  // origin and the document's own: a sandboxed or otherwise opaque
-  // document has the address of the site but the origin "null", and is
-  // not the site (security review L5).
+  /**
+   * The live check every fill makes: this document, and the top frame for
+   * a subframe, still have the origins wong checked. Both the address's
+   * origin and the document's own: a sandboxed or otherwise opaque
+   * document has the address of the site but the origin "null", and is
+   * not the site (security review L5).
+   */
   function originsHold(expectedOrigin, expectedTop) {
     if (location.origin !== expectedOrigin || self.origin !== expectedOrigin) {
       return false;
@@ -633,10 +690,12 @@
     }
   }
 
-  // Called by wong (callAsyncJavaScript in this world and this frame only)
-  // with the login the user chose. Fills nothing unless the origins hold.
-  // Answers "filled" only when a field was set: wong copies the login's
-  // code and notes its use on that answer alone.
+  /**
+   * Called by wong (callAsyncJavaScript in this world and this frame only)
+   * with the login the user chose. Fills nothing unless the origins hold.
+   * Answers "filled" only when a field was set: wong copies the login's
+   * code and notes its use on that answer alone.
+   */
   window.wongPasswordsFill = (expectedOrigin, expectedTop, username, password) => {
     if (!originsHold(expectedOrigin, expectedTop)) {
       return "origin changed";
@@ -660,8 +719,10 @@
     return filled ? "filled" : "no field";
   };
 
-  // Whether `value` fits the field's own pattern and maxlength. A pattern
-  // the engine cannot compile is ignored, as the browser ignores it.
+  /**
+   * Whether `value` fits the field's own pattern and maxlength. A pattern
+   * the engine cannot compile is ignored, as the browser ignores it.
+   */
   function fitsField(field, value) {
     if (field.maxLength > 0 && value.length > field.maxLength) {
       return false;
@@ -680,10 +741,12 @@
     return true;
   }
 
-  // Called by wong with a password it generated for the new-password field
-  // the user clicked: fills that field and the form's other new-password
-  // fields (the confirmation), visible ones only. Nothing is filled when a
-  // field's own pattern or length refuses the password.
+  /**
+   * Called by wong with a password it generated for the new-password field
+   * the user clicked: fills that field and the form's other new-password
+   * fields (the confirmation), visible ones only. Nothing is filled when a
+   * field's own pattern or length refuses the password.
+   */
   window.wongPasswordsFillGenerated = (expectedOrigin, expectedTop, password) => {
     if (!originsHold(expectedOrigin, expectedTop)) {
       return "origin changed";
@@ -704,10 +767,12 @@
     return "filled";
   };
 
-  // Called by wong with the verification code the user chose for the code
-  // field focused last (ADR 0049). The same live origin check as every
-  // fill; the field must still be a visible, fillable code field, and the
-  // code must fit its maxlength.
+  /**
+   * Called by wong with the verification code the user chose for the code
+   * field focused last (ADR 0049). The same live origin check as every
+   * fill; the field must still be a visible, fillable code field, and the
+   * code must fit its maxlength.
+   */
   window.wongPasswordsFillCode = (expectedOrigin, expectedTop, code) => {
     if (!originsHold(expectedOrigin, expectedTop)) {
       return "origin changed";
@@ -730,6 +795,7 @@
   const LATE_FORM_CHECKS_MS = [1000, 3000];
   let loginFormReported = false;
 
+  /** The origin of `address` resolved against the page, or "null". */
   function originOf(address) {
     try {
       return new URL(address, location.href).origin;
@@ -738,18 +804,22 @@
     }
   }
 
+  /** Where the form of `field` posts (`formAction`). */
   function formActionOf(field) {
     return formAction(field.form);
   }
 
-  // The login form auto-fill would use: the first fillable password field
-  // that does not take a new password, and its user name field.
+  /**
+   * The login form auto-fill would use: the first fillable password field
+   * that does not take a new password, and its user name field.
+   */
   function loginFormTarget() {
     const inputs = Array.from(document.querySelectorAll("input"));
     const password = fillablePasswordFields(inputs).find((input) => !isNewPasswordField(input));
     return password ? { password, username: usernameFor(password, true) } : null;
   }
 
+  /** Tells wong, once and from the top frame only, that the page has a login form. */
   function reportLoginForm() {
     if (loginFormReported || !CAPTURE_ENABLED || !IS_TOP) {
       return;
@@ -771,12 +841,14 @@
     }, true);
   }
 
-  // After an auto-fill, the password is taken back out of the field if
-  // the form is pointed at another origin before it is sent: its action
-  // changing, or a submit button with a formaction elsewhere. This covers
-  // markup without script (an injected form or button); a script of the
-  // page's own origin can read the field anyway, which is the accepted
-  // risk of opt-in auto-fill (ADR 0048, "Phase 2").
+  /**
+   * After an auto-fill, the password is taken back out of the field if
+   * the form is pointed at another origin before it is sent: its action
+   * changing, or a submit button with a formaction elsewhere. This covers
+   * markup without script (an injected form or button); a script of the
+   * page's own origin can read the field anyway, which is the accepted
+   * risk of opt-in auto-fill (ADR 0048, "Phase 2").
+   */
   function guardAutoFilled(field) {
     const form = field.form;
     if (!form) {
@@ -795,10 +867,12 @@
     addListenerTo.call(form, "submit", (event) => clearIfElsewhere(event.submitter), true);
   }
 
-  // Called by wong, in the main frame only, with the one login it chose to
-  // auto-fill. Checks again, live: the top document's origin, the form
-  // posting to this origin, and the fields still empty (or the user name
-  // already the same), so nothing the user typed is overwritten.
+  /**
+   * Called by wong, in the main frame only, with the one login it chose to
+   * auto-fill. Checks again, live: the top document's origin, the form
+   * posting to this origin, and the fields still empty (or the user name
+   * already the same), so nothing the user typed is overwritten.
+   */
   window.wongPasswordsAutoFill = (expectedOrigin, username, password) => {
     if (!IS_TOP || !originsHold(expectedOrigin, expectedOrigin)) {
       return "origin changed";

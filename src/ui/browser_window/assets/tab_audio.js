@@ -27,15 +27,30 @@
   let tabMuted = false;
   let reportedAudible = false;
 
+  /**
+   * Every media element in the document (not in shadow roots; see the
+   * known limits above).
+   * @returns {HTMLMediaElement[]}
+   */
   const mediaElements = () => Array.from(document.querySelectorAll("audio, video"));
 
-  // Audible as the page meant it: an element wong muted still counts.
+  /**
+   * Whether `element` makes sound as the page meant it: an element wong
+   * muted still counts, so the speaker stays while the tab is muted.
+   * @param {HTMLMediaElement} element
+   * @returns {boolean}
+   */
   const isAudible = (element) =>
     !element.paused &&
     !element.ended &&
     element.volume > 0 &&
     (!element.muted || mutedByWong.has(element));
 
+  /**
+   * Brings one element in line with the tab's mute state, remembering
+   * which elements wong muted so unmuting leaves the page's own alone.
+   * @param {HTMLMediaElement} element
+   */
   const applyMute = (element) => {
     if (tabMuted && !element.muted) {
       mutedByWong.add(element);
@@ -46,6 +61,10 @@
     }
   };
 
+  /**
+   * Applies the tab's mute state to every media element of the frame.
+   * @param {boolean} muted
+   */
   const setMuted = (muted) => {
     if (muted === tabMuted) {
       return;
@@ -54,7 +73,11 @@
     mediaElements().forEach(applyMute);
   };
 
-  // Every report is answered with the tab's current mute state.
+  /**
+   * Reports whether the frame is audible. Every report is answered with
+   * the tab's current mute state, which is applied at once.
+   * @param {boolean} audible
+   */
   const send = (audible) => {
     reportedAudible = audible;
     watchWhileAudible();
@@ -64,8 +87,13 @@
       .catch(() => {});
   };
 
+  /**
+   * Whether any media element of the frame is audible now.
+   * @returns {boolean}
+   */
   const isFrameAudible = () => mediaElements().some(isAudible);
 
+  /** Reports the frame's sound only when it differs from the last report. */
   const reportIfChanged = () => {
     const audible = isFrameAudible();
     if (audible !== reportedAudible) {
@@ -79,6 +107,7 @@
   // a silent frame runs no timer.
   const RECHECK_MILLISECONDS = 2000;
   let recheckTimer = 0;
+  /** Starts the recheck timer while audible and stops it once silent. */
   const watchWhileAudible = () => {
     if (reportedAudible && !recheckTimer) {
       recheckTimer = setInterval(reportIfChanged, RECHECK_MILLISECONDS);
@@ -133,6 +162,7 @@
   // later resume only what wong paused, so media the page or the user
   // paused stays paused.
   const pausedByWong = new WeakSet();
+  /** Pauses every playing media element and remembers which. */
   globalThis.wongPauseMedia = () => {
     for (const element of mediaElements()) {
       if (!element.paused) {
@@ -141,6 +171,7 @@
       }
     }
   };
+  /** Plays again only the elements `wongPauseMedia` paused. */
   globalThis.wongResumeMedia = () => {
     for (const element of mediaElements()) {
       if (pausedByWong.has(element)) {

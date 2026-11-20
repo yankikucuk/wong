@@ -51,6 +51,7 @@
   // matches.
   const openDepth = 1;
 
+  /** A new element with an optional class and text (never markup). */
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -58,6 +59,7 @@
     return node;
   };
 
+  /** A string, number, boolean or null, coloured by its type. */
   const scalar = (value) => {
     if (value === null) return element("span", "json-null", "null");
     switch (typeof value) {
@@ -72,17 +74,21 @@
     }
   };
 
-  // Brackets, colons and commas: present, but quieter than the data.
+  /** Brackets, colons and commas: present, but quieter than the data. */
   const punctuation = (marks) => element("span", "json-punctuation", marks);
 
-  // One line: an optional key, then the value (a scalar, or a collapsible
-  // block for objects and arrays).
-  // Clicking a key copies its path (`nested.list[0].name`).
+  /**
+   * The path of `key` under `parentPath` (`nested.list[0].name`), which
+   * clicking a key copies. Keys that are no identifier are quoted.
+   */
   const pathOf = (parentPath, key) => {
     if (key === undefined) return parentPath;
     if (typeof key === "number") return `${parentPath}[${key}]`;
     return /^[A-Za-z_$][\w$]*$/.test(key) ? (parentPath ? `${parentPath}.${key}` : key) : `${parentPath}[${JSON.stringify(key)}]`;
   };
+  // The pending hiding of the toast, replaced by each new copy.
+  let toastTimer;
+  /** Copies `textToCopy` to the clipboard and says so in the toast. */
   const copy = (textToCopy) => {
     const holder = element("textarea", "", textToCopy);
     document.body.append(holder);
@@ -91,8 +97,15 @@
     holder.remove();
     toast.textContent = settings.copied;
     toast.hidden = false;
-    setTimeout(() => { toast.hidden = true; }, 1200);
+    // A second copy within the time keeps the toast up for the full time
+    // again, instead of the first copy's timer hiding it early.
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 1200);
   };
+  /**
+   * One line: an optional key, then the value (a scalar, or a collapsible
+   * block for objects and arrays, open up to `openDepth`).
+   */
   const entry = (key, value, depth, isLast, parentPath = "") => {
     const comma = isLast ? "" : ",";
     const isCollection = value !== null && typeof value === "object";
@@ -169,6 +182,7 @@
   // refuses inline style elements (the viewer then showed unstyled), but
   // not style sheets made by script. The element is the fallback where
   // constructed sheets are missing.
+  /** Adopts the style rules into the document. */
   const applyStyle = () => {
     try {
       const sheet = new CSSStyleSheet();
@@ -181,6 +195,7 @@
 
   // The classes the shared sheet styles: the page base on the body, and
   // a private window's tint on the root element.
+  /** Marks the document for the shared sheet. */
   const showAsWongPage = () => {
     document.body.classList.add("wong-page", "wong-json");
     if (settings.private) document.documentElement.classList.add("private");
@@ -210,6 +225,7 @@
   // assistive technology reads.
   filter.placeholder = settings.filterHint;
   filter.setAttribute("aria-label", settings.filter);
+  /** Shows only the lines that match the filter's text. */
   const applyFilter = () => {
     const needle = filter.value.trim().toLowerCase();
     const visit = (node) => {
@@ -241,6 +257,7 @@
 
   // How much the document holds at its top level: "33 keys" for an
   // object, "12 items" for an array, nothing for a single value.
+  /** The top level's size as a label (see above). */
   const sizeLabel = (value) => {
     if (value === null || typeof value !== "object") return "";
     const count = Array.isArray(value) ? value.length : Object.keys(value).length;
@@ -251,6 +268,7 @@
   const toolbar = element("div", "json-toolbar");
   const formattedButton = element("button", "", settings.formatted);
   const rawButton = element("button", "", settings.raw);
+  /** Shows the tree (`formatted`) or the raw text. */
   const show = (formatted) => {
     tree.hidden = !formatted;
     rawView.hidden = formatted;
