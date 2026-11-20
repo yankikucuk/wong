@@ -9,9 +9,16 @@ shortcuts.
 
 Status: feature complete for daily use, not yet distributed. Tabs (on top
 or in a sidebar, your choice), address field, back / forward / reload,
-private windows, English and Turkish interface, built-in tracker and ad
-blocking, history and bookmarks, downloads, a reader view and web
-extensions.
+private windows, workspaces, containers, English and Turkish interface,
+built-in content blocking by category, history and bookmarks, downloads,
+a reader view, a password manager with two-step verification codes and
+web extensions.
+
+New here? [Project layout](#project-layout) says where everything lives,
+[Build and run](#build-and-run) and [Testing](#testing) how to work on
+it, and [Architecture decisions](#architecture-decisions) why it is
+built the way it is. The sections in between describe each feature as
+the user meets it.
 
 ## Local files, JSON, images and media
 
@@ -496,7 +503,12 @@ shows the window's next workspace that still has tabs; the window closes
 only when none has. Choose the layout in **View > Tabs on Top** or **View > Tabs in Sidebar**; every
 open window switches at once and the choice is remembered. Links opened with
 ⌘-click or the middle mouse button go to a background tab next to the current
-one; links that ask for a new window open as a new tab.
+one; links that ask for a new window open as a new tab. This also holds
+for links a page follows in its own script (`location.href = …` or
+`window.open(…)` in answer to the click), which WebKit reports without
+the modifier: a script navigation from the clicked page within a second
+of a ⌘-click or middle-click opens in a background tab, as in Chrome and
+Firefox (`model::modified_click`).
 
 **Pinned tabs:** right-click a tab (or use the Window menu) and choose
 Pin Tab. Pinned tabs stay at the start of the tab list and are compact:
@@ -1044,25 +1056,111 @@ are their data and are not in the theme files. See
 ## Requirements
 
 - macOS 27 or later
-- Rust (stable, edition 2024) and Xcode command line tools
+- Rust, stable, with edition 2024 support (1.85 or later)
+- Xcode command line tools (`codesign`, `notarytool`, the Swift
+  compiler for the icon script and the YouTube ads release check)
+
+The crate has no build script and no generated sources: `Cargo.toml`
+lists the `objc2` bindings, `rusqlite` (history and bookmarks),
+`security-framework` (the Keychain), `serde` / `serde_json` and
+`roxmltree` (live folders' feeds). The filter lists, the page scripts
+and style sheets, the `wong://` pages and the Readability script are
+compiled into the binary with `include_str!`.
 
 ## Build and run
 
 ```sh
-cargo run                    # opens an empty window
+cargo run                    # opens wong: the saved session, or a new window
 cargo run -- apple.com       # opens the given address or search text
 cargo run -- a.com b.org     # one tab per address
-cargo test                   # unit tests (model, services, localization: about 950)
-cargo clippy -- -D warnings  # lint
-cargo fmt                    # format
+cargo run -- notes.html      # opens a local file
+cargo build --release        # the release binary only (scripts/bundle.sh makes the app)
 ```
+
+`cargo run` starts the bare binary, which uses the same data folder as
+an installed wong (`~/Library/Application Support/wong/`: session,
+history and bookmarks, extensions, updated filter lists). Passwords are
+kept apart: a debug build stores them under a Keychain service of its
+own (see [Debug-only test hooks](#debug-only-test-hooks)). macOS asks
+for camera, microphone and location on behalf of Terminal when wong runs
+this way; try those prompts with the packaged app.
+
+## Testing
+
+```sh
+cargo test                   # every unit test (about a thousand)
+cargo test model::passwords  # one module's tests
+cargo clippy -- -D warnings  # lint
+cargo fmt --check            # formatting
+```
+
+Tests live next to the code they test, in `#[cfg(test)] mod tests`
+blocks; there is no `tests/` folder. Most are in `src/model/` (pure
+rules with no AppKit) and `src/services/` (storage, conversion,
+parsing); `src/ui/` tests cover what runs without a window (design
+tokens against the CSS, the theme files, Settings' pane list, extension
+rules, error and JSON pages), and `src/localization/` tests the language
+choice. A missing translation does not compile at all (ADR 0003). Some
+tests guard the repository itself: every bundled filter list must still
+convert within WebKit's limits and carry the title wong expects, no
+colour value may appear outside `src/ui/design/theme/`, and
+`wong-pages.css` must declare every colour the theme files hold.
+
+Windows, menus and real WebKit pages are not exercised by `cargo test`.
+Those were checked by hand or with temporary hooks during each round;
+what has not been tried yet is listed in
+[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md). Two checks run by hand
+before a release:
+
+- `scripts/update-filter-lists.sh`, then `cargo test`, to refresh the
+  bundled lists ([`filter-lists/README.md`](filter-lists/README.md));
+- `scripts/youtube-ads-check/run.sh`, which loads real youtube.com pages
+  with the "YouTube ads" category
+  ([`scripts/youtube-ads-check/README.md`](scripts/youtube-ads-check/README.md)).
+
+### Debug-only test hooks
+
+Debug builds (`cargo build`, `cargo run`, `cargo test`) accept a few
+launch arguments and environment variables so a test run can reach
+paths that otherwise need the owner's Touch ID, the system's panels or
+the network. Each one is behind `#[cfg(debug_assertions)]`; release
+builds, which `scripts/bundle.sh` makes, contain none of them. Switches
+(arguments starting with `-`) and their values are never taken as
+addresses to open (`model::launch_arguments`).
+
+| Hook | Effect | Where |
+|------|--------|-------|
+| `--wong-test-authenticator` | the password lock says yes without a prompt and logs each request | `services/passwords/authenticator.rs` |
+| `--wong-test-authenticator-refuse-file=<file>` | while `<file>` exists, the lock refuses, as a cancelled Touch ID would | `services/passwords/authenticator.rs` |
+| `--wong-test-panel-answer=<file>` | Settings > Passwords' import and export panels and the QR picture panel are not shown; the path written in `<file>` is the answer (empty: cancelled) | `ui/settings_window/passwords_pane.rs` |
+| `--wong-test-trust-certificate=<SHA-256>` | accepts exactly that certificate, from `127.0.0.1` or `localhost` only, for a local https test page | `services/test_certificate.rs` |
+| `--wong-test-filter-list-base=https://127.0.0.1:<port>/` | Update Lists fetches from a local https test server (other hosts are ignored) | `services/content_blocking/updater.rs` |
+| `WONG_CRASH_JOURNAL_DIR=<folder>` | the crash journal writes there instead of `~/Library/Logs/wong/` | `services/crash_journal.rs` |
+| `WONG_CRASH_JOURNAL_SELF_TEST=1` | panics a few seconds after launch to check the crash journal end to end | `services/crash_journal.rs` |
+
+Debug builds also keep their logins under the Keychain service
+`com.playerberry.wong.passwords.dev.<executable name>` with the
+Keychain's own prompts switched off, so a test binary never meets the
+real logins or puts a system dialog on screen, and they print short
+traces (auto-fill decisions, the YouTube script's user scripts) to
+standard error. See
+[ADR 0048](docs/adr/0048-password-manager.md), "Testing without the
+owner's Touch ID or Keychain prompts".
 
 ## Packaging and distribution
 
 ```sh
 scripts/bundle.sh                                  # dist/wong.app + dist/wong-<version>.dmg
 WONG_NOTARY_PROFILE=wong-notary scripts/bundle.sh  # also notarize and staple
+WONG_SIGNING_IDENTITY="Developer ID Application: …" scripts/bundle.sh  # pick the signing identity
 ```
+
+The script builds the release binary, assembles `dist/wong.app` from
+`packaging/` (the version comes from `Cargo.toml`, the build number is
+the commit count), makes `AppIcon.icns` from `assets/app-icon.png`,
+copies the filter lists' README, licences and the GPL-3.0 list beside
+the binary, signs with the hardened runtime and
+`packaging/wong.entitlements`, and makes a ULFO disk image.
 
 Releases for other people need a **Developer ID Application** certificate in
 the keychain and a notarization profile, created once with:
@@ -1071,9 +1169,13 @@ the keychain and a notarization profile, created once with:
 xcrun notarytool store-credentials wong-notary --apple-id <apple id> --team-id <team id>
 ```
 
-Without a Developer ID certificate the script signs with Apple Development
-and says the app runs on this Mac only. Bundle identifier:
+Without `WONG_SIGNING_IDENTITY` the script uses the first Developer ID
+Application identity in the keychain. Without one it signs with Apple
+Development and says the app runs on this Mac only. Bundle identifier:
 `com.playerberry.wong`.
+
+The app icon is generated once from the logo with
+`swift scripts/make-app-icon.swift assets/wong-logo-source.png assets/app-icon.png`.
 
 ## Keyboard shortcuts
 
@@ -1180,6 +1282,7 @@ src/
     new_tab_page.rs          what the new tab page shows, and the Mac's clock format (tested)
     option_preview.rs        the shapes of Settings' choice tile previews (tested)
     page_menu.rs             what a page's context menu offers for what was clicked (tested)
+    modified_click.rs        when a script-followed link after a ⌘-click or middle-click opens in a background tab (tested)
     page_share.rs            what Share hands to the macOS share picker (tested)
     page_source.rs           View Page Source: reading and rendering a page's source (tested)
     passwords/               the password manager's rules (ADR 0048, all tested): origins and punycode,
@@ -1311,6 +1414,7 @@ src/
       workspace_swipe.rs     two-finger swipes over the sidebar
       split_view.rs          up to four tabs side by side
       glance.rs              link previews over the page (⌥-click)
+      modified_clicks.rs     remembers the last ⌘-click or middle-click on a page, for links its script opens
       address_suggestions.rs the suggestion list, in the palette or under the field
       page_dialogs.rs        JavaScript alert, confirm and prompt as sheets
       page_menu.rs           the page context menu: the web view class, wong's items
@@ -1332,6 +1436,7 @@ src/
       panes.rs               the panes, sidebar groups and back/forward history (tested)
       *_pane.rs              one file per pane's sections (new_tab_pane: Tabs > New Tab Page)
       form.rs                row helpers the panes share
+      blocking_rows.rs       Settings > Privacy's content blocking card: categories, filter lists, Update Lists
     welcome_window.rs        the first-launch tour
     verification_codes.rs    adding and importing verification codes: QR, setup key, Google export (ADR 0049)
     extensions/              web extensions on WebKit's WKWebExtension API
@@ -1400,6 +1505,13 @@ docs/adr/                    architecture decisions
 
 ## Architecture decisions
 
+Each decision has a record in [`docs/adr/`](docs/adr/) with its date,
+status, context and consequences. Records are not rewritten when the
+code changes later: a dated "Later changes" section at the end says what
+is current and where. "Decision N" in the records and in code comments
+refers to the owner's numbered project decisions, which are kept outside
+the repository; each record says what was decided.
+
 - [0001: Native AppKit and WKWebView from Rust](docs/adr/0001-native-appkit-from-rust.md)
 - [0002: Tabs in two layouts](docs/adr/0002-tabs-in-two-layouts.md)
 - [0003: Localization in Rust](docs/adr/0003-localization-in-rust.md)
@@ -1420,7 +1532,7 @@ docs/adr/                    architecture decisions
 - [0018: Boosts and Zaps](docs/adr/0018-boosts-and-zaps.md)
 - [0019: Shortcut editor](docs/adr/0019-shortcut-editor.md)
 - [0020: GitHub sign-in for live folders](docs/adr/0020-github-sign-in.md)
-- [0021: Essentials](docs/adr/0021-essentials.md)
+- [0021: Essentials and pinned tab homes](docs/adr/0021-essentials.md)
 - [0022: Commands from the address field](docs/adr/0022-command-palette.md)
 - [0023: Workspace themes](docs/adr/0023-workspace-themes.md)
 - [0024: Library panel](docs/adr/0024-library-panel.md)
@@ -1441,13 +1553,14 @@ docs/adr/                    architecture decisions
 - [0039: Search shortcuts](docs/adr/0039-search-shortcuts.md)
 - [0040: The LookAway-derived design system](docs/adr/0040-lookaway-design-system.md)
 - [0041: The pages redesign](docs/adr/0041-wong-pages-redesign.md)
-- [0044: Extension glue for MV2 (and MV3) extensions](docs/adr/0044-extension-glue.md)
-- [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
 - [0042: Transient surfaces](docs/adr/0042-transient-surfaces.md)
+- [0043: wong's own dialogs](docs/adr/0043-own-dialogs.md)
+- [0044: Extension glue for MV2 (and MV3) extensions](docs/adr/0044-extension-glue.md)
 - [0045: One file per colour mode](docs/adr/0045-one-file-per-colour-mode.md)
 - [0046: A temporary crash journal](docs/adr/0046-temporary-crash-journal.md)
 - [0047: MV3 service workers run as background pages](docs/adr/0047-service-worker-as-page.md)
 - [0048: A built-in password manager, phases 1 and 2](docs/adr/0048-password-manager.md)
+- [0049: Two-step verification codes, and what wong says about passkeys](docs/adr/0049-verification-codes-and-passkeys.md)
 - [0050: Content blocking by category, and a user-started list update](docs/adr/0050-blocking-categories.md)
 - [0051: A "YouTube ads" category with its own rules and page script](docs/adr/0051-youtube-ads.md)
 
@@ -1459,3 +1572,14 @@ Known issues are listed in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
   lists, GPL-3.0 or CC BY-SA 3.0 (EasyList Cookie's header: CC BY 3.0);
   AdGuard Turkish, GPL-3.0 — see [`filter-lists/README.md`](filter-lists/README.md).
 - Mozilla Readability 0.6.0, Apache-2.0 — see [`src/services/reader/vendor/LICENSE.md`](src/services/reader/vendor/LICENSE.md).
+- The common-password list behind the "weak password" hint
+  (`src/model/passwords/common-passwords.txt`): the first 3,000 distinct
+  entries, lower-cased, of SecLists'
+  `xato-net-10-million-passwords-10000.txt` (MIT licence; the data is
+  Mark Burnett's password set, released to the public domain) — see
+  [ADR 0048](docs/adr/0048-password-manager.md), "Weak and reused
+  passwords".
+- The "YouTube ads" rules and page script are wong's own
+  (`src/services/content_blocking/youtube_ads/`, [ADR 0051](docs/adr/0051-youtube-ads.md)).
+- The Rust crates in `Cargo.toml` and `Cargo.lock`, under their own
+  licences.
