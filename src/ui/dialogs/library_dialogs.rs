@@ -159,14 +159,10 @@ fn start_of_today() -> i64 {
 fn folder_picker(mtm: MainThreadMarker) -> Retained<NSPopUpButton> {
     let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::AddBookmarkTopLevel)));
+    // Folders may share a name; each keeps its own item and tag.
     for (id, depth, title) in with_library(Library::folders).unwrap_or_default() {
-        popup.addItemWithTitle(&NSString::from_str(&format!(
-            "{}{title}",
-            "    ".repeat(depth + 1)
-        )));
-        if let Some(item) = popup.lastItem() {
-            item.setTag(id as isize);
-        }
+        let indented = format!("{}{title}", "    ".repeat(depth + 1));
+        popup::add_item(&popup, &indented).setTag(id as isize);
     }
     popup
 }
@@ -179,20 +175,12 @@ pub(crate) fn form(rows: &[(Text, Retained<NSView>)], mtm: MainThreadMarker) -> 
     form_with_widths(rows, DIALOG_LABEL_WIDTH, DIALOG_CONTROL_WIDTH, mtm)
 }
 
-/// [`form`] with labels at least `label_width` wide, for a dialog whose
-/// labels need more room than a name and a colour (the proxy dialog's
-/// "User name:", "Kullanıcı adı:").
-pub(crate) fn form_with_label_width(
-    rows: &[(Text, Retained<NSView>)],
-    label_width: f64,
-    mtm: MainThreadMarker,
-) -> Retained<NSView> {
-    form_with_widths(rows, label_width, DIALOG_CONTROL_WIDTH, mtm)
-}
-
 /// [`form`] with labels at least `label_width` wide and every control
-/// `control_width` wide (a dialog with an icon grid is as wide as the
-/// grid, and its fields and pop-ups line up with it).
+/// `control_width` wide: the width the dialog built its fields and
+/// pop-ups at (a dialog with an icon grid is as wide as the grid, and its
+/// fields and pop-ups line up with it). A control that was built at
+/// another width would get two required widths, one of which AppKit
+/// breaks.
 ///
 /// The label column is as wide as its widest label when that is more
 /// than `label_width`, so a longer translation ("Kapsayıcı:") is never
@@ -293,13 +281,10 @@ pub fn run_import_bookmarks(mtm: MainThreadMarker) {
     panel.setCanChooseFiles(true);
     panel.setCanChooseDirectories(false);
     panel.setAllowsMultipleSelection(false);
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return;
-    }
-    let Some(path) = panel.URL().and_then(|url| url.path()) else {
+    let Some(path) = super::run_panel(&panel) else {
         return;
     };
-    let contents = std::fs::read(path.to_string()).unwrap_or_default();
+    let contents = std::fs::read(path).unwrap_or_default();
     let nodes = bookmarks_html::parse(&String::from_utf8_lossy(&contents));
     let folder = text(Text::ImportedFolderName);
     let added = if nodes
@@ -333,13 +318,10 @@ pub fn run_export_bookmarks(mtm: MainThreadMarker) {
     let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
     panel.setNameFieldStringValue(&NSString::from_str(text(Text::ExportFileName)));
     panel.setCanCreateDirectories(true);
-    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-        return;
-    }
-    let Some(path) = panel.URL().and_then(|url| url.path()) else {
+    let Some(path) = super::run_panel(&panel) else {
         return;
     };
-    if let Err(error) = std::fs::write(path.to_string(), bookmarks_html::render(&tree)) {
+    if let Err(error) = std::fs::write(path, bookmarks_html::render(&tree)) {
         eprintln!("wong: could not export bookmarks: {error}");
     }
 }

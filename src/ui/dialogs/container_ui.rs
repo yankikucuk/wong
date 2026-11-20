@@ -6,7 +6,7 @@
 
 use objc2::Message;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSColor, NSImage, NSImageSymbolConfiguration, NSMenuItem, NSPopUpButton};
+use objc2_app_kit::{NSColor, NSImage, NSImageSymbolConfiguration, NSPopUpButton};
 use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize, NSString};
 
 use crate::localization::{Text, text};
@@ -35,6 +35,7 @@ pub fn color(name: &str) -> Retained<NSColor> {
     }
 }
 
+/// The name of one of [`COLORS`] in the interface language.
 fn color_label(name: &str) -> Text {
     match name {
         "turquoise" => Text::ColorTurquoise,
@@ -122,8 +123,10 @@ fn centred(image: &NSImage, side: f64) -> Retained<NSImage> {
 }
 
 /// A pop-up listing "None (shared cookies)" and every container, with
-/// `selected` (a container id, or empty) chosen. Item tags index
-/// `containers` plus one (0 is "None").
+/// `selected` (a container id, or empty) chosen. An item's position is
+/// its container's place in `containers` plus one (0 is "None").
+/// Containers may share a name, so each is added as an item of its own
+/// (`popup::add_item`).
 pub fn container_picker(
     containers: &[Container],
     selected: &str,
@@ -131,13 +134,8 @@ pub fn container_picker(
 ) -> Retained<NSPopUpButton> {
     let popup = popup::fitting_popup(mtm);
     popup.addItemWithTitle(&NSString::from_str(text(Text::ContainerNone)));
-    if let Some(menu) = popup.menu() {
-        for container in containers {
-            let item = NSMenuItem::new(mtm);
-            item.setTitle(&NSString::from_str(&container.name));
-            item.setImage(Some(&mark(container)));
-            menu.addItem(&item);
-        }
+    for container in containers {
+        popup::add_item(&popup, &container.name).setImage(Some(&mark(container)));
     }
     let index = containers
         .iter()
@@ -168,13 +166,8 @@ pub fn color_picker(
     if with_none {
         popup.addItemWithTitle(&NSString::from_str(text(Text::ColorNone)));
     }
-    if let Some(menu) = popup.menu() {
-        for name in COLORS {
-            let item = NSMenuItem::new(mtm);
-            item.setTitle(&NSString::from_str(text(color_label(name))));
-            item.setImage(Some(&dot(name)));
-            menu.addItem(&item);
-        }
+    for name in COLORS {
+        popup::add_item(&popup, text(color_label(name))).setImage(Some(&dot(name)));
     }
     let offset = usize::from(with_none);
     let index = COLORS

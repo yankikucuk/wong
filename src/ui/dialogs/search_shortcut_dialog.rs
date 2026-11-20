@@ -25,11 +25,10 @@ use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
 use crate::ui::dialogs::container_ui;
-use crate::ui::dialogs::library_dialogs::form_with_label_width;
+use crate::ui::dialogs::library_dialogs::form_with_widths;
 use crate::ui::dialogs::search_engine_dialog;
 
-/// How wide the fields are (`library_dialogs::form` gives every control
-/// of a form this width).
+/// How wide the fields, the pop-up and the list of containers are.
 const FIELD_WIDTH: f64 = 300.0;
 
 /// Room for the longest label, Turkish "Kullanıldığı yer:".
@@ -73,6 +72,7 @@ define_class!(
 );
 
 impl ScopeWatcher {
+    /// A watcher that dims `switches` and the `rows` they stand in.
     fn new(
         switches: Vec<Retained<NSButton>>,
         rows: Vec<Retained<NSView>>,
@@ -82,6 +82,8 @@ impl ScopeWatcher {
         unsafe { msg_send![super(this), init] }
     }
 
+    /// Enables the switches when `enabled`, dims them and their rows
+    /// otherwise.
     fn dim_unless(&self, enabled: bool) {
         for switch in &self.ivars().switches {
             switch.setEnabled(enabled);
@@ -141,7 +143,7 @@ pub fn ask(
         scope_popup.setAction(Some(sel!(scopeChanged:)));
     }
     let scope_view = dialog::popup(&scope_popup, FIELD_WIDTH, mtm);
-    let accessory = form_with_label_width(
+    let accessory = form_with_widths(
         &[
             (Text::SearchEngineName, name.surface),
             (Text::SearchShortcutTrigger, trigger.surface),
@@ -150,6 +152,7 @@ pub fn ask(
             (Text::SearchShortcutScopeList, choices_view),
         ],
         LABEL_WIDTH,
+        FIELD_WIDTH,
         mtm,
     );
     let confirmed = Dialog::titled(title)

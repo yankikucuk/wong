@@ -17,7 +17,7 @@ use crate::model::passwords::matching::subdomains_allowed;
 use crate::model::passwords::secret::Secret;
 use crate::ui::design::dialog_window::{ButtonRole, Dialog, DialogIcon};
 use crate::ui::design::{dialog, popup};
-use crate::ui::dialogs::library_dialogs::form_with_label_width;
+use crate::ui::dialogs::library_dialogs::form_with_widths;
 
 /// How wide the fields are.
 const FIELD_WIDTH: f64 = 280.0;
@@ -62,7 +62,7 @@ pub fn edit(
     subdomains.setEnabled(subdomains_allowed(&login.origin));
     let (auto_fill_row, auto_fill) =
         dialog::switch_row(text(Text::PasswordEditAutoFillSwitch), login.auto_fill, mtm);
-    let accessory = form_with_label_width(
+    let accessory = form_with_widths(
         &[
             (Text::PasswordEditUsername, username.surface),
             (Text::PasswordEditPassword, secret.surface),
@@ -71,6 +71,7 @@ pub fn edit(
             (Text::PasswordEditAutoFill, auto_fill_row),
         ],
         LABEL_WIDTH,
+        FIELD_WIDTH,
         mtm,
     );
     let message = problem.map_or(text(Text::PasswordEditNote), text);
@@ -151,24 +152,25 @@ pub fn ask_import(
     mtm: MainThreadMarker,
 ) -> Option<ImportTarget> {
     let picker = popup::fitting_popup(mtm);
+    // Containers may share a name; each keeps its own item, so the
+    // position read back is the place chosen.
     for choice in choices {
-        picker.addItemWithTitle(&NSString::from_str(&choice.name));
+        popup::add_item(&picker, &choice.name);
     }
     picker.selectItemAtIndex(0);
     let picker_view = dialog::popup(&picker, FIELD_WIDTH, mtm);
-    let accessory =
-        form_with_label_width(&[(Text::PasswordImportInto, picker_view)], LABEL_WIDTH, mtm);
+    let accessory = form_with_widths(
+        &[(Text::PasswordImportInto, picker_view)],
+        LABEL_WIDTH,
+        FIELD_WIDTH,
+        mtm,
+    );
     let mut message = text(Text::PasswordImportSummary).replace("{count}", &importable.to_string());
-    for (count, sentence) in [
+    let code_lines = counted_lines(&[
         (codes.codes, Text::PasswordImportCodes),
         (codes.short, Text::PasswordImportShortCodes),
-    ] {
-        if count > 0 {
-            message.push('\n');
-            message.push_str(&text(sentence).replace("{count}", &count.to_string()));
-        }
-    }
-    for line in skipped_lines(skipped) {
+    ]);
+    for line in code_lines.into_iter().chain(skipped_lines(skipped)) {
         message.push('\n');
         message.push_str(&line);
     }
@@ -189,6 +191,7 @@ pub fn ask_import(
     chosen_target(&picker, choices)
 }
 
+/// The place an [`ask_import`] pop-up shows.
 fn chosen_target(picker: &NSPopUpButton, choices: &[TargetChoice]) -> Option<ImportTarget> {
     usize::try_from(picker.indexOfSelectedItem())
         .ok()
@@ -198,7 +201,7 @@ fn chosen_target(picker: &NSPopUpButton, choices: &[TargetChoice]) -> Option<Imp
 
 /// One sentence per kind of entry an export held that is not imported.
 fn skipped_lines(skipped: &SkipCounts) -> Vec<String> {
-    [
+    counted_lines(&[
         (skipped.not_login, Text::PasswordImportSkippedNotLogin),
         (skipped.no_https_address, Text::PasswordImportSkippedNoHttps),
         (skipped.no_password, Text::PasswordImportSkippedNoPassword),
@@ -208,26 +211,30 @@ fn skipped_lines(skipped: &SkipCounts) -> Vec<String> {
         ),
         (skipped.bad_username, Text::PasswordImportSkippedBadUsername),
         (skipped.code_refused, Text::PasswordImportSkippedCode),
-    ]
-    .into_iter()
-    .filter(|(count, _)| *count > 0)
-    .map(|(count, sentence)| text(sentence).replace("{count}", &count.to_string()))
-    .collect()
+    ])
+}
+
+/// Each `(count, sentence)` whose count is not zero, as its sentence with
+/// the count put in.
+fn counted_lines(counts: &[(usize, Text)]) -> Vec<String> {
+    counts
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, sentence)| text(*sentence).replace("{count}", &count.to_string()))
+        .collect()
 }
 
 /// What an import did, with the warning to delete the export. `true` when
 /// the user chose to move the file to the Trash.
 pub fn tell_imported(saved: usize, plan: &ImportPlan, failed: bool, mtm: MainThreadMarker) -> bool {
     let mut message = text(Text::PasswordImportDone).replace("{count}", &saved.to_string());
-    for (count, sentence) in [
+    for line in counted_lines(&[
         (plan.already_saved, Text::PasswordImportAlreadySaved),
         (plan.different_password, Text::PasswordImportDifferent),
         (plan.codes_left_out, Text::PasswordImportCodesLeftOut),
-    ] {
-        if count > 0 {
-            message.push('\n');
-            message.push_str(&text(sentence).replace("{count}", &count.to_string()));
-        }
+    ]) {
+        message.push('\n');
+        message.push_str(&line);
     }
     if failed {
         message.push('\n');

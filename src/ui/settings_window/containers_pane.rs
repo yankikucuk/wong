@@ -162,21 +162,17 @@ impl SettingsWindowController {
             self,
             mtm,
         );
-        if let Some(menu) = popup.menu() {
-            for proxy in &defined {
-                let item = objc2_app_kit::NSMenuItem::new(mtm);
-                let owner = match &proxy.container {
-                    Some(container) => {
-                        item.setImage(Some(&crate::ui::dialogs::container_ui::mark(container)));
-                        container.name.clone()
-                    }
-                    None => text(Text::SettingsSharedStore).to_string(),
-                };
-                item.setTitle(&NSString::from_str(&format!(
-                    "{owner} — {}",
-                    proxy.proxy.summary()
-                )));
-                menu.addItem(&item);
+        for proxy in &defined {
+            let owner = proxy.container.as_ref().map_or_else(
+                || text(Text::SettingsSharedStore).to_string(),
+                |container| container.name.clone(),
+            );
+            let item = crate::ui::design::popup::add_item(
+                &popup,
+                &format!("{owner} — {}", proxy.proxy.summary()),
+            );
+            if let Some(container) = &proxy.container {
+                item.setImage(Some(&crate::ui::dialogs::container_ui::mark(container)));
             }
         }
         popup.selectItemAtIndex(selected as isize);

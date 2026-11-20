@@ -20,7 +20,7 @@ use crate::model::passwords::secret::wipe_string;
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, palette, popup, space, type_size};
-use crate::ui::dialogs::library_dialogs::form_with_label_width;
+use crate::ui::dialogs::library_dialogs::form_with_widths;
 use crate::ui::dialogs::password_dialogs::shown_username;
 
 /// How wide the fields are.
@@ -42,6 +42,8 @@ pub enum CodeSource {
 }
 
 impl CodeSource {
+    /// The source's name in the pop-up; the typed source is named
+    /// `typed`, which differs between adding a code and importing.
     fn name(self, typed: Text) -> &'static str {
         match self {
             CodeSource::Typed => text(typed),
@@ -142,7 +144,7 @@ fn source_form(
     }
     picker.selectItemAtIndex(0);
     let typed = dialog::text_field("", None, FIELD_WIDTH, mtm);
-    let form = form_with_label_width(
+    let form = form_with_widths(
         &[
             (
                 Text::CodeAddSource,
@@ -151,16 +153,28 @@ fn source_form(
             (field_label, typed.surface.clone()),
         ],
         LABEL_WIDTH,
+        FIELD_WIDTH,
         mtm,
     );
     ((form, picker), typed)
 }
 
+/// The source a [`source_form`] pop-up shows; the typed one if none.
 fn chosen_source(picker: &NSPopUpButton, sources: &[CodeSource]) -> CodeSource {
     usize::try_from(picker.indexOfSelectedItem())
         .ok()
         .and_then(|index| sources.get(index).copied())
         .unwrap_or(CodeSource::Typed)
+}
+
+/// A code's issuer or account as the dialogs and Settings show it:
+/// "unknown" when the code did not name one.
+pub fn name_or_unknown(name: &str) -> &str {
+    if name.is_empty() {
+        text(Text::CodeUnknownName)
+    } else {
+        name
+    }
 }
 
 /// "6 digits every 30 s · SHA-1", or Steam's line.
@@ -184,17 +198,9 @@ pub fn confirm_code(
     tab: Option<&TabSource>,
     mtm: MainThreadMarker,
 ) -> bool {
-    let none = text(Text::CodeUnknownName);
-    let or_none = |name: &str| {
-        if name.is_empty() {
-            none.to_string()
-        } else {
-            name.to_string()
-        }
-    };
     let mut message = text(Text::CodeConfirmDetail)
-        .replace("{issuer}", &or_none(&entry.issuer))
-        .replace("{account}", &or_none(&entry.account))
+        .replace("{issuer}", name_or_unknown(&entry.issuer))
+        .replace("{account}", name_or_unknown(&entry.account))
         .replace("{summary}", &summary(&entry.parameters))
         .replace("{username}", &shown_username(&login.username))
         .replace("{host}", &login.origin.display_host());
@@ -343,8 +349,10 @@ pub fn ask_mapping(
         stack.addArrangedSubview(&label);
         let picker = popup::fitting_popup(mtm);
         picker.addItemWithTitle(&NSString::from_str(text(Text::CodeImportSkip)));
+        // Two logins can read the same (one site and user name in two
+        // containers); each keeps its own item, so a position is a login.
         for login in logins {
-            picker.addItemWithTitle(&NSString::from_str(&login_line(login)));
+            popup::add_item(&picker, &login_line(login));
         }
         let selected = line
             .choice
@@ -389,18 +397,11 @@ fn chosen_login(picker: &NSPopUpButton, logins: &[LoginMetadata]) -> Option<Logi
 
 /// "Issuer · account", with what the proposal needs from the user.
 fn mapping_label(line: &MappingLine<'_>) -> String {
-    let none = text(Text::CodeUnknownName);
-    let issuer = if line.entry.issuer.is_empty() {
-        none
-    } else {
-        &line.entry.issuer
-    };
-    let account = if line.entry.account.is_empty() {
-        none
-    } else {
-        &line.entry.account
-    };
-    let mut label = format!("{issuer} · {account}");
+    let mut label = format!(
+        "{} · {}",
+        name_or_unknown(&line.entry.issuer),
+        name_or_unknown(&line.entry.account)
+    );
     match line.proposal {
         Proposal::Ambiguous(_) => {
             label.push_str(" — ");

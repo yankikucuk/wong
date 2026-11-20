@@ -64,7 +64,7 @@ pub fn borderless_popup(
         ]
     };
     for title in titles {
-        popup.addItemWithTitle(&NSString::from_str(title));
+        add_item(&popup, title);
     }
     popup.selectItemAtIndex(selected as isize);
     style_borderless(&popup, NSTextAlignment::Right);
@@ -100,6 +100,23 @@ pub fn borderless_popup(
         );
     }
     (Retained::into_super(row), popup)
+}
+
+/// Adds an item titled `title` at the end of `popup`'s menu and returns
+/// it, for a picture or a tag.
+///
+/// `addItemWithTitle:` first removes any item that already has the
+/// title, which shifts the positions after it. Callers read a choice back
+/// by its position, and lists of things the user named (containers,
+/// logins, bookmark folders) can repeat a title, so every such list adds
+/// its items here instead.
+pub fn add_item(popup: &NSPopUpButton, title: &str) -> Retained<NSMenuItem> {
+    let item = NSMenuItem::new(popup.mtm());
+    item.setTitle(&NSString::from_str(title));
+    if let Some(menu) = popup.menu() {
+        menu.addItem(&item);
+    }
+    item
 }
 
 /// Draws `popup` the borderless way: no bezel, no arrows of its own (the

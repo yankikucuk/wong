@@ -17,9 +17,7 @@ use crate::localization::{Text, text};
 use crate::model::proxies::{ProxyDraft, ProxyKind, ProxyProblem};
 use crate::ui::design::dialog_window::{Dialog, DialogIcon};
 use crate::ui::design::{dialog, popup};
-use crate::ui::dialogs::library_dialogs::{
-    DIALOG_CONTROL_WIDTH as FIELD_WIDTH, form_with_label_width,
-};
+use crate::ui::dialogs::library_dialogs::{DIALOG_CONTROL_WIDTH as FIELD_WIDTH, form_with_widths};
 
 /// Room for the longest label, Turkish "Kullanıcı adı:".
 const LABEL_WIDTH: f64 = 100.0;
@@ -61,11 +59,13 @@ define_class!(
 );
 
 impl KindWatcher {
+    /// A watcher that dims `fields`.
     fn new(fields: Vec<Retained<NSTextField>>, mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(KindWatcherIvars { fields });
         unsafe { msg_send![super(this), init] }
     }
 
+    /// Enables the fields when `enabled`, dims them otherwise.
     fn dim_unless(&self, enabled: bool) {
         for field in &self.ivars().fields {
             field.setEnabled(enabled);
@@ -135,7 +135,7 @@ pub fn ask(
     }
 
     let kind_view = dialog::popup(&kind, FIELD_WIDTH, mtm);
-    let accessory = form_with_label_width(
+    let accessory = form_with_widths(
         &[
             (Text::ProxyType, kind_view),
             (Text::ProxyServer, host.surface),
@@ -146,6 +146,7 @@ pub fn ask(
             (Text::ProxyOnlyOverlayLabel, overlay_row),
         ],
         LABEL_WIDTH,
+        FIELD_WIDTH,
         mtm,
     );
     let first: &NSView = if typed.kind.is_some() {
@@ -200,6 +201,7 @@ fn picked_kind(popup: &NSPopUpButton) -> Option<ProxyKind> {
         .and_then(|index| ProxyKind::ALL.get(index).copied())
 }
 
+/// The name of `kind` in the type pop-up.
 fn kind_label(kind: ProxyKind) -> Text {
     match kind {
         ProxyKind::HttpConnect => Text::ProxyTypeHttpConnect,
