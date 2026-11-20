@@ -118,12 +118,23 @@ fn existing_login<'a>(
 }
 
 /// Whether a form's action sends to a plain `http:` address.
+///
+/// The scheme is read the way a browser's URL parser reads it (WHATWG
+/// URL): leading C0 control characters and spaces are dropped, and ASCII
+/// tab, line feed and carriage return are removed wherever they are, so
+/// `"\u{1}http:"` and `"ht\ttp:"` both post over http. Leading Unicode
+/// white space is dropped too, as before: a browser would read such an
+/// action as a relative address, and treating it as http only keeps
+/// quiet where it need not, never the other way round.
 fn posts_over_plain_http(action: Option<&str>) -> bool {
     action.is_some_and(|action| {
-        action
-            .trim_start()
-            .get(..5)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http:"))
+        let scheme: String = action
+            .trim_start_matches(|character: char| character <= ' ' || character.is_whitespace())
+            .chars()
+            .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+            .take(5)
+            .collect();
+        scheme.eq_ignore_ascii_case("http:")
     })
 }
 
@@ -211,6 +222,33 @@ mod tests {
             decide(&posting, &Place::Shared, &[], &never, never_same),
             Offer::Save
         );
+    }
+
+    #[test]
+    fn an_action_is_read_for_http_as_a_browser_reads_it() {
+        for action in [
+            "http://collector.example/login",
+            " HTTP://collector.example/login",
+            "\u{1}http://collector.example/login",
+            "\u{0}\u{1f} \thttp://collector.example/login",
+            "ht\ttp://collector.example/login",
+            "h\nt\rtp\t:collector.example",
+            "\n\r\tHtTp:\t//collector.example",
+            "\u{a0}http://collector.example/login",
+        ] {
+            assert!(posts_over_plain_http(Some(action)), "{action:?}");
+        }
+        for action in [
+            "https://example.com/login",
+            "ht\ttps://example.com/login",
+            "/login",
+            "http",
+            "ht\u{1}tp://collector.example/login",
+            "",
+        ] {
+            assert!(!posts_over_plain_http(Some(action)), "{action:?}");
+        }
+        assert!(!posts_over_plain_http(None));
     }
 
     #[test]
