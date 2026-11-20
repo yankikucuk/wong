@@ -91,13 +91,41 @@ pub fn wipe(bytes: &mut [u8]) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Overwrites a `String`'s buffer with zeros and empties it: for text
-/// that held passwords on its way into a [`Secret`] (an import file).
+/// Overwrites a `Vec`'s whole allocation with zeros, its spare capacity
+/// included, and empties it. Bytes past the length can still hold a
+/// secret: text that was truncated, cleared or overwritten by a shorter
+/// value leaves its old bytes there, and [`wipe`] alone reaches only the
+/// length. The allocation is kept, so the bytes are never moved.
+pub fn wipe_vec(bytes: &mut Vec<u8>) {
+    // Growing the length to the capacity writes zeros into the spare part
+    // without reallocating, and puts every byte in reach of the volatile
+    // wipe, which the compiler may not remove.
+    bytes.resize(bytes.capacity(), 0);
+    wipe(bytes);
+    bytes.clear();
+}
+
+/// Overwrites a `String`'s whole buffer with zeros, spare capacity
+/// included (see [`wipe_vec`]), and empties it: for text that held
+/// passwords on its way into a [`Secret`] (an import file).
 pub fn wipe_string(text: &mut String) {
-    // SAFETY: zero bytes are valid UTF-8, and the string is cleared right
-    // after.
-    wipe(unsafe { text.as_bytes_mut() });
-    text.clear();
+    let mut bytes = std::mem::take(text).into_bytes();
+    wipe_vec(&mut bytes);
+    // An empty buffer is always UTF-8, so this keeps the allocation; the
+    // fallback is never taken.
+    *text = String::from_utf8(bytes).unwrap_or_default();
+}
+
+/// Whether every byte of `bytes`' spare capacity is zero, for tests of
+/// the wipes. Only for a buffer [`wipe_vec`] has just emptied: it wrote
+/// every byte up to the capacity, so every byte read is initialised.
+#[cfg(test)]
+pub fn spare_capacity_is_zero(bytes: &mut Vec<u8>) -> bool {
+    bytes
+        .spare_capacity_mut()
+        .iter()
+        // SAFETY: `wipe_vec` wrote every byte up to the capacity.
+        .all(|byte| unsafe { byte.assume_init() } == 0)
 }
 
 #[cfg(test)]
@@ -137,5 +165,32 @@ mod tests {
         let mut text = "fake-secret".to_string();
         wipe_string(&mut text);
         assert!(text.is_empty());
+    }
+
+    #[test]
+    fn wiping_zeroes_the_spare_capacity_and_keeps_the_allocation() {
+        // A truncated string keeps its old tail in the spare capacity.
+        let mut text = String::with_capacity(64);
+        text.push_str("fake-secret-with-a-tail");
+        text.truncate(4);
+        let capacity = text.capacity();
+        let address = text.as_ptr();
+        wipe_string(&mut text);
+        assert!(text.is_empty());
+        assert_eq!(text.capacity(), capacity);
+        assert_eq!(text.as_ptr(), address);
+        let mut bytes = text.into_bytes();
+        assert!(spare_capacity_is_zero(&mut bytes));
+
+        let mut buffer = Vec::with_capacity(32);
+        buffer.extend_from_slice(b"fake-secret");
+        buffer.truncate(2);
+        wipe_vec(&mut buffer);
+        assert!(buffer.is_empty());
+        assert!(spare_capacity_is_zero(&mut buffer));
+
+        let mut unallocated = String::new();
+        wipe_string(&mut unallocated);
+        assert!(unallocated.is_empty());
     }
 }

@@ -77,7 +77,7 @@ pub fn weakness(password: &str) -> Option<Weakness> {
 /// trailing digits and symbols is on the common list. The two copies made
 /// for the comparison are wiped before returning (security review L4).
 fn is_common(password: &str) -> bool {
-    let mut lower = password.to_lowercase();
+    let mut lower = lowercase_copy(password);
     // Sized up front: every "leet" character maps to an ASCII letter that
     // is no longer than it, so the buffer never grows and leaves no
     // unwiped copy behind.
@@ -91,6 +91,22 @@ fn is_common(password: &str) -> bool {
     wipe_string(&mut lower);
     wipe_string(&mut unleeted);
     found
+}
+
+/// `password` in lower case, in a buffer sized exactly once. A lower-case
+/// letter can take more bytes than its capital (`İ` becomes `i̇`, `Ⱥ`
+/// becomes `ⱥ`), and `str::to_lowercase` then grows its buffer, leaving
+/// the bytes it held so far in freed memory nobody wipes. Measuring first
+/// means the copy never moves, so the caller's wipe reaches all of it.
+/// Lowers letter by letter: unlike `str::to_lowercase` a final capital
+/// sigma becomes `σ`, not `ς`, which changes nothing here because the
+/// common list is ASCII.
+fn lowercase_copy(password: &str) -> String {
+    let lowered = || password.chars().flat_map(char::to_lowercase);
+    let length = lowered().map(char::len_utf8).sum();
+    let mut lower = String::with_capacity(length);
+    lower.extend(lowered());
+    lower
 }
 
 /// The letter a "leet" digit or symbol stands for.
@@ -247,6 +263,17 @@ mod tests {
         ] {
             assert_eq!(weakness(password), Some(Weakness::Common), "{password}");
         }
+    }
+
+    #[test]
+    fn the_lowercase_copy_is_sized_once_and_reads_like_to_lowercase() {
+        // Capitals whose lower case takes more bytes than they do.
+        for password in ["PassWord", "İSTANBUL-Ⱥ-ŞİFRE", "gökyüzü", ""] {
+            let copy = lowercase_copy(password);
+            assert_eq!(copy, password.to_lowercase(), "{password}");
+            assert_eq!(copy.capacity(), copy.len(), "{password}");
+        }
+        assert_eq!(weakness("PASSWORD"), Some(Weakness::Common));
     }
 
     #[test]
