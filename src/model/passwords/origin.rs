@@ -209,18 +209,20 @@ fn normalize_label(label: &str) -> Option<String> {
     well_formed.then_some(ascii)
 }
 
-/// An IPv6 address in brackets and lower case, or `None` when it has
-/// other characters than hex digits, colons and dots (for an IPv4 tail).
+/// The longest IPv6 address text: eight groups with an IPv4 tail.
+const IPV6_TEXT_LIMIT: usize = 45;
+
+/// An IPv6 address in brackets and lower case, written as it came, or
+/// `None` when it is not a valid IPv6 literal (`std::net::Ipv6Addr`
+/// decides; an IPv4 tail such as `::ffff:192.0.2.1` is valid). Checking
+/// only the characters let junk through: `https://::1` split as host `:`
+/// and port 1, and became host `[:]`.
 fn normalize_ipv6(host: &str) -> Option<String> {
     let inner = host
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(']'))
         .unwrap_or(host);
-    let well_formed = inner.contains(':')
-        && inner.len() <= 45
-        && inner
-            .chars()
-            .all(|character| character.is_ascii_hexdigit() || character == ':' || character == '.');
+    let well_formed = inner.len() <= IPV6_TEXT_LIMIT && inner.parse::<std::net::Ipv6Addr>().is_ok();
     well_formed.then(|| format!("[{}]", inner.to_ascii_lowercase()))
 }
 
@@ -279,6 +281,38 @@ mod tests {
         assert_eq!(ipv6.host(), "[::1]");
         assert_eq!(ipv6, origin("https://[::1]:8443/"));
         assert!(ipv6.host_is_ip_address());
+    }
+
+    #[test]
+    fn only_valid_ipv6_literals_are_hosts() {
+        for (address, host) in [
+            ("https://[::1]/", "[::1]"),
+            ("https://[2001:DB8::A]:8443/", "[2001:db8::a]"),
+            ("https://[0:0:0:0:0:0:0:1]/", "[0:0:0:0:0:0:0:1]"),
+            ("https://[::ffff:192.0.2.1]/", "[::ffff:192.0.2.1]"),
+        ] {
+            assert_eq!(origin(address).host(), host, "{address}");
+        }
+        assert_eq!(
+            Origin::from_parts("https", "fe80::1", None).map(|origin| origin.host().to_string()),
+            Some("[fe80::1]".to_string())
+        );
+        for address in [
+            "https://::1/",
+            "https://[:]/",
+            "https://[]/",
+            "https://[::1::2]/",
+            "https://[1:2:3:4:5:6:7:8:9]/",
+            "https://[12345::1]/",
+            "https://[::1.2.3]/",
+            "https://[...]/",
+            "https://[fe80::1%25en0]/",
+        ] {
+            assert_eq!(Origin::parse(address), None, "{address}");
+        }
+        for host in [":", "::1::", "1.2.3.4:5", "[::1"] {
+            assert_eq!(Origin::from_parts("https", host, None), None, "{host}");
+        }
     }
 
     #[test]
