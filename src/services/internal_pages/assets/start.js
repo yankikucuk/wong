@@ -113,6 +113,7 @@ function draw(data) {
  * The clock, drawn now and again at each new minute.
  * @param {string} language The page's language, for the time format.
  * @param {boolean} hour12 Whether the Mac uses a 12-hour clock.
+ * @returns {HTMLElement}
  */
 function clock(language, hour12) {
   const format = new Intl.DateTimeFormat(language, {
@@ -143,6 +144,7 @@ function clock(language, hour12) {
  * real address field. Its hints are the address field's shortcut (none
  * when the user removed it) and the first search shortcuts.
  * @param {any} data The page data.
+ * @returns {HTMLElement}
  */
 function searchField(data) {
   const hints = element("span", { className: "search-hints", "aria-hidden": "true" });
@@ -170,6 +172,7 @@ function searchField(data) {
 /**
  * A favourite: a tile with the site's icon, and its name under it.
  * @param {{ title: string, url: string, icon: string | null, plate: boolean }} bookmark
+ * @returns {HTMLElement}
  */
 function favourite(bookmark) {
   // A short bookmark name reads best; a long page title gives way to the
@@ -189,6 +192,7 @@ function favourite(bookmark) {
 /**
  * A recently visited site: its icon or initial, and its host.
  * @param {{ url: string, icon: string | null, plate: boolean }} visit
+ * @returns {HTMLElement}
  */
 function chip(visit) {
   return element(
@@ -206,6 +210,7 @@ function chip(visit) {
  * @param {string | null} title
  * @param {string} body
  * @param {string} kind An extra class for the card.
+ * @returns {HTMLElement}
  */
 function card(glyph, title, body, kind) {
   const tile = element("span", { className: "icon-tile", "aria-hidden": "true" }, symbol(glyph));
@@ -220,6 +225,7 @@ function card(glyph, title, body, kind) {
  * settings as Settings > Tabs > New Tab Page. A change is saved at once
  * and the page redrawn.
  * @param {any} data The page data (strings and current sections).
+ * @returns {HTMLElement}
  */
 function customise(data) {
   const chosen = { ...data.sections };
@@ -269,6 +275,7 @@ function setCustomiseOpen(open) {
  * "www." and without a short first label such as "en." or "m.", so
  * en.wikipedia.org reads "wikipedia.org".
  * @param {string} url
+ * @returns {string}
  */
 function siteName(url) {
   const parts = displayHost(url).split(".");
@@ -280,6 +287,7 @@ function siteName(url) {
  * A small line drawing in the shared `.glyph` style (no external images
  * on this page).
  * @param {"search" | "star" | "lock"} name
+ * @returns {SVGElement}
  */
 function symbol(name) {
   const shapes = {

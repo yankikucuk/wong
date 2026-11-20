@@ -57,7 +57,11 @@ function element(tag, attributes = {}, ...children) {
   return node;
 }
 
-/** The first letter or digit of `label`, upper case. */
+/**
+ * The first letter or digit of `label`, upper case; "?" when it has none.
+ * @param {string} label
+ * @returns {string}
+ */
 function initial(label) {
   const match = label.match(/[\p{L}\p{N}]/u);
   return match ? match[0].toLocaleUpperCase() : "?";

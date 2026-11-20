@@ -101,7 +101,8 @@ impl Request {
 pub struct Response {
     /// The HTTP status code of the final (`https`) response.
     pub status: isize,
-    /// The whole body, at most [`MAXIMUM_RESPONSE_BYTES`].
+    /// The whole body, at most the request's limit
+    /// ([`MAXIMUM_RESPONSE_BYTES`] unless [`send_with_limit`] set another).
     pub body: Vec<u8>,
 }
 

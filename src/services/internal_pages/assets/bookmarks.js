@@ -60,6 +60,11 @@ function appendNodes(list, nodes, parentId, depth) {
 /**
  * One bookmark or folder row, indented for its `depth`: a folder opens
  * and closes on click, a bookmark is a link to its address.
+ * @param {any} node The bookmark or folder, as `api/data` sends it.
+ * @param {number | null} parentId Its folder; null at the top level.
+ * @param {number} position Its place among its folder's rows.
+ * @param {number} depth How many folders it is inside.
+ * @returns {HTMLElement}
  */
 function bookmarkRow(node, parentId, position, depth) {
   const isFolder = node.kind === "folder";
@@ -116,7 +121,10 @@ function rowButton(symbol, title, action, destructive = false) {
   });
 }
 
-/** Opens or closes a folder, remembered for this tab only. */
+/**
+ * Opens or closes a folder, remembered for this tab only.
+ * @param {number} id The folder's id.
+ */
 function toggleFolder(id) {
   if (openFolders.has(id)) {
     openFolders.delete(id);
@@ -128,7 +136,10 @@ function toggleFolder(id) {
 }
 
 /**
- * Swaps the row title for a text field; Enter saves, Escape cancels.
+ * Swaps the row title for a text field; Enter saves, Escape cancels,
+ * and leaving the field saves too.
+ * @param {HTMLElement} row The row being renamed.
+ * @param {any} node Its bookmark or folder.
  */
 function startRename(row, node) {
   const titleNode = row.querySelector(".row-title");
@@ -153,7 +164,10 @@ function startRename(row, node) {
   field.select();
 }
 
-/** Deletes a bookmark, or a folder after asking when it holds anything. */
+/**
+ * Deletes a bookmark, or a folder after asking when it holds anything.
+ * @param {any} node The bookmark or folder.
+ */
 async function remove(node) {
   const needsConfirmation = node.kind === "folder" && node.children.length > 0;
   if (needsConfirmation && !confirm(strings.deleteFolderConfirm)) {
@@ -166,7 +180,12 @@ async function remove(node) {
 
 /**
  * Dropping on a folder moves inside it (at the end); dropping on any other
- * row moves before that row.
+ * row moves to that row's position (see KNOWN-ISSUES: from above, within
+ * the same folder, that lands after it).
+ * @param {HTMLElement} row The row that is dragged and dropped on.
+ * @param {any} node Its bookmark or folder.
+ * @param {number | null} parentId Its folder; null at the top level.
+ * @param {number} position Its place among its folder's rows.
  */
 function enableDragAndDrop(row, node, parentId, position) {
   row.addEventListener("dragstart", (event) => {

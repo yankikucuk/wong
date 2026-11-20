@@ -211,10 +211,7 @@ fn protection_enabled_from(stored: Option<&str>) -> bool {
 /// Saves the blocking switch. `content_blocking::set_enabled` calls this
 /// and also loads or drops the lists.
 pub fn set_protection_enabled(enabled: bool) {
-    write_string(
-        PROTECTION_ENABLED_KEY,
-        Some(if enabled { "on" } else { "off" }),
-    );
+    write_switch(PROTECTION_ENABLED_KEY, enabled);
 }
 
 /// The blocking categories that are on (decision 87). Nothing stored
@@ -401,15 +398,12 @@ pub fn set_verification_code_lock(lock: crate::model::passwords::codes::access::
 /// Whether a password fill copies the login's code (decision 82, 5C); on
 /// unless switched off.
 pub fn verification_code_copy_after_fill() -> bool {
-    read_string(VERIFICATION_CODE_COPY_KEY).is_none_or(|value| value != "off")
+    switch_on_unless_off(VERIFICATION_CODE_COPY_KEY)
 }
 
 /// Saves whether a password fill copies the login's code.
 pub fn set_verification_code_copy_after_fill(on: bool) {
-    write_string(
-        VERIFICATION_CODE_COPY_KEY,
-        Some(if on { "on" } else { "off" }),
-    );
+    write_switch(VERIFICATION_CODE_COPY_KEY, on);
 }
 
 /// Whether the welcome window was shown once (decision 42).
@@ -522,7 +516,7 @@ pub fn set_minimum_font_size(choice: crate::model::minimum_font_size::MinimumFon
 /// web views outside private windows are then inspectable
 /// (`model::developer_tools`). Anything but a stored "on" counts as off.
 pub fn developer_tools() -> bool {
-    read_string(DEVELOPER_TOOLS_KEY).is_some_and(|value| value == "on")
+    switch_off_unless_on(DEVELOPER_TOOLS_KEY)
 }
 
 /// Saves the Developer switch. Off removes the key, so the settings of
@@ -548,7 +542,7 @@ pub fn set_download_folder(folder: Option<&std::path::Path>) {
 /// Whether a save panel names each download before it starts (off by
 /// default).
 pub fn ask_where_to_save() -> bool {
-    read_string(ASK_WHERE_TO_SAVE_KEY).is_some_and(|value| value == "on")
+    switch_off_unless_on(ASK_WHERE_TO_SAVE_KEY)
 }
 
 /// Saves "Ask where to save each file". Off removes the key.
@@ -559,7 +553,7 @@ pub fn set_ask_where_to_save(ask: bool) {
 /// Whether resting the pointer on a tab shows its preview card (on by
 /// default; decision 57).
 pub fn tab_previews() -> bool {
-    read_string(TAB_PREVIEWS_KEY).is_none_or(|value| value != "off")
+    switch_on_unless_off(TAB_PREVIEWS_KEY)
 }
 
 /// Saves the tab preview switch. On is the default and removes the key.
@@ -569,38 +563,35 @@ pub fn set_tab_previews(on: bool) {
 
 /// Whether pages must wait for a click before playing sound (on by default).
 pub fn block_autoplay_with_sound() -> bool {
-    read_string(BLOCK_AUTOPLAY_KEY).is_none_or(|value| value != "off")
+    switch_on_unless_off(BLOCK_AUTOPLAY_KEY)
 }
 
 /// Saves whether media with sound waits for a click; web views made
 /// from now on follow it (`make_configuration`).
 pub fn set_block_autoplay_with_sound(block: bool) {
-    write_string(BLOCK_AUTOPLAY_KEY, Some(if block { "on" } else { "off" }));
+    write_switch(BLOCK_AUTOPLAY_KEY, block);
 }
 
 /// Whether the interface uses Compact density instead of the default
 /// Airy one (decision 50).
 pub fn compact_density() -> bool {
-    read_string(COMPACT_DENSITY_KEY).is_some_and(|value| value == "on")
+    switch_off_unless_on(COMPACT_DENSITY_KEY)
 }
 
 /// Saves the density choice.
 pub fn set_compact_density(compact: bool) {
-    write_string(
-        COMPACT_DENSITY_KEY,
-        Some(if compact { "on" } else { "off" }),
-    );
+    write_switch(COMPACT_DENSITY_KEY, compact);
 }
 
 /// Whether hiding the sidebar (⇧⌘L) narrows it to the icon rail instead
 /// of hiding it completely (decision 50; off by default).
 pub fn sidebar_hides_to_rail() -> bool {
-    read_string(SIDEBAR_RAIL_KEY).is_some_and(|value| value == "on")
+    switch_off_unless_on(SIDEBAR_RAIL_KEY)
 }
 
 /// Saves whether hiding the sidebar keeps the icon rail.
 pub fn set_sidebar_hides_to_rail(rail: bool) {
-    write_string(SIDEBAR_RAIL_KEY, Some(if rail { "on" } else { "off" }));
+    write_switch(SIDEBAR_RAIL_KEY, rail);
 }
 
 /// What the new tab page shows: its clock, favourites and recently
@@ -686,12 +677,12 @@ pub fn set_control_tab_in_tab_order(in_order: bool) {
 
 /// Whether JSON pages are shown formatted (decision 48; on by default).
 pub fn format_json() -> bool {
-    read_string(FORMAT_JSON_KEY).is_none_or(|value| value != "off")
+    switch_on_unless_off(FORMAT_JSON_KEY)
 }
 
 /// Saves the JSON formatting switch.
 pub fn set_format_json(format: bool) {
-    write_string(FORMAT_JSON_KEY, Some(if format { "on" } else { "off" }));
+    write_switch(FORMAT_JSON_KEY, format);
 }
 
 /// The engines the address field searches with: the built-in ones, the
@@ -898,6 +889,23 @@ pub fn protection_disabled_sites() -> Vec<String> {
         .stringArrayForKey(&NSString::from_str(PROTECTION_DISABLED_SITES_KEY))
         .map(|sites| sites.iter().map(|site| site.to_string()).collect())
         .unwrap_or_default()
+}
+
+/// A switch that is on unless "off" is stored under `key`: nothing
+/// stored (a new install) or anything else reads as on.
+fn switch_on_unless_off(key: &str) -> bool {
+    read_string(key).is_none_or(|value| value != "off")
+}
+
+/// A switch that is off unless "on" is stored under `key`: nothing
+/// stored (a new install) or anything else reads as off.
+fn switch_off_unless_on(key: &str) -> bool {
+    read_string(key).is_some_and(|value| value == "on")
+}
+
+/// Stores a switch as "on" or "off", readable with `defaults read`.
+fn write_switch(key: &str, on: bool) {
+    write_string(key, Some(if on { "on" } else { "off" }));
 }
 
 /// The string stored under `key`; `None` when there is none, or the

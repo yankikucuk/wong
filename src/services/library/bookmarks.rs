@@ -17,7 +17,9 @@ pub type NodeId = i64;
 /// Whether a node holds other nodes or an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
+    /// Holds other nodes, never an address.
     Folder,
+    /// Holds an address, never other nodes.
     Bookmark,
 }
 
@@ -44,7 +46,9 @@ impl NodeKind {
 /// A bookmark or folder with its children (folders only).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BookmarkNode {
+    /// The node's row in the library database.
     pub id: NodeId,
+    /// Folder or bookmark.
     pub kind: NodeKind,
     /// The name the user gave it (or the page title when it was added).
     pub title: String,
@@ -112,6 +116,8 @@ impl Library {
         result
     }
 
+    /// The statements of [`Self::move_node`], run inside its transaction:
+    /// the checks, the new parent, and the positions in both folders.
     fn move_node_steps(
         &self,
         id: NodeId,
@@ -214,6 +220,8 @@ impl Library {
         result
     }
 
+    /// Adds `nodes` and their contents under `parent`, in file order;
+    /// returns how many bookmarks were added.
     fn import_nodes(
         &self,
         parent: NodeId,
@@ -237,6 +245,8 @@ impl Library {
 
     // MARK: Helpers
 
+    /// Adds a node at the end of `parent`; refused when `parent` is not a
+    /// folder.
     fn insert_node(
         &self,
         parent: Option<NodeId>,

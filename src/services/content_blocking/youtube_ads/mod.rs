@@ -137,7 +137,9 @@ fn user_script(mtm: MainThreadMarker) -> Retained<WKUserScript> {
 /// the `wong-passwords` world) and the content scripts of web extensions,
 /// which WebKit keeps in the same list. So the scripts the controller has
 /// are read first and every one except this script is added back, the
-/// same objects in the same order. Debug builds check that afterwards.
+/// same objects in the same order. Scripts that call leaves in place (web
+/// extensions' content scripts) are not added a second time. Debug
+/// builds check the result afterwards.
 ///
 /// Returns whether the script was attached or removed.
 pub fn configure_script(controller: &WKUserContentController, wanted: bool) -> bool {
@@ -242,9 +244,9 @@ fn describe_scripts(scripts: &[Retained<WKUserScript>]) -> String {
         .join(" ")
 }
 
-/// Whether `a` and `b` are the same script object.
-fn same_script(a: &WKUserScript, b: &WKUserScript) -> bool {
-    std::ptr::eq(a, b)
+/// Whether `first` and `second` are the same script object.
+fn same_script(first: &WKUserScript, second: &WKUserScript) -> bool {
+    std::ptr::eq(first, second)
 }
 
 /// The scripts of `current` that are not `is_ours`, in their order: what

@@ -35,6 +35,8 @@ fn trusted_fingerprint() -> Option<String> {
         .filter(|fingerprint| fingerprint.len() == 64)
 }
 
+/// `fingerprint` as lowercase hex digits only, so one written with
+/// colons or spaces, as tools print it, compares equal.
 fn normalized(fingerprint: &str) -> String {
     fingerprint
         .chars()

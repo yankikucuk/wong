@@ -93,6 +93,7 @@ pub struct Response {
     pub status: isize,
     /// The `Content-Type` header.
     pub content_type: &'static str,
+    /// The bytes sent as the answer's body.
     pub body: Vec<u8>,
 }
 
@@ -128,7 +129,9 @@ impl Response {
 /// The pages wong serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
+    /// `wong://history`, visits by day.
     History,
+    /// `wong://bookmarks`, the bookmark tree.
     Bookmarks,
     /// The new tab page (7h).
     Start,
@@ -535,10 +538,7 @@ fn hex_value(digit: u8) -> Option<u8> {
 /// The most recent visit of each site (host without "www."), newest
 /// first, at most `limit` (decision 43: the new tab page shows each site
 /// once).
-fn one_per_site(
-    visits: &[crate::services::library::HistoryEntry],
-    limit: usize,
-) -> Vec<crate::services::library::HistoryEntry> {
+fn one_per_site(visits: &[HistoryEntry], limit: usize) -> Vec<HistoryEntry> {
     let mut seen = std::collections::HashSet::new();
     visits
         .iter()

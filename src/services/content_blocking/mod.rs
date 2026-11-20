@@ -124,7 +124,9 @@ pub enum CategoryStatus {
 /// user's update brought (`list_store`).
 #[derive(Clone, Debug)]
 pub enum ListText {
+    /// The copy compiled into the app (`catalog::FilterList::bundled`).
     Bundled(&'static str),
+    /// A copy an update brought and WebKit compiled.
     Updated(Rc<str>),
 }
 
@@ -144,6 +146,7 @@ struct CategoryRuntime {
     /// A set of lists is loaded (it may be empty: a category whose rules
     /// all had to be skipped).
     ready: bool,
+    /// The loaded lists, in the order they are attached.
     lists: Vec<Retained<WKContentRuleList>>,
     /// The hash the loaded lists were made from.
     hash: Option<u64>,
@@ -423,6 +426,8 @@ pub fn current_text(list: &'static FilterList) -> ListText {
 
 // MARK: The job queue
 
+/// Adds `job` to the queue, marking its category busy so pages keep
+/// waiting for it, and starts it unless another job runs.
 fn enqueue(job: Job) {
     if let Job::Prepare(category) = &job {
         RUNTIME.with_borrow_mut(|runtime| runtime.entry(*category).or_default().busy = true);
@@ -491,6 +496,10 @@ fn job_finished() {
     run_next_job();
 }
 
+/// Runs a [`Job::Prepare`]: nothing when the loaded lists match the
+/// current texts; otherwise looks them up or compiles them, and when an
+/// updated copy does not prepare, queues the category again with the
+/// bundled copies.
 fn run_prepare(category: Category) {
     let texts = texts_of(category, &[]);
     let hash = current_hash(category);
@@ -542,6 +551,9 @@ fn run_prepare(category: Category) {
     );
 }
 
+/// Runs a [`Job::Try`]: compiles the category with `candidates` in place
+/// of the current texts, and makes them current only when WebKit
+/// compiled them.
 fn run_try(
     category: Category,
     candidates: Vec<(&'static FilterList, Rc<str>)>,
@@ -599,6 +611,8 @@ fn install(category: Category, hash: u64, lists: Vec<Retained<WKContentRuleList>
     });
 }
 
+/// Notes that no job works on `category` any more, leaving its lists
+/// (and its failure, if any) as they are.
 fn mark_idle(category: Category) {
     RUNTIME.with_borrow_mut(|runtime| runtime.entry(category).or_default().busy = false);
 }
@@ -917,6 +931,7 @@ fn rule_list_store() -> Option<Retained<WKContentRuleListStore>> {
     unsafe { WKContentRuleListStore::defaultStore(mtm) }
 }
 
+/// Asks WebKit to delete the compiled list `name`; nothing waits for it.
 fn remove_list(store: &WKContentRuleListStore, name: &str) {
     let ignore = RcBlock::new(|_error: *mut NSError| {});
     unsafe {
@@ -1076,7 +1091,10 @@ pub fn configure_for_page(
 /// Whether [`configure_for_page`] attached or removed the YouTube script.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptChange {
+    /// The controller already had the script exactly when it should.
     Unchanged,
+    /// The script was attached or removed: a page already shown runs
+    /// without what it now should have until it is reloaded.
     Changed,
 }
 
@@ -1193,6 +1211,8 @@ fn attached_lists(
     array.map(|array| array.to_vec())
 }
 
+/// Records on `controller` the lists now attached to it, read back by
+/// [`attached_lists`].
 fn remember_attached_lists(
     controller: &WKUserContentController,
     lists: &[Retained<WKContentRuleList>],
@@ -1215,6 +1235,7 @@ fn remember_attached_lists(
 /// the lists attached to it. Only its address is used.
 static ATTACHED_LISTS_KEY: u8 = 0;
 
+/// The address of [`ATTACHED_LISTS_KEY`], as the runtime takes it.
 fn attached_lists_key() -> *const std::ffi::c_void {
     let key: *const u8 = &ATTACHED_LISTS_KEY;
     key.cast()

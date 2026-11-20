@@ -13,6 +13,7 @@ const REPEAT_VISIT_WINDOW_SECONDS: i64 = 60;
 pub struct HistoryEntry {
     /// The visit's row, for deleting it and for paging (`search_visits_before`).
     pub id: i64,
+    /// The address visited, as WebKit reported it.
     pub url: String,
     /// The page title of this visit; empty when the page had none.
     pub title: String,

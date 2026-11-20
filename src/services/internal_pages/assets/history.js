@@ -124,6 +124,7 @@ function showEmptyNoteIfEmpty() {
  * @param {Date} date
  * @param {Intl.DateTimeFormat} dayFormat
  * @param {Record<string, string>} strings
+ * @returns {string}
  */
 function dayLabel(date, dayFormat, strings) {
   const startOfToday = new Date();
@@ -136,7 +137,11 @@ function dayLabel(date, dayFormat, strings) {
   return dayFormat.format(date);
 }
 
-/** @param {Date} date */
+/**
+ * Local midnight at the start of `date`'s day.
+ * @param {Date} date
+ * @returns {Date}
+ */
 function startOfDay(date) {
   const copy = new Date(date);
   copy.setHours(0, 0, 0, 0);
@@ -169,6 +174,10 @@ function removeRow(row) {
  * button. History rows never show a site icon: wong keeps icons for
  * bookmarks and open tabs only, and a visit is not a reason to keep or
  * to look one up.
+ * @param {{id: number, url: string, title: string}} entry The visit.
+ * @param {string} time The visit's time, already formatted.
+ * @param {Record<string, string>} strings The page's strings.
+ * @returns {HTMLElement}
  */
 function historyRow(entry, time, strings) {
   const host = displayHost(entry.url);

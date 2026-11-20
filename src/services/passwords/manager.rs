@@ -376,6 +376,8 @@ impl PasswordManager {
         });
     }
 
+    /// Makes the weak and reused report now (the gate let it through);
+    /// whether one was made: not when the system gave no random key.
     fn make_security_report(&self) -> bool {
         let Ok(key) = EphemeralKey::new() else {
             return false;

@@ -431,12 +431,15 @@ fn bridged(key: &CFString) -> &NSString {
     unsafe { &*(key as *const CFString).cast::<NSString>() }
 }
 
+/// A Keychain query or attribute dictionary of `pairs`.
 fn dictionary(pairs: &[(&CFString, &CFType)]) -> CFRetained<CFDictionary<CFString, CFType>> {
     let keys: Vec<&CFString> = pairs.iter().map(|(key, _)| *key).collect();
     let values: Vec<&CFType> = pairs.iter().map(|(_, value)| *value).collect();
     CFDictionary::from_slices(&keys, &values)
 }
 
+/// A Security.framework status as the store's result: not found and
+/// duplicate are told apart, anything else is unavailable with its code.
 fn status_result(status: i32) -> Result<(), StoreError> {
     match status {
         0 => Ok(()),

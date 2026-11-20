@@ -113,6 +113,7 @@ impl PasswordManager {
         });
     }
 
+    /// Uses `lock` from now on and stores it (not in unit tests).
     fn apply_code_lock(&self, lock: CodeLock) {
         self.code_lock.set(lock);
         if self.persists_settings {
@@ -147,6 +148,8 @@ impl PasswordManager {
         });
     }
 
+    /// Uses the copy-after-fill switch `on` from now on and stores it
+    /// (not in unit tests).
     fn apply_copy_after_fill(&self, on: bool) {
         self.copy_after_fill.set(on);
         if self.persists_settings {
@@ -287,6 +290,9 @@ impl PasswordManager {
         });
     }
 
+    /// Stores `entry` as the code of `login` once the gate let it
+    /// through: the login's binding is checked first, and with `replace`
+    /// the old code goes before the new one is written.
     fn save_code(
         &self,
         login: &LoginMetadata,
@@ -402,6 +408,9 @@ impl PasswordManager {
         });
     }
 
+    /// Stores each imported code with the login it was attached to, each
+    /// after that login's binding is checked; returns how many were saved
+    /// and the first error.
     fn save_imported_codes(
         &self,
         attachments: &[(CodeEntry, LoginMetadata)],

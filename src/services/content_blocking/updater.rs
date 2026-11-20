@@ -444,8 +444,8 @@ fn try_candidates(run: Rc<Run>) {
 /// Saves what came of each list and the time of the check.
 fn finish(run: &Run) {
     let mut state = run.store.state();
-    state.last_check = Some(now());
     let checked_at = now();
+    state.last_check = Some(checked_at);
     for (id, result) in run.results.borrow().iter() {
         let entry = state.lists.entry((*id).to_string()).or_default();
         if *result == UpdateResult::Updated {
@@ -478,6 +478,7 @@ pub fn use_bundled_lists(on_change: fn()) {
 
 /// What Settings shows about one list.
 pub struct ListFacts {
+    /// The list the facts are about.
     pub list: &'static FilterList,
     /// The header of the copy in use.
     pub header: ListHeader,

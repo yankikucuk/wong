@@ -17,7 +17,7 @@ use crate::services::change_notices::{self, Change};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::model::live_folders::{Item, LiveFolder, MAXIMUM_RESPONSE_BYTES, Source};
+use crate::model::live_folders::{Item, LiveFolder, Source};
 use crate::services::own_requests::{self, Request};
 
 /// How often entries are fetched again, in seconds.
@@ -184,10 +184,11 @@ pub fn fetch(folder: &LiveFolder) {
     let id = folder.id.clone();
     let source = folder.source.clone();
     own_requests::send(request, move |response| {
+        // `own_requests` stops at its size limit and `Source::parse`
+        // refuses a body over the live folders' own, so the size needs no
+        // check here.
         let items = response
-            .filter(|response| {
-                response.is_success() && response.body.len() <= MAXIMUM_RESPONSE_BYTES
-            })
+            .filter(|response| response.is_success())
             .and_then(|response| source.parse(&response.body).ok());
         if BOOK.with_borrow_mut(|book| book.finish(&id, &source, items)) {
             change_notices::post(Change::LiveFolders);

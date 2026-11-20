@@ -24,20 +24,26 @@ pub use crate::model::suggestion_list::Suggestion;
 
 /// One visited address with what suggestions need to know about it.
 pub struct VisitedPage {
+    /// The address, as recorded.
     url: String,
     /// The title of the latest visit.
     title: String,
     /// Address and title as they are matched (`fold`).
     folded_url: String,
     folded_title: String,
+    /// How many visits the address has.
     visit_count: i64,
+    /// The latest visit's time, in seconds since 1970.
     last_visited_at: i64,
 }
 
 /// What ranking needs to know about a candidate.
 struct Candidate {
+    /// What the address field shows.
     suggestion: Suggestion,
+    /// Visits of the address; 0 for a bookmark never visited.
     visit_count: i64,
+    /// The latest visit's time; 0 for a bookmark never visited.
     last_visited_at: i64,
 }
 
@@ -111,6 +117,8 @@ impl Library {
         Ok(pages)
     }
 
+    /// Adds the visited addresses whose address or title contains
+    /// `typed` (folded).
     fn collect_history(
         &self,
         typed: &str,
@@ -135,6 +143,8 @@ impl Library {
         Ok(())
     }
 
+    /// Adds the bookmarks whose address or name contains `typed`
+    /// (folded); a bookmark also visited keeps its visits.
     fn collect_bookmarks(
         &self,
         typed: &str,

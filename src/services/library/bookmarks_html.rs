@@ -70,9 +70,7 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
                 else {
                     break;
                 };
-                if let Some(folder) = pending_folder.take() {
-                    current_list(&mut root, &mut open_folders).push(folder);
-                }
+                place_pending_folder(&mut pending_folder, &mut root, &mut open_folders);
                 pending_folder = Some(ImportedNode {
                     title: decode_entities(html[position..close].trim()),
                     url: None,
@@ -92,15 +90,11 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
                 }
             }
             "/dl" if flattened_lists > 0 => {
-                if let Some(folder) = pending_folder.take() {
-                    current_list(&mut root, &mut open_folders).push(folder);
-                }
+                place_pending_folder(&mut pending_folder, &mut root, &mut open_folders);
                 flattened_lists -= 1;
             }
             "/dl" => {
-                if let Some(folder) = pending_folder.take() {
-                    current_list(&mut root, &mut open_folders).push(folder);
-                }
+                place_pending_folder(&mut pending_folder, &mut root, &mut open_folders);
                 if let Some(folder) = open_folders.pop() {
                     current_list(&mut root, &mut open_folders).push(folder);
                 }
@@ -120,9 +114,7 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
                 if !is_importable(&url) {
                     continue;
                 }
-                if let Some(folder) = pending_folder.take() {
-                    current_list(&mut root, &mut open_folders).push(folder);
-                }
+                place_pending_folder(&mut pending_folder, &mut root, &mut open_folders);
                 let title = if title.is_empty() { url.clone() } else { title };
                 current_list(&mut root, &mut open_folders).push(ImportedNode {
                     title,
@@ -134,9 +126,7 @@ pub fn parse(html: &str) -> Vec<ImportedNode> {
         }
     }
     // Files cut off before their closing tags keep what was read.
-    if let Some(folder) = pending_folder.take() {
-        current_list(&mut root, &mut open_folders).push(folder);
-    }
+    place_pending_folder(&mut pending_folder, &mut root, &mut open_folders);
     while let Some(folder) = open_folders.pop() {
         current_list(&mut root, &mut open_folders).push(folder);
     }
@@ -180,6 +170,19 @@ fn render_list(nodes: &[BookmarkNode], depth: usize, html: &mut String) {
             }
             (NodeKind::Bookmark, None) => {}
         }
+    }
+}
+
+/// Puts the folder whose `<H3>` was read into the current list, when its
+/// `<DL>` never came: an empty folder written without a list, or a file
+/// cut short.
+fn place_pending_folder(
+    pending_folder: &mut Option<ImportedNode>,
+    root: &mut Vec<ImportedNode>,
+    open_folders: &mut [ImportedNode],
+) {
+    if let Some(folder) = pending_folder.take() {
+        current_list(root, open_folders).push(folder);
     }
 }
 
@@ -261,7 +264,7 @@ fn decode_entities(text: &str) -> String {
             "lt" => Some('<'),
             "gt" => Some('>'),
             "quot" => Some('"'),
-            "apos" | "#39" => Some('\''),
+            "apos" => Some('\''),
             _ if entity.starts_with("#x") || entity.starts_with("#X") => {
                 u32::from_str_radix(&entity[2..], 16)
                     .ok()
