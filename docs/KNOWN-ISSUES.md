@@ -1,6 +1,11 @@
 # Known issues
 
-Things found but not fixed yet. Each entry says how it was found.
+Things found but not fixed yet, and what was built but not yet tried by
+hand. Each entry says how and when it was found. Entries are grouped by
+the round that found them; an entry that is later fixed moves to
+[Resolved](#resolved) at the end, with the date and what fixed it.
+
+Last checked against the code: 2026-11-20 (main at 9c85782).
 
 - **"Show in Finder" loses files that were moved.** The downloads menu
   remembers where a file was saved. If something moves it afterwards (for
@@ -146,10 +151,6 @@ Confirmed by reading and left as they are:
   Fixing it in `bookmarks.js` (send position − 1 when the row moves
   down within its own folder) is one line once the owner picks
   "before".
-- **A sleeping tab's set-up is done twice (F24).** `make_tab_in_store`
-  installs the audio, style and scroll scripts on a content controller
-  that `make_tab` replaces at once. Wasted work per tab put to sleep,
-  nothing else.
 - **Extensions refresh every window once per loaded extension at
   launch (F24).** Small; left.
 - **Launching with addresses replaces the saved session (F24).**
@@ -287,10 +288,6 @@ web view without a window:
   (ADR 0034 says why they stay). Noted 2026-11-15. The alerts part was
   resolved 2026-11-18: wong's own dialogs replaced them (ADR 0043); the
   pop-ups in dialog forms keep the system focus ring.
-- **Settings' pane picker is tight.** Seven words share 504 points;
-  "Containers" and "Extensions" nearly touch in English, and Turkish
-  was not looked at. A word that does not fit is cut with an
-  ellipsis. Noted 2026-11-15.
 - **The floating sidebar's shadow does not follow a change of
   appearance while it is out.** Its strength is set when the sidebar
   comes out. Noted 2026-11-15.
@@ -552,9 +549,6 @@ Performance:
   deleting the container (the shared store's was removed by choosing
   "None"), Glance, pop-ups and site routing in a proxied container, and
   the packaged app (the checks ran on the debug build). Noted 2026-11-18.
-- **Private windows and proxies:** answered by decision 61; Settings >
-  Containers > Private windows picks the proxy they use (ADR 0037, last
-  section). Updated 2026-11-18.
 
 ### From the icons round (decision 60 b, ADR 0038)
 
@@ -582,17 +576,6 @@ Performance:
   setting is cleared to No proxy and stored; a proxy added back later is
   not used until picked again (decision 63/2, ADR 0037). Unit tested;
   not tried in the app. Noted 2026-11-18.
-- **The Settings picker is tight in Turkish.** Resolved 2026-11-18 by
-  the redesign (ADR 0040): the panes are listed in a sidebar, and every
-  pane was checked in English and Turkish, dark and light, with nothing
-  cut.
-- **Light captures of alerts look grey.** The light screenshots were
-  taken by forcing the light appearance on wong alone
-  (`NSRequiresAquaSystemAppearance` in its defaults) while the system was
-  dark; the system alert then draws a grey material. Settings windows
-  were right. A real light system was not used. Noted 2026-11-18.
-  Resolved 2026-11-18: the dialogs are wong's own and draw their card in
-  the light tokens (ADR 0043).
 - **Not tried:** VoiceOver on the shortcut list and the scope switches,
   Full Keyboard Access through the shortcut dialog, the shared store's
   proxy or an HTTP CONNECT proxy as the private-window source, deleting
@@ -619,27 +602,15 @@ Performance:
 
 ### From the pages redesign (decisions 64 and 65, ADR 0041)
 
-- **The new tab page is not redesigned yet.** Done 2026-11-18 (see
-  "From the new tab page redesign" below); `style.css` is gone.
 - **No reader settings exist yet.** The reader draws only with
   `--reader-…` properties, so a font, size or paper setting can override
   them without touching the page design; nothing sets them today.
   Noted 2026-11-18.
-- **The certificate page showed no reasons in the test.** Explained and
-  fixed 2026-11-18 (decision 67(b), ADR 0036 "A secure connection that
-  brings no certificate"). On this Mac's network a filter answers port
-  443 for every `*.badssl.com` host with a plain HTTP redirect, so no TLS
-  handshake happens and there is no certificate to read or show (the
-  error is `-1200` over `-9836`, with no trust object). The page now says
-  so ("No certificate arrived: something answered without a secure
-  connection …") and still offers no Show Certificate. Reasons and the
-  panel for real certificates were checked with
-  `expired-rsa-dv.ssl.com` and local servers with self-signed,
-  wrong-host, untrusted-root and expired certificates.
-- **badssl.com cannot be tested from this network.** Behind the filter
-  above, the four badssl.com cases all show the "no certificate arrived"
-  reason; their own certificate reasons can only be seen from another
-  network. Noted 2026-11-18.
+- **badssl.com cannot be tested from this network.** Behind the network
+  filter described under "The certificate page showed no reasons in the
+  test" ([Resolved](#resolved)), the four badssl.com cases all show the
+  "no certificate arrived" reason; their own certificate reasons can only
+  be seen from another network. Noted 2026-11-18.
 - **Light captures were forced.** Light screenshots were taken with
   `NSRequiresAquaSystemAppearance` set for wong alone while the system
   was dark. Noted 2026-11-18.
@@ -676,6 +647,7 @@ Performance:
   site icon that fails to load, and dark Turkish / light English
   combinations (dark English and light Turkish were captured). Noted
   2026-11-18.
+
 ### From wong's own dialogs (decision 65/4A, ADR 0043)
 
 - **Seen and driven on screen (2026-11-18).** New and edit workspace
@@ -717,6 +689,7 @@ Performance:
 - **A dialog cannot be moved while it is a sheet.** App-modal dialogs
   can be dragged by their card; a sheet stays where AppKit puts it, as an
   alert's did. Noted 2026-11-18.
+
 ### From the transient surfaces (decisions 65/3A and 66, ADR 0042)
 
 - **Extension popups keep the system popover.** `NSPopover` has no
@@ -743,6 +716,7 @@ Performance:
 - **Light captures were forced.** The light screenshots set wong's own
   appearance through the temporary hook while the system was dark.
   Noted 2026-11-18.
+
 ### From the neutral dark greys (decision 67c, ADR 0040 and 0041)
 
 - **Seen on screen, dark and English (2026-11-18):** Settings (General
@@ -790,6 +764,7 @@ Performance:
   opening was too late to catch it), Reduce Motion switched on, clicks
   on the capsules and real typing (the hook drove the same methods),
   VoiceOver, a very large page, and the packaged app. Noted 2026-11-18.
+
 ### From the neutral light greys (ADR 0040 and 0041)
 
 - **Seen on screen, light and English (2026-11-18):** Settings (General
@@ -818,6 +793,9 @@ Performance:
 - **Not tried:** Increase Contrast (its two light values changed), a
   private window, the reader, JSON and source pages (same sheet as the
   pages captured), Turkish, and the packaged app. Noted 2026-11-18.
+
+### From the extension glue (decisions 68, 69/1 and 78; ADR 0044, ADR 0047)
+
 - **Some extension tab calls are WebKit's to add.** `tabs.move` needs a
   private WebKit delegate method, `tabs.highlight` does not exist in
   WebKit's API, and WebKit's `pageAction` has `enable`/`disable` but not
@@ -841,15 +819,6 @@ Performance:
 - **Extension badges use wong's accent.** WebKit does not expose the
   colour an extension sets with `setBadgeBackgroundColor`, so every
   badge is the accent capsule. Noted 2026-11-18.
-- **Fixed 2026-11-18: Bitwarden's Chrome (MV3) popup kept spinning.**
-  WebKit's tracking prevention deleted the website data of the
-  extension's own origin, service worker registration included, because
-  extension pages shared the tabs' data store, whose browsing had
-  recorded user interaction, and an extension's background never gets
-  any. The background died at launch, so the popup's port to it
-  disconnected at once and the popup waited forever. Extension pages now
-  have a data store of their own and a fixed origin per extension (ADR
-  0044, "Extension pages get their own data store").
 - **An MV3 extension nobody interacts with can still lose its
   background.** The same rule applies inside the extension pages' store:
   once that store holds interaction older than about an hour (from any
@@ -1320,3 +1289,87 @@ Still open:
   the scripts that the removal really took (review M2). This is not
   documented by Apple and was seen on 2026-11-19 with a test extension;
   a debug assertion catches a script that goes missing or appears twice.
+
+### From the ⌘-click fix (2026-11-20)
+
+- **A ⌘-click that is not on a link can still send the next page to a
+  background tab.** wong cannot see what a page's script does with a
+  click, so it remembers any ⌘-click or middle-click on a page for one
+  second (`model::modified_click::ANSWER_TIME`); a top-level `GET`
+  navigation that the page's script starts in that second, or a
+  `window.open`, opens in a background tab. A page that answers a
+  ⌘-click on a button by loading another page in the same tab therefore
+  loads it behind instead. A form the script submits (`POST`) and frames
+  are not affected. Noted 2026-11-20 from the code; not tried in the
+  app.
+
+## Resolved
+
+Entries that were fixed or answered after they were written, with what
+fixed them. Newest last within each round.
+
+### From the code audit of 2026-11-15 (ADR 0035)
+
+- **A sleeping tab's set-up is done twice (F24).** `make_tab_in_store`
+  installed the audio, style and scroll scripts on a content controller
+  that `make_tab` replaced at once. Fixed 2026-11-19 (fde48b5, "install
+  a new tab's page scripts once, in one place"): a tab put to sleep now
+  gets its web view from `make_tab_in_store` alone
+  (`tab_sleeping.rs`), which installs every page script once
+  (`tab_lifecycle.rs`, `install_page_scripts`).
+
+### From the sweep (decision 56c, ADR 0034 "Sweep")
+
+- **Settings' pane picker is tight.** Seven words shared 504 points;
+  "Containers" and "Extensions" nearly touched in English. Noted
+  2026-11-15. Resolved 2026-11-18 by the Settings redesign (ADR 0040):
+  the panes are listed in a sidebar 208 points wide
+  (`settings_window/layout.rs`), and every pane was checked in English
+  and Turkish with nothing cut.
+
+### From the container proxies (decision 60, ADR 0037)
+
+- **Private windows and proxies.** Answered by decision 61; Settings >
+  Containers > Private windows picks the proxy they use (ADR 0037, last
+  section). Updated 2026-11-18.
+
+### From search shortcuts and the private-window proxy (decisions 60d, 61; ADR 0039, ADR 0037)
+
+- **The Settings picker is tight in Turkish.** Resolved 2026-11-18 by
+  the redesign (ADR 0040): the panes are listed in a sidebar, and every
+  pane was checked in English and Turkish, dark and light, with nothing
+  cut.
+- **Light captures of alerts look grey.** The light screenshots were
+  taken by forcing the light appearance on wong alone
+  (`NSRequiresAquaSystemAppearance` in its defaults) while the system was
+  dark; the system alert then drew a grey material. Noted 2026-11-18.
+  Resolved 2026-11-18: the dialogs are wong's own and draw their card in
+  the light tokens (ADR 0043).
+
+### From the pages redesign (decisions 64 and 65, ADR 0041)
+
+- **The new tab page is not redesigned yet.** Done 2026-11-18 (see
+  "From the new tab page redesign" above); `style.css` is gone.
+- **The certificate page showed no reasons in the test.** Explained and
+  fixed 2026-11-18 (decision 67(b), ADR 0036 "A secure connection that
+  brings no certificate"). On this Mac's network a filter answers port
+  443 for every `*.badssl.com` host with a plain HTTP redirect, so no TLS
+  handshake happens and there is no certificate to read or show (the
+  error is `-1200` over `-9836`, with no trust object). The page now says
+  so ("No certificate arrived: something answered without a secure
+  connection …") and still offers no Show Certificate. Reasons and the
+  panel for real certificates were checked with
+  `expired-rsa-dv.ssl.com` and local servers with self-signed,
+  wrong-host, untrusted-root and expired certificates.
+
+### From the extension glue (ADR 0044)
+
+- **Bitwarden's Chrome (MV3) popup kept spinning.** Fixed 2026-11-18.
+  WebKit's tracking prevention deleted the website data of the
+  extension's own origin, service worker registration included, because
+  extension pages shared the tabs' data store, whose browsing had
+  recorded user interaction, and an extension's background never gets
+  any. The background died at launch, so the popup's port to it
+  disconnected at once and the popup waited forever. Extension pages now
+  have a data store of their own and a fixed origin per extension (ADR
+  0044, "Extension pages get their own data store").
