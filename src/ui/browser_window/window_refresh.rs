@@ -517,3 +517,50 @@ impl BrowserWindowController {
         window.setTitle(&NSString::from_str(&title));
     }
 }
+
+impl BrowserWindowController {
+    /// Runs the refresh queued by `schedule_refresh` or `schedule_refresh_soon`;
+    /// a later refresh still queued is cancelled, as this one does its work.
+    pub(super) fn run_scheduled_refresh(&self) {
+        self.ivars().refresh_scheduled.set(false);
+        if self.ivars().later_refresh_scheduled.replace(false) {
+            // This refresh does the later one's work too.
+            unsafe {
+                let none: Option<&AnyObject> = None;
+                let _: () = msg_send![
+                    objc2::class!(NSObject),
+                    cancelPreviousPerformRequestsWithTarget: self,
+                    selector: sel!(performScheduledRefresh),
+                    object: none
+                ];
+            }
+        }
+        self.refresh_now();
+        if self.ivars().navigation_alignment_due.replace(false) {
+            self.align_navigation_row();
+        }
+    }
+}
+
+impl BrowserWindowController {
+    /// Whether a menu item can act now; its title and check mark are
+    /// brought up to date on the way (reader, tab menu, focus mode,
+    /// library).
+    pub(super) fn menu_item_is_enabled(&self, item: &NSMenuItem) -> bool {
+        self.update_reader_menu_title(item);
+        self.update_tab_menu_titles(item);
+        if item.action() == Some(sel!(toggleFocusMode:)) {
+            set_checked(item, self.is_focus_mode());
+        }
+        if item.action() == Some(sel!(toggleLibrary:)) {
+            // A check mark while the sidebar shows the library.
+            set_checked(item, self.is_library_open());
+        }
+        if item.action() == Some(sel!(pageMenuCommand:)) {
+            // An item of a page's context menu (`page_menu`).
+            self.page_menu_item_is_enabled(item)
+        } else {
+            self.can_perform(item.action())
+        }
+    }
+}

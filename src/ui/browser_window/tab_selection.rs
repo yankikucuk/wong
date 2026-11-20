@@ -13,7 +13,7 @@ use std::ptr;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSBox, NSBoxType, NSView};
+use objc2_app_kit::{NSBox, NSBoxType, NSMenuItem, NSView};
 use objc2_foundation::{NSPoint, NSSize};
 
 use super::split_view::MAXIMUM_PANES;
@@ -173,4 +173,17 @@ fn split_hint_view(mtm: objc2_foundation::MainThreadMarker) -> Retained<NSView> 
     hint.setFillColor(&colors::SCRIM.color());
     hint.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
     Retained::into_super(hint)
+}
+
+impl BrowserWindowController {
+    /// Selects the tab ⌘1…⌘9 names (the menu item's tag; ⌘9 is the last).
+    pub(super) fn select_tab_from_menu_item(&self, sender: &NSMenuItem) {
+        let index = usize::try_from(sender.tag())
+            .ok()
+            .and_then(|number| self.ivars().tabs.borrow().index_for_shortcut(number));
+        if let Some(index) = index {
+            self.ivars().tabs.borrow_mut().select(index);
+            self.show_selected_tab();
+        }
+    }
 }

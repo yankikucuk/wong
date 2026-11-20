@@ -16,13 +16,13 @@ use std::collections::HashMap;
 use std::ptr;
 
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{NSButton, NSTextField, NSView};
-use objc2_foundation::NSRect;
+use objc2_foundation::{NSNotification, NSRect};
 use objc2_web_kit::WKWebView;
 
-use super::{BrowserWindowController, page_key, tab_title};
+use super::{BrowserWindowController, TabLayout, page_key, tab_title, tab_views};
 use crate::ui::design::fields;
 
 /// An open rename field and the tab it renames.
@@ -171,4 +171,50 @@ fn field_frame(title_button: &NSButton) -> NSRect {
     frame.origin.y -= 2.0;
     frame.size.height += 4.0;
     frame
+}
+
+impl BrowserWindowController {
+    /// The title button of the tab at `index` in the shown tab list: the
+    /// strip with tabs on top, the list and the pinned grid in the sidebar.
+    pub(super) fn tab_title_button(&self, index: usize) -> Option<Retained<NSButton>> {
+        let ivars = self.ivars();
+        let roots: Vec<Retained<NSView>> = match ivars.layout.get() {
+            TabLayout::Top => ivars
+                .tab_strip
+                .get()
+                .map(|strip| Retained::into_super(strip.stack.clone()))
+                .into_iter()
+                .collect(),
+            TabLayout::Sidebar => ivars
+                .sidebar
+                .get()
+                .map(|sidebar| {
+                    vec![
+                        Retained::into_super(sidebar.stack.clone()),
+                        Retained::into_super(sidebar.pinned_grid.clone()),
+                    ]
+                })
+                .unwrap_or_default(),
+        };
+        roots
+            .iter()
+            .find_map(|root| tab_views::find_title_button(root, index))
+    }
+
+    /// Esc in the rename field gives up the new name.
+    pub(super) fn handle_rename_field_command(&self, command: Sel) -> bool {
+        let cancel = command == sel!(cancelOperation:);
+        if cancel {
+            self.finish_renaming(false);
+        }
+        cancel
+    }
+
+    /// Whether `notification` comes from the open rename field.
+    pub(super) fn notification_is_rename_field(&self, notification: &NSNotification) -> bool {
+        notification
+            .object()
+            .and_then(|object| object.downcast::<NSView>().ok())
+            .is_some_and(|view| self.is_rename_field(&view))
+    }
 }

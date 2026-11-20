@@ -20,22 +20,27 @@
 //! controllers are held in `OPEN_WINDOWS` until their window closes, and every
 //! delegate and observer is detached before a web view or window goes away.
 //!
-//! How the code is split: this file holds the class itself (its state and
-//! every Objective-C method, which stay short and call into the rest). The
-//! controller's plain Rust methods live in topic files, each an
-//! `impl BrowserWindowController` block that shares this file's imports
-//! (`use super::*`):
+//! How the code is split: this file holds the class itself (every
+//! Objective-C method, which stay short and call into the rest); its state
+//! is `window_state`. The controller's plain Rust methods live in topic
+//! files, each an `impl BrowserWindowController` block that shares this
+//! file's imports (`use super::*`):
 //!
-//! - setting up and refreshing: `window_setup`, `window_session`,
-//!   `window_refresh`, `window_layout`, `toolbar`, `toolbar_state`,
-//!   `sidebar_controls`
+//! - setting up and refreshing: `window_setup`, `window_state`,
+//!   `window_session`, `window_refresh`, `window_layout`, `toolbar`,
+//!   `toolbar_state`, `sidebar_controls`, `control_helpers` (menu item
+//!   text and check marks, the clipboard, the reload and reader looks)
+//! - delegate bodies: `web_view_events` (navigation decisions and
+//!   milestones, observed web view properties), `text_field_events`
+//!   (editing in the window's fields)
 //! - tabs: `tab_lifecycle`, `tab_views/`, `tab_icons`, `tab_audio`,
 //!   `tab_capture` (camera and microphone in use), `tab_sleeping`,
 //!   `tab_selection`, `tab_rename`, `tab_switcher`, `essentials`,
 //!   `folder_*`, `live_folder_views`, `split_view`, `tab_moving` (a tab
 //!   into another window), `tab_preview` (the hover card)
-//! - pages: `navigation`, `modified_clicks` (a ⌘-click the page's script
-//!   follows), `page_requests`, `page_security`, `page_zoom`,
+//! - pages: `navigation`, `page_facts` (a tab's title, site and origin;
+//!   what kind of navigation or response this is), `modified_clicks` (a
+//!   ⌘-click the page's script follows), `page_requests`, `page_security`, `page_zoom`,
 //!   `site_settings_views` (pop-ups, autoplay and JavaScript per site),
 //!   `page_overrides`, `page_dialogs`, `page_menu` (the context menu),
 //!   `page_sharing` (the share picker), `developer_tools` (inspectable
@@ -47,7 +52,8 @@
 //!   script follows)
 //! - address: `address_bar`, `address_field`, `address_palette`,
 //!   `address_suggestions`
-//! - workspaces and panels: `workspace_*`, `floating_panel` (how a panel
+//! - workspaces and panels: `workspace_*` (`workspace_actions`: creating,
+//!   editing and deleting workspaces, site routes), `floating_panel` (how a panel
 //!   is shown), `site_panel`, `site_style_views`, `theme_panel`,
 //!   `certificate_panel`, `downloads_panel`, `library_panel`, `share_actions`,
 //!   `extension_bridge`
@@ -61,6 +67,7 @@ mod address_palette;
 mod address_suggestions;
 mod certificate_panel;
 mod code_fill;
+mod control_helpers;
 mod developer_tools;
 mod download_animation;
 mod downloads_panel;
@@ -97,6 +104,7 @@ mod toolbar_state;
 mod window_refresh;
 mod window_session;
 mod window_setup;
+mod window_state;
 pub use live_folder_views::remove_live_folder;
 pub use site_settings_views::{choice_name, setting_name};
 pub use site_style_views::styles_changed;
@@ -109,6 +117,7 @@ mod modified_clicks;
 mod motion;
 mod page_card;
 mod page_dialogs;
+mod page_facts;
 mod page_menu;
 mod page_overrides;
 mod page_scroll;
@@ -124,10 +133,13 @@ mod tab_selection;
 mod tab_sleeping;
 mod tab_switcher;
 mod tab_views;
+mod text_field_events;
 mod theme_panel;
 mod toolbar;
 mod waiting_view;
+mod web_view_events;
 mod window_layout;
+mod workspace_actions;
 mod workspace_swipe;
 mod workspace_tabs;
 
@@ -181,8 +193,17 @@ use crate::ui::dialogs::workspace_dialogs;
 use crate::ui::extensions;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 
+use self::control_helpers::{
+    copy_to_clipboard, reader_look, reload_look, represented_text, set_checked,
+};
 use self::local_files::{load_request, load_url};
+use self::page_facts::{
+    is_main_frame_navigation, opens_glance, opens_in_background_tab, origin_of, origin_of_url,
+    page_key, should_download, shows_youtube, site_of, tab_title, unwrap_forwarding_proxy,
+    url_response_of, web_page_url,
+};
 use self::tab_views::{TabSidebar, TabStrip, TabSummary};
+use self::window_state::{BrowserWindowState, GeneratedPages};
 use crate::ui::design::controls::{self, Weight};
 use crate::ui::design::{self, space, symbol_size, type_size};
 
@@ -242,216 +263,6 @@ thread_local! {
     /// Strong references to every open window controller. AppKit is
     /// main-thread only, so a thread-local is the natural owner.
     static OPEN_WINDOWS: RefCell<Vec<Retained<BrowserWindowController>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The tabs of a window that show a page wong generated (the reader, an
-/// error page), each with the address it stands for and, while the page
-/// is on its way, the navigation that loads it (`page_overrides`).
-type GeneratedPages = page_overrides::PageOverrides<Retained<NSURL>, Retained<WKNavigation>>;
-
-/// Instance variables of `BrowserWindowController`. Views are created after
-/// the controller because they need it as target and delegate, hence
-/// `OnceCell`.
-pub struct BrowserWindowState {
-    /// Standard or private; fixed for the window's lifetime.
-    mode: BrowsingMode,
-    /// The downloads this window lists (`services::downloads`): the list
-    /// all standard windows share, or this private window's own.
-    download_list: downloads::DownloadList,
-    /// Set while the window is being torn down, so web extensions are
-    /// told that its tabs close with their window.
-    window_is_closing: Cell<bool>,
-    /// Shared by every tab of this window (one private session per window).
-    data_store: Retained<WKWebsiteDataStore>,
-    /// The shown workspace's tabs, their order, pins and selection.
-    tabs: RefCell<TabList<Retained<WKWebView>>>,
-    /// Tabs on top or in the sidebar (Settings), as last applied.
-    layout: Cell<TabLayout>,
-    /// Set while a deferred refresh is queued, so bursts of changes cause
-    /// one rebuild.
-    refresh_scheduled: Cell<bool>,
-    /// Whether the controls currently show the selected tab as loading, so
-    /// progress updates only redraw them when that flips.
-    controls_show_loading: Cell<bool>,
-    /// Whether the sidebar has the keyboard (F6; `keyboard_focus`).
-    sidebar_has_keyboard: Cell<bool>,
-    /// Whether `sidebar_bookmarks` must be read from the library again.
-    bookmarks_stale: Cell<bool>,
-    /// The enabled menu commands while the address field is being edited
-    /// (`command_suggestions`).
-    command_entries: RefCell<Option<Vec<crate::app::menu_shortcuts::Entry>>>,
-    /// Set right before wong itself loads a `wong://` page (address field,
-    /// menu), so `decide_navigation` can tell it from a website trying to
-    /// open one. Kept per tab and address, so a page in another tab cannot
-    /// use it (decision 53d).
-    trusted_internal_loads: RefCell<TrustedInternalLoads>,
-    /// The window this controller is the delegate of.
-    window: OnceCell<Retained<NSWindow>>,
-    /// Site icons by host, as this window loaded them (`site_icons`);
-    /// `None` marks a host that was tried without success. Icons of
-    /// bookmarks and saved tabs are also kept on disk (`site_icon_store`).
-    site_icons: RefCell<std::collections::HashMap<String, Option<Retained<NSImage>>>>,
-    /// The address palette (⌘L, ⌘T); see `address_palette`.
-    address_palette: OnceCell<address_palette::AddressPalette>,
-    /// Background, sidebar and page card (the window's content view).
-    window_layout: OnceCell<window_layout::WindowLayout>,
-    /// The workspace whose tabs `tabs` holds (decision 37); empty in
-    /// private windows, which have no workspaces.
-    workspace: RefCell<String>,
-    /// The tabs of this window's other workspaces; see `workspace_tabs`.
-    waiting_workspaces: RefCell<Vec<workspace_tabs::WaitingWorkspace>>,
-    /// Tabs shown side by side (decision 37); see `split_view`.
-    split_group: RefCell<Vec<Retained<WKWebView>>>,
-    /// The web views last placed on the card, in order (`split_view`).
-    placed_web_views: RefCell<Vec<Retained<WKWebView>>>,
-    /// Names users gave tabs, and the open rename field (`tab_rename`).
-    custom_titles: RefCell<tab_rename::CustomTitles>,
-    renaming: RefCell<Option<tab_rename::Renaming>>,
-    /// Page keys, most recently shown first, and the open ⌃Tab list
-    /// (`tab_switcher`).
-    recent_tabs: RefCell<Vec<usize>>,
-    tab_switcher: RefCell<Option<tab_switcher::TabSwitcher>>,
-    /// Page keys of tabs selected together (⌘/⇧-click) and the split hint
-    /// shown while a tab is dragged over the page (`tab_selection`).
-    multi_selection: RefCell<Vec<usize>>,
-    split_hint: RefCell<Option<Retained<NSView>>>,
-    /// Tab folders of all of the window's workspaces (`folder_actions`).
-    folders: RefCell<crate::model::tab_folders::Folders>,
-    /// The site the Boost editor is open for (`site_style_views`).
-    boost_site: RefCell<Option<String>>,
-    /// Essentials and pinned tabs' homes (`essentials`).
-    pinned_book: RefCell<essentials::PinnedBook>,
-    /// The open workspace theme panel (`theme_panel`).
-    theme_panel: RefCell<Option<theme_panel::ThemePanel>>,
-    /// The library, while the sidebar shows it instead of the tabs
-    /// (`library_panel`).
-    library_panel: RefCell<Option<library_panel::LibraryPanel>>,
-    /// The panel shown over the page card, while one is open
-    /// (`floating_panel`): site information, Boost, theme or downloads.
-    open_panel: RefCell<Option<floating_panel::OpenPanel>>,
-    /// Tabs whose page reads like an article (`reader_detection`).
-    readable_pages: RefCell<std::collections::HashSet<usize>>,
-    /// The shield badge inside the address field (decision 43).
-    address_shield: OnceCell<Retained<NSButton>>,
-    /// The camera and microphone indicator inside the address field,
-    /// shown while the selected tab's page holds one (`tab_capture`).
-    address_capture_badge: OnceCell<Retained<NSButton>>,
-    /// Tabs whose page is scrolled away from its top, and the shade along
-    /// the card's top edge that shows it (`page_scroll`).
-    scrolled_pages: RefCell<std::collections::HashSet<usize>>,
-    scroll_edge: OnceCell<Retained<NSView>>,
-    /// Tabs listed at the last rebuild, so new rows can fade in (`motion`).
-    listed_rows: RefCell<std::collections::HashSet<usize>>,
-    /// Focus mode, and whether the sidebar was shown before it (`focus_mode`).
-    focus_mode: Cell<bool>,
-    sidebar_before_focus: Cell<bool>,
-    /// The tab the sidebar's media card shows (`media_card`).
-    media: RefCell<Option<media_card::MediaSession>>,
-    /// A trackpad swipe over the sidebar in progress (`workspace_swipe`).
-    swipe: RefCell<workspace_swipe::Swipe>,
-    /// Sleeping tabs and idle times (`tab_sleeping`).
-    sleep: RefCell<tab_sleeping::SleepBook>,
-    /// A link previewed over the page (⌥-click); see `glance`.
-    glance: RefCell<Option<glance::Glance>>,
-    /// Whether the sidebar is shown in the sidebar layout (View > Show or
-    /// Hide Sidebar).
-    sidebar_shown: Cell<bool>,
-    /// The tab list of each layout; both are built, the layout shows one.
-    sidebar: OnceCell<TabSidebar>,
-    tab_strip: OnceCell<TabStrip>,
-    /// Inside of the page card: web views, waiting note, loading line,
-    /// find bar.
-    page_container: OnceCell<Retained<NSView>>,
-    /// The address field's minimum and preferred widths, which only apply
-    /// in the toolbar; in the sidebar the field fills its row.
-    address_width_constraints: OnceCell<[Retained<objc2_app_kit::NSLayoutConstraint>; 2]>,
-    /// The sidebar's downloads button, present once something was
-    /// downloaded (sidebar layout only).
-    sidebar_downloads_button: RefCell<Option<Retained<NSButton>>>,
-    /// Covers the page while it waits for the blocking rules.
-    waiting_view: OnceCell<waiting_view::WaitingView>,
-    /// The one address field (an `address_field::AddressField`), moved
-    /// between toolbar, sidebar and the address palette.
-    address_field: OnceCell<Retained<NSTextField>>,
-    /// Recreated with the toolbar; shows whether the tab is in reader view.
-    reader_item: RefCell<Option<Retained<NSToolbarItem>>>,
-    /// Recreated with the toolbar; present while downloads exist.
-    downloads_item: RefCell<Option<Retained<NSToolbarItem>>>,
-    /// Tabs showing the reader view, with the article's original address.
-    reader_pages: RefCell<GeneratedPages>,
-    /// Tabs showing an error page, with the address that failed.
-    error_pages: RefCell<GeneratedPages>,
-    /// What was set per site in this private window (decision 57): kept
-    /// here until the window closes, never stored. Unused in a standard
-    /// window, which reads and writes the stored choices.
-    private_site_choices: RefCell<crate::model::site_settings::SiteChoicesBook>,
-    /// Tabs whose page came from a submitted form (a request that was
-    /// not a plain GET); wong does not load those again by itself.
-    posted_pages: RefCell<std::collections::HashSet<usize>>,
-    /// Whether the "may this site open a pop-up window?" question is on
-    /// screen; further windows are dropped until it is answered.
-    pop_up_question_open: Cell<bool>,
-    /// The right click the page's context menu was last built for
-    /// (`page_menu`); its commands act on it.
-    page_menu_click: RefCell<Option<page_menu::MenuClick>>,
-    /// The share picker shown last, kept alive with its delegate
-    /// (`page_sharing`).
-    share_picker: RefCell<Option<page_sharing::OpenSharePicker>>,
-    /// The secure connections that failed, by the tab that shows the
-    /// explanation, and the connection the certificate panel shows while
-    /// it is open (`certificate_panel`).
-    failed_connections:
-        RefCell<std::collections::HashMap<usize, certificate_panel::ShownConnection>>,
-    shown_connection: RefCell<Option<certificate_panel::ShownConnection>>,
-    /// The address of the generated page each tab was last told to load
-    /// and WebKit has not asked about yet (`navigation`): that one
-    /// question is not a navigation to the site.
-    generated_page_loads: RefCell<std::collections::HashMap<usize, String>>,
-    /// The hosts allowed over plain http in this private window; unused
-    /// in a standard window, which shares `STANDARD_HTTP_HOSTS`.
-    private_http_hosts: RefCell<crate::model::https_only::SessionHosts>,
-    /// The address field with the "Not Secure" badge in front of it.
-    address_container: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    /// Insecure (http) pages found to contain a password field.
-    password_pages: RefCell<std::collections::HashSet<usize>>,
-    /// Whether the "Allow downloads from this site?" question is on
-    /// screen; further downloads are refused until it is answered.
-    download_question_open: Cell<bool>,
-    /// The hover preview of a tab, waiting or on screen (`tab_preview`).
-    tab_preview: RefCell<Option<tab_preview::TabPreview>>,
-    /// Set when the layout changed: the next scheduled refresh lines the
-    /// sidebar's navigation row up with the window buttons once more.
-    navigation_alignment_due: Cell<bool>,
-    /// Web extension toolbar buttons by extension id (popups anchor here).
-    extension_buttons: RefCell<std::collections::HashMap<String, Retained<NSButton>>>,
-    /// Find in page (⌘F).
-    find_bar: OnceCell<find_bar::FindBar>,
-    /// The "Save password?" bar over the page (decision 80).
-    password_bar: OnceCell<password_bar::PasswordBar>,
-    /// The bar's pending offer, the login field each tab focused last and
-    /// the field menu on its way (`password_fill`).
-    passwords: RefCell<password_fill::PasswordState>,
-    /// The thin progress bar over the top of the page and its width.
-    loading_bar: OnceCell<(
-        Retained<objc2_app_kit::NSBox>,
-        Retained<objc2_app_kit::NSLayoutConstraint>,
-    )>,
-    /// Recreated with the toolbar; turns into Stop while a page loads.
-    reload_item: RefCell<Option<Retained<NSToolbarItem>>>,
-    /// Top-level bookmarks the sidebar shows, looked up by the row tag.
-    sidebar_bookmarks: RefCell<Vec<library::BookmarkNode>>,
-    /// What the sidebar's bookmark rows and its workspace header and
-    /// marks were last built from (`fingerprint_of`); they are built
-    /// again only when that changed.
-    built_bookmarks: Cell<Option<u64>>,
-    built_workspaces: Cell<Option<u64>>,
-    /// Set while a refresh is queued for a little later
-    /// (`schedule_refresh_soon`).
-    later_refresh_scheduled: Cell<bool>,
-    /// The list under the address field while typing.
-    suggestions: RefCell<Option<address_suggestions::AddressSuggestions>>,
-    /// Which tabs are muted or playing sound, and their reporting frames.
-    tab_audio: RefCell<tab_audio::TabAudio<Retained<objc2_web_kit::WKFrameInfo>>>,
 }
 
 define_class!(
@@ -543,50 +354,14 @@ define_class!(
         /// address field (the suggestions and the palette go).
         #[unsafe(method(controlTextDidEndEditing:))]
         fn control_text_did_end_editing(&self, notification: &NSNotification) {
-            if self.notification_is_rename_field(notification) {
-                // Enter or leaving the field keeps the name.
-                self.finish_renaming(true);
-                return;
-            }
-            if !self.is_find_field(notification) {
-                self.hide_suggestions();
-                // Decided on the next pass: focusing the field again (⌘L
-                // while already typing) ends and restarts editing, and the
-                // palette must stay open then.
-                let none: Option<&AnyObject> = None;
-                unsafe {
-                    let _: () = msg_send![
-                        self,
-                        performSelector: sel!(closeAddressPaletteIfIdle:),
-                        withObject: none,
-                        afterDelay: 0.0f64
-                    ];
-                }
-                // The floating sidebar stayed open for typing; now it may go.
-                self.conceal_floating_sidebar_when_idle();
-            }
+            self.text_editing_ended(notification)
         }
 
         /// ↑ ↓ move through suggestions, Enter opens the highlighted one,
         /// Esc closes the list. Returns whether the key was handled here.
         #[unsafe(method(control:textView:doCommandBySelector:))]
         fn control_do_command(&self, control: &NSControl, _text_view: &NSTextView, command: Sel) -> bool {
-            let in_find_field = self
-                .ivars()
-                .find_bar
-                .get()
-                .is_some_and(|bar| ptr::eq(&**bar.field as &NSControl, control));
-            if let Some(handled) = self.handle_library_field_command(control, command) {
-                handled
-            } else if self.is_rename_field(control) {
-                self.handle_rename_field_command(command)
-            } else if in_find_field {
-                self.handle_find_field_command(command)
-            } else if self.handle_address_field_command(command) {
-                true
-            } else {
-                self.leave_floating_address_field(command)
-            }
+            self.text_field_command(control, command)
         }
     }
 
@@ -701,26 +476,7 @@ define_class!(
             preferences: &objc2_web_kit::WKWebpagePreferences,
             decision_handler: &DynBlock<dyn Fn(WKNavigationActionPolicy, ptr::NonNull<objc2_web_kit::WKWebpagePreferences>)>,
         ) {
-            let policy = self.decide_navigation(web_view, action);
-            self.note_navigation_action(action, policy);
-            // Which page asked, for auto-fill's rules (`password_fill`).
-            self.note_password_navigation(web_view, action, policy);
-            self.apply_script_rule(action, preferences);
-            if policy != WKNavigationActionPolicy::Download {
-                return decision_handler.call((policy, ptr::NonNull::from(preferences)));
-            }
-            // The site must be allowed to download first (decision 53b).
-            let decision_handler = decision_handler.copy();
-            let preferences = preferences.retain();
-            let file = unsafe { action.request() }.URL();
-            self.ask_before_download(web_view, file.as_deref(), move |allowed| {
-                let policy = if allowed {
-                    WKNavigationActionPolicy::Download
-                } else {
-                    WKNavigationActionPolicy::Cancel
-                };
-                decision_handler.call((policy, ptr::NonNull::from(&*preferences)));
-            });
+            self.answer_navigation_action(web_view, action, preferences, decision_handler)
         }
 
         /// A main-frame navigation started: auto-fill's trail begins.
@@ -741,27 +497,7 @@ define_class!(
         /// size, Boosts and sound rule.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn web_view_did_commit_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
-            self.update_page_overrides_on_commit(web_view, navigation);
-            self.password_navigation_committed(web_view);
-            // Whatever committed, no generated page is on its way any more.
-            self.ivars().generated_page_loads.borrow_mut().remove(&page_key(web_view));
-            // The page with the password field is gone. Cleared only when
-            // the next page finished, the red badge stayed on that page
-            // while it loaded.
-            self.ivars().password_pages.borrow_mut().remove(&page_key(web_view));
-            self.ivars().tab_audio.borrow_mut().page_changed(page_key(web_view));
-            self.report_tab_changed(web_view);
-            self.apply_saved_zoom(web_view);
-            self.apply_minimum_font_size(web_view);
-            self.forget_readable(web_view);
-            // A new page starts at its top.
-            self.ivars().scrolled_pages.borrow_mut().remove(&page_key(web_view));
-            self.refresh_scroll_edge();
-            // Boosts and Zaps as they are now (`site_style_views`).
-            self.restyle_page(web_view);
-            // A site with its own autoplay rule gets a web view made for it.
-            self.match_sound_rule(web_view);
-            self.schedule_refresh();
+            self.main_frame_committed(web_view, navigation)
         }
 
         /// Responses the tab cannot show, or that ask to be saved, become
@@ -773,41 +509,7 @@ define_class!(
             response: &WKNavigationResponse,
             decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            crate::services::crash_journal::note(format!(
-                "navigation response: {} ({})",
-                crate::services::crash_journal::site_of_url(url_response_of(response).and_then(|answer| answer.URL()).as_deref(), self.is_private()),
-                if unsafe { response.isForMainFrame() } { "main frame" } else { "subframe" }
-            ));
-            // A local file WebKit cannot show is not copied into Downloads
-            // as a web download would be; the tab explains it instead.
-            // Without a response there is nothing to decide on; WebKit's
-            // own handling goes on (see `url_response_of`).
-            let Some(url_response) = url_response_of(response) else {
-                return decision_handler.call((WKNavigationResponsePolicy::Allow,));
-            };
-            let local_file = url_response.URL().filter(|url| url.isFileURL());
-            let shown = unsafe { response.canShowMIMEType() }
-                && !url_response
-                    .MIMEType()
-                    .is_some_and(|mime| local_files::is_unplayable_media(&mime.to_string()));
-            if let (Some(file), false) = (local_file, shown) {
-                decision_handler.call((WKNavigationResponsePolicy::Cancel,));
-                self.show_unsupported_file(web_view, &file);
-                return;
-            }
-            if !should_download(response, &url_response) {
-                return decision_handler.call((WKNavigationResponsePolicy::Allow,));
-            }
-            // The site must be allowed to download first (decision 53b).
-            let decision_handler = decision_handler.copy();
-            let file = url_response.URL();
-            self.ask_before_download(web_view, file.as_deref(), move |allowed| {
-                decision_handler.call((if allowed {
-                    WKNavigationResponsePolicy::Download
-                } else {
-                    WKNavigationResponsePolicy::Cancel
-                },));
-            });
+            self.answer_navigation_response(web_view, response, decision_handler)
         }
 
         /// A link or form became a download (decision 53b allowed it).
@@ -839,18 +541,7 @@ define_class!(
         /// insecure connection, blocked address).
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn web_view_did_fail_provisional(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
-            crate::services::crash_journal::note(format!(
-                "navigation failed: {} (main frame, {} {})",
-                crate::services::crash_journal::site_of_url(unsafe { web_view.URL() }.as_deref(), self.is_private()),
-                error.domain(),
-                error.code()
-            ));
-            // The rules were set for the page that did not come; the one
-            // still shown gets its own back (ADR 0035, F05).
-            // An error page follows at once and is configured itself.
-            let _ = self.apply_blocking_for_shown_page(web_view);
-            self.show_failure(web_view, error);
-            self.schedule_refresh();
+            self.navigation_failed(web_view, error)
         }
 
         /// The page's web content process ended (a crash, or the system
@@ -868,17 +559,7 @@ define_class!(
         /// page is looked at (password field, site icon, reader, Boosts).
         #[unsafe(method(webView:didFinishNavigation:))]
         fn web_view_did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
-            crate::services::crash_journal::note(format!(
-                "navigation finished: {} (main frame)",
-                crate::services::crash_journal::site_of_url(unsafe { web_view.URL() }.as_deref(), self.is_private())
-            ));
-            self.record_visit(web_view);
-            self.check_insecure_password_field(web_view);
-            self.load_site_icon(web_view);
-            self.check_readable(web_view);
-            self.restyle_page(web_view);
-            self.report_tab_changed(web_view);
-            self.schedule_refresh();
+            self.navigation_finished(web_view)
         }
     }
 
@@ -992,59 +673,14 @@ define_class!(
             _change: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
             _context: *mut c_void,
         ) {
-            let key_path = key_path.map(|key_path| key_path.to_string()).unwrap_or_default();
-            if key_path == "estimatedProgress" || key_path == "loading" {
-                // Many times a second while pages load; only the selected
-                // tab's bar and buttons show it (see `progress_changed`).
-                if let Some(web_view) = object.and_then(|object| object.downcast_ref::<WKWebView>()) {
-                    self.progress_changed(web_view);
-                }
-                return;
-            }
-            let web_view = object.and_then(|object| object.downcast_ref::<WKWebView>());
-            let is_title = key_path == "title";
-            if let (true, Some(web_view)) = (is_title, web_view) {
-                self.record_title(web_view);
-            }
-            // Tabs waiting in another workspace are not on screen; their
-            // changes show when that workspace is shown again.
-            let is_listed = web_view.is_none_or(|web_view| self.index_of_web_view(web_view).is_some());
-            if !is_listed {
-                return;
-            }
-            // A background tab's new title can wait a moment: a page
-            // that keeps changing its title then costs a few refreshes
-            // a second, not one per change (ADR 0035, F17). The shown
-            // tab's title is also the window's and shows at once.
-            let in_background = web_view.is_some_and(|web_view| !self.is_selected_web_view(web_view));
-            if is_title && in_background {
-                self.schedule_refresh_soon();
-            } else {
-                self.schedule_refresh();
-            }
+            self.observed_value_changed(key_path, object)
         }
 
         /// Runs the refresh queued by `schedule_refresh` or
         /// `schedule_refresh_soon`.
         #[unsafe(method(performScheduledRefresh))]
         fn perform_scheduled_refresh(&self) {
-            self.ivars().refresh_scheduled.set(false);
-            if self.ivars().later_refresh_scheduled.replace(false) {
-                // This refresh does the later one's work too.
-                unsafe {
-                    let none: Option<&AnyObject> = None;
-                    let _: () = msg_send![
-                        objc2::class!(NSObject),
-                        cancelPreviousPerformRequestsWithTarget: self,
-                        selector: sel!(performScheduledRefresh),
-                        object: none
-                    ];
-                }
-            }
-            self.refresh_now();
-            if self.ivars().navigation_alignment_due.replace(false) {
-                self.align_navigation_row();
-            }
+            self.run_scheduled_refresh()
         }
 
         /// Enter in the address field.
@@ -1098,15 +734,7 @@ define_class!(
         /// unpinned tab is shown instead (Safari's behaviour; ADR 0010).
         #[unsafe(method(closeTab:))]
         fn close_tab(&self, _sender: Option<&AnyObject>) {
-            let shortcut = self.ivars().tabs.borrow().close_shortcut();
-            match shortcut {
-                Some(CloseShortcut::Close(index)) => self.close_tab_at(index),
-                Some(CloseShortcut::Select(index)) => {
-                    self.ivars().tabs.borrow_mut().select(index);
-                    self.show_selected_tab();
-                }
-                Some(CloseShortcut::Stay) | None => {}
-            }
+            self.close_tab_with_shortcut()
         }
 
         /// Close Tab in a tab's context menu; closes pinned tabs too. The
@@ -1201,14 +829,7 @@ define_class!(
         /// File > Reopen Closed Tab (⇧⌘T).
         #[unsafe(method(reopenClosedTab:))]
         fn reopen_closed_tab(&self, _sender: Option<&AnyObject>) {
-            if let Some(address) = Self::pop_closed_tab() {
-                self.open_new_tab(Some(&address));
-                // The floating address bar of the tab being left (an empty
-                // new tab keeps it open for typing) must not stay over the
-                // page that comes back: the page takes the keyboard, which
-                // ends the editing and puts the bar away.
-                self.give_page_focus();
-            }
+            self.reopen_last_closed_tab()
         }
 
         /// The pointer entered a tab's row (`tab_preview`).
@@ -1261,13 +882,7 @@ define_class!(
         /// Window > Tab 1…8 (⌘1…⌘8) and last tab (⌘9); the tag is the number.
         #[unsafe(method(selectTabByNumber:))]
         fn select_tab_by_number(&self, sender: &NSMenuItem) {
-            let index = usize::try_from(sender.tag())
-                .ok()
-                .and_then(|number| self.ivars().tabs.borrow().index_for_shortcut(number));
-            if let Some(index) = index {
-                self.ivars().tabs.borrow_mut().select(index);
-                self.show_selected_tab();
-            }
+            self.select_tab_from_menu_item(sender)
         }
 
         /// A tab pill's close button was clicked; its tag is the tab index.
@@ -1426,14 +1041,7 @@ define_class!(
         /// Reloads the page so the change takes effect at once.
         #[unsafe(method(toggleProtectionForSite:))]
         fn toggle_protection_for_site(&self, _sender: Option<&AnyObject>) {
-            let Some(web_view) = self.selected_web_view() else { return };
-            let Some(site) = site_of(&web_view) else { return };
-            let disable = !settings::is_protection_disabled_for(&site);
-            settings::set_protection_disabled_for(&site, disable);
-            unsafe { web_view.reload() };
-            Self::apply_settings_to_all_windows();
-            // The site panel's switch sends this too; its list follows.
-            self.refresh_site_panel();
+            self.toggle_protection_for_selected_site()
         }
 
         /// A History or Bookmarks menu item: opens its URL in the current tab.
@@ -1509,26 +1117,7 @@ define_class!(
         /// the standard `toggleSidebar:` itself before the delegate sees it.
         #[unsafe(method(toggleCompactSidebar:))]
         fn toggle_sidebar(&self, _sender: Option<&AnyObject>) {
-            let ivars = self.ivars();
-            if ivars.layout.get() != TabLayout::Sidebar {
-                return;
-            }
-            // In focus mode the shortcut brings the sidebar over the page.
-            if self.is_focus_mode() {
-                self.reveal_floating_sidebar();
-                return;
-            }
-            // The icon rail instead of hiding (decision 50), when chosen in
-            // Settings, or to get back from the rail.
-            let in_rail = ivars.sidebar.get().is_some_and(|sidebar| sidebar.rail.get());
-            if in_rail || (ivars.sidebar_shown.get() && settings::sidebar_hides_to_rail()) {
-                self.set_rail(!in_rail);
-                return;
-            }
-            ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
-            if let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get()) {
-                window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get(), window);
-            }
+            self.toggle_compact_sidebar()
         }
 
         /// Closes the floating address bar unless the field is being edited
@@ -1549,51 +1138,20 @@ define_class!(
         /// shows it in this window.
         #[unsafe(method(newWorkspace:))]
         fn new_workspace(&self, _sender: Option<&AnyObject>) {
-            let Some(details) = workspace_dialogs::ask_details(None, self.mtm()) else { return };
-            let mut workspaces = settings::workspaces();
-            let id = workspaces.add(&details.name, &details.symbol);
-            workspaces.set_container(&id, &details.container);
-            workspaces.set_color(&id, &details.color);
-            settings::set_workspaces(&workspaces);
-            Self::workspaces_changed();
-            self.switch_workspace(&id);
+            self.create_workspace()
         }
 
         /// Window > Edit Workspace… (name and icon of the shown one).
         #[unsafe(method(editWorkspace:))]
         fn edit_workspace(&self, _sender: Option<&AnyObject>) {
-            let mut workspaces = settings::workspaces();
-            let id = self.workspace_id();
-            let Some(current) = workspaces.get(&id).cloned() else { return };
-            let Some(details) = workspace_dialogs::ask_details(Some(&current), self.mtm()) else { return };
-            workspaces.edit(&id, &details.name, &details.symbol);
-            // Tabs already open keep their store; new tabs use this one.
-            workspaces.set_container(&id, &details.container);
-            workspaces.set_color(&id, &details.color);
-            settings::set_workspaces(&workspaces);
-            Self::workspaces_changed();
+            self.edit_shown_workspace()
         }
 
         /// Window > Delete Workspace…: the shown one, after asking; its
         /// tabs close in every window. The last workspace cannot go.
         #[unsafe(method(deleteWorkspace:))]
         fn delete_workspace(&self, _sender: Option<&AnyObject>) {
-            let mut workspaces = settings::workspaces();
-            let id = self.workspace_id();
-            let Some(current) = workspaces.get(&id).cloned() else { return };
-            if workspaces.list.len() <= 1 || !workspace_dialogs::confirm_delete(&current, self.mtm()) {
-                return;
-            }
-            let replacement = workspaces.neighbour(&id, -1).to_string();
-            workspaces.remove(&id);
-            settings::set_workspaces(&workspaces);
-            let mut routes = settings::site_routes();
-            routes.forget_workspace(&id);
-            settings::set_site_routes(&routes);
-            let mut live_folders = settings::live_folders();
-            live_folders.forget_workspace(&id);
-            settings::set_live_folders(&live_folders);
-            Self::workspace_deleted(&id, &replacement);
+            self.delete_shown_workspace()
         }
 
         /// Window > Next Workspace (⌃⌘]).
@@ -2105,18 +1663,7 @@ define_class!(
         /// index, the identifier the workspace id (empty: any workspace).
         #[unsafe(method(routeSiteFromMenu:))]
         fn route_site_from_menu(&self, sender: &NSMenuItem) {
-            let Ok(index) = usize::try_from(sender.tag()) else { return };
-            let workspace = sender.identifier().map(|id| id.to_string()).unwrap_or_default();
-            let Some(web_view) = self.ivars().tabs.borrow().get(index).cloned() else { return };
-            let Some(host) = self.page_url(&web_view).and_then(|url| url.host()) else { return };
-            let mut routes = settings::site_routes();
-            if workspace.is_empty() {
-                routes.remove(&crate::model::site_routes::route_domain(&host.to_string()));
-            } else {
-                routes.set(&host.to_string(), &workspace);
-            }
-            settings::set_site_routes(&routes);
-            Self::workspaces_changed();
+            self.route_site_from_menu_item(sender)
         }
 
         /// Tab menu > Put Tab to Sleep; the tag is the tab index.
@@ -2403,21 +1950,7 @@ define_class!(
         /// Enables menu items only when they can act.
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
-            self.update_reader_menu_title(item);
-            self.update_tab_menu_titles(item);
-            if item.action() == Some(sel!(toggleFocusMode:)) {
-                set_checked(item, self.is_focus_mode());
-            }
-            if item.action() == Some(sel!(toggleLibrary:)) {
-                // A check mark while the sidebar shows the library.
-                set_checked(item, self.is_library_open());
-            }
-            if item.action() == Some(sel!(pageMenuCommand:)) {
-                // An item of a page's context menu (`page_menu`).
-                self.page_menu_item_is_enabled(item)
-            } else {
-                self.can_perform(item.action())
-            }
+            self.menu_item_is_enabled(item)
         }
 
         /// Enables toolbar buttons only when they can act (back, forward).
@@ -2427,363 +1960,3 @@ define_class!(
         }
     }
 );
-
-/// The string a field menu item carries as its represented object
-/// (`field_menu` encodes each choice as text), or `None` for an item
-/// without one.
-fn represented_text(item: &NSMenuItem) -> Option<String> {
-    item.representedObject()
-        .and_then(|object| object.downcast::<NSString>().ok())
-        .map(|text| text.to_string())
-}
-
-/// Shows or clears the check mark in front of a menu item.
-fn set_checked(item: &NSMenuItem, checked: bool) {
-    item.setState(if checked {
-        objc2_app_kit::NSControlStateValueOn
-    } else {
-        objc2_app_kit::NSControlStateValueOff
-    });
-}
-
-/// Replaces the clipboard's contents with `text`.
-fn copy_to_clipboard(text: &str) {
-    let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
-    pasteboard.clearContents();
-    unsafe {
-        pasteboard.setString_forType(
-            &NSString::from_str(text),
-            objc2_app_kit::NSPasteboardTypeString,
-        );
-    }
-}
-
-impl BrowserWindowController {
-    /// The workspace `url`'s site is routed to, when that is another
-    /// workspace than the shown one (decision 39). Private windows have no
-    /// workspaces and no routes.
-    fn routed_workspace(&self, url: &str) -> Option<String> {
-        if self.ivars().mode == BrowsingMode::Private {
-            return None;
-        }
-        let host = NSURL::URLWithString(&NSString::from_str(url))?
-            .host()?
-            .to_string();
-        let target = settings::site_routes().workspace_for(&host)?.to_string();
-        (target != self.workspace_id() && settings::workspaces().get(&target).is_some())
-            .then_some(target)
-    }
-
-    /// Opens `url` in its routed workspace, if it has one: switches there
-    /// and opens it in a new tab. An empty new tab it was typed into goes
-    /// away. Returns whether it was routed.
-    fn open_in_routed_workspace(&self, url: &str) -> bool {
-        let Some(target) = self.routed_workspace(url) else {
-            return false;
-        };
-        let empty_tab = self.selected_web_view().filter(|web_view| {
-            unsafe { web_view.URL() }.is_none_or(|page| internal_pages::is_start_page(&page))
-                && !unsafe { web_view.canGoBack() }
-        });
-        if let Some(empty_tab) = empty_tab {
-            let index = self
-                .ivars()
-                .tabs
-                .borrow()
-                .position(|tab| ptr::eq(&**tab, &*empty_tab));
-            if let Some(index) = index {
-                // Removed without closing the window, even if it was the
-                // only tab: the workspace is left right after.
-                let closed = self.ivars().tabs.borrow_mut().close(index);
-                if let Some(AfterClose::Closed(web_view) | AfterClose::ClosedLast(web_view)) =
-                    closed
-                {
-                    web_view.removeFromSuperview();
-                    self.release_web_view(&web_view);
-                }
-            }
-        }
-        if !self.switch_workspace_opening(&target, Some(url)) {
-            self.open_new_tab(Some(url));
-        }
-        self.give_page_focus();
-        true
-    }
-}
-
-impl BrowserWindowController {
-    /// The title button of the tab at `index` in the shown tab list: the
-    /// strip with tabs on top, the list and the pinned grid in the sidebar.
-    fn tab_title_button(&self, index: usize) -> Option<Retained<NSButton>> {
-        let ivars = self.ivars();
-        let roots: Vec<Retained<NSView>> = match ivars.layout.get() {
-            TabLayout::Top => ivars
-                .tab_strip
-                .get()
-                .map(|strip| Retained::into_super(strip.stack.clone()))
-                .into_iter()
-                .collect(),
-            TabLayout::Sidebar => ivars
-                .sidebar
-                .get()
-                .map(|sidebar| {
-                    vec![
-                        Retained::into_super(sidebar.stack.clone()),
-                        Retained::into_super(sidebar.pinned_grid.clone()),
-                    ]
-                })
-                .unwrap_or_default(),
-        };
-        roots
-            .iter()
-            .find_map(|root| tab_views::find_title_button(root, index))
-    }
-
-    /// Esc in the rename field gives up the new name.
-    fn handle_rename_field_command(&self, command: Sel) -> bool {
-        let cancel = command == sel!(cancelOperation:);
-        if cancel {
-            self.finish_renaming(false);
-        }
-        cancel
-    }
-
-    /// Whether `notification` comes from the open rename field.
-    fn notification_is_rename_field(&self, notification: &NSNotification) -> bool {
-        notification
-            .object()
-            .and_then(|object| object.downcast::<NSView>().ok())
-            .is_some_and(|view| self.is_rename_field(&view))
-    }
-}
-
-/// The page title, the address while the title is empty, or "New Tab".
-fn tab_title(web_view: &WKWebView) -> String {
-    let title = unsafe { web_view.title() }
-        .map(|title| title.to_string())
-        .filter(|title| !title.trim().is_empty());
-    // A site's host, or a local file's name (JSON and images have no
-    // title of their own).
-    let address = || {
-        let url = unsafe { web_view.URL() }?;
-        if url.isFileURL() {
-            return url
-                .absoluteString()
-                .map(|address| address_input::display_form(&address.to_string()));
-        }
-        url.host().map(|host| host.to_string())
-    };
-    // A tab waiting for protection is named after the site it will open.
-    let waiting_for = || {
-        BrowserWindowController::held_address(web_view)
-            .and_then(|address| NSURL::URLWithString(&NSString::from_str(&address)))
-            .and_then(|url| url.host())
-            .map(|host| host.to_string())
-    };
-    title
-        .or_else(address)
-        .or_else(waiting_for)
-        .unwrap_or_else(|| text(Text::NewTabTitle).to_string())
-}
-
-/// A response becomes a download when the tab cannot display its type or
-/// the server asks for it to be saved (`Content-Disposition: attachment`).
-fn should_download(
-    response: &WKNavigationResponse,
-    url_response: &objc2_foundation::NSURLResponse,
-) -> bool {
-    if !unsafe { response.canShowMIMEType() } {
-        return true;
-    }
-    url_response
-        .downcast_ref::<objc2_foundation::NSHTTPURLResponse>()
-        .and_then(|http| http.valueForHTTPHeaderField(&NSString::from_str("Content-Disposition")))
-        .is_some_and(|value| {
-            value
-                .to_string()
-                .trim_start()
-                .to_ascii_lowercase()
-                .starts_with("attachment")
-        })
-}
-
-/// The URL response inside a navigation response, or `None` when WebKit
-/// passes none. Apple's header and the objc2 binding declare it never nil,
-/// so the generated getter panics on nil; WebKit did pass nil once and the
-/// panic aborted the app (crash of build 212, 2026-11-18). Asking through
-/// `msg_send!` with an optional result turns that case into `None`.
-fn url_response_of(
-    response: &WKNavigationResponse,
-) -> Option<Retained<objc2_foundation::NSURLResponse>> {
-    unsafe { msg_send![response, response] }
-}
-
-impl BrowserWindowController {
-    /// A navigation of `web_view` turned into `download`: it is listed with
-    /// this window's downloads, from the page that started it, and the
-    /// download animation plays.
-    fn download_began(&self, web_view: &WKWebView, download: &WKDownload) {
-        downloads::attach(
-            download,
-            web_view,
-            unsafe { web_view.URL() },
-            self.download_list(),
-            self.mtm(),
-        );
-        self.animate_download_start();
-    }
-
-    /// Stores the window's size for the next window to open at (see
-    /// `window_setup::opening_window_size`). A full-screen window is the
-    /// screen's size, not one the user chose, so it is not stored.
-    fn remember_window_size(&self) {
-        let Some(window) = self.ivars().window.get() else {
-            return;
-        };
-        if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
-            return;
-        }
-        let size = window.frame().size;
-        crate::services::settings::set_window_size(crate::model::window_size::WindowSize::new(
-            size.width,
-            size.height,
-        ));
-    }
-}
-
-/// Identifies a tab's web view in per-tab sets; valid while the tab is open.
-fn page_key(web_view: &WKWebView) -> usize {
-    web_view as *const WKWebView as usize
-}
-
-/// WebKit passes `WKNSURLAuthenticationChallenge`, an `NSProxy`-based
-/// wrapper that forwards every message to a real challenge. objc2's debug
-/// message checks only see methods the receiving class itself implements,
-/// so they reject the forwarded ones. Asking the wrapper for its forwarding
-/// target (a method it does implement) gives the real object, on which
-/// typed calls work in every build.
-fn unwrap_forwarding_proxy(
-    challenge: &NSURLAuthenticationChallenge,
-) -> Retained<NSURLAuthenticationChallenge> {
-    let implements_directly = challenge
-        .class()
-        .instance_method(sel!(protectionSpace))
-        .is_some();
-    let forwarding_target = sel!(forwardingTargetForSelector:);
-    if !implements_directly
-        && challenge
-            .class()
-            .instance_method(forwarding_target)
-            .is_some()
-    {
-        let target: Option<Retained<NSURLAuthenticationChallenge>> =
-            unsafe { msg_send![challenge, forwardingTargetForSelector: sel!(protectionSpace)] };
-        if let Some(target) = target {
-            return target;
-        }
-    }
-    challenge.retain()
-}
-
-/// The page's address when it is a website (http or https); `None` for
-/// empty tabs and internal pages.
-fn web_page_url(web_view: &WKWebView) -> Option<String> {
-    let url = unsafe { web_view.URL() }?;
-    let scheme = url.scheme()?.to_string().to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https") {
-        return None;
-    }
-    url.absoluteString().map(|url| url.to_string())
-}
-
-/// The protection settings key of the page a tab shows.
-fn site_of(web_view: &WKWebView) -> Option<String> {
-    let host = unsafe { web_view.URL() }?.host()?.to_string();
-    Some(content_blocking::site_key(&host))
-}
-
-/// The origin of the tab's page as permission answers are kept for it
-/// (`site_permissions::origin`); `None` for local files and wong's pages.
-fn origin_of(web_view: &WKWebView) -> Option<String> {
-    let url = unsafe { web_view.URL() }?;
-    origin_of_url(&url)
-}
-
-/// The origin of `url` as permission answers are kept for it.
-fn origin_of_url(url: &NSURL) -> Option<String> {
-    let port = url
-        .port()
-        .and_then(|port| u16::try_from(port.integerValue()).ok());
-    site_permissions::origin(&url.scheme()?.to_string(), &url.host()?.to_string(), port)
-}
-
-impl BrowserWindowController {
-    /// Attaches or removes the blocking rules (and the YouTube script) for
-    /// the page `web_view` shows now: after protection was switched, and
-    /// after a navigation that set the rules for another site did not
-    /// happen after all. A page wong generated on the site's address (an
-    /// error page, the reader view) gets no script (review L2).
-    pub(super) fn apply_blocking_for_shown_page(
-        &self,
-        web_view: &WKWebView,
-    ) -> content_blocking::ScriptChange {
-        let url = unsafe { web_view.URL() };
-        let content_controller = unsafe { web_view.configuration().userContentController() };
-        let source = if self.shows_generated_page(web_view) {
-            content_blocking::PageSource::Generated
-        } else {
-            content_blocking::PageSource::Site
-        };
-        content_blocking::configure_for_page(&content_controller, url.as_deref(), source)
-    }
-}
-
-/// Whether `web_view`'s page is on www.youtube.com or m.youtube.com, the
-/// hosts of the "YouTube ads" script.
-fn shows_youtube(web_view: &WKWebView) -> bool {
-    unsafe { web_view.URL() }
-        .and_then(|url| url.host())
-        .is_some_and(|host| content_blocking::youtube_ads::is_youtube_host(&host.to_string()))
-}
-
-/// A navigation of the tab's top-level page (not an iframe).
-fn is_main_frame_navigation(action: &WKNavigationAction) -> bool {
-    unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() })
-}
-
-/// ⌥-click on a link (Zen's Glance trigger; see `glance`).
-fn opens_glance(action: &WKNavigationAction) -> bool {
-    let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
-    let flags = unsafe { action.modifierFlags() };
-    is_link
-        && flags.contains(objc2_app_kit::NSEventModifierFlags::Option)
-        && !flags.contains(objc2_app_kit::NSEventModifierFlags::Command)
-}
-
-/// ⌘-click or middle-click on a link.
-fn opens_in_background_tab(action: &WKNavigationAction) -> bool {
-    let is_link = unsafe { action.navigationType() } == WKNavigationType::LinkActivated;
-    let command_held =
-        unsafe { action.modifierFlags() }.contains(objc2_app_kit::NSEventModifierFlags::Command);
-    let middle_button = unsafe { action.buttonNumber() } == MIDDLE_MOUSE_BUTTON;
-    is_link && (command_held || middle_button)
-}
-
-/// Reload, or Stop while the page loads: symbol, label and action.
-fn reload_look(loading: bool) -> (&'static str, Text, objc2::runtime::Sel) {
-    if loading {
-        ("xmark", Text::MenuStop, sel!(stopLoading:))
-    } else {
-        ("arrow.clockwise", Text::ToolbarReload, sel!(reloadPage:))
-    }
-}
-
-/// Filled page and "Hide Reader" while the reader view shows; outline and
-/// "Show Reader" otherwise.
-fn reader_look(active: bool) -> (&'static str, Text) {
-    if active {
-        ("doc.plaintext.fill", Text::MenuHideReader)
-    } else {
-        ("doc.plaintext", Text::MenuShowReader)
-    }
-}

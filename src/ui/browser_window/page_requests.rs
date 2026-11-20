@@ -363,6 +363,22 @@ fn history_item_url(item: &objc2_web_kit::WKBackForwardListItem) -> Option<Retai
     unsafe { objc2::msg_send![item, URL] }
 }
 
+impl BrowserWindowController {
+    /// A navigation of `web_view` turned into `download`: it is listed with
+    /// this window's downloads, from the page that started it, and the
+    /// download animation plays.
+    pub(super) fn download_began(&self, web_view: &WKWebView, download: &WKDownload) {
+        downloads::attach(
+            download,
+            web_view,
+            unsafe { web_view.URL() },
+            self.download_list(),
+            self.mtm(),
+        );
+        self.animate_download_start();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_same_site;

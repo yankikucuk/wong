@@ -1349,15 +1349,20 @@ src/
   ui/                        windows, views and dialogs
     browser_window/
       mod.rs                 the window class and its Objective-C methods
+      window_state.rs        the window's instance variables
       window_setup.rs        building a window, applying settings and layout
       window_session.rs      opening windows, restoring the session, closed tabs
       window_refresh.rs      keeping controls in step; which commands apply
       toolbar_state.rs       toolbar items and sidebar controls kept current
+      control_helpers.rs     menu item text and check marks, the clipboard, reload and reader looks
+      web_view_events.rs     navigation decisions and milestones, observed web view properties
+      text_field_events.rs   editing in the window's fields: address, find, rename, library
       tab_lifecycle.rs       creating, showing and closing tabs; pin, mute
       tab_moving.rs          moving a tab into a new window or another open one
       tab_preview.rs         the preview card of a tab under a resting pointer
       tab_icons.rs           loading site icons for tabs, keeping them on disk
       navigation.rs          where navigations go, visits, failures, loading
+      page_facts.rs          a tab's title, site and origin; what kind of navigation or response
       local_files.rs         loading local files with folder-only read access
       json_viewer.rs         the JSON viewer and its setting
       assets/json_viewer.js  the viewer itself, in its own content world
@@ -1412,6 +1417,7 @@ src/
       address_field.rs       the address field: site only until focused
       reader_detection.rs    whether a page reads like an article
       workspace_tabs.rs      a window's workspaces: switching, waiting tabs
+      workspace_actions.rs   creating, editing and deleting workspaces; site routes
       workspace_swipe.rs     two-finger swipes over the sidebar
       split_view.rs          up to four tabs side by side
       glance.rs              link previews over the page (⌥-click)
@@ -1476,6 +1482,8 @@ src/
       icon_grid.rs           a grid of icons to pick one from, keyboard and VoiceOver
       icon_plate.rs          site icons as shown: a light plate under dark marks
       controls.rs            shared buttons, labels, keycaps, hairlines
+      constraints.rs         pinning a view to its container's edges or centre; turning constraints on
+      key_codes.rs           the virtual key codes of Esc, Return, Tab, Delete and the arrows
     dialogs/                 sheets shared by several windows
       folder_dialogs.rs      folder name and New Live Folder dialogs
       workspace_dialogs.rs   new / edit / delete workspace dialogs

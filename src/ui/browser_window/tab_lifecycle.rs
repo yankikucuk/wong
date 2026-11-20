@@ -662,3 +662,19 @@ impl BrowserWindowController {
         }
     }
 }
+
+impl BrowserWindowController {
+    /// What ⌘W does to the selected tab (`TabList::close_shortcut`): closes
+    /// it, or keeps a pinned tab and shows the first unpinned one.
+    pub(super) fn close_tab_with_shortcut(&self) {
+        let shortcut = self.ivars().tabs.borrow().close_shortcut();
+        match shortcut {
+            Some(CloseShortcut::Close(index)) => self.close_tab_at(index),
+            Some(CloseShortcut::Select(index)) => {
+                self.ivars().tabs.borrow_mut().select(index);
+                self.show_selected_tab();
+            }
+            Some(CloseShortcut::Stay) | None => {}
+        }
+    }
+}

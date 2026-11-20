@@ -126,3 +126,9 @@ Toolbar and menu symbols stay unsized; AppKit scales those itself.
 - The design system this record started has grown: Quiet Graphite
   (ADR 0034), the LookAway-derived tokens and controls (ADR 0040), and
   every colour value in two theme files (ADR 0045).
+- **2026-11-20, `mod.rs` back under 2,000 lines.** The window's state
+  moved to `browser_window/window_state.rs`, free helpers to
+  `page_facts.rs` and `control_helpers.rs`, and the bodies of the longer
+  Objective-C methods to topic files (`web_view_events.rs`,
+  `text_field_events.rs`, `workspace_actions.rs` and others); the
+  `define_class!` method list stays in `mod.rs`, now about 1,960 lines.

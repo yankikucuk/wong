@@ -188,3 +188,43 @@ impl BrowserWindowController {
         }
     }
 }
+
+impl BrowserWindowController {
+    /// Attaches or removes the blocking rules (and the YouTube script) for
+    /// the page `web_view` shows now: after protection was switched, and
+    /// after a navigation that set the rules for another site did not
+    /// happen after all. A page wong generated on the site's address (an
+    /// error page, the reader view) gets no script (review L2).
+    pub(super) fn apply_blocking_for_shown_page(
+        &self,
+        web_view: &WKWebView,
+    ) -> content_blocking::ScriptChange {
+        let url = unsafe { web_view.URL() };
+        let content_controller = unsafe { web_view.configuration().userContentController() };
+        let source = if self.shows_generated_page(web_view) {
+            content_blocking::PageSource::Generated
+        } else {
+            content_blocking::PageSource::Site
+        };
+        content_blocking::configure_for_page(&content_controller, url.as_deref(), source)
+    }
+}
+
+impl BrowserWindowController {
+    /// Turns protection off or on for the selected tab's site and reloads
+    /// the page, so the change takes effect at once.
+    pub(super) fn toggle_protection_for_selected_site(&self) {
+        let Some(web_view) = self.selected_web_view() else {
+            return;
+        };
+        let Some(site) = site_of(&web_view) else {
+            return;
+        };
+        let disable = !settings::is_protection_disabled_for(&site);
+        settings::set_protection_disabled_for(&site, disable);
+        unsafe { web_view.reload() };
+        Self::apply_settings_to_all_windows();
+        // The site panel's switch sends this too; its list follows.
+        self.refresh_site_panel();
+    }
+}

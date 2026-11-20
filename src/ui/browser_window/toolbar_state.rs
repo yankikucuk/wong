@@ -232,3 +232,35 @@ impl BrowserWindowController {
         self.schedule_refresh();
     }
 }
+
+impl BrowserWindowController {
+    /// Shows or hides the sidebar of the sidebar layout: in focus mode it
+    /// comes over the page, with the icon rail chosen it becomes the rail (or
+    /// comes back from it), otherwise the window goes compact or back.
+    pub(super) fn toggle_compact_sidebar(&self) {
+        let ivars = self.ivars();
+        if ivars.layout.get() != TabLayout::Sidebar {
+            return;
+        }
+        // In focus mode the shortcut brings the sidebar over the page.
+        if self.is_focus_mode() {
+            self.reveal_floating_sidebar();
+            return;
+        }
+        // The icon rail instead of hiding (decision 50), when chosen in
+        // Settings, or to get back from the rail.
+        let in_rail = ivars
+            .sidebar
+            .get()
+            .is_some_and(|sidebar| sidebar.rail.get());
+        if in_rail || (ivars.sidebar_shown.get() && settings::sidebar_hides_to_rail()) {
+            self.set_rail(!in_rail);
+            return;
+        }
+        ivars.sidebar_shown.set(!ivars.sidebar_shown.get());
+        if let (Some(window_layout), Some(window)) = (ivars.window_layout.get(), ivars.window.get())
+        {
+            window_layout.apply(TabLayout::Sidebar, ivars.sidebar_shown.get(), window);
+        }
+    }
+}

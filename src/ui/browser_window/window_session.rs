@@ -335,3 +335,37 @@ impl BrowserWindowController {
             .cloned()
     }
 }
+
+impl BrowserWindowController {
+    /// Stores the window's size for the next window to open at (see
+    /// `window_setup::opening_window_size`). A full-screen window is the
+    /// screen's size, not one the user chose, so it is not stored.
+    pub(super) fn remember_window_size(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+            return;
+        }
+        let size = window.frame().size;
+        crate::services::settings::set_window_size(crate::model::window_size::WindowSize::new(
+            size.width,
+            size.height,
+        ));
+    }
+}
+
+impl BrowserWindowController {
+    /// Opens the tab closed last again, in a new tab that takes the
+    /// keyboard (so a floating address bar left open goes away).
+    pub(super) fn reopen_last_closed_tab(&self) {
+        if let Some(address) = Self::pop_closed_tab() {
+            self.open_new_tab(Some(&address));
+            // The floating address bar of the tab being left (an empty
+            // new tab keeps it open for typing) must not stay over the
+            // page that comes back: the page takes the keyboard, which
+            // ends the editing and puts the bar away.
+            self.give_page_focus();
+        }
+    }
+}
