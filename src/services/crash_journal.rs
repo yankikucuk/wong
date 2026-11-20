@@ -58,7 +58,10 @@ pub const PRIVATE_WINDOW: &str = "private window";
 /// The longest a breadcrumb's text may be, in characters.
 const MAXIMUM_NOTE_LENGTH: usize = 160;
 /// Crash file names: `crash-2026-11-18T21-02-33Z.txt` (no colons, which
-/// Finder shows as slashes). Names sort by time.
+/// Finder shows as slashes), and `…Z-2.txt`, `…Z-3.txt` for further
+/// crashes in the same second. Plain text order puts `…Z-2.txt` before
+/// `…Z.txt` (`-` sorts before `.`), so files are ordered by
+/// [`chronological_order`], never by comparing names.
 const CRASH_FILE_PREFIX: &str = "crash-";
 const CRASH_FILE_SUFFIX: &str = ".txt";
 /// The hidden file that holds the name of the newest crash file the
@@ -293,14 +296,34 @@ fn reveal_file(file: &Path) {
 }
 
 /// Whether `newest` (a crash file name) is newer than the one last
-/// offered. Names sort by time.
+/// offered (`noticed`, empty when none was).
 fn is_new_crash(newest: &str, noticed: &str) -> bool {
-    newest > noticed
+    chronological_order(newest) > chronological_order(noticed)
 }
 
 /// The newest crash file's name in `directory`, if there is one.
 fn newest_crash_file(directory: &Path) -> Option<String> {
-    crash_file_names(directory).into_iter().max()
+    crash_file_names(directory)
+        .into_iter()
+        .max_by(|first, second| chronological_order(first).cmp(&chronological_order(second)))
+}
+
+/// A sort key that orders crash file names by when they were written:
+/// the time stamp, then the sequence within that second (1 for the plain
+/// `…Z.txt`, `n` for `…Z-n.txt`). The stamp is zero-padded and fixed in
+/// width, so it compares correctly as text. Files written before this
+/// order existed keep their names and sort the same way.
+fn chronological_order(name: &str) -> (&str, u32) {
+    let stem = name
+        .strip_prefix(CRASH_FILE_PREFIX)
+        .and_then(|rest| rest.strip_suffix(CRASH_FILE_SUFFIX))
+        .unwrap_or(name);
+    if let Some((stamp, sequence)) = stem.rsplit_once("Z-")
+        && let Ok(sequence) = sequence.parse::<u32>()
+    {
+        return (stamp, sequence);
+    }
+    (stem.strip_suffix('Z').unwrap_or(stem), 1)
 }
 
 // MARK: The panic hook
@@ -414,9 +437,9 @@ fn prune(directory: &Path, keep: usize) {
 }
 
 /// Which of `names` (crash file names) to delete so `keep` stay: the
-/// oldest, which sort first.
+/// oldest by [`chronological_order`].
 fn files_to_prune(mut names: Vec<String>, keep: usize) -> Vec<String> {
-    names.sort();
+    names.sort_by(|first, second| chronological_order(first).cmp(&chronological_order(second)));
     let excess = names.len().saturating_sub(keep);
     names.truncate(excess);
     names
@@ -1009,9 +1032,11 @@ mod tests {
         assert!(is_crash_file_name(
             &second.file_name().unwrap().to_string_lossy()
         ));
+        // The second crash of the same second is the newest, although its
+        // name sorts first as plain text.
         assert_eq!(
             newest_crash_file(&folder).as_deref(),
-            Some("crash-2026-11-18T11-06-40Z.txt")
+            Some("crash-2026-11-18T11-06-40Z-2.txt")
         );
         std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap()).expect("clean up");
     }
@@ -1022,5 +1047,31 @@ mod tests {
         assert!(is_new_crash(newest, ""));
         assert!(is_new_crash(newest, "crash-2026-11-17T09-00-00Z.txt"));
         assert!(!is_new_crash(newest, newest));
+    }
+
+    #[test]
+    fn crashes_in_the_same_second_are_ordered_by_their_sequence() {
+        let first = "crash-2026-11-18T11-06-40Z.txt";
+        let second = "crash-2026-11-18T11-06-40Z-2.txt";
+        let tenth = "crash-2026-11-18T11-06-40Z-10.txt";
+        let next_second = "crash-2026-11-18T11-06-41Z.txt";
+        // The plain text order that misled the notice.
+        assert!(second < first && tenth < second);
+        assert!(is_new_crash(second, first));
+        assert!(is_new_crash(tenth, second));
+        assert!(is_new_crash(next_second, tenth));
+        assert!(!is_new_crash(first, second));
+        assert_eq!(
+            files_to_prune(
+                vec![
+                    next_second.to_string(),
+                    tenth.to_string(),
+                    first.to_string(),
+                    second.to_string(),
+                ],
+                1
+            ),
+            [first, second, tenth]
+        );
     }
 }
