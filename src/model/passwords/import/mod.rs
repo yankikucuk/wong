@@ -97,7 +97,7 @@ pub fn address_origin(address: &str) -> Option<Origin> {
     if address.is_empty() {
         return None;
     }
-    let origin = if address.contains("://") {
+    let origin = if has_scheme_and_authority(address) {
         Origin::parse(address)
     } else if has_other_scheme(address) {
         None
@@ -105,6 +105,16 @@ pub fn address_origin(address: &str) -> Option<Origin> {
         Origin::parse(&format!("https://{address}"))
     };
     origin.filter(Origin::is_https)
+}
+
+/// Whether `address` starts with `scheme://`. A `://` after the first
+/// `/`, `?` or `#` belongs to the path or query of an address typed
+/// without a scheme (`example.com/login?next=https://…`), so it does not
+/// count.
+fn has_scheme_and_authority(address: &str) -> bool {
+    address
+        .find("://")
+        .is_some_and(|separator| !address[..separator].contains(['/', '?', '#']))
 }
 
 /// Whether `address` starts with a scheme of its own (`androidapp:`,
@@ -445,6 +455,24 @@ mod tests {
         assert!(parsed.logins[3].code.is_none());
         assert_eq!((parsed.codes, parsed.short_codes), (2, 1));
         assert_eq!(parsed.skipped.code_refused, 1);
+    }
+
+    #[test]
+    fn an_address_without_a_scheme_may_carry_one_in_its_query() {
+        let origin = address_origin("example.com/login?next=https://example.com/home");
+        assert_eq!(origin, Origin::parse("https://example.com"));
+        assert_eq!(
+            address_origin("HTTPS://example.com/a?b=c://d"),
+            Origin::parse("https://example.com")
+        );
+        assert_eq!(
+            address_origin("http://example.com/?u=https://x.example"),
+            None
+        );
+        assert_eq!(
+            address_origin("androidapp://com.example/?u=https://x.example"),
+            None
+        );
     }
 
     #[test]
